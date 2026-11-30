@@ -74,9 +74,15 @@ there are copies, and tests that need symlinks skip without them. Git
 checkouts without symlink support store links as files, so their package hashes
 can differ from other platforms.
 
-Endpoints currently use the stateful MCP initialize handshake. The stdio bridge
-accepts protocol versions through 2025-11-25; the newer stateless discovery
-protocol is not implemented. HTTP forwarding preserves upstream responses and
+HTTP endpoints forward both the initialize handshake and the sessionless
+2026-07-28 revision: a request without a session ID that names a newer version
+(the `MCP-Protocol-Version` header or `_meta` `io.modelcontextprotocol/protocolVersion`)
+goes upstream on its own, with the server's credential and headers, and an
+upstream that does not speak it answers the client, which falls back to
+initialize. While the daemon stops, it refuses such requests as new work, and a
+`subscriptions/listen` stream is cut after the drain timeout. The stdio bridge
+accepts protocol versions through 2025-11-25, so 2026 clients fall back to
+initialize there. HTTP forwarding preserves upstream responses and
 SSE streams without rewriting tool catalogs or retrying calls.
 
 OAuth currently supports public clients, with optional dynamic registration.

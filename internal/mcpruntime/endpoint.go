@@ -349,6 +349,39 @@ func initialRequest(r *http.Request) (string, error) {
 	return params.ProtocolVersion, nil
 }
 
+// sessionlessRequest reports whether a request without a session ID uses a protocol revision
+// without sessions (2026-07-28 and later): one naming a version the initialize handshake does
+// not, in the MCP-Protocol-Version header or the request's _meta, on anything but initialize.
+func sessionlessRequest(r *http.Request) (bool, error) {
+	version := r.Header.Get("Mcp-Protocol-Version")
+	if r.Method != http.MethodPost {
+		return version != "" && !slices.Contains(protocolVersions, version), nil
+	}
+	data, err := io.ReadAll(r.Body)
+	if err != nil {
+		return false, err
+	}
+	r.Body = io.NopCloser(bytes.NewReader(data))
+	var msg struct {
+		Method string `json:"method"`
+		Params struct {
+			Meta struct {
+				ProtocolVersion string `json:"io.modelcontextprotocol/protocolVersion"`
+			} `json:"_meta"`
+		} `json:"params"`
+	}
+	// A body that is no request still goes upstream under a newer version header, for the
+	// upstream to judge; without one, initialRequest rejects it.
+	_ = json.Unmarshal(data, &msg)
+	if msg.Method == "initialize" {
+		return false, nil
+	}
+	if version == "" {
+		version = msg.Params.Meta.ProtocolVersion
+	}
+	return version != "" && !slices.Contains(protocolVersions, version), nil
+}
+
 func (e *Endpoint) serveStdio(w http.ResponseWriter, r *http.Request) {
 	id := r.Header.Get("Mcp-Session-Id")
 	var s *stdioSession
@@ -633,11 +666,19 @@ func (e *Endpoint) sessionEnded(id string, s *stdioSession) {
 
 func (e *Endpoint) serveRemote(w http.ResponseWriter, r *http.Request) {
 	localID := r.Header.Get("Mcp-Session-Id")
-	initial := localID == ""
-	if initial {
-		if _, err := initialRequest(r); err != nil {
-			http.Error(w, err.Error(), http.StatusBadRequest)
+	initial, sessionless := false, false
+	if localID == "" {
+		var err error
+		if sessionless, err = sessionlessRequest(r); err != nil {
+			http.Error(w, "cannot read request", http.StatusBadRequest)
 			return
+		}
+		if !sessionless {
+			if _, err := initialRequest(r); err != nil {
+				http.Error(w, err.Error(), http.StatusBadRequest)
+				return
+			}
+			initial = true
 		}
 	}
 	e.mu.Lock()
@@ -646,8 +687,11 @@ func (e *Endpoint) serveRemote(w http.ResponseWriter, r *http.Request) {
 		http.Error(w, "launch ended", http.StatusUnauthorized)
 		return
 	}
-	var session *remoteSession
-	if initial {
+	// Sessionless requests go upstream as they are, each on its own, so they take no session slot.
+	session := &remoteSession{}
+	switch {
+	case sessionless:
+	case initial:
 		idleStdio, idleRemote := e.takeIdleLocked()
 		go e.release(idleStdio, idleRemote)
 		if len(e.remoteSessions) >= maxSessions {
@@ -656,12 +700,13 @@ func (e *Endpoint) serveRemote(w http.ResponseWriter, r *http.Request) {
 			return
 		}
 		localID = securefs.Token()
-		session = &remoteSession{}
 		e.remoteSessions[localID] = session
-	} else if session = e.remoteSessions[localID]; session == nil {
-		e.mu.Unlock()
-		http.Error(w, "session not found for this endpoint", http.StatusNotFound)
-		return
+	default:
+		if session = e.remoteSessions[localID]; session == nil {
+			e.mu.Unlock()
+			http.Error(w, "session not found for this endpoint", http.StatusNotFound)
+			return
+		}
 	}
 	session.active++
 	session.lastUsed = time.Now()
@@ -675,7 +720,7 @@ func (e *Endpoint) serveRemote(w http.ResponseWriter, r *http.Request) {
 		e.mu.Unlock()
 	}()
 	// current reports whether the session is still registered; callers hold e.mu.
-	current := func() bool { return !e.closed && e.remoteSessions[localID] == session }
+	current := func() bool { return !e.closed && (sessionless || e.remoteSessions[localID] == session) }
 	forget := func() {
 		if e.remoteSessions[localID] == session {
 			delete(e.remoteSessions, localID)
@@ -799,6 +844,14 @@ func (e *Endpoint) serveRemote(w http.ResponseWriter, r *http.Request) {
 				return unauthorized
 			}
 			switch {
+			case sessionless:
+				// A server without the sessionless revision rejects the request; the client
+				// falls back to initialize as it would talking to the server directly.
+				if success {
+					e.setState("ready", "")
+				}
+				resp.Header.Del("Mcp-Session-Id")
+				return nil
 			case initial && success:
 				session.upstreamID = resp.Header.Get("Mcp-Session-Id")
 				session.credential, session.headers = credential, headers
