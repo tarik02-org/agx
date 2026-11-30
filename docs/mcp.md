@@ -432,6 +432,47 @@ fff  41822  repo        3         2         in use                 ~/work/acme-w
 fff  40310  repo        0         0         idle, stops in 4m12s   ~/work/blog
 ```
 
+## Launch context
+
+A remote server can tailor what it offers to the project an agent works on, if
+it knows which project that is. Its `context` names the parts of the launch's
+context agx sends it as request headers; it gets none unless it asks
+(`agx mcp add … --context cwd,git-remote,session,harness,tags`):
+
+```yaml
+mcp:
+  tracker:
+    url: https://tracker.example.com/mcp
+    context:
+      cwd: true
+      git_remote: true
+      session: true
+      harness: true
+      tags: true
+```
+
+| Field        | Header               | Value                                                                                 |
+| ------------ | -------------------- | ------------------------------------------------------------------------------------- |
+| `cwd`        | `X-Agx-Cwd`          | the launch directory, absolute                                                        |
+| `git_remote` | `X-Agx-Git-Remote`   | the URL of the directory's `origin` remote, else of its first, without credentials    |
+| `session`    | `X-Agx-Session`      | the launch ID, so launches that share a login keep separate context                   |
+| `harness`    | `X-Agx-Harness`      | the built-in harness the launched definition is based on, such as `claude` or `codex` |
+|              | `X-Agx-Harness-Name` | the harness definition launched, such as `codex-lb`; the built-in's name for itself   |
+| `tags`       | `X-Agx-Tags`         | the directory's [scope tags](configuration.md#scopes), comma-separated                |
+
+The directory, the remote, and each tag are percent-encoded (decode with
+JavaScript's `decodeURIComponent`), so every value is plain ASCII and a comma
+in a tag cannot split it. A header without a value is left out: the remote
+outside a repository, tags where no rule gives any, and the session and harness
+for `agx mcp call` outside a launch, where the directory is the current one and
+the tags are those of rules without `harnesses`. agx adds the headers in the
+daemon, so they reach the server from every harness, whether it lists the
+server natively, bridges it over stdio, or reaches it with `agx mcp call`. A
+server's own `headers` cannot set them.
+
+Local servers have no `context`: one that is not shared already runs in the
+launch directory, and a shared process serves several launches at once.
+
 ## Code mode
 
 When a task chains several calls or filters large results, a script is cheaper
@@ -490,6 +531,7 @@ mcp:
 | `url`         | remote     | the server's MCP endpoint                                                                                                    |
 | `headers`     | remote     | extra HTTP headers; values may use `!secret`, `!env`, `!file`                                                                |
 | `auth`        | remote     | credentials, see above                                                                                                       |
+| `context`     | remote     | launch context sent as headers: see [Launch context](#launch-context)                                                        |
 | `command`     | local      | the program and its arguments                                                                                                |
 | `cwd`         | local      | working directory; relative to the configuration file                                                                        |
 | `environment` | local      | environment variables; values may use `!secret`, `!env`, `!file`                                                             |

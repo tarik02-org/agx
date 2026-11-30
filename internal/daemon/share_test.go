@@ -33,18 +33,18 @@ func TestMCPDefinitionSharesPerRepositoryRoot(t *testing.T) {
 		nested:     worktree,
 		outside:    outside,
 	} {
-		definition, root := mcpDefinition(server, directory)
+		definition, root := mcpDefinition(server, directory, launchContext{})
 		if root != want || definition.Cwd != want {
 			t.Errorf("%s: root %s, cwd %s; want %s", directory, root, definition.Cwd, want)
 		}
 	}
 	server.Share.Type = config.ShareDirectory
-	if definition, root := mcpDefinition(server, nested); root != nested || definition.Cwd != nested {
+	if definition, root := mcpDefinition(server, nested, launchContext{}); root != nested || definition.Cwd != nested {
 		t.Errorf("directory share: root %s, cwd %s", root, definition.Cwd)
 	}
 	server.Share.Type, server.Cwd = config.ShareGlobal, ""
 	home, _ := os.UserHomeDir()
-	if definition, root := mcpDefinition(server, nested); root != "" || definition.Cwd != home {
+	if definition, root := mcpDefinition(server, nested, launchContext{}); root != "" || definition.Cwd != home {
 		t.Errorf("global share: root %q, cwd %s", root, definition.Cwd)
 	}
 }

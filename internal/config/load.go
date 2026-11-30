@@ -659,7 +659,7 @@ func (c *Config) merge(d Document, at positions, path, ns string, manifest bool)
 			return err
 		}
 		c.Scopes = append(c.Scopes, Scope{
-			Directory: directory, Harnesses: s.Harnesses, Add: add, Remove: remove, Source: at,
+			Directory: directory, Harnesses: s.Harnesses, Tags: s.Tags, Add: add, Remove: remove, Source: at,
 		})
 	}
 	return m.harnesses(d)
@@ -1171,6 +1171,10 @@ func (c *Config) Validate() error {
 					id,
 					name,
 				)
+			}
+			switch strings.ToLower(name) {
+			case "x-agx-cwd", "x-agx-git-remote", "x-agx-session", "x-agx-harness", "x-agx-harness-name", "x-agx-tags":
+				return errorAt(at, "MCP server %s: header %s is sent by agx; use context", id, name)
 			}
 		}
 		if ref := server.Auth.Secret; ref != "" {

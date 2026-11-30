@@ -38,6 +38,8 @@ type callScope struct {
 	config    *config.Config
 	directory string
 	inputs    map[string]string
+	// tags are the directory's scope tags, from rules without a harness filter.
+	tags []string
 	// servers are the definitions in scope.
 	servers map[config.ID]config.MCPServer
 	// outside names the scope in errors about servers it lacks.
@@ -70,6 +72,10 @@ func (s *Server) callScope(ctx context.Context, authorization string, msg *v1.Mc
 	scope := &callScope{config: c, directory: msg.Directory, servers: map[config.ID]config.MCPServer{}}
 	if msg.All {
 		maps.Copy(scope.servers, c.MCP)
+		// --all reaches servers of directories that need not resolve, which then send no tags.
+		if snapshot, err := c.Resolve(msg.Directory, ""); err == nil {
+			scope.tags = snapshot.Tags
+		}
 	} else {
 		snapshot, err := c.Resolve(msg.Directory, "")
 		if err != nil {
@@ -78,6 +84,7 @@ func (s *Server) callScope(ctx context.Context, authorization string, msg *v1.Mc
 				fmt.Sprintf("cannot resolve directory %s: %v", msg.Directory, err),
 			)
 		}
+		scope.tags = snapshot.Tags
 		for _, r := range snapshot.Resources {
 			if r.Kind == "mcp" {
 				scope.servers[r.ID] = c.MCP[r.ID]
@@ -167,7 +174,7 @@ func (s *Server) client(ctx context.Context, scope *callScope, id config.ID) (*p
 				return session, endpoint, closer, err
 			})
 	}
-	definition, root := mcpDefinition(scope.servers[id], scope.directory)
+	definition, root := mcpDefinition(scope.servers[id], scope.directory, launchContext{tags: scope.tags})
 	inputs := map[string]string{}
 	for _, name := range scopeSnapshot(scope.config, []config.ID{id}).MCPEnvironment() {
 		if value, ok := scope.inputs[name]; ok {

@@ -108,6 +108,9 @@ func printExplain(snapshot *config.Snapshot) error {
 	if len(snapshot.RequiredEnvironment) > 0 {
 		header += "  " + out.Muted("env ") + strings.Join(snapshot.RequiredEnvironment, " ")
 	}
+	if len(snapshot.Tags) > 0 {
+		header += "  " + out.Muted("tags ") + strings.Join(snapshot.Tags, " ")
+	}
 	b.WriteString(header + "\n\n")
 	if len(snapshot.Traces) == 0 {
 		b.WriteString(out.Muted("No resources match this directory.") + "\n")
