@@ -223,6 +223,32 @@
       },
       "description": "http: bearer credential: oauth or keychain, none, an inline secret, or !secret ID, !env NAME, or !file PATH; omitted means OAuth when the server asks for it."
     },
+    "MCPContext": {
+      "properties": {
+        "cwd": {
+          "type": "boolean",
+          "description": "Send the launch directory as X-Agx-Cwd."
+        },
+        "git_remote": {
+          "type": "boolean",
+          "description": "Send the directory's Git remote, origin else the first, as X-Agx-Git-Remote."
+        },
+        "session": {
+          "type": "boolean",
+          "description": "Send the launch ID as X-Agx-Session."
+        },
+        "harness": {
+          "type": "boolean",
+          "description": "Send the launch's built-in harness as X-Agx-Harness and its definition as X-Agx-Harness-Name."
+        },
+        "tags": {
+          "type": "boolean",
+          "description": "Send the launch directory's scope tags as X-Agx-Tags."
+        }
+      },
+      "additionalProperties": false,
+      "type": "object"
+    },
     "MCPItem": {
       "if": {
         "type": "string"
@@ -248,7 +274,7 @@
           "properties": {
             "headers": false,
             "auth": false,
-            "hub": false
+            "context": false
           },
           "required": [
             "command"
@@ -315,9 +341,9 @@
           "share": {
             "$ref": "#/$defs/MCPShare"
           },
-          "hub": {
-            "type": "boolean",
-            "description": "http: an agx hub, sent the launch's directory, Git remote and ID as request headers."
+          "context": {
+            "$ref": "#/$defs/MCPContext",
+            "description": "http: launch context sent as request headers; none unless asked for."
           }
         },
         "additionalProperties": false,
@@ -346,7 +372,7 @@
         "properties": {
           "headers": false,
           "auth": false,
-          "hub": false
+          "context": false
         },
         "required": [
           "command"
@@ -409,9 +435,9 @@
         "share": {
           "$ref": "#/$defs/MCPShare"
         },
-        "hub": {
-          "type": "boolean",
-          "description": "http: an agx hub, sent the launch's directory, Git remote and ID as request headers."
+        "context": {
+          "$ref": "#/$defs/MCPContext",
+          "description": "http: launch context sent as request headers; none unless asked for."
         },
         "override": {
           "type": "boolean",

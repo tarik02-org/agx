@@ -287,7 +287,10 @@ func (s *Server) attachmentEndpoint(l *launch, id config.ID, a *attachment) (*mc
 			return nil, err
 		}
 	}
-	definition, root := mcpDefinition(a.Server, directory, l.view.Id)
+	s.mu.Lock()
+	snapshot := l.snapshot
+	s.mu.Unlock()
+	definition, root := mcpDefinition(a.Server, directory, snapshotContext(snapshot, l.view.Id))
 	return mcpruntime.New(l.ctx, id, definition, a.Secrets, a.Inputs, s.manager, s.shared, root), nil
 }
 

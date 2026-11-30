@@ -248,21 +248,26 @@ func writeLocalMCP(ctx context.Context, q *statedb.Queries, root, key string, m 
 			idle = sql.NullString{String: value, Valid: true}
 		}
 	}
+	launchContext := localObject(m["context"])
 	return q.InsertLocalMCP(
 		ctx,
 		statedb.InsertLocalMCPParams{
-			Root:         root,
-			Key:          key,
-			Url:          localText(m, "url"),
-			Cwd:          localText(m, "cwd"),
-			Description:  localText(m, "description"),
-			Load:         localText(m, "load"),
-			ShareType:    shareType,
-			ShareIdle:    idle,
-			Hub:          localFlag(m, "hub"),
-			AuthKind:     authKind,
-			AuthValue:    authValue,
-			InlineSecret: inline,
+			Root:             root,
+			Key:              key,
+			Url:              localText(m, "url"),
+			Cwd:              localText(m, "cwd"),
+			Description:      localText(m, "description"),
+			Load:             localText(m, "load"),
+			ShareType:        shareType,
+			ShareIdle:        idle,
+			ContextCwd:       localFlag(launchContext, "cwd"),
+			ContextGitRemote: localFlag(launchContext, "git_remote"),
+			ContextSession:   localFlag(launchContext, "session"),
+			ContextHarness:   localFlag(launchContext, "harness"),
+			ContextTags:      localFlag(launchContext, "tags"),
+			AuthKind:         authKind,
+			AuthValue:        authValue,
+			InlineSecret:     inline,
 		},
 	)
 }

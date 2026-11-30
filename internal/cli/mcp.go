@@ -45,7 +45,8 @@ func mcpAddCommand(a *app) *cobra.Command {
 	var flags editFlags
 	var headers, env []string
 	authValue, clientID, description, load, share := "", "", "", "", ""
-	noBrowser, hub := false, false
+	noBrowser := false
+	var contextParts []string
 	cmd := &cobra.Command{
 		Use:         "add <id> <url | -- command...>",
 		Annotations: map[string]string{createsConfig: ""},
@@ -53,7 +54,8 @@ func mcpAddCommand(a *app) *cobra.Command {
 		Example: "  agx mcp add github https://api.githubcopilot.com/mcp/ --auth keychain\n" +
 			"  agx mcp add fs -- npx -y @modelcontextprotocol/server-filesystem .\n" +
 			"  agx mcp add docs https://docs.example/mcp --header 'X-Key=!secret docs' --auth none\n" +
-			"  agx mcp add internal https://mcp.internal.example/mcp --client-id agx-cli",
+			"  agx mcp add internal https://mcp.internal.example/mcp --client-id agx-cli\n" +
+			"  agx mcp add tracker https://tracker.example/mcp --context cwd,git-remote",
 		Args: func(cmd *cobra.Command, args []string) error {
 			if dash := cmd.ArgsLenAtDash(); dash >= 0 {
 				if dash > 1 {
@@ -108,16 +110,26 @@ func mcpAddCommand(a *app) *cobra.Command {
 			default:
 				return &usageError{fmt.Errorf("--share must be none, directory, repo, or global")}
 			}
+			launchContext := map[string]any{}
+			for _, part := range contextParts {
+				key, ok := map[string]string{
+					"cwd": "cwd", "git-remote": "git_remote", "session": "session", "harness": "harness", "tags": "tags",
+				}[part]
+				if !ok {
+					return &usageError{fmt.Errorf("--context takes cwd, git-remote, session, harness, or tags")}
+				}
+				launchContext[key] = true
+			}
 			if command != nil {
 				items := []any{}
 				for _, arg := range command {
 					items = append(items, arg)
 				}
 				definition["command"] = items
-				if len(headers) > 0 || authValue != "" || clientID != "" || hub {
+				if len(headers) > 0 || authValue != "" || clientID != "" || len(launchContext) > 0 {
 					return &usageError{
 						fmt.Errorf(
-							"--header, --auth, --client-id, and --hub apply to HTTP servers; use --env for stdio",
+							"--header, --auth, --client-id, and --context apply to HTTP servers; use --env for stdio",
 						),
 					}
 				}
@@ -143,8 +155,8 @@ func mcpAddCommand(a *app) *cobra.Command {
 					}
 					definition["headers"] = values
 				}
-				if hub {
-					definition["hub"] = true
+				if len(launchContext) > 0 {
+					definition["context"] = launchContext
 				}
 				switch {
 				case clientID != "":
@@ -204,8 +216,8 @@ func mcpAddCommand(a *app) *cobra.Command {
 	cmd.Flags().StringVar(&clientID, "client-id", "",
 		"OAuth public client ID, for servers that do not register clients automatically")
 	cmd.Flags().BoolVar(&noBrowser, "no-browser", false, "print the login URL without opening a browser")
-	cmd.Flags().BoolVar(&hub, "hub", false,
-		"send the server, an agx hub, the launch's directory, Git remote and ID as headers")
+	cmd.Flags().StringSliceVar(&contextParts, "context", nil,
+		"HTTP: launch context to send as headers: cwd, git-remote, session, harness, tags (comma-separated or repeated)")
 	cmd.Flags().StringVar(&description, "description", "", "what the server offers, shown by agx mcp tools")
 	cmd.Flags().StringVar(&load, "load", "",
 		"native (in the harness's tool list) or on_demand (reached with agx mcp call); default native")

@@ -84,6 +84,19 @@ func writeLocalScope(ctx context.Context, q *statedb.Queries, root string, posit
 			return err
 		}
 	}
+	for i, value := range localArray(m["tags"]) {
+		if err := q.InsertLocalScopeTag(
+			ctx,
+			statedb.InsertLocalScopeTagParams{
+				Root:          root,
+				ScopePosition: position,
+				Position:      int64(i),
+				Tag:           value.(string),
+			},
+		); err != nil {
+			return err
+		}
+	}
 	for _, action := range []string{"add", "remove"} {
 		if err := writeLocalSelection(
 			ctx,

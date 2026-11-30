@@ -26,8 +26,9 @@ agx has not been released yet. What the first release contains:
   the daemon instead (`daemon.managed`).
 - On-demand MCP servers reached with `agx mcp call`, `agx mcp tools`, and generated
   TypeScript clients (`agx mcp types`).
-- Hubs: HTTP MCP servers marked `hub: true` receive the launch's directory, Git remote and ID as
-  request headers.
+- Launch context for HTTP MCP servers: `context` sends the launch directory, Git remote,
+  launch ID, harness, and the directory's scope `tags` as request headers, each only when asked
+  for.
 - HTTP MCP servers are reached over the sessionless MCP 2026-07-28 revision as well as the
   initialize handshake.
 - `codex app-server` hosts get resources per thread.

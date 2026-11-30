@@ -500,6 +500,9 @@ func mcpDocument(server config.MCPServer) map[string]any {
 		}
 		document["share"] = share
 	}
+	if server.Context != (config.MCPContext{}) {
+		document["context"] = server.Context
+	}
 	return document
 }
 

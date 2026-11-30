@@ -132,18 +132,22 @@ type LocalInstruction struct {
 }
 
 type LocalMcp struct {
-	Root         string
-	Key          string
-	Url          string
-	Cwd          string
-	Description  string
-	Load         string
-	ShareType    string
-	ShareIdle    sql.NullString
-	AuthKind     string
-	AuthValue    string
-	InlineSecret sql.NullString
-	Hub          bool
+	Root             string
+	Key              string
+	Url              string
+	Cwd              string
+	Description      string
+	Load             string
+	ShareType        string
+	ShareIdle        sql.NullString
+	AuthKind         string
+	AuthValue        string
+	InlineSecret     sql.NullString
+	ContextCwd       bool
+	ContextGitRemote bool
+	ContextSession   bool
+	ContextHarness   bool
+	ContextTags      bool
 }
 
 type LocalPackage struct {
@@ -196,6 +200,13 @@ type LocalScopeItem struct {
 	Position      int64
 	Reference     sql.NullString
 	InlineKey     sql.NullString
+}
+
+type LocalScopeTag struct {
+	Root          string
+	ScopePosition int64
+	Position      int64
+	Tag           string
 }
 
 type LocalSecret struct {

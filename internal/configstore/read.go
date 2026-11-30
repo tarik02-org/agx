@@ -101,8 +101,20 @@ func readLocalResources(ctx context.Context, q *statedb.Queries, root string, de
 		} else if r.ShareType != "" {
 			m["share"] = r.ShareType
 		}
-		if r.Hub {
-			m["hub"] = true
+		launchContext := map[string]any{}
+		for key, set := range map[string]bool{
+			"cwd":        r.ContextCwd,
+			"git_remote": r.ContextGitRemote,
+			"session":    r.ContextSession,
+			"harness":    r.ContextHarness,
+			"tags":       r.ContextTags,
+		} {
+			if set {
+				launchContext[key] = true
+			}
+		}
+		if len(launchContext) > 0 {
+			m["context"] = launchContext
 		}
 		switch r.AuthKind {
 		case "default":
@@ -220,6 +232,13 @@ func readLocalSelections(
 	}
 	for _, r := range harnesses {
 		localAppend(scopes[r.ScopePosition], "harnesses", r.Name)
+	}
+	tags, err := q.ListLocalScopeTags(ctx, root)
+	if err != nil {
+		return err
+	}
+	for _, r := range tags {
+		localAppend(scopes[r.ScopePosition], "tags", r.Tag)
 	}
 	selections, err := q.ListLocalDefinitionItems(ctx, root)
 	if err != nil {

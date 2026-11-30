@@ -4,6 +4,7 @@ import (
 	"os"
 	"path/filepath"
 	"slices"
+	"strconv"
 	"testing"
 
 	"github.com/tarik02-org/agx/internal/config"
@@ -198,5 +199,50 @@ harnesses:
 	write(t, root, "# a comment moves every line\n"+string(content))
 	if id() != second {
 		t.Error("source line numbers changed the snapshot ID")
+	}
+}
+
+func TestResolveTags(t *testing.T) {
+	dir := t.TempDir()
+	work := mkdir(t, filepath.Join(dir, "work"))
+	deep := mkdir(t, filepath.Join(work, "deep"))
+	c := load(t, fragment(t, dir, `scopes:
+  - directory: work/deep
+    tags: ["team:platform", "org:bb"]
+  - directory: work
+    tags: ["org:bb"]
+  - directory: work
+    harnesses: [codex]
+    tags: ["runtime:codex"]
+  - tags: ["host:any"]
+harnesses:
+  codex-lb:
+    base: codex
+`))
+	for _, tt := range []struct {
+		name, dir, harness string
+		tags               []string
+	}{
+		{"outside every directory rule", dir, "", []string{"host:any"}},
+		{"deeper rules add to shallower ones without repeats", deep, "", []string{"host:any", "org:bb", "team:platform"}},
+		{"harness-filtered rule applies to its harness", work, "codex", []string{"host:any", "org:bb", "runtime:codex"}},
+		{"and to definitions based on it", work, "codex-lb", []string{"host:any", "org:bb", "runtime:codex"}},
+		{"harness-filtered rule skipped for others", work, "claude", []string{"host:any", "org:bb"}},
+	} {
+		t.Run(tt.name, func(t *testing.T) {
+			s, err := c.Resolve(tt.dir, tt.harness)
+			if err != nil {
+				t.Fatal(err)
+			}
+			if !slices.Equal(s.Tags, tt.tags) {
+				t.Fatalf("tags = %v, want %v", s.Tags, tt.tags)
+			}
+		})
+	}
+
+	for _, tag := range []string{"bb", ":bb", "org:", "org:a\nb"} {
+		root := fragment(t, t.TempDir(), "scopes:\n  - tags: ["+strconv.Quote(tag)+"]\n")
+		_, err := config.Load(root, config.Options{Builtins: builtins, Cache: t.TempDir()})
+		wantError(t, err, "tags[0]: "+strconv.Quote(tag)+" is not valid here")
 	}
 }

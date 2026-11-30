@@ -332,22 +332,26 @@ func (q *Queries) InsertLocalInstruction(ctx context.Context, arg InsertLocalIns
 }
 
 const insertLocalMCP = `-- name: InsertLocalMCP :exec
-INSERT INTO local_mcp(root, key, url, cwd, description, load, share_type, share_idle, hub, auth_kind, auth_value, inline_secret) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
+INSERT INTO local_mcp(root, key, url, cwd, description, load, share_type, share_idle, context_cwd, context_git_remote, context_session, context_harness, context_tags, auth_kind, auth_value, inline_secret) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
 `
 
 type InsertLocalMCPParams struct {
-	Root         string
-	Key          string
-	Url          string
-	Cwd          string
-	Description  string
-	Load         string
-	ShareType    string
-	ShareIdle    sql.NullString
-	Hub          bool
-	AuthKind     string
-	AuthValue    string
-	InlineSecret sql.NullString
+	Root             string
+	Key              string
+	Url              string
+	Cwd              string
+	Description      string
+	Load             string
+	ShareType        string
+	ShareIdle        sql.NullString
+	ContextCwd       bool
+	ContextGitRemote bool
+	ContextSession   bool
+	ContextHarness   bool
+	ContextTags      bool
+	AuthKind         string
+	AuthValue        string
+	InlineSecret     sql.NullString
 }
 
 func (q *Queries) InsertLocalMCP(ctx context.Context, arg InsertLocalMCPParams) error {
@@ -360,7 +364,11 @@ func (q *Queries) InsertLocalMCP(ctx context.Context, arg InsertLocalMCPParams) 
 		arg.Load,
 		arg.ShareType,
 		arg.ShareIdle,
-		arg.Hub,
+		arg.ContextCwd,
+		arg.ContextGitRemote,
+		arg.ContextSession,
+		arg.ContextHarness,
+		arg.ContextTags,
 		arg.AuthKind,
 		arg.AuthValue,
 		arg.InlineSecret,
@@ -506,6 +514,27 @@ func (q *Queries) InsertLocalScopeItem(ctx context.Context, arg InsertLocalScope
 		arg.Position,
 		arg.Reference,
 		arg.InlineKey,
+	)
+	return err
+}
+
+const insertLocalScopeTag = `-- name: InsertLocalScopeTag :exec
+INSERT INTO local_scope_tags(root, scope_position, position, tag) VALUES (?, ?, ?, ?)
+`
+
+type InsertLocalScopeTagParams struct {
+	Root          string
+	ScopePosition int64
+	Position      int64
+	Tag           string
+}
+
+func (q *Queries) InsertLocalScopeTag(ctx context.Context, arg InsertLocalScopeTagParams) error {
+	_, err := q.db.ExecContext(ctx, insertLocalScopeTag,
+		arg.Root,
+		arg.ScopePosition,
+		arg.Position,
+		arg.Tag,
 	)
 	return err
 }
@@ -976,7 +1005,7 @@ func (q *Queries) ListLocalInstructions(ctx context.Context, root string) ([]Loc
 }
 
 const listLocalMCPs = `-- name: ListLocalMCPs :many
-SELECT root, "key", url, cwd, description, load, share_type, share_idle, auth_kind, auth_value, inline_secret, hub FROM local_mcp WHERE root = ? ORDER BY root, key
+SELECT root, "key", url, cwd, description, load, share_type, share_idle, auth_kind, auth_value, inline_secret, context_cwd, context_git_remote, context_session, context_harness, context_tags FROM local_mcp WHERE root = ? ORDER BY root, key
 `
 
 func (q *Queries) ListLocalMCPs(ctx context.Context, root string) ([]LocalMcp, error) {
@@ -1000,7 +1029,11 @@ func (q *Queries) ListLocalMCPs(ctx context.Context, root string) ([]LocalMcp, e
 			&i.AuthKind,
 			&i.AuthValue,
 			&i.InlineSecret,
-			&i.Hub,
+			&i.ContextCwd,
+			&i.ContextGitRemote,
+			&i.ContextSession,
+			&i.ContextHarness,
+			&i.ContextTags,
 		); err != nil {
 			return nil, err
 		}
@@ -1172,6 +1205,38 @@ func (q *Queries) ListLocalScopeItems(ctx context.Context, root string) ([]Local
 			&i.Position,
 			&i.Reference,
 			&i.InlineKey,
+		); err != nil {
+			return nil, err
+		}
+		items = append(items, i)
+	}
+	if err := rows.Close(); err != nil {
+		return nil, err
+	}
+	if err := rows.Err(); err != nil {
+		return nil, err
+	}
+	return items, nil
+}
+
+const listLocalScopeTags = `-- name: ListLocalScopeTags :many
+SELECT root, scope_position, position, tag FROM local_scope_tags WHERE root = ? ORDER BY root,scope_position,position
+`
+
+func (q *Queries) ListLocalScopeTags(ctx context.Context, root string) ([]LocalScopeTag, error) {
+	rows, err := q.db.QueryContext(ctx, listLocalScopeTags, root)
+	if err != nil {
+		return nil, err
+	}
+	defer rows.Close()
+	items := []LocalScopeTag{}
+	for rows.Next() {
+		var i LocalScopeTag
+		if err := rows.Scan(
+			&i.Root,
+			&i.ScopePosition,
+			&i.Position,
+			&i.Tag,
 		); err != nil {
 			return nil, err
 		}
