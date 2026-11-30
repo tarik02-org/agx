@@ -220,3 +220,127 @@ func TestRemoteRefreshesRejectedToken(t *testing.T) {
 		t.Fatalf("%d refreshes, want one", n)
 	}
 }
+
+// A client speaking the sessionless 2026-07-28 revision reaches a remote server through the
+// endpoint without initializing, with the configured credential and headers, while initialize
+// still opens a session.
+func TestRemoteSessionless(t *testing.T) {
+	const version = "2026-07-28"
+	type seen struct{ method, authorization, hub, session string }
+	var requests []seen
+	upstream := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		var msg struct {
+			ID     json.RawMessage `json:"id"`
+			Method string          `json:"method"`
+		}
+		_ = json.NewDecoder(r.Body).Decode(&msg)
+		requests = append(requests, seen{
+			msg.Method,
+			r.Header.Get("Authorization"),
+			r.Header.Get("Agx-Hub-Path"),
+			r.Header.Get("Mcp-Session-Id"),
+		})
+		w.Header().Set("Content-Type", "application/json")
+		result := map[string]any{}
+		switch {
+		case msg.Method == "initialize":
+			w.Header().Set("Mcp-Session-Id", "upstream-session")
+		case r.Header.Get("Mcp-Session-Id") != "":
+		case r.Header.Get("Mcp-Protocol-Version") != version:
+			http.Error(w, "unsupported protocol version", http.StatusBadRequest)
+			return
+		case msg.Method == "server/discover":
+			result["supportedVersions"] = []string{version}
+		case msg.Method == "tools/list":
+			result["tools"] = []any{map[string]any{"name": "echo", "inputSchema": map[string]any{"type": "object"}}}
+		case msg.Method == "skills/list":
+			result["skills"] = []any{map[string]any{"name": "guide", "uri": "skill://guide"}}
+		}
+		_ = json.NewEncoder(w).Encode(map[string]any{"jsonrpc": "2.0", "id": msg.ID, "result": result})
+	}))
+	t.Cleanup(upstream.Close)
+	server := config.MCPServer{
+		Transport: "http",
+		URL:       upstream.URL + "/mcp",
+		Auth:      config.MCPAuth{Value: config.Value{Env: "REMOTE_TOKEN"}},
+		Headers:   map[string]config.Value{"Agx-Hub-Path": {Literal: "%2Fwork"}},
+	}
+	e := mcpruntime.New(
+		t.Context(),
+		"remote",
+		server,
+		nil,
+		map[string]string{"REMOTE_TOKEN": "env-token"},
+		auth.New("http://127.0.0.1:1/callback", secretstore.Open(t.TempDir())),
+		nil,
+		"",
+	)
+	t.Cleanup(e.Close)
+	send := func(body string, header map[string]string) *httptest.ResponseRecorder {
+		t.Helper()
+		req := httptest.NewRequestWithContext(t.Context(), http.MethodPost, "/mcp", strings.NewReader(body))
+		req.Header.Set("Content-Type", "application/json")
+		req.Header.Set("Accept", "application/json, text/event-stream")
+		req.Header.Set("Authorization", "Bearer launch-grant")
+		for name, value := range header {
+			req.Header.Set(name, value)
+		}
+		recorder := httptest.NewRecorder()
+		e.ServeHTTP(recorder, req)
+		return recorder
+	}
+	meta := `"_meta":{"io.modelcontextprotocol/protocolVersion":"` + version +
+		`","io.modelcontextprotocol/clientInfo":{"name":"test","version":"1"}}`
+	versioned := map[string]string{"Mcp-Protocol-Version": version}
+	for _, method := range []string{"server/discover", "tools/list", "skills/list"} {
+		res := send(`{"jsonrpc":"2.0","id":1,"method":"`+method+`","params":{`+meta+`}}`, versioned)
+		if res.Code != http.StatusOK {
+			t.Fatalf("%s = %d %s", method, res.Code, res.Body)
+		}
+		if res.Header().Get("Mcp-Session-Id") != "" {
+			t.Fatalf("%s answered with a session", method)
+		}
+	}
+	// The version in _meta alone marks a request sessionless; the upstream still needs its header.
+	if res := send(
+		`{"jsonrpc":"2.0","id":2,"method":"tools/list","params":{`+meta+`}}`,
+		nil,
+	); res.Code != http.StatusBadRequest ||
+		!strings.Contains(res.Body.String(), "unsupported protocol version") {
+		t.Fatalf("upstream rejection = %d %s; want it unchanged", res.Code, res.Body)
+	}
+	if res := send(`{"jsonrpc":"2.0","id":3,"method":"tools/list"}`, nil); res.Code != http.StatusBadRequest ||
+		!strings.Contains(res.Body.String(), "expected initialize request") {
+		t.Fatalf("unversioned request = %d %s", res.Code, res.Body)
+	}
+
+	init := send(`{"jsonrpc":"2.0","id":4,"method":"initialize","params":{"protocolVersion":"2025-11-25"}}`, nil)
+	local := init.Header().Get("Mcp-Session-Id")
+	if init.Code != http.StatusOK || local == "" || local == "upstream-session" {
+		t.Fatalf("initialize = %d session %q", init.Code, local)
+	}
+	legacy := map[string]string{"Mcp-Session-Id": local, "Mcp-Protocol-Version": "2025-11-25"}
+	if res := send(`{"jsonrpc":"2.0","id":5,"method":"tools/list"}`, legacy); res.Code != http.StatusOK {
+		t.Fatalf("legacy tools/list = %d %s", res.Code, res.Body)
+	}
+
+	want := []seen{
+		{"server/discover", "Bearer env-token", "%2Fwork", ""},
+		{"tools/list", "Bearer env-token", "%2Fwork", ""},
+		{"skills/list", "Bearer env-token", "%2Fwork", ""},
+		{"tools/list", "Bearer env-token", "%2Fwork", ""},
+		{"initialize", "Bearer env-token", "%2Fwork", ""},
+		{"tools/list", "Bearer env-token", "%2Fwork", "upstream-session"},
+	}
+	if len(requests) != len(want) {
+		t.Fatalf("upstream saw %+v", requests)
+	}
+	for i := range want {
+		if requests[i] != want[i] {
+			t.Fatalf("request %d = %+v, want %+v", i, requests[i], want[i])
+		}
+	}
+	if state, problem := e.State(); state != "ready" {
+		t.Fatalf("state = %s (%s)", state, problem)
+	}
+}

@@ -29,6 +29,8 @@ agx has not been released yet. What the first release contains:
 - Launch context for HTTP MCP servers: `context` sends the launch directory, Git remote,
   launch ID, harness, and the directory's scope `tags` as request headers, each only when asked
   for.
+- HTTP MCP servers are reached over the sessionless MCP 2026-07-28 revision as well as the
+  initialize handshake.
 - `codex app-server` hosts get resources per thread.
 - Any agent that speaks the Agent Client Protocol (versions 1 and 2), through harness
   definitions on the `acp` base: each session gets its directory's MCP servers and
