@@ -57,10 +57,16 @@ The daemon inherits the environment of the command that started it. That
 matters for:
 
 - sops keys from `SOPS_AGE_KEY_FILE` and similar variables;
-- local MCP servers whose commands are looked up on `PATH`.
+- `command` secrets and local MCP servers, whose commands are looked up on
+  `PATH`;
+- `git`, which the daemon runs to install packages and to read the remote
+  sent as launch context. The Nix package appends its own git to the
+  daemon's `PATH`, so a `git` earlier on `PATH` still wins.
 
 After changing any of these in your shell, run `agx daemon restart` from that
-shell. Values your configuration reads with `!env` are different: they come from the shell you launch each harness from, every time.
+shell. Scripts that run agx from a reduced environment, such as a system
+activation, set `AGX_NO_AUTOSTART=1` so that they do not leave a daemon running
+with it, as the Home Manager module does. Values your configuration reads with `!env` are different: they come from the shell you launch each harness from, every time.
 
 ## Starting it yourself
 

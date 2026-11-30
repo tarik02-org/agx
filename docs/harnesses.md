@@ -292,7 +292,10 @@ Shims go to `~/.local/share/agx/shims` (`%LOCALAPPDATA%\agx\shims` on Windows).
 Add that directory to your `PATH`; `install` and `list` warn when it is missing
 or when another program with the same name comes first. Run `agx shims install`
 again after adding or removing definitions. Built-in harnesses get no shim. The
-directory is agx's: `install` removes any other file in it.
+directory is agx's: `install` removes any other file in it. When no daemon runs
+and starting one is disabled, `install` cannot see definitions from local
+configuration: it adds the shims of the configuration files' definitions and
+keeps every other shim.
 
 Any link to agx named after a harness works the same way, built-ins included:
 a `codex` link to agx, earlier on `PATH` than Codex itself, runs `agx codex`.

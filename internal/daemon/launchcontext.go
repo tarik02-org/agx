@@ -2,6 +2,8 @@ package daemon
 
 import (
 	"context"
+	"errors"
+	"log/slog"
 	"maps"
 	"net/url"
 	"os/exec"
@@ -95,6 +97,12 @@ func gitRemote(directory string) string {
 	defer cancel()
 	out, err := exec.CommandContext(ctx, "git", "-C", directory, "remote").Output()
 	if err != nil {
+		// Outside a repository git exits with an error, which only means no remote. Git that does
+		// not run at all, such as when the daemon's PATH lacks it, is worth reporting.
+		var exited *exec.ExitError
+		if !errors.As(err, &exited) {
+			slog.Warn("cannot read the git remote for context headers", "directory", directory, "error", err)
+		}
 		return ""
 	}
 	names := strings.Fields(string(out))

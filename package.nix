@@ -1,7 +1,9 @@
 {
   buildGoModule,
+  gitMinimal,
   installShellFiles,
   lib,
+  makeBinaryWrapper,
   stdenv,
   # The flake passes its commit and when it was made.
   rev ? null,
@@ -35,10 +37,18 @@ buildGoModule (finalAttrs: {
     "cmd/agxd"
   ];
 
-  nativeBuildInputs = [ installShellFiles ];
+  nativeBuildInputs = [
+    installShellFiles
+    makeBinaryWrapper
+  ];
 
+  # agxd runs git itself, for packages and launch context, and may be started from an environment
+  # without it, such as Home Manager activation. Appended, so the user's own git still comes first.
+  postInstall = ''
+    wrapProgram "$out/bin/agxd" --inherit-argv0 --suffix PATH : ${lib.makeBinPath [ gitMinimal ]}
+  ''
   # Completions come from the built binary, so they need one that runs here.
-  postInstall = lib.optionalString (stdenv.buildPlatform.canExecute stdenv.hostPlatform) ''
+  + lib.optionalString (stdenv.buildPlatform.canExecute stdenv.hostPlatform) ''
     installShellCompletion --cmd agx \
       --bash <("$out/bin/agx" completion bash) \
       --fish <("$out/bin/agx" completion fish) \

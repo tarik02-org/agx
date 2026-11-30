@@ -179,6 +179,8 @@ in
         description = ''
           Run `agx shims install` at activation, so every harness definition is
           a command, and put the shims directory on PATH. A failure only warns.
+          Activation does not start the daemon: without a running one, shims
+          of local-configuration definitions are kept, not created or removed.
         '';
       };
     };
@@ -234,8 +236,9 @@ in
           else
             agx_bin=${lib.escapeShellArg "${config.home.profileDirectory}/bin/agx"}
             [[ -x "$agx_bin" ]] || agx_bin=${lib.getExe cfg.package}
-            # AGX_CONFIG, unlike --config, accepts a root file that does not exist.
-            if agx_shims="$(AGX_CONFIG=${lib.escapeShellArg configRoot} \
+            # AGX_CONFIG, unlike --config, accepts a root file that does not exist. A daemon started
+            # here would keep activation's PATH and environment until restarted.
+            if agx_shims="$(AGX_NO_AUTOSTART=1 AGX_CONFIG=${lib.escapeShellArg configRoot} \
               XDG_DATA_HOME=${lib.escapeShellArg config.xdg.dataHome} "$agx_bin" --color never \
               shims install --json 2>/dev/null)"; then
               ${lib.getExe pkgs.jq} -r '.data.changes[]
