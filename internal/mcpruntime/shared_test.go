@@ -5,6 +5,7 @@ import (
 	"net/http/httptest"
 	"os"
 	"path/filepath"
+	"slices"
 	"strconv"
 	"strings"
 	"sync"
@@ -23,9 +24,16 @@ import (
 const fakeSharedServerEnv = "AGX_TEST_FAKE_SHARED_MCP"
 
 // fakeSharedServer is a stdio MCP server whose tools report its process ID and the roots
-// its client gives, send progress, ask for sampling, and exit.
+// its client gives, send progress, ask for sampling, change its resources, and exit.
 func fakeSharedServer() {
-	server := mcp.NewServer(&mcp.Implementation{Name: "fake-shared", Version: "1"}, nil)
+	server := mcp.NewServer(&mcp.Implementation{Name: "fake-shared", Version: "1"}, &mcp.ServerOptions{
+		SubscribeHandler:   func(context.Context, *mcp.SubscribeRequest) error { return nil },
+		UnsubscribeHandler: func(context.Context, *mcp.UnsubscribeRequest) error { return nil },
+	})
+	resource := func(context.Context, *mcp.ReadResourceRequest) (*mcp.ReadResourceResult, error) {
+		return &mcp.ReadResourceResult{}, nil
+	}
+	server.AddResource(&mcp.Resource{URI: "skill://index.json", Name: "index"}, resource)
 	text := func(s string) *mcp.CallToolResult {
 		return &mcp.CallToolResult{Content: []mcp.Content{&mcp.TextContent{Text: s}}}
 	}
@@ -65,6 +73,12 @@ func fakeSharedServer() {
 				return text("refused"), nil, nil //nolint:nilerr // the test reads the refusal
 			}
 			return text("sampled"), nil, nil
+		})
+	mcp.AddTool(server, &mcp.Tool{Name: "change"},
+		func(ctx context.Context, _ *mcp.CallToolRequest, _ struct{}) (*mcp.CallToolResult, any, error) {
+			server.AddResource(&mcp.Resource{URI: "skill://review/SKILL.md", Name: "review"}, resource)
+			_ = server.ResourceUpdated(ctx, &mcp.ResourceUpdatedNotificationParams{URI: "skill://index.json"})
+			return text("changed"), nil, nil
 		})
 	mcp.AddTool(server, &mcp.Tool{Name: "exit"},
 		func(context.Context, *mcp.CallToolRequest, struct{}) (*mcp.CallToolResult, any, error) {
@@ -122,6 +136,9 @@ type sharedSession struct {
 	*mcp.ClientSession
 	mu       sync.Mutex
 	progress []any
+	// listChanged counts resource list changes, updated the resources updated.
+	listChanged int
+	updated     []string
 }
 
 func connect(t *testing.T, e *mcpruntime.Endpoint) *sharedSession {
@@ -133,6 +150,16 @@ func connect(t *testing.T, e *mcpruntime.Endpoint) *sharedSession {
 		ProgressNotificationHandler: func(_ context.Context, req *mcp.ProgressNotificationClientRequest) {
 			s.mu.Lock()
 			s.progress = append(s.progress, req.Params.ProgressToken)
+			s.mu.Unlock()
+		},
+		ResourceListChangedHandler: func(context.Context, *mcp.ResourceListChangedRequest) {
+			s.mu.Lock()
+			s.listChanged++
+			s.mu.Unlock()
+		},
+		ResourceUpdatedHandler: func(_ context.Context, req *mcp.ResourceUpdatedNotificationRequest) {
+			s.mu.Lock()
+			s.updated = append(s.updated, req.Params.URI)
 			s.mu.Unlock()
 		},
 	})
@@ -374,5 +401,35 @@ func TestSharedResetAllKeepsRuntimeUsable(t *testing.T) {
 	call(t, replacement, tool("pid"))
 	if got := f.shared.Servers(); got != 1 {
 		t.Fatalf("servers after reconnect: %d", got)
+	}
+}
+
+// A shared server's resource list changes reach every session, and an update of a resource only
+// the sessions subscribed to it, as a skills server announces changed skills.
+func TestSharedServerRoutesResourceChanges(t *testing.T) {
+	f := newSharedFixture(t, config.ShareGlobal)
+	subscribed, other := connect(t, f.endpoint("")), connect(t, f.endpoint(""))
+	if err := subscribed.Subscribe(t.Context(), &mcp.SubscribeParams{URI: "skill://index.json"}); err != nil {
+		t.Fatal(err)
+	}
+	if got := call(t, other, tool("change")); got != "changed" {
+		t.Fatalf("change = %q", got)
+	}
+	state := func(s *sharedSession) (int, []string) {
+		s.mu.Lock()
+		defer s.mu.Unlock()
+		return s.listChanged, slices.Clone(s.updated)
+	}
+	eventually(t, "both sessions heard of the new resource", func() bool {
+		a, _ := state(subscribed)
+		b, _ := state(other)
+		return a > 0 && b > 0
+	})
+	eventually(t, "the subscriber heard of the update", func() bool {
+		_, updated := state(subscribed)
+		return slices.Equal(updated, []string{"skill://index.json"})
+	})
+	if _, updated := state(other); len(updated) != 0 {
+		t.Fatalf("a session not subscribed got updates of %v", updated)
 	}
 }

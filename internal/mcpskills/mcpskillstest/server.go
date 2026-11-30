@@ -35,8 +35,11 @@ type Server struct {
 	// NoExtension leaves the extension out of the server's capabilities.
 	NoExtension bool
 	JSON        bool
+	// Sessionless answers subscriptions/listen of the 2026-07-28 revision, and refuses the GET stream.
+	Sessionless bool
 	// Lists counts skills/list requests.
-	Lists atomic.Int32
+	Lists   atomic.Int32
+	streams map[chan []byte]struct{}
 }
 
 func New(skills ...Skill) *Server { return &Server{skills: skills} }
@@ -49,8 +52,16 @@ func (s *Server) SetSkills(skills ...Skill) {
 }
 
 func (s *Server) ServeHTTP(w http.ResponseWriter, r *http.Request) {
-	if r.Method == http.MethodDelete {
+	switch r.Method {
+	case http.MethodDelete:
 		w.WriteHeader(http.StatusNoContent)
+		return
+	case http.MethodGet:
+		if s.Sessionless || r.Header.Get("Mcp-Session-Id") == "" {
+			http.Error(w, "no stream", http.StatusMethodNotAllowed)
+			return
+		}
+		s.stream(w, r, nil)
 		return
 	}
 	var req struct {
@@ -65,6 +76,26 @@ func (s *Server) ServeHTTP(w http.ResponseWriter, r *http.Request) {
 	}
 	if req.ID == nil {
 		w.WriteHeader(http.StatusAccepted)
+		return
+	}
+	if req.Method == "subscriptions/listen" {
+		if !s.Sessionless || r.Header.Get("Mcp-Protocol-Version") != "2026-07-28" {
+			http.Error(w, "unsupported protocol version", http.StatusBadRequest)
+			return
+		}
+		ack, _ := json.Marshal(map[string]any{
+			"jsonrpc": "2.0",
+			"method":  "notifications/subscriptions/acknowledged",
+			"params": map[string]any{
+				"_meta":         map[string]any{"io.modelcontextprotocol/subscriptionId": req.ID},
+				"notifications": map[string]any{"resourcesListChanged": true},
+			},
+		})
+		s.stream(w, r, ack)
+		return
+	}
+	if !s.Sessionless && req.Method != "initialize" && r.Header.Get("Mcp-Session-Id") == "" {
+		http.Error(w, "session required", http.StatusBadRequest)
 		return
 	}
 	result, rpcErr := s.handle(req.Method, req.Params)
@@ -96,7 +127,7 @@ func (s *Server) handle(method string, params json.RawMessage) (any, map[string]
 	defer s.mu.Unlock()
 	switch method {
 	case "initialize":
-		capabilities := map[string]any{"resources": map[string]any{}}
+		capabilities := map[string]any{"resources": map[string]any{"subscribe": true, "listChanged": true}}
 		if !s.NoExtension {
 			capabilities["extensions"] = map[string]any{"io.modelcontextprotocol/skills": map[string]any{}}
 		}
@@ -105,6 +136,8 @@ func (s *Server) handle(method string, params json.RawMessage) (any, map[string]
 			"capabilities":    capabilities,
 			"serverInfo":      map[string]any{"name": "skills", "version": "1"},
 		}, nil
+	case "resources/subscribe":
+		return map[string]any{}, nil
 	case "skills/list":
 		s.Lists.Add(1)
 		var p struct {
@@ -166,4 +199,74 @@ func (s *Server) entry(skill Skill) map[string]any {
 // Document is a SKILL.md for name and description, with body.
 func Document(name, description, body string) string {
 	return "---\nname: " + name + "\ndescription: " + description + "\n---\n" + body + "\n"
+}
+
+// stream holds an event stream open, sending first, then what Notify sends, until Drop or the
+// client ends it.
+func (s *Server) stream(w http.ResponseWriter, r *http.Request, first []byte) {
+	messages := make(chan []byte, 16)
+	s.mu.Lock()
+	if s.streams == nil {
+		s.streams = map[chan []byte]struct{}{}
+	}
+	s.streams[messages] = struct{}{}
+	s.mu.Unlock()
+	defer func() {
+		s.mu.Lock()
+		if _, open := s.streams[messages]; open {
+			delete(s.streams, messages)
+			close(messages)
+		}
+		s.mu.Unlock()
+	}()
+	w.Header().Set("Content-Type", "text/event-stream")
+	w.WriteHeader(http.StatusOK)
+	flusher, _ := w.(http.Flusher)
+	if first != nil {
+		_, _ = fmt.Fprintf(w, "event: message\ndata: %s\n\n", first)
+	}
+	if flusher != nil {
+		flusher.Flush()
+	}
+	for {
+		select {
+		case <-r.Context().Done():
+			return
+		case message, ok := <-messages:
+			if !ok {
+				return
+			}
+			_, _ = fmt.Fprintf(w, "event: message\ndata: %s\n\n", message)
+			if flusher != nil {
+				flusher.Flush()
+			}
+		}
+	}
+}
+
+// Notify sends a notification on every open stream.
+func (s *Server) Notify(method string, params any) {
+	b, _ := json.Marshal(map[string]any{"jsonrpc": "2.0", "method": method, "params": params})
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	for messages := range s.streams {
+		messages <- b
+	}
+}
+
+// Drop ends every open stream.
+func (s *Server) Drop() {
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	for messages := range s.streams {
+		delete(s.streams, messages)
+		close(messages)
+	}
+}
+
+// Streams is how many streams are open.
+func (s *Server) Streams() int {
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	return len(s.streams)
 }

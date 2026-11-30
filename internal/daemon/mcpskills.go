@@ -54,7 +54,7 @@ func (s *Server) withMCPSkills(
 		if endpoint == nil || ok && time.Since(entry.Attempted) < mcpSkillsFresh {
 			continue
 		}
-		done := s.fetchMCPSkills(life, store, id, definition, endpoint)
+		done, _ := s.fetchMCPSkills(life, store, id, definition, endpoint)
 		if wait && entry.Fetched.IsZero() {
 			waiting = append(waiting, done)
 		}
@@ -84,31 +84,32 @@ func (s *Server) withMCPSkills(
 
 // fetchMCPSkills fetches the skills of server id through endpoint unless a fetch of its
 // definition runs already, records the outcome, and wakes the reconciler, whose resource leases
-// take the skills; the channel closes when it ends.
+// take the skills; the channel closes when it ends, and started is false for a fetch that ran
+// already.
 func (s *Server) fetchMCPSkills(
 	life context.Context,
 	store mcpskills.Store,
 	id config.ID,
 	definition config.MCPServer,
 	endpoint *mcpruntime.Endpoint,
-) <-chan struct{} {
+) (done <-chan struct{}, started bool) {
 	key := config.Digest([]any{id, definition})
 	s.skillFetches.mu.Lock()
 	defer s.skillFetches.mu.Unlock()
-	if done, ok := s.skillFetches.running[key]; ok {
-		return done
+	if running, ok := s.skillFetches.running[key]; ok {
+		return running, false
 	}
 	if s.skillFetches.running == nil {
 		s.skillFetches.running = map[string]chan struct{}{}
 	}
-	done := make(chan struct{})
-	s.skillFetches.running[key] = done
+	finished := make(chan struct{})
+	s.skillFetches.running[key] = finished
 	go func() {
 		defer func() {
 			s.skillFetches.mu.Lock()
 			delete(s.skillFetches.running, key)
 			s.skillFetches.mu.Unlock()
-			close(done)
+			close(finished)
 		}()
 		ctx, cancel := context.WithTimeout(life, mcpSkillsTimeout)
 		defer cancel()
@@ -130,5 +131,5 @@ func (s *Server) fetchMCPSkills(
 			s.edited.notify()
 		}
 	}()
-	return done
+	return finished, true
 }

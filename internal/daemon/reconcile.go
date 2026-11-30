@@ -20,6 +20,7 @@ const invalidRevision = "invalid"
 func (s *Server) reconcileLaunches() {
 	ticker := time.NewTicker(reconcileInterval)
 	defer ticker.Stop()
+	defer s.stopSkillWatches()
 	for {
 		// Taken before reconciling, so an edit committed meanwhile is not missed.
 		edited := s.edited.next()
@@ -34,6 +35,7 @@ func (s *Server) reconcileLaunches() {
 		for _, l := range launches {
 			s.reconcileLaunch(l)
 		}
+		s.syncSkillWatches()
 		select {
 		case <-s.ctx.Done():
 			return

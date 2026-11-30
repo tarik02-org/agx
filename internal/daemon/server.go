@@ -134,6 +134,7 @@ type Server struct {
 	// edited wakes the reconciler when an edit is committed through this daemon.
 	edited       notifier
 	skillFetches skillFetches
+	skillWatches skillWatches
 	// changed wakes runtime watchers when launches or their MCP servers change.
 	changed *notifier
 	// clients pools the daemon's own MCP client sessions for ListTools and CallTool.
