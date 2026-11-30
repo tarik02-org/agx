@@ -14,15 +14,45 @@ import (
 
 // Headers carrying the launch context an HTTP MCP server asks for with context.
 const (
-	cwdHeader       = "X-Agx-Cwd"
-	gitRemoteHeader = "X-Agx-Git-Remote"
-	sessionHeader   = "X-Agx-Session"
+	cwdHeader         = "X-Agx-Cwd"
+	gitRemoteHeader   = "X-Agx-Git-Remote"
+	sessionHeader     = "X-Agx-Session"
+	harnessHeader     = "X-Agx-Harness"
+	harnessNameHeader = "X-Agx-Harness-Name"
+	tagsHeader        = "X-Agx-Tags"
 )
 
-// withContextHeaders adds the context headers an HTTP server asks for, of launch, empty outside
-// one, in directory. The definition's own header map is shared with the snapshot, so it is
-// copied, not changed.
-func withContextHeaders(definition config.MCPServer, directory, launch string) config.MCPServer {
+// launchContext is what context headers describe besides the directory: the launch, with its
+// harness, all empty outside one, and the directory's scope tags.
+type launchContext struct {
+	id string
+	// harness is the built-in the definition harnessName resolves to.
+	harness, harnessName string
+	tags                 []string
+}
+
+// snapshotContext is the context of launch id, resolved as snapshot; a launch without a
+// snapshot, which serves only threads, has neither harness nor tags.
+func snapshotContext(snapshot *config.Snapshot, id string) launchContext {
+	lc := launchContext{id: id}
+	if snapshot == nil {
+		return lc
+	}
+	lc.tags = snapshot.Tags
+	if snapshot.Harness != "" {
+		// Resolution of the snapshot already resolved its harness.
+		if h, err := snapshot.Config.Harness(snapshot.Harness); err == nil {
+			lc.harness, lc.harnessName = h.Builtin, h.Name
+		}
+	}
+	return lc
+}
+
+// withContextHeaders adds the context headers an HTTP server asks for, of lc in directory. The
+// definition's own header map is shared with the snapshot, so it is copied, not changed. Values
+// that may hold any character are percent-encoded, which JavaScript's decodeURIComponent
+// reverses, so every header value stays printable ASCII.
+func withContextHeaders(definition config.MCPServer, directory string, lc launchContext) config.MCPServer {
 	asked := definition.Context
 	if asked == (config.MCPContext{}) || definition.Transport != "http" {
 		return definition
@@ -32,15 +62,27 @@ func withContextHeaders(definition config.MCPServer, directory, launch string) c
 		headers = map[string]config.Value{}
 	}
 	if asked.Cwd && directory != "" {
-		headers[cwdHeader] = config.Value{Literal: encodeURIComponent(directory)}
+		headers[cwdHeader] = config.Value{Literal: url.PathEscape(directory)}
 	}
 	if asked.GitRemote && directory != "" {
 		if remote := gitRemote(directory); remote != "" {
-			headers[gitRemoteHeader] = config.Value{Literal: encodeURIComponent(remote)}
+			headers[gitRemoteHeader] = config.Value{Literal: url.PathEscape(remote)}
 		}
 	}
-	if asked.Session && launch != "" {
-		headers[sessionHeader] = config.Value{Literal: launch}
+	if asked.Session && lc.id != "" {
+		headers[sessionHeader] = config.Value{Literal: lc.id}
+	}
+	// Harness names are ID segments, already safe in a header.
+	if asked.Harness && lc.harness != "" {
+		headers[harnessHeader] = config.Value{Literal: lc.harness}
+		headers[harnessNameHeader] = config.Value{Literal: lc.harnessName}
+	}
+	if asked.Tags && len(lc.tags) > 0 {
+		encoded := make([]string, len(lc.tags))
+		for i, tag := range lc.tags {
+			encoded[i] = url.PathEscape(tag)
+		}
+		headers[tagsHeader] = config.Value{Literal: strings.Join(encoded, ",")}
 	}
 	definition.Headers = headers
 	return definition
@@ -74,24 +116,4 @@ func gitRemote(directory string) string {
 		remote = u.String()
 	}
 	return remote
-}
-
-// encodeURIComponent escapes s as JavaScript's encodeURIComponent does: every byte of its UTF-8
-// form except letters, digits and -_.!~*'().
-func encodeURIComponent(s string) string {
-	var b strings.Builder
-	const hex = "0123456789ABCDEF"
-	for i := 0; i < len(s); i++ {
-		c := s[i]
-		switch {
-		case 'a' <= c && c <= 'z', 'A' <= c && c <= 'Z', '0' <= c && c <= '9',
-			strings.IndexByte("-_.!~*'()", c) >= 0:
-			b.WriteByte(c)
-		default:
-			b.WriteByte('%')
-			b.WriteByte(hex[c>>4])
-			b.WriteByte(hex[c&15])
-		}
-	}
-	return b.String()
 }

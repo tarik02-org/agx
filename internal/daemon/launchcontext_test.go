@@ -1,10 +1,13 @@
 package daemon
 
 import (
+	"net/url"
 	"os/exec"
 	"path/filepath"
+	"strings"
 	"testing"
 
+	"github.com/tarik02-org/agx/internal/adapters/builtin"
 	"github.com/tarik02-org/agx/internal/config"
 )
 
@@ -27,25 +30,47 @@ func TestContextHeaders(t *testing.T) {
 		URL:       "https://context.example/mcp",
 		Headers:   map[string]config.Value{"X-Team": {Literal: "platform"}},
 	}
+	launch := launchContext{
+		id:          "launch-1",
+		harness:     "codex",
+		harnessName: "codex-lb",
+		tags:        []string{"org:bb", "path:a,b c/ü"},
+	}
 
-	definition, _ := mcpDefinition(server, directory, "launch-1")
+	definition, _ := mcpDefinition(server, directory, launch)
 	if len(definition.Headers) != 1 {
 		t.Fatalf("a server without context got headers %v", definition.Headers)
 	}
 
 	server.Context = config.MCPContext{Session: true}
-	definition, _ = mcpDefinition(server, directory, "launch-1")
+	definition, _ = mcpDefinition(server, directory, launch)
 	if got := definition.Headers[sessionHeader].Literal; got != "launch-1" || len(definition.Headers) != 2 {
 		t.Errorf("session only: headers %v", definition.Headers)
 	}
 
-	server.Context = config.MCPContext{Cwd: true, GitRemote: true, Session: true}
-	definition, _ = mcpDefinition(server, directory, "launch-1")
-	if got, want := definition.Headers[cwdHeader].Literal, encodeURIComponent(directory); got != want {
-		t.Errorf("cwd header %q, want %q", got, want)
+	server.Context = config.MCPContext{Cwd: true, GitRemote: true, Session: true, Harness: true, Tags: true}
+	definition, _ = mcpDefinition(server, directory, launch)
+	cwd := definition.Headers[cwdHeader].Literal
+	if decoded, err := url.PathUnescape(cwd); err != nil || decoded != directory {
+		t.Errorf("cwd header %q decodes to %q, %v", cwd, decoded, err)
 	}
-	if got := definition.Headers[gitRemoteHeader].Literal; got != "https%3A%2F%2Fexample.com%2Fteam%2Fproject.git" {
+	if got := definition.Headers[gitRemoteHeader].Literal; got != "https:%2F%2Fexample.com%2Fteam%2Fproject.git" {
 		t.Errorf("origin header %q", got)
+	}
+	if got := definition.Headers[harnessHeader].Literal; got != "codex" {
+		t.Errorf("harness header %q", got)
+	}
+	if got := definition.Headers[harnessNameHeader].Literal; got != "codex-lb" {
+		t.Errorf("harness name header %q", got)
+	}
+	tags := definition.Headers[tagsHeader].Literal
+	if tags != "org:bb,path:a%2Cb%20c%2F%C3%BC" {
+		t.Errorf("tags header %q", tags)
+	}
+	for _, value := range []string{cwd, tags} {
+		if strings.ContainsFunc(value, func(r rune) bool { return r < 0x21 || r > 0x7e }) {
+			t.Errorf("header value %q is not printable ASCII", value)
+		}
 	}
 	if got := definition.Headers["X-Team"].Literal; got != "platform" {
 		t.Errorf("configured header %q", got)
@@ -55,29 +80,52 @@ func TestContextHeaders(t *testing.T) {
 	}
 
 	git("remote", "remove", "origin")
-	definition, _ = mcpDefinition(server, directory, "")
-	if got := definition.Headers[gitRemoteHeader].Literal; got != "git%40example.com%3Ame%2Ffork.git" {
+	definition, _ = mcpDefinition(server, directory, launchContext{})
+	if got := definition.Headers[gitRemoteHeader].Literal; got != "git@example.com:me%2Ffork.git" {
 		t.Errorf("first remote header %q", got)
 	}
-	if _, ok := definition.Headers[sessionHeader]; ok {
-		t.Error("a call outside a launch sent a session header")
+	for _, header := range []string{sessionHeader, harnessHeader, harnessNameHeader, tagsHeader} {
+		if _, ok := definition.Headers[header]; ok {
+			t.Errorf("a call outside a launch, without tags, sent %s", header)
+		}
 	}
 
 	git("remote", "remove", "fork")
-	definition, _ = mcpDefinition(server, directory, "launch-1")
+	definition, _ = mcpDefinition(server, directory, launch)
 	if _, ok := definition.Headers[gitRemoteHeader]; ok {
 		t.Error("a repository without remotes sent a remote header")
 	}
 }
 
-func TestEncodeURIComponent(t *testing.T) {
-	for in, want := range map[string]string{
-		"/home/me/my project": "%2Fhome%2Fme%2Fmy%20project",
-		"a-b_c.d!e~f*g'h(i)j": "a-b_c.d!e~f*g'h(i)j",
-		"ü,+&=?#":             "%C3%BC%2C%2B%26%3D%3F%23",
-	} {
-		if got := encodeURIComponent(in); got != want {
-			t.Errorf("encodeURIComponent(%q) = %q, want %q", in, got, want)
-		}
+func TestSnapshotContext(t *testing.T) {
+	s, dir := editorServer(t, `scopes:
+  - directory: work
+    tags: ["org:bb"]
+  - directory: work
+    harnesses: [codex]
+    tags: ["runtime:codex"]
+harnesses:
+  codex-lb:
+    base: codex
+`)
+	writeFile(t, filepath.Join(dir, "work", ".keep"), "")
+	s.builtins = builtin.Registry().Builtins(nil)
+	c, err := s.reload()
+	if err != nil {
+		t.Fatal(err)
+	}
+	snapshot, err := c.Resolve(filepath.Join(dir, "work"), "codex-lb")
+	if err != nil {
+		t.Fatal(err)
+	}
+	lc := snapshotContext(snapshot, "launch-1")
+	if lc.harness != "codex" || lc.harnessName != "codex-lb" {
+		t.Errorf("harness %q, name %q; want codex, codex-lb", lc.harness, lc.harnessName)
+	}
+	if strings.Join(lc.tags, ",") != "org:bb,runtime:codex" {
+		t.Errorf("tags %v", lc.tags)
+	}
+	if lc := snapshotContext(nil, "thread-server"); lc.harness != "" || lc.tags != nil {
+		t.Errorf("a launch without a snapshot has context %+v", lc)
 	}
 }

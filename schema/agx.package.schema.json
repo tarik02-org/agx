@@ -236,6 +236,14 @@
         "session": {
           "type": "boolean",
           "description": "Send the launch ID as X-Agx-Session."
+        },
+        "harness": {
+          "type": "boolean",
+          "description": "Send the launch's built-in harness as X-Agx-Harness and its definition as X-Agx-Harness-Name."
+        },
+        "tags": {
+          "type": "boolean",
+          "description": "Send the launch directory's scope tags as X-Agx-Tags."
         }
       },
       "additionalProperties": false,

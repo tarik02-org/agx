@@ -345,6 +345,14 @@
         "session": {
           "type": "boolean",
           "description": "Send the launch ID as X-Agx-Session."
+        },
+        "harness": {
+          "type": "boolean",
+          "description": "Send the launch's built-in harness as X-Agx-Harness and its definition as X-Agx-Harness-Name."
+        },
+        "tags": {
+          "type": "boolean",
+          "description": "Send the launch directory's scope tags as X-Agx-Tags."
         }
       },
       "additionalProperties": false,
@@ -644,6 +652,14 @@
           },
           "type": "array",
           "description": "Apply only to launches of these harnesses or definitions based on them."
+        },
+        "tags": {
+          "items": {
+            "type": "string",
+            "pattern": "^[a-zA-Z0-9][a-zA-Z0-9._-]*:[^\\x00-\\x1f\\x7f]+$"
+          },
+          "type": "array",
+          "description": "Context tags, key:value, for MCP servers that ask for them; deeper rules add to shallower ones."
         },
         "add": {
           "$ref": "#/$defs/SelectionSpec",

@@ -146,6 +146,8 @@ type LocalMcp struct {
 	ContextCwd       bool
 	ContextGitRemote bool
 	ContextSession   bool
+	ContextHarness   bool
+	ContextTags      bool
 }
 
 type LocalPackage struct {
@@ -198,6 +200,13 @@ type LocalScopeItem struct {
 	Position      int64
 	Reference     sql.NullString
 	InlineKey     sql.NullString
+}
+
+type LocalScopeTag struct {
+	Root          string
+	ScopePosition int64
+	Position      int64
+	Tag           string
 }
 
 type LocalSecret struct {

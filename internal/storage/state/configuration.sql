@@ -39,7 +39,7 @@ VALUES (?, ?, ?, ?, ?, ?, ?, ?);
 SELECT * FROM local_mcp WHERE root = ? ORDER BY root, key;
 
 -- name: InsertLocalMCP :exec
-INSERT INTO local_mcp(root, key, url, cwd, description, load, share_type, share_idle, context_cwd, context_git_remote, context_session, auth_kind, auth_value, inline_secret) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?);
+INSERT INTO local_mcp(root, key, url, cwd, description, load, share_type, share_idle, context_cwd, context_git_remote, context_session, context_harness, context_tags, auth_kind, auth_value, inline_secret) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?);
 
 -- name: ListLocalSecrets :many
 SELECT * FROM local_secrets WHERE root = ? ORDER BY root, key;
@@ -106,6 +106,12 @@ SELECT * FROM local_scope_harnesses WHERE root = ? ORDER BY root,scope_position,
 
 -- name: InsertLocalScopeHarness :exec
 INSERT INTO local_scope_harnesses(root, scope_position, position, name) VALUES (?, ?, ?, ?);
+
+-- name: ListLocalScopeTags :many
+SELECT * FROM local_scope_tags WHERE root = ? ORDER BY root,scope_position,position;
+
+-- name: InsertLocalScopeTag :exec
+INSERT INTO local_scope_tags(root, scope_position, position, tag) VALUES (?, ?, ?, ?);
 
 -- name: ListLocalDefinitionItems :many
 SELECT * FROM local_definition_items WHERE root = ? ORDER BY root,key,action,kind,position;

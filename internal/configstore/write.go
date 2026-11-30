@@ -263,6 +263,8 @@ func writeLocalMCP(ctx context.Context, q *statedb.Queries, root, key string, m 
 			ContextCwd:       localFlag(launchContext, "cwd"),
 			ContextGitRemote: localFlag(launchContext, "git_remote"),
 			ContextSession:   localFlag(launchContext, "session"),
+			ContextHarness:   localFlag(launchContext, "harness"),
+			ContextTags:      localFlag(launchContext, "tags"),
 			AuthKind:         authKind,
 			AuthValue:        authValue,
 			InlineSecret:     inline,

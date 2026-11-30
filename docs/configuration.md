@@ -126,6 +126,24 @@ The rule then applies only to Claude Code launches and to
 shows the result for one harness; without `--harness`, `explain`
 skips harness-specific rules.
 
+A rule can also give its directory `tags`, `key:value` strings that MCP servers
+asking for them receive with each request (see
+[Launch context](mcp.md#launch-context)):
+
+```yaml
+scopes:
+  - directory: ~/work/acme
+    tags: ["org:acme"]
+  - directory: ~/work/acme/billing
+    tags: ["team:billing"]
+```
+
+A launch gets the tags of every rule that applies to it, `harnesses` filters
+included: in `~/work/acme/billing`, `org:acme` and `team:billing`. Deeper rules
+add tags; none removes one. The key is letters, digits, `.`, `_`, or `-`; the
+value is any text without control characters. `agx explain` lists a directory's
+tags.
+
 ## Selection lists
 
 Every `add` and `remove` list (and every bundle and harness selection) accepts

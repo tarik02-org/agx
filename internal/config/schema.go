@@ -17,6 +17,8 @@ var (
 	environmentPattern = validEnvironment.String()
 	// pathPattern matches selection entries read as paths: ., /, ~, or an absolute Windows path.
 	pathPattern = `^([./~]|[A-Za-z]:[\\/]|\\\\)`
+	// tagPattern is a context tag: a key and a value, which servers receive percent-encoded.
+	tagPattern = `^[a-zA-Z0-9][a-zA-Z0-9._-]*:[^\x00-\x1f\x7f]+$`
 	// skillFileKey rejects absolute keys, . and .. segments, backslashes, and SKILL.md.
 	skillFileKey = `^/|(^|/)\.{1,2}(/|$)|//|\\|(^|/)\.git(/|$)|^[Ss][Kk][Ii][Ll][Ll]\.[Mm][Dd]$`
 )
@@ -413,4 +415,9 @@ func forbid(fields ...string) *jsonschema.Schema {
 		properties.Set(field, jsonschema.FalseSchema)
 	}
 	return &jsonschema.Schema{Properties: properties}
+}
+
+func (ScopeSpec) JSONSchemaExtend(s *jsonschema.Schema) {
+	tags, _ := s.Properties.Get("tags")
+	tags.Items.Pattern = tagPattern
 }
