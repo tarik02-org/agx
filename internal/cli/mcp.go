@@ -45,7 +45,7 @@ func mcpAddCommand(a *app) *cobra.Command {
 	var flags editFlags
 	var headers, env []string
 	authValue, clientID, description, load, share := "", "", "", "", ""
-	noBrowser := false
+	noBrowser, hub := false, false
 	cmd := &cobra.Command{
 		Use:         "add <id> <url | -- command...>",
 		Annotations: map[string]string{createsConfig: ""},
@@ -114,9 +114,11 @@ func mcpAddCommand(a *app) *cobra.Command {
 					items = append(items, arg)
 				}
 				definition["command"] = items
-				if len(headers) > 0 || authValue != "" || clientID != "" {
+				if len(headers) > 0 || authValue != "" || clientID != "" || hub {
 					return &usageError{
-						fmt.Errorf("--header, --auth, and --client-id apply to HTTP servers; use --env for stdio"),
+						fmt.Errorf(
+							"--header, --auth, --client-id, and --hub apply to HTTP servers; use --env for stdio",
+						),
 					}
 				}
 				if len(env) > 0 {
@@ -140,6 +142,9 @@ func mcpAddCommand(a *app) *cobra.Command {
 						return err
 					}
 					definition["headers"] = values
+				}
+				if hub {
+					definition["hub"] = true
 				}
 				switch {
 				case clientID != "":
@@ -199,6 +204,8 @@ func mcpAddCommand(a *app) *cobra.Command {
 	cmd.Flags().StringVar(&clientID, "client-id", "",
 		"OAuth public client ID, for servers that do not register clients automatically")
 	cmd.Flags().BoolVar(&noBrowser, "no-browser", false, "print the login URL without opening a browser")
+	cmd.Flags().BoolVar(&hub, "hub", false,
+		"send the server, an agx hub, the launch's directory, Git remote and ID as headers")
 	cmd.Flags().StringVar(&description, "description", "", "what the server offers, shown by agx mcp tools")
 	cmd.Flags().StringVar(&load, "load", "",
 		"native (in the harness's tool list) or on_demand (reached with agx mcp call); default native")

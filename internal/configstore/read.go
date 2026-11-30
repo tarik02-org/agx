@@ -101,6 +101,9 @@ func readLocalResources(ctx context.Context, q *statedb.Queries, root string, de
 		} else if r.ShareType != "" {
 			m["share"] = r.ShareType
 		}
+		if r.Hub {
+			m["hub"] = true
+		}
 		switch r.AuthKind {
 		case "default":
 		case "inline":

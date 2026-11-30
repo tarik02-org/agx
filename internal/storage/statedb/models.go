@@ -143,6 +143,7 @@ type LocalMcp struct {
 	AuthKind     string
 	AuthValue    string
 	InlineSecret sql.NullString
+	Hub          bool
 }
 
 type LocalPackage struct {

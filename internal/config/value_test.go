@@ -195,6 +195,21 @@ func TestTagPlacement(t *testing.T) {
 			content: "secrets:\n  s: {kind: keychain}\nmcp:\n  c:\n    url: 'https://example.com/mcp'\n    headers:\n      Authorization: !secret s\n",
 			want:    "header Authorization is managed by agx",
 		},
+		{
+			name:    "hub context header",
+			content: "mcp:\n  c:\n    url: 'https://example.com/mcp'\n    hub: true\n    headers:\n      Agx-Hub-Path: /x\n",
+			want:    "header Agx-Hub-Path is sent by agx to hubs",
+		},
+		{
+			name:    "hub session header",
+			content: "mcp:\n  c:\n    url: 'https://example.com/mcp'\n    hub: true\n    headers:\n      X-Booker-Session: x\n",
+			want:    "header X-Booker-Session is sent by agx to hubs",
+		},
+		{
+			name:    "stdio hub",
+			content: "mcp:\n  c:\n    command: [x]\n    hub: true\n",
+			want:    "hub",
+		},
 	} {
 		t.Run(tt.name, func(t *testing.T) {
 			root := fragment(t, t.TempDir(), tt.content)

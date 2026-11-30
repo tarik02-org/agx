@@ -287,7 +287,7 @@ func (s *Server) attachmentEndpoint(l *launch, id config.ID, a *attachment) (*mc
 			return nil, err
 		}
 	}
-	definition, root := mcpDefinition(a.Server, directory)
+	definition, root := mcpDefinition(a.Server, directory, l.view.Id)
 	return mcpruntime.New(l.ctx, id, definition, a.Secrets, a.Inputs, s.manager, s.shared, root), nil
 }
 

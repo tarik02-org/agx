@@ -356,7 +356,8 @@
         "else": {
           "properties": {
             "headers": false,
-            "auth": false
+            "auth": false,
+            "hub": false
           },
           "required": [
             "command"
@@ -422,6 +423,10 @@
           },
           "share": {
             "$ref": "#/$defs/MCPShare"
+          },
+          "hub": {
+            "type": "boolean",
+            "description": "http: an agx hub, sent the launch's directory, Git remote and ID as request headers."
           }
         },
         "additionalProperties": false,
@@ -449,7 +454,8 @@
       "else": {
         "properties": {
           "headers": false,
-          "auth": false
+          "auth": false,
+          "hub": false
         },
         "required": [
           "command"
@@ -511,6 +517,10 @@
         },
         "share": {
           "$ref": "#/$defs/MCPShare"
+        },
+        "hub": {
+          "type": "boolean",
+          "description": "http: an agx hub, sent the launch's directory, Git remote and ID as request headers."
         },
         "override": {
           "type": "boolean",

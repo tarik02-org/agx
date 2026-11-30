@@ -96,7 +96,7 @@ func (s *Server) reconcileLaunch(l *launch) {
 		if _, attached := attachments[r.ID]; attached {
 			continue
 		}
-		definition, root, own := endpointBasis(snapshot, r.ID, inputs, directory)
+		definition, root, own := endpointBasis(snapshot, r.ID, inputs, directory, l.view.Id)
 		e := current[r.ID]
 		if e == nil || e.Basis() != mcpruntime.Basis(r.ID, definition, root, snapshot.Config.Secrets, own) {
 			e = mcpruntime.New(l.ctx, r.ID, definition, snapshot.Config.Secrets, own, s.manager, s.shared, root)

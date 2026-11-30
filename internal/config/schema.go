@@ -326,7 +326,7 @@ func mcpSchema(s *jsonschema.Schema) {
 	command.PrefixItems = []*jsonschema.Schema{{MinLength: ptr(uint64(1))}}
 	// Shared processes are for stdio; an HTTP server already serves many sessions.
 	http := forbid("command", "environment", "cwd", "share")
-	stdio := forbid("headers", "auth")
+	stdio := forbid("headers", "auth", "hub")
 	stdio.Required = []string{"command"}
 	s.If, s.Then, s.Else = requires("url"), http, stdio
 }

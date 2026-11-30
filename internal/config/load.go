@@ -1172,6 +1172,12 @@ func (c *Config) Validate() error {
 					name,
 				)
 			}
+			if lower := strings.ToLower(
+				name,
+			); server.Hub &&
+				(strings.HasPrefix(lower, "agx-hub-") || lower == "x-booker-session") {
+				return errorAt(at, "MCP server %s: header %s is sent by agx to hubs", id, name)
+			}
 		}
 		if ref := server.Auth.Secret; ref != "" {
 			secret, ok := c.Secrets[ref]

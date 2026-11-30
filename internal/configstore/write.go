@@ -259,6 +259,7 @@ func writeLocalMCP(ctx context.Context, q *statedb.Queries, root, key string, m 
 			Load:         localText(m, "load"),
 			ShareType:    shareType,
 			ShareIdle:    idle,
+			Hub:          localFlag(m, "hub"),
 			AuthKind:     authKind,
 			AuthValue:    authValue,
 			InlineSecret: inline,

@@ -167,7 +167,7 @@ func (s *Server) client(ctx context.Context, scope *callScope, id config.ID) (*p
 				return session, endpoint, closer, err
 			})
 	}
-	definition, root := mcpDefinition(scope.servers[id], scope.directory)
+	definition, root := mcpDefinition(scope.servers[id], scope.directory, "")
 	inputs := map[string]string{}
 	for _, name := range scopeSnapshot(scope.config, []config.ID{id}).MCPEnvironment() {
 		if value, ok := scope.inputs[name]; ok {
