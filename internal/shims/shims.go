@@ -190,9 +190,10 @@ func List(dir, target string, names []string) ([]Entry, error) {
 	return entries, nil
 }
 
-// Install makes dir hold exactly one shim per name, each running target. Failures for one shim
-// do not stop the others.
-func Install(dir, target string, names []string) ([]Change, error) {
+// Install makes dir hold one shim per name, each running target. With prune, it also removes
+// every other file, so that dir holds exactly those shims. Failures for one shim do not stop the
+// others.
+func Install(dir, target string, names []string, prune bool) ([]Change, error) {
 	if err := os.MkdirAll(dir, 0o755); err != nil {
 		return nil, err
 	}
@@ -210,7 +211,7 @@ func Install(dir, target string, names []string) ([]Change, error) {
 	changes := []Change{}
 	var errs []error
 	for _, file := range existing {
-		if slices.Contains(names, shimName(file)) && file == fileName(shimName(file)) {
+		if !prune || slices.Contains(names, shimName(file)) && file == fileName(shimName(file)) {
 			continue
 		}
 		if err := os.RemoveAll(filepath.Join(dir, file)); err != nil {

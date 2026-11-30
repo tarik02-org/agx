@@ -2,6 +2,7 @@ package cli
 
 import (
 	"context"
+	"errors"
 	"fmt"
 	"io"
 	"os"
@@ -11,6 +12,7 @@ import (
 	"github.com/spf13/cobra"
 
 	"github.com/tarik02-org/agx/internal/cli/ui"
+	"github.com/tarik02-org/agx/internal/config"
 	"github.com/tarik02-org/agx/internal/shims"
 )
 
@@ -21,41 +23,51 @@ func shimsCommand(a *app) *cobra.Command {
 		GroupID: "harness",
 	}
 	// Shims exist for definitions only: a built-in's shim would shadow its native executable.
-	definitions := func() ([]string, error) {
-		c, err := a.fragmentConfig()
+	// Without partial, definitions must include those of local configuration; with it, a missing
+	// daemon that may not be started leaves only the configuration files' definitions, and
+	// complete is false.
+	prepare := func(partial bool) (dir, target string, names []string, complete bool, err error) {
+		dir, err = shims.Dir()
 		if err != nil {
-			return nil, err
+			return "", "", nil, false, err
 		}
-		names := []string{}
+		c, err := a.fragmentConfig()
+		complete = true
+		var localErr *localConfigError
+		if partial && errors.As(err, &localErr) && !a.autostart() {
+			// Local configuration lives in the daemon's database, which only a daemon opens.
+			harnesses := loadHarnesses(a.paths, a.builtins, config.EmptyLocal())
+			c, err, complete = harnesses.config, harnesses.err, false
+		}
+		if err != nil {
+			return "", "", nil, false, err
+		}
+		names = []string{}
 		for _, name := range a.registry.Launchable(c) {
 			if _, builtin := a.registry.Adapter(name); !builtin {
 				names = append(names, name)
 			}
 		}
-		return names, nil
-	}
-	prepare := func() (string, string, []string, error) {
-		dir, err := shims.Dir()
-		if err != nil {
-			return "", "", nil, err
-		}
-		names, err := definitions()
-		if err != nil {
-			return "", "", nil, err
-		}
-		target, err := shims.Target(os.Args[0])
-		return dir, target, names, err
+		target, err = shims.Target(os.Args[0])
+		return dir, target, names, complete, err
 	}
 	install := &cobra.Command{
 		Use:   "install",
 		Short: "Create, update, and remove shims to match the harness definitions",
 		Args:  cobra.NoArgs,
 		RunE: func(cmd *cobra.Command, args []string) error {
-			dir, target, names, err := prepare()
+			dir, target, names, complete, err := prepare(true)
 			if err != nil {
 				return err
 			}
-			changes, err := shims.Install(dir, target, names)
+			if !complete {
+				ui.Diagnose(
+					ui.Warn,
+					"no daemon is running and starting one is disabled, so definitions from local configuration are unknown; "+
+						"existing shims are kept. Run agx shims install again with the daemon running to remove stale ones",
+				)
+			}
+			changes, err := shims.Install(dir, target, names, complete)
 			return emitShimChanges(dir, changes, err, func() { warnShims(dir, target, names) })
 		},
 	}
@@ -65,7 +77,7 @@ func shimsCommand(a *app) *cobra.Command {
 		Short: "List shims and the definitions without one",
 		Args:  cobra.NoArgs,
 		RunE: func(cmd *cobra.Command, args []string) error {
-			dir, target, names, err := prepare()
+			dir, target, names, _, err := prepare(false)
 			if err != nil {
 				return err
 			}

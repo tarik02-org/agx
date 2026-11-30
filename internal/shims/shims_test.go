@@ -47,7 +47,7 @@ func states(t *testing.T, dir, agx string, names []string) map[string]State {
 
 func install(t *testing.T, dir, agx string, names ...string) map[string]Action {
 	t.Helper()
-	changes, err := Install(dir, agx, names)
+	changes, err := Install(dir, agx, names, true)
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -209,5 +209,23 @@ func TestOrigin(t *testing.T) {
 	}
 	if _, ok := Origin(agx); ok {
 		t.Fatal("a file outside the shim directory has an origin")
+	}
+}
+
+// Without prune, shims of definitions not named, such as those of local configuration while no
+// daemon runs, stay.
+func TestInstallWithoutPruneKeepsOtherShims(t *testing.T) {
+	agx := target(t)
+	dir := filepath.Join(t.TempDir(), "shims")
+	install(t, dir, agx, "codex-cpa", "claude-x")
+	changes, err := Install(dir, agx, []string{"codex-cpa", "pi-r"}, false)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if got := actions(changes); got["pi-r"] != Created || got["codex-cpa"] != Unchanged || len(got) != 2 {
+		t.Fatalf("install = %v", got)
+	}
+	if s := states(t, dir, agx, []string{"codex-cpa", "claude-x", "pi-r"}); s["claude-x"] != Current {
+		t.Fatalf("states = %v", s)
 	}
 }
