@@ -243,3 +243,56 @@ func contains(ids []config.ID, id config.ID) bool {
 	}
 	return false
 }
+
+// Listen follows a subscriptions/listen stream of a 2026-07-28 server and the GET stream of an
+// earlier one, reports the notifications that may change skills, and returns once the server
+// ends the stream.
+func TestListen(t *testing.T) {
+	for _, sessionless := range []bool{false, true} {
+		fake := mcpskillstest.New(deploy())
+		fake.Sessionless = sessionless
+		server := httptest.NewServer(fake)
+		opened := make(chan struct{})
+		changes := make(chan struct{}, 8)
+		done := make(chan error, 1)
+		go func() {
+			done <- mcpskills.Listener{
+				Opened:  func() { close(opened) },
+				Changed: func() { changes <- struct{}{} },
+			}.Listen(t.Context(), server.Client(), server.URL)
+		}()
+		<-opened
+		fake.Notify("notifications/tools/list_changed", map[string]any{})
+		fake.Notify("notifications/resources/updated", map[string]any{"uri": "file:///other"})
+		fake.Notify("notifications/skills/list_changed", map[string]any{})
+		fake.Notify("notifications/resources/updated", map[string]any{"uri": "skill://deploy/SKILL.md"})
+		fake.Notify("notifications/resources/list_changed", map[string]any{})
+		fake.Notify("notifications/resources/updated", map[string]any{"uri": "skill://index.json"})
+		for range 3 {
+			select {
+			case <-changes:
+			case <-time.After(5 * time.Second):
+				t.Fatalf("sessionless %v: a change was not reported", sessionless)
+			}
+		}
+		fake.Drop()
+		if err := <-done; err != nil {
+			t.Fatalf("sessionless %v: %v", sessionless, err)
+		}
+		if len(changes) != 0 {
+			t.Fatalf("sessionless %v: %d unrelated notifications reported", sessionless, len(changes))
+		}
+		server.Close()
+	}
+}
+
+func TestListenRefusesAServerWithoutTheExtension(t *testing.T) {
+	fake := mcpskillstest.New(deploy())
+	fake.NoExtension = true
+	server := httptest.NewServer(fake)
+	defer server.Close()
+	err := mcpskills.Listener{Opened: func() {}, Changed: func() {}}.Listen(t.Context(), server.Client(), server.URL)
+	if !errors.Is(err, mcpskills.ErrNotServed) {
+		t.Fatalf("err = %v", err)
+	}
+}

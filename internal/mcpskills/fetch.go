@@ -339,7 +339,24 @@ func (s *session) call(ctx context.Context, method string, params, out any) erro
 		}
 		return fmt.Errorf("no response to %s", method)
 	}
-	reader := bufio.NewReaderSize(resp.Body, 64<<10)
+	var result *response
+	err = readEvents(resp.Body, func(data []byte) bool {
+		result = answer(data)
+		return result != nil
+	})
+	switch {
+	case result != nil:
+		return finish(result)
+	case err == nil:
+		return fmt.Errorf("no response to %s", method)
+	}
+	return err
+}
+
+// readEvents passes the data of each event of an event stream to each until it returns true. It
+// returns nil then or when the stream ends, and the error that broke the stream otherwise.
+func readEvents(body io.Reader, each func(data []byte) bool) error {
+	reader := bufio.NewReaderSize(body, 64<<10)
 	var data bytes.Buffer
 	for {
 		line, err := reader.ReadBytes('\n')
@@ -349,17 +366,14 @@ func (s *session) call(ctx context.Context, method string, params, out any) erro
 			data.Write(bytes.TrimPrefix(bytes.TrimPrefix(line, []byte("data:")), []byte(" ")))
 			data.WriteByte('\n')
 		case len(line) == 0 && data.Len() > 0:
-			if r := answer(data.Bytes()); r != nil {
-				return finish(r)
+			if each(data.Bytes()) {
+				return nil
 			}
 			data.Reset()
 		}
 		if err != nil {
-			if r := answer(data.Bytes()); r != nil {
-				return finish(r)
-			}
-			if errors.Is(err, io.EOF) {
-				return fmt.Errorf("no response to %s", method)
+			if data.Len() > 0 && each(data.Bytes()) || errors.Is(err, io.EOF) {
+				return nil
 			}
 			return err
 		}
