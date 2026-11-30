@@ -12,33 +12,35 @@ import (
 	"github.com/tarik02-org/agx/internal/config"
 )
 
-// Headers an agx hub receives with the context of the launch it serves.
+// Headers carrying the launch context an HTTP MCP server asks for with context.
 const (
-	hubPathHeader      = "Agx-Hub-Path"
-	hubGitRemoteHeader = "Agx-Hub-Git-Remote"
-	// The hub keeps context per credential and session, so launches sharing a login keep their own.
-	hubSessionHeader = "X-Booker-Session"
+	cwdHeader       = "X-Agx-Cwd"
+	gitRemoteHeader = "X-Agx-Git-Remote"
+	sessionHeader   = "X-Agx-Session"
 )
 
-// withHubHeaders adds the context headers of launch, empty outside one, in directory to an HTTP
-// hub's definition. The definition's own header map is shared with the snapshot, so it is
+// withContextHeaders adds the context headers an HTTP server asks for, of launch, empty outside
+// one, in directory. The definition's own header map is shared with the snapshot, so it is
 // copied, not changed.
-func withHubHeaders(definition config.MCPServer, directory, launch string) config.MCPServer {
-	if !definition.Hub || definition.Transport != "http" {
+func withContextHeaders(definition config.MCPServer, directory, launch string) config.MCPServer {
+	asked := definition.Context
+	if asked == (config.MCPContext{}) || definition.Transport != "http" {
 		return definition
 	}
 	headers := maps.Clone(definition.Headers)
 	if headers == nil {
 		headers = map[string]config.Value{}
 	}
-	if directory != "" {
-		headers[hubPathHeader] = config.Value{Literal: encodeURIComponent(directory)}
+	if asked.Cwd && directory != "" {
+		headers[cwdHeader] = config.Value{Literal: encodeURIComponent(directory)}
+	}
+	if asked.GitRemote && directory != "" {
 		if remote := gitRemote(directory); remote != "" {
-			headers[hubGitRemoteHeader] = config.Value{Literal: encodeURIComponent(remote)}
+			headers[gitRemoteHeader] = config.Value{Literal: encodeURIComponent(remote)}
 		}
 	}
-	if launch != "" {
-		headers[hubSessionHeader] = config.Value{Literal: launch}
+	if asked.Session && launch != "" {
+		headers[sessionHeader] = config.Value{Literal: launch}
 	}
 	definition.Headers = headers
 	return definition

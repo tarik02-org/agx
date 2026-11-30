@@ -168,9 +168,9 @@ type MCPServer struct {
 	Headers     map[string]Value `yaml:"headers"     json:"headers,omitempty"     jsonschema_description:"http: extra request headers."`
 	Auth        MCPAuth          `yaml:"auth"        json:"auth"`
 	Description string           `yaml:"description" json:"description,omitempty" jsonschema_description:"What the server offers, shown by agx mcp tools."`
-	Load        string           `yaml:"load"        json:"load"                  jsonschema_description:"native: in the harness's tool list (default); on_demand: reached with agx mcp call."  jsonschema:"enum=native,enum=on_demand"`
+	Load        string           `yaml:"load"        json:"load"                  jsonschema_description:"native: in the harness's tool list (default); on_demand: reached with agx mcp call." jsonschema:"enum=native,enum=on_demand"`
 	Share       MCPShare         `yaml:"share"       json:"share,omitzero"`
-	Hub         bool             `yaml:"hub"         json:"hub,omitempty"         jsonschema_description:"http: an agx hub, sent the launch's directory, Git remote and ID as request headers."`
+	Context     MCPContext       `yaml:"context"     json:"context,omitzero"      jsonschema_description:"http: launch context sent as request headers; none unless asked for."`
 	Override    bool             `yaml:"override"    json:"-"                     jsonschema_description:"Replace an existing definition."`
 	Inline      bool             `yaml:"-"           json:"-"`
 	Source      Source           `yaml:"-"           json:"source"`
@@ -208,6 +208,14 @@ func (c MCPServer) ShareMode() string {
 		return ShareNone
 	}
 	return c.Share.Type
+}
+
+// MCPContext is the launch context an HTTP MCP server receives as request headers, each part
+// only when asked for.
+type MCPContext struct {
+	Cwd       bool `yaml:"cwd"        json:"cwd,omitempty"        jsonschema_description:"Send the launch directory as X-Agx-Cwd."`
+	GitRemote bool `yaml:"git_remote" json:"git_remote,omitempty" jsonschema_description:"Send the directory's Git remote, origin else the first, as X-Agx-Git-Remote."`
+	Session   bool `yaml:"session"    json:"session,omitempty"    jsonschema_description:"Send the launch ID as X-Agx-Session."`
 }
 
 // MCPAuth is the credential an HTTP MCP server sends as its bearer token: a tagged value

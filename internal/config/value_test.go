@@ -196,19 +196,19 @@ func TestTagPlacement(t *testing.T) {
 			want:    "header Authorization is managed by agx",
 		},
 		{
-			name:    "hub context header",
-			content: "mcp:\n  c:\n    url: 'https://example.com/mcp'\n    hub: true\n    headers:\n      Agx-Hub-Path: /x\n",
-			want:    "header Agx-Hub-Path is sent by agx to hubs",
+			name:    "context header",
+			content: "mcp:\n  c:\n    url: 'https://example.com/mcp'\n    headers:\n      x-agx-cwd: /x\n",
+			want:    "header x-agx-cwd is sent by agx; use context",
 		},
 		{
-			name:    "hub session header",
-			content: "mcp:\n  c:\n    url: 'https://example.com/mcp'\n    hub: true\n    headers:\n      X-Booker-Session: x\n",
-			want:    "header X-Booker-Session is sent by agx to hubs",
+			name:    "context session header",
+			content: "mcp:\n  c:\n    url: 'https://example.com/mcp'\n    context: {session: true}\n    headers:\n      X-Agx-Session: x\n",
+			want:    "header X-Agx-Session is sent by agx; use context",
 		},
 		{
-			name:    "stdio hub",
-			content: "mcp:\n  c:\n    command: [x]\n    hub: true\n",
-			want:    "hub",
+			name:    "stdio context",
+			content: "mcp:\n  c:\n    command: [x]\n    context: {cwd: true}\n",
+			want:    "context",
 		},
 	} {
 		t.Run(tt.name, func(t *testing.T) {

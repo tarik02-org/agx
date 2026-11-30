@@ -432,32 +432,39 @@ fff  41822  repo        3         2         in use                 ~/work/acme-w
 fff  40310  repo        0         0         idle, stops in 4m12s   ~/work/blog
 ```
 
-## Hubs
+## Launch context
 
-An agx hub is a remote server that tailors what it offers to the project an
-agent works on. Mark it with `hub: true` (`agx mcp add … --hub`), and every
-request agx sends it carries the launch's context:
+A remote server can tailor what it offers to the project an agent works on, if
+it knows which project that is. Its `context` names the parts of the launch's
+context agx sends it as request headers; it gets none unless it asks
+(`agx mcp add … --context cwd,git-remote,session`):
 
 ```yaml
 mcp:
-  hub:
-    url: https://hub.example.com/mcp
-    hub: true
+  tracker:
+    url: https://tracker.example.com/mcp
+    context:
+      cwd: true
+      git_remote: true
+      session: true
 ```
 
-| Header               | Value                                                                              |
-| -------------------- | ---------------------------------------------------------------------------------- |
-| `Agx-Hub-Path`       | the launch directory, absolute                                                     |
-| `Agx-Hub-Git-Remote` | the URL of the directory's `origin` remote, else of its first, without credentials |
-| `X-Booker-Session`   | the launch ID, so launches that share a login keep separate hub context            |
+| Field        | Header             | Value                                                                              |
+| ------------ | ------------------ | ---------------------------------------------------------------------------------- |
+| `cwd`        | `X-Agx-Cwd`        | the launch directory, absolute                                                     |
+| `git_remote` | `X-Agx-Git-Remote` | the URL of the directory's `origin` remote, else of its first, without credentials |
+| `session`    | `X-Agx-Session`    | the launch ID, so launches that share a login keep separate context                |
 
-The path and remote are percent-encoded like JavaScript's `encodeURIComponent`.
-A header without a value is left out: the remote outside a repository, the
-session for `agx mcp call` outside a launch, where the directory is the current
-one. agx adds the headers in the daemon, so they reach the hub from every
-harness, whether it lists the server natively, bridges it over stdio, or reaches
-it with `agx mcp call`. Other servers get none of them, and a hub's own
-`headers` cannot set them.
+The directory and remote are percent-encoded like JavaScript's
+`encodeURIComponent`. A header without a value is left out: the remote outside
+a repository, the session for `agx mcp call` outside a launch, where the
+directory is the current one. agx adds the headers in the daemon, so they reach
+the server from every harness, whether it lists the server natively, bridges it
+over stdio, or reaches it with `agx mcp call`. A server's own `headers` cannot
+set them.
+
+Local servers have no `context`: one that is not shared already runs in the
+launch directory, and a shared process serves several launches at once.
 
 ## Code mode
 
@@ -517,7 +524,7 @@ mcp:
 | `url`         | remote     | the server's MCP endpoint                                                                                                    |
 | `headers`     | remote     | extra HTTP headers; values may use `!secret`, `!env`, `!file`                                                                |
 | `auth`        | remote     | credentials, see above                                                                                                       |
-| `hub`         | remote     | `true` sends the launch's directory and Git remote as headers: see [Hubs](#hubs)                                             |
+| `context`     | remote     | launch context sent as headers: see [Launch context](#launch-context)                                                        |
 | `command`     | local      | the program and its arguments                                                                                                |
 | `cwd`         | local      | working directory; relative to the configuration file                                                                        |
 | `environment` | local      | environment variables; values may use `!secret`, `!env`, `!file`                                                             |

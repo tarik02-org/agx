@@ -386,7 +386,7 @@ func (s *Server) nativeEndpoint(launchID string, id config.ID) adapters.Endpoint
 // mcpDefinition prepares an MCP server's definition for a launch in directory: its working
 // directory, and the root a shared server keys on, empty unless it shares per directory or
 // repository. A global server runs in the home directory, since no launch's directory is its.
-// A hub also gets the context headers of launch, empty outside one, in directory.
+// An HTTP server also gets the context headers it asks for, of launch, empty outside one.
 func mcpDefinition(definition config.MCPServer, directory, launch string) (config.MCPServer, string) {
 	root := ""
 	switch definition.Share.Type {
@@ -405,7 +405,7 @@ func mcpDefinition(definition config.MCPServer, directory, launch string) (confi
 			definition.Cwd = directory
 		}
 	}
-	return withHubHeaders(definition, directory, launch), root
+	return withContextHeaders(definition, directory, launch), root
 }
 
 // repositoryRoot is the closest directory at or above directory holding .git, so each

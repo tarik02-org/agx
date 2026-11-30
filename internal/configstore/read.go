@@ -101,8 +101,18 @@ func readLocalResources(ctx context.Context, q *statedb.Queries, root string, de
 		} else if r.ShareType != "" {
 			m["share"] = r.ShareType
 		}
-		if r.Hub {
-			m["hub"] = true
+		launchContext := map[string]any{}
+		for key, set := range map[string]bool{
+			"cwd":        r.ContextCwd,
+			"git_remote": r.ContextGitRemote,
+			"session":    r.ContextSession,
+		} {
+			if set {
+				launchContext[key] = true
+			}
+		}
+		if len(launchContext) > 0 {
+			m["context"] = launchContext
 		}
 		switch r.AuthKind {
 		case "default":

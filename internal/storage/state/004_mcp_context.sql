@@ -1,0 +1,6 @@
+-- +goose Up
+ALTER TABLE local_mcp ADD COLUMN context_cwd BOOLEAN NOT NULL DEFAULT FALSE;
+ALTER TABLE local_mcp ADD COLUMN context_git_remote BOOLEAN NOT NULL DEFAULT FALSE;
+ALTER TABLE local_mcp ADD COLUMN context_session BOOLEAN NOT NULL DEFAULT FALSE;
+
+PRAGMA user_version = 4;

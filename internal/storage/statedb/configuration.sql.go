@@ -332,22 +332,24 @@ func (q *Queries) InsertLocalInstruction(ctx context.Context, arg InsertLocalIns
 }
 
 const insertLocalMCP = `-- name: InsertLocalMCP :exec
-INSERT INTO local_mcp(root, key, url, cwd, description, load, share_type, share_idle, hub, auth_kind, auth_value, inline_secret) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
+INSERT INTO local_mcp(root, key, url, cwd, description, load, share_type, share_idle, context_cwd, context_git_remote, context_session, auth_kind, auth_value, inline_secret) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
 `
 
 type InsertLocalMCPParams struct {
-	Root         string
-	Key          string
-	Url          string
-	Cwd          string
-	Description  string
-	Load         string
-	ShareType    string
-	ShareIdle    sql.NullString
-	Hub          bool
-	AuthKind     string
-	AuthValue    string
-	InlineSecret sql.NullString
+	Root             string
+	Key              string
+	Url              string
+	Cwd              string
+	Description      string
+	Load             string
+	ShareType        string
+	ShareIdle        sql.NullString
+	ContextCwd       bool
+	ContextGitRemote bool
+	ContextSession   bool
+	AuthKind         string
+	AuthValue        string
+	InlineSecret     sql.NullString
 }
 
 func (q *Queries) InsertLocalMCP(ctx context.Context, arg InsertLocalMCPParams) error {
@@ -360,7 +362,9 @@ func (q *Queries) InsertLocalMCP(ctx context.Context, arg InsertLocalMCPParams) 
 		arg.Load,
 		arg.ShareType,
 		arg.ShareIdle,
-		arg.Hub,
+		arg.ContextCwd,
+		arg.ContextGitRemote,
+		arg.ContextSession,
 		arg.AuthKind,
 		arg.AuthValue,
 		arg.InlineSecret,
@@ -976,7 +980,7 @@ func (q *Queries) ListLocalInstructions(ctx context.Context, root string) ([]Loc
 }
 
 const listLocalMCPs = `-- name: ListLocalMCPs :many
-SELECT root, "key", url, cwd, description, load, share_type, share_idle, auth_kind, auth_value, inline_secret, hub FROM local_mcp WHERE root = ? ORDER BY root, key
+SELECT root, "key", url, cwd, description, load, share_type, share_idle, auth_kind, auth_value, inline_secret, context_cwd, context_git_remote, context_session FROM local_mcp WHERE root = ? ORDER BY root, key
 `
 
 func (q *Queries) ListLocalMCPs(ctx context.Context, root string) ([]LocalMcp, error) {
@@ -1000,7 +1004,9 @@ func (q *Queries) ListLocalMCPs(ctx context.Context, root string) ([]LocalMcp, e
 			&i.AuthKind,
 			&i.AuthValue,
 			&i.InlineSecret,
-			&i.Hub,
+			&i.ContextCwd,
+			&i.ContextGitRemote,
+			&i.ContextSession,
 		); err != nil {
 			return nil, err
 		}
