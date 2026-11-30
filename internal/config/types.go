@@ -174,6 +174,7 @@ type MCPServer struct {
 	Load        string           `yaml:"load"        json:"load"                  jsonschema_description:"native: in the harness's tool list (default); on_demand: reached with agx mcp call."                                                    jsonschema:"enum=native,enum=on_demand"`
 	Share       MCPShare         `yaml:"share"       json:"share,omitzero"`
 	Skills      bool             `yaml:"skills"      json:"skills,omitempty"      jsonschema_description:"Materialize the skills the server serves over the MCP Skills extension as native skills, for harnesses that cannot load them over MCP."`
+	Context     MCPContext       `yaml:"context"     json:"context,omitzero"      jsonschema_description:"http: launch context sent as request headers; none unless asked for."`
 	Override    bool             `yaml:"override"    json:"-"                     jsonschema_description:"Replace an existing definition."`
 	Inline      bool             `yaml:"-"           json:"-"`
 	Source      Source           `yaml:"-"           json:"source"`
@@ -211,6 +212,16 @@ func (c MCPServer) ShareMode() string {
 		return ShareNone
 	}
 	return c.Share.Type
+}
+
+// MCPContext is the launch context an HTTP MCP server receives as request headers, each part
+// only when asked for.
+type MCPContext struct {
+	Cwd       bool `yaml:"cwd"        json:"cwd,omitempty"        jsonschema_description:"Send the launch directory as X-Agx-Cwd."`
+	GitRemote bool `yaml:"git_remote" json:"git_remote,omitempty" jsonschema_description:"Send the directory's Git remote, origin else the first, as X-Agx-Git-Remote."`
+	Session   bool `yaml:"session"    json:"session,omitempty"    jsonschema_description:"Send the launch ID as X-Agx-Session."`
+	Harness   bool `yaml:"harness"    json:"harness,omitempty"    jsonschema_description:"Send the launch's built-in harness as X-Agx-Harness and its definition as X-Agx-Harness-Name."`
+	Tags      bool `yaml:"tags"       json:"tags,omitempty"       jsonschema_description:"Send the launch directory's scope tags as X-Agx-Tags."`
 }
 
 // MCPAuth is the credential an HTTP MCP server sends as its bearer token: a tagged value
@@ -274,15 +285,18 @@ type Scope struct {
 	// Directory is canonical, or empty for a rule that applies everywhere.
 	Directory string `json:"directory"`
 	// Harnesses limits the rule to launches of these harnesses or definitions based on them.
-	Harnesses []string  `json:"harnesses,omitempty"`
-	Add       Selection `json:"add"`
-	Remove    Selection `json:"remove"`
-	Source    Source    `json:"source"`
+	Harnesses []string `json:"harnesses,omitempty"`
+	// Tags are key:value context tags the rule gives its directory.
+	Tags   []string  `json:"tags,omitempty"`
+	Add    Selection `json:"add"`
+	Remove Selection `json:"remove"`
+	Source Source    `json:"source"`
 }
 
 type ScopeSpec struct {
 	Directory string        `yaml:"directory" jsonschema_description:"Directory the rule applies to, with its descendants; omitted, the rule applies everywhere, before every directory rule."`
 	Harnesses []string      `yaml:"harnesses" jsonschema_description:"Apply only to launches of these harnesses or definitions based on them."`
+	Tags      []string      `yaml:"tags"      jsonschema_description:"Context tags, key:value, for MCP servers that ask for them; deeper rules add to shallower ones."`
 	Add       SelectionSpec `yaml:"add"       jsonschema_description:"Resources to select."`
 	Remove    SelectionSpec `yaml:"remove"    jsonschema_description:"Resources to deselect."`
 }
@@ -484,6 +498,8 @@ type Snapshot struct {
 	Traces              []Trace    `json:"traces,omitempty"`
 	// Missing lists the missing packages whose resources the selection would have added.
 	Missing []ID `json:"missing,omitempty"`
+	// Tags are the context tags of the scope rules that apply, in rule order without repeats.
+	Tags []string `json:"tags,omitempty"`
 	// Injections lists tagged values the launch resolves, as configured; never their values.
 	Injections []Injection `json:"injections,omitempty"`
 	// MCPSkills are the rules, in resolution order, that decide which skills of the selected
@@ -580,6 +596,7 @@ func (c *Config) ResolveContext(dir, harness string) (*Snapshot, error) {
 		}
 		return nil
 	}
+	tags := []string{}
 	scopes := append([]Scope(nil), c.Scopes...)
 	sort.SliceStable(scopes, func(i, j int) bool { return scopes[i].depth() < scopes[j].depth() })
 	for _, scope := range scopes {
@@ -590,6 +607,11 @@ func (c *Config) ResolveContext(dir, harness string) (*Snapshot, error) {
 			return slices.Contains(chain, name)
 		}) {
 			continue
+		}
+		for _, tag := range scope.Tags {
+			if !slices.Contains(tags, tag) {
+				tags = append(tags, tag)
+			}
 		}
 		step := Step{Source: scope.Source, Directory: scope.Directory}
 		if err := apply("add", scope.Add, step); err != nil {
@@ -623,6 +645,7 @@ func (c *Config) ResolveContext(dir, harness string) (*Snapshot, error) {
 		Missing:             slices.Sorted(maps.Keys(missing)),
 		MCPSkills:           rules,
 		MCPSkillsMode:       h.MCPSkills,
+		Tags:                tags,
 	}
 	for r, t := range traces {
 		if t.Selected {

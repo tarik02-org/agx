@@ -29,6 +29,9 @@ agx has not been released yet. What the first release contains:
   the daemon instead (`daemon.managed`).
 - On-demand MCP servers reached with `agx mcp call`, `agx mcp tools`, and generated
   TypeScript clients (`agx mcp types`).
+- Launch context for HTTP MCP servers: `context` sends the launch directory, Git remote,
+  launch ID, harness, and the directory's scope `tags` as request headers, each only when asked
+  for.
 - `codex app-server` hosts get resources per thread.
 - Any agent that speaks the Agent Client Protocol (versions 1 and 2), through harness
   definitions on the `acp` base: each session gets its directory's MCP servers and

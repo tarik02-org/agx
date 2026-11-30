@@ -341,6 +341,32 @@
       },
       "description": "http: bearer credential: oauth or keychain, none, an inline secret, or !secret ID, !env NAME, or !file PATH; omitted means OAuth when the server asks for it."
     },
+    "MCPContext": {
+      "properties": {
+        "cwd": {
+          "type": "boolean",
+          "description": "Send the launch directory as X-Agx-Cwd."
+        },
+        "git_remote": {
+          "type": "boolean",
+          "description": "Send the directory's Git remote, origin else the first, as X-Agx-Git-Remote."
+        },
+        "session": {
+          "type": "boolean",
+          "description": "Send the launch ID as X-Agx-Session."
+        },
+        "harness": {
+          "type": "boolean",
+          "description": "Send the launch's built-in harness as X-Agx-Harness and its definition as X-Agx-Harness-Name."
+        },
+        "tags": {
+          "type": "boolean",
+          "description": "Send the launch directory's scope tags as X-Agx-Tags."
+        }
+      },
+      "additionalProperties": false,
+      "type": "object"
+    },
     "MCPItem": {
       "if": {
         "type": "string"
@@ -365,7 +391,8 @@
         "else": {
           "properties": {
             "headers": false,
-            "auth": false
+            "auth": false,
+            "context": false
           },
           "required": [
             "command"
@@ -435,6 +462,10 @@
           "skills": {
             "type": "boolean",
             "description": "Materialize the skills the server serves over the MCP Skills extension as native skills, for harnesses that cannot load them over MCP."
+          },
+          "context": {
+            "$ref": "#/$defs/MCPContext",
+            "description": "http: launch context sent as request headers; none unless asked for."
           }
         },
         "additionalProperties": false,
@@ -462,7 +493,8 @@
       "else": {
         "properties": {
           "headers": false,
-          "auth": false
+          "auth": false,
+          "context": false
         },
         "required": [
           "command"
@@ -528,6 +560,10 @@
         "skills": {
           "type": "boolean",
           "description": "Materialize the skills the server serves over the MCP Skills extension as native skills, for harnesses that cannot load them over MCP."
+        },
+        "context": {
+          "$ref": "#/$defs/MCPContext",
+          "description": "http: launch context sent as request headers; none unless asked for."
         },
         "override": {
           "type": "boolean",
@@ -633,6 +669,14 @@
           },
           "type": "array",
           "description": "Apply only to launches of these harnesses or definitions based on them."
+        },
+        "tags": {
+          "items": {
+            "type": "string",
+            "pattern": "^[a-zA-Z0-9][a-zA-Z0-9._-]*:[^\\x00-\\x1f\\x7f]+$"
+          },
+          "type": "array",
+          "description": "Context tags, key:value, for MCP servers that ask for them; deeper rules add to shallower ones."
         },
         "add": {
           "$ref": "#/$defs/SelectionSpec",

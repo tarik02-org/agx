@@ -19,6 +19,8 @@ var (
 	pathPattern = `^([./~]|[A-Za-z]:[\\/]|\\\\)`
 	// mcpSkillsPattern names every skill an MCP server serves: <server>/*.
 	mcpSkillsPattern = `^[a-zA-Z0-9][a-zA-Z0-9._-]*(/[a-zA-Z0-9][a-zA-Z0-9._-]*)*/\*$`
+	// tagPattern is a context tag: a key and a value, which servers receive percent-encoded.
+	tagPattern = `^[a-zA-Z0-9][a-zA-Z0-9._-]*:[^\x00-\x1f\x7f]+$`
 	// skillFileKey rejects absolute keys, . and .. segments, backslashes, and SKILL.md.
 	skillFileKey = `^/|(^|/)\.{1,2}(/|$)|//|\\|(^|/)\.git(/|$)|^[Ss][Kk][Ii][Ll][Ll]\.[Mm][Dd]$`
 )
@@ -334,7 +336,7 @@ func mcpSchema(s *jsonschema.Schema) {
 	command.PrefixItems = []*jsonschema.Schema{{MinLength: ptr(uint64(1))}}
 	// Shared processes are for stdio; an HTTP server already serves many sessions.
 	http := forbid("command", "environment", "cwd", "share")
-	stdio := forbid("headers", "auth")
+	stdio := forbid("headers", "auth", "context")
 	stdio.Required = []string{"command"}
 	s.If, s.Then, s.Else = requires("url"), http, stdio
 }
@@ -421,4 +423,9 @@ func forbid(fields ...string) *jsonschema.Schema {
 		properties.Set(field, jsonschema.FalseSchema)
 	}
 	return &jsonschema.Schema{Properties: properties}
+}
+
+func (ScopeSpec) JSONSchemaExtend(s *jsonschema.Schema) {
+	tags, _ := s.Properties.Get("tags")
+	tags.Items.Pattern = tagPattern
 }
