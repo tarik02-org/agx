@@ -451,14 +451,14 @@ mcp:
       tags: true
 ```
 
-| Field        | Header               | Value                                                                                  |
-| ------------ | -------------------- | -------------------------------------------------------------------------------------- |
-| `cwd`        | `X-Agx-Cwd`          | the launch directory, absolute                                                         |
-| `git_remote` | `X-Agx-Git-Remote`   | the URL of the directory's `origin` remote, else of its first, without credentials     |
-| `session`    | `X-Agx-Session`      | the launch ID, so launches that share a login keep separate context                    |
-| `harness`    | `X-Agx-Harness`      | the built-in harness the launched definition is based on, such as `claude` or `codex`  |
-|              | `X-Agx-Harness-Name` | the harness definition launched, such as `codex-lb`; the built-in's name for itself    |
-| `tags`       | `X-Agx-Tags`         | the directory's [scope tags](configuration.md#scopes), comma-separated                 |
+| Field        | Header               | Value                                                                                 |
+| ------------ | -------------------- | ------------------------------------------------------------------------------------- |
+| `cwd`        | `X-Agx-Cwd`          | the launch directory, absolute                                                        |
+| `git_remote` | `X-Agx-Git-Remote`   | the URL of the directory's `origin` remote, else of its first, without credentials    |
+| `session`    | `X-Agx-Session`      | the launch ID, so launches that share a login keep separate context                   |
+| `harness`    | `X-Agx-Harness`      | the built-in harness the launched definition is based on, such as `claude` or `codex` |
+|              | `X-Agx-Harness-Name` | the harness definition launched, such as `codex-lb`; the built-in's name for itself   |
+| `tags`       | `X-Agx-Tags`         | the directory's [scope tags](configuration.md#scopes), comma-separated                |
 
 The directory, the remote, and each tag are percent-encoded (decode with
 JavaScript's `decodeURIComponent`), so every value is plain ASCII and a comma
