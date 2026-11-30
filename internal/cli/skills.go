@@ -18,6 +18,7 @@ import (
 	"github.com/tarik02-org/agx/internal/cli/ui"
 	"github.com/tarik02-org/agx/internal/config"
 	"github.com/tarik02-org/agx/internal/configedit"
+	"github.com/tarik02-org/agx/internal/mcpskills"
 )
 
 func skillCommand(a *app) *cobra.Command {
@@ -287,9 +288,13 @@ func (s *session) addPackageSkills(
 	return s.report()
 }
 
-func skillRows(c *config.Config) ([]string, [][]string, any) {
+// skillRows lists the configured skills, and those the servers serving skills served when last
+// asked, as the cache under cache has them.
+func skillRows(c *config.Config, cache string) ([]string, [][]string, any) {
 	out := ui.Stdout
 	rows := [][]string{}
+	document := map[config.ID]config.Skill{}
+	maps.Copy(document, c.Skills)
 	for _, id := range slices.Sorted(maps.Keys(c.Skills)) {
 		skill := c.Skills[id]
 		kind, from := "path", ui.ShortPath(skill.Path, "")
@@ -304,5 +309,28 @@ func skillRows(c *config.Config) ([]string, [][]string, any) {
 		}
 		rows = append(rows, []string{out.ID(string(id)), kind, from, out.Path(location(c, skill.Source))})
 	}
-	return []string{"ID", "KIND", "FROM", "SOURCE"}, rows, c.Skills
+	store := mcpskills.NewStore(cache)
+	for _, server := range slices.Sorted(maps.Keys(c.MCP)) {
+		if !c.MCP[server].Skills {
+			continue
+		}
+		entry, _ := store.Load(server, c.MCP[server])
+		if entry.Fetched.IsZero() {
+			status := "not fetched yet; a launch selecting the server fetches them"
+			if entry.Error != "" {
+				status = entry.Error
+			}
+			rows = append(rows, []string{out.ID(string(server) + "/*"), "mcp", string(server), out.Muted(status)})
+			continue
+		}
+		for _, skill := range entry.Skills {
+			id := config.ID(string(server) + "/" + skill.Name)
+			if _, configured := c.Skills[id]; configured {
+				continue
+			}
+			document[id] = config.Skill{Path: store.Tree(skill), MCP: server, Source: config.Source{Path: skill.URI}}
+			rows = append(rows, []string{out.ID(string(id)), "mcp", string(server), out.Path(skill.URI)})
+		}
+	}
+	return []string{"ID", "KIND", "FROM", "SOURCE"}, rows, document
 }

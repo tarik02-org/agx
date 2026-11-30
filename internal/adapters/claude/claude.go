@@ -21,6 +21,9 @@ type Adapter struct{}
 
 func (Adapter) Name() string { return "claude" }
 
+// LoadsMCPSkills: Claude Code lists the skills MCP servers serve over the MCP Skills extension itself.
+func (Adapter) LoadsMCPSkills() {}
+
 func (Adapter) Modes() []string {
 	return []string{modeInteractive, modePrint, modeResume, config.ModePassthrough}
 }

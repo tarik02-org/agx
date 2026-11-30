@@ -122,6 +122,7 @@ func writeLocalDefinition(
 				Settings:    settings,
 				DisplayName: localText(m, "display_name"),
 				Enabled:     sql.NullBool{Bool: enabled, Valid: enabledPresent},
+				McpSkills:   localText(m, "mcp_skills"),
 			},
 		); err != nil {
 			return err
@@ -260,6 +261,7 @@ func writeLocalMCP(ctx context.Context, q *statedb.Queries, root, key string, m 
 			Load:             localText(m, "load"),
 			ShareType:        shareType,
 			ShareIdle:        idle,
+			Skills:           localFlag(m, "skills"),
 			ContextCwd:       localFlag(launchContext, "cwd"),
 			ContextGitRemote: localFlag(launchContext, "git_remote"),
 			ContextSession:   localFlag(launchContext, "session"),

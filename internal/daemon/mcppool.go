@@ -173,27 +173,37 @@ func (p *clientPool) take(match func(*pooledClient) bool) []func() {
 // connectHandler opens an MCP client session to handler over in-memory connections, so no other
 // process can reach the endpoint it serves.
 func connectHandler(ctx context.Context, handler http.Handler) (*mcp.ClientSession, func(), error) {
-	listener := newPipeListener()
-	server := &http.Server{Handler: handler, ReadHeaderTimeout: 10 * time.Second}
-	go func() { _ = server.Serve(listener) }()
-	transport := &http.Transport{DialContext: listener.dial, ForceAttemptHTTP2: false}
+	httpClient, closeClient := handlerClient(handler)
 	client := mcp.NewClient(&mcp.Implementation{Name: "agx", Version: control.Version}, nil)
 	session, err := client.Connect(ctx, &mcp.StreamableClientTransport{
-		Endpoint:             "http://agx.invalid/",
-		HTTPClient:           &http.Client{Transport: transport},
+		Endpoint:             handlerURL,
+		HTTPClient:           httpClient,
 		MaxRetries:           -1,
 		DisableStandaloneSSE: true,
 	}, nil)
 	if err != nil {
-		_ = server.Close()
-		transport.CloseIdleConnections()
+		closeClient()
 		return nil, nil, err
 	}
 	return session, func() {
 		_ = session.Close()
+		closeClient()
+	}, nil
+}
+
+// handlerURL is where a handlerClient reaches its handler.
+const handlerURL = "http://agx.invalid/"
+
+// handlerClient is an HTTP client whose requests handler serves in memory, and its closer.
+func handlerClient(handler http.Handler) (*http.Client, func()) {
+	listener := newPipeListener()
+	server := &http.Server{Handler: handler, ReadHeaderTimeout: 10 * time.Second}
+	go func() { _ = server.Serve(listener) }()
+	transport := &http.Transport{DialContext: listener.dial, ForceAttemptHTTP2: false}
+	return &http.Client{Transport: transport}, func() {
 		_ = server.Close()
 		transport.CloseIdleConnections()
-	}, nil
+	}
 }
 
 // pipeListener accepts the server ends of in-memory connections its dial creates.

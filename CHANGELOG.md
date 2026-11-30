@@ -14,6 +14,9 @@ agx has not been released yet. What the first release contains:
   holding daemon settings. An overlay's definition replaces a local one of the same name.
 - Skills and instructions from directories, Git, or inline text; packages from local paths
   and Git with lockfiles, pinned sources, and content-addressed installation.
+- Skills MCP servers serve over the MCP Skills extension, for servers with `skills: true`:
+  deployed as native skills to harnesses that cannot load them (`mcp_skills` on harness
+  definitions), selectable per directory and harness as `<server>/<name>` or `<server>/*`.
 - Launches of Codex, Claude Code, and Pi with their skills, instructions, MCP servers, and
   harness settings; harness definitions based on a built-in, shims and links that put them
   on `PATH`, and a launcher and `agx sessions` that search and resume sessions.

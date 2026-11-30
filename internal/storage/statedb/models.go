@@ -110,6 +110,7 @@ type LocalHarness struct {
 	Settings    sql.NullString
 	DisplayName string
 	Enabled     sql.NullBool
+	McpSkills   string
 }
 
 type LocalHeader struct {
@@ -148,6 +149,7 @@ type LocalMcp struct {
 	ContextSession   bool
 	ContextHarness   bool
 	ContextTags      bool
+	Skills           bool
 }
 
 type LocalPackage struct {

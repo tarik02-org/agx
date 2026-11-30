@@ -141,6 +141,15 @@
           "$ref": "#/$defs/Settings",
           "description": "Native settings in the harness's own schema: Codex config.toml keys, Claude Code settings.json keys."
         },
+        "mcp_skills": {
+          "type": "string",
+          "enum": [
+            "native",
+            "materialize",
+            "none"
+          ],
+          "description": "How the harness gets the skills MCP servers with skills: true serve: native loads them over MCP itself, materialize has agx deploy them as native skills, none leaves them out. Inherited; the default depends on the built-in."
+        },
         "override": {
           "type": "boolean",
           "description": "Replace the definition from earlier fragments."
@@ -450,6 +459,10 @@
           "share": {
             "$ref": "#/$defs/MCPShare"
           },
+          "skills": {
+            "type": "boolean",
+            "description": "Materialize the skills the server serves over the MCP Skills extension as native skills, for harnesses that cannot load them over MCP."
+          },
           "context": {
             "$ref": "#/$defs/MCPContext",
             "description": "http: launch context sent as request headers; none unless asked for."
@@ -543,6 +556,10 @@
         },
         "share": {
           "$ref": "#/$defs/MCPShare"
+        },
+        "skills": {
+          "type": "boolean",
+          "description": "Materialize the skills the server serves over the MCP Skills extension as native skills, for harnesses that cannot load them over MCP."
         },
         "context": {
           "$ref": "#/$defs/MCPContext",
@@ -988,6 +1005,9 @@
           },
           {
             "pattern": "^([./~]|[A-Za-z]:[\\\\/]|\\\\\\\\)"
+          },
+          {
+            "pattern": "^[a-zA-Z0-9][a-zA-Z0-9._-]*(/[a-zA-Z0-9][a-zA-Z0-9._-]*)*/\\*$"
           }
         ],
         "type": "string"
@@ -1110,7 +1130,7 @@
         "additionalProperties": false,
         "type": "object"
       },
-      "description": "A skill ID, a skill directory path, or an inline skill definition."
+      "description": "A skill ID, a skill directory path, an inline skill definition, or \u003cserver\u003e/* for every skill an MCP server with skills: true serves."
     },
     "Value": {
       "type": "string",

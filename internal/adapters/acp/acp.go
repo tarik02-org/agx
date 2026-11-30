@@ -19,6 +19,10 @@ type Adapter struct{}
 
 func (Adapter) Name() string { return "acp" }
 
+// LoadsMCPSkills: ACP gives agx no way to deliver skills, and an agent that supports the MCP Skills
+// extension loads them over the MCP servers its sessions receive.
+func (Adapter) LoadsMCPSkills() {}
+
 func (Adapter) Modes() []string { return []string{modeACP, config.ModePassthrough} }
 
 // settingServe names the setting listing the leading arguments that start the agent's ACP server.

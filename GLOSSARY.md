@@ -52,6 +52,12 @@ it as usual, but harnesses do not get it in their tool list; agents reach it
 through the built-in agx server or with `agx mcp call`. The opposite is a native server.
 _Avoid_: Lazy server
 
+**MCP skill**: A skill an MCP server with `skills: true` serves over the MCP
+Skills extension, selected as `<server>/<name>`. Harnesses with
+`mcp_skills: materialize` get it as a native skill; others load it over MCP or
+not at all.
+_Avoid_: Remote skill, hub skill
+
 **Built-in agx server**: The MCP server offered to each launch for browsing
 resources, saving configuration and using temporary attachments.
 

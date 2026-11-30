@@ -69,6 +69,7 @@ func (s *Server) PrepareLaunch(
 	// A process serving many threads gets its MCP servers per thread launch.
 	if !b.threadServer {
 		endpoints, nativeEndpoints = s.endpoints(launchCtx, id, snapshot, inputs, snapshot.Directory)
+		snapshot = s.withMCPSkills(ctx, launchCtx, snapshot, endpoints, true)
 	}
 	discard := func() {
 		cancel()

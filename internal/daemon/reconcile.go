@@ -67,19 +67,8 @@ func (s *Server) reconcileLaunch(l *launch) {
 	if resource && err == nil {
 		directory, err = resourceMCPDirectory(snapshot, l.mcpDirectory)
 	}
-	var content resources.Set
-	if resource && err == nil {
-		content, err = snapshot.Content()
-	}
 	if err != nil {
-		if resource {
-			s.mu.Lock()
-			if active(l.view.State) && l.revision != invalidRevision {
-				l.revision = invalidRevision
-				s.changed.notify()
-			}
-			s.mu.Unlock()
-		}
+		s.invalidate(l, resource)
 		return
 	}
 	s.mu.Lock()
@@ -112,6 +101,14 @@ func (s *Server) reconcileLaunch(l *launch) {
 	var leased *v1.LeaseResources
 	revision := ""
 	if resource {
+		// The cache only: a lease takes skills fetched later at the reconciliation they wake.
+		snapshot = s.withMCPSkills(l.ctx, l.ctx, snapshot, endpoints, false)
+		var content resources.Set
+		if content, err = snapshot.Content(); err != nil {
+			closeEndpoints(fresh)
+			s.invalidate(l, resource)
+			return
+		}
 		leased, revision = s.leaseResources(l.view.Id, snapshot, content, endpoints)
 	}
 	s.mu.Lock()
@@ -141,4 +138,17 @@ func (s *Server) reconcileLaunch(l *launch) {
 		return
 	}
 	go closeEndpoints(stale)
+}
+
+// invalidate marks resource lease l's configuration as unresolvable; other launches keep theirs.
+func (s *Server) invalidate(l *launch, resource bool) {
+	if !resource {
+		return
+	}
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	if active(l.view.State) && l.revision != invalidRevision {
+		l.revision = invalidRevision
+		s.changed.notify()
+	}
 }

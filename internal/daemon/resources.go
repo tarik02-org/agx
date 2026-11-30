@@ -77,10 +77,6 @@ func (s *Server) PrepareResources(
 	if err != nil {
 		return nil, err
 	}
-	content, err := snapshot.Content()
-	if err != nil {
-		return nil, rpcError(connect.CodeAborted, err.Error())
-	}
 	warnMissing(snapshot)
 	id, grant, lifecycle := securefs.Token(), securefs.Token(), securefs.Token()
 	l := s.newLaunch(&v1.Launch{
@@ -89,6 +85,14 @@ func (s *Server) PrepareResources(
 	}, launchBasis{config: snapshot.Config, snapshot: snapshot}, grant, lifecycle, nil)
 	l.inputs, l.mcpDirectory = inputs, directory
 	l.endpoints, _ = s.endpoints(l.ctx, id, snapshot, inputs, directory)
+	snapshot = s.withMCPSkills(ctx, l.ctx, snapshot, l.endpoints, true)
+	content, err := snapshot.Content()
+	if err != nil {
+		l.cancel()
+		s.release(id, l.endpoints)
+		return nil, rpcError(connect.CodeAborted, err.Error())
+	}
+	l.snapshot = snapshot
 	l.resources, l.revision = s.leaseResources(l.view.Id, snapshot, content, l.endpoints)
 	response := &v1.PrepareResourcesResponse{
 		Launch:    proto.Clone(l.view).(*v1.Launch),
@@ -264,10 +268,6 @@ func (s *Server) attachResources(ctx context.Context, msg *v1.AttachLaunchReques
 	if err != nil {
 		return nil, err
 	}
-	content, err := snapshot.Content()
-	if err != nil {
-		return nil, rpcError(connect.CodeAborted, err.Error())
-	}
 	view.SnapshotId = snapshot.ID
 	l := s.newLaunch(view, launchBasis{config: snapshot.Config, snapshot: snapshot}, msg.Grant, msg.LifecycleToken, nil)
 	l.inputs = attachedInputs(snapshot, msg.EnvironmentInputs, nil)
@@ -277,6 +277,14 @@ func (s *Server) attachResources(ctx context.Context, msg *v1.AttachLaunchReques
 		return nil, err
 	}
 	l.endpoints, _ = s.endpoints(l.ctx, view.Id, snapshot, l.inputs, l.mcpDirectory)
+	snapshot = s.withMCPSkills(ctx, l.ctx, snapshot, l.endpoints, false)
+	content, err := snapshot.Content()
+	if err != nil {
+		l.cancel()
+		closeEndpoints(l.endpoints)
+		return nil, rpcError(connect.CodeAborted, err.Error())
+	}
+	l.snapshot = snapshot
 	l.resources, l.revision = s.leaseResources(view.Id, snapshot, content, l.endpoints)
 	if err := s.restoreAttachments(ctx, l); err != nil {
 		l.cancel()

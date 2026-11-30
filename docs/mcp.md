@@ -526,18 +526,19 @@ mcp:
       API_TOKEN: !secret fs-token
 ```
 
-| Field         | Applies to | Meaning                                                                                                                      |
-| ------------- | ---------- | ---------------------------------------------------------------------------------------------------------------------------- |
-| `url`         | remote     | the server's MCP endpoint                                                                                                    |
-| `headers`     | remote     | extra HTTP headers; values may use `!secret`, `!env`, `!file`                                                                |
-| `auth`        | remote     | credentials, see above                                                                                                       |
-| `context`     | remote     | launch context sent as headers: see [Launch context](#launch-context)                                                        |
-| `command`     | local      | the program and its arguments                                                                                                |
-| `cwd`         | local      | working directory; relative to the configuration file                                                                        |
-| `environment` | local      | environment variables; values may use `!secret`, `!env`, `!file`                                                             |
-| `description` | both       | what the server offers, shown by `agx mcp tools`                                                                             |
-| `load`        | both       | `native` (default): in the harness's tool list; `on_demand`: reached with `agx mcp call` only                                |
-| `share`       | local      | `none` (default), `directory`, `repo`, or `global`, or `{type, idle}`: see [Sharing a local server](#sharing-a-local-server) |
+| Field         | Applies to | Meaning                                                                                                                                     |
+| ------------- | ---------- | ------------------------------------------------------------------------------------------------------------------------------------------- |
+| `url`         | remote     | the server's MCP endpoint                                                                                                                   |
+| `headers`     | remote     | extra HTTP headers; values may use `!secret`, `!env`, `!file`                                                                               |
+| `auth`        | remote     | credentials, see above                                                                                                                      |
+| `context`     | remote     | launch context sent as headers: see [Launch context](#launch-context)                                                                       |
+| `command`     | local      | the program and its arguments                                                                                                               |
+| `cwd`         | local      | working directory; relative to the configuration file                                                                                       |
+| `environment` | local      | environment variables; values may use `!secret`, `!env`, `!file`                                                                            |
+| `description` | both       | what the server offers, shown by `agx mcp tools`                                                                                            |
+| `load`        | both       | `native` (default): in the harness's tool list; `on_demand`: reached with `agx mcp call` only                                               |
+| `share`       | local      | `none` (default), `directory`, `repo`, or `global`, or `{type, idle}`: see [Sharing a local server](#sharing-a-local-server)                |
+| `skills`      | both       | `true`: deploy the skills the server serves as native skills, see [Skills from MCP servers](skills-and-packages.md#skills-from-mcp-servers) |
 
 A server has either `url` or `command`. agx manages the `Authorization`,
 `Cookie`, `Host`, and `Mcp-Session-Id` headers itself.

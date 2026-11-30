@@ -92,7 +92,7 @@ func mcpMark(out *ui.Printer, c *config.Config, r config.Resource) string {
 
 // printExplain puts each resource on one line with the steps that decided it, shortening
 // paths against the configuration directory, the explained directory, and the home directory.
-func printExplain(snapshot *config.Snapshot) error {
+func printExplain(snapshot *config.Snapshot, skills []mcpSkillServer) error {
 	out := ui.Stdout
 	short := shortener(snapshot)
 	var b strings.Builder
@@ -151,6 +151,7 @@ func printExplain(snapshot *config.Snapshot) error {
 			)
 		}
 	}
+	printMCPSkills(&b, out, short, snapshot, skills)
 	if settings := explainSettings(snapshot); len(settings) > 0 {
 		b.WriteString("\n")
 		for _, setting := range settings {

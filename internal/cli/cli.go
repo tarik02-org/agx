@@ -197,11 +197,13 @@ func run(osArgs []string, stdout io.Writer) int {
 			for _, warning := range c.MissingWarnings(snapshot.Missing) {
 				ui.Diagnose(ui.Warn, "%s", warning)
 			}
+			skills := explainMCPSkills(snapshot, a.paths.Cache)
 			document := struct {
 				*config.Snapshot
-				Settings []explainedSetting `json:"settings"`
-			}{snapshot, explainSettings(snapshot)}
-			return emit(document, func() error { return printExplain(snapshot) })
+				Settings      []explainedSetting `json:"settings"`
+				MCPSkillState []mcpSkillServer   `json:"mcp_skill_servers,omitempty"`
+			}{snapshot, explainSettings(snapshot), skills}
+			return emit(document, func() error { return printExplain(snapshot, skills) })
 		},
 	}
 	explain.Flags().

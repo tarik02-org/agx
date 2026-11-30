@@ -84,7 +84,7 @@ func TestJSONShapes(t *testing.T) {
 		{[]string{"config", "validate"}, "{files:[string],root:string}"},
 		{
 			[]string{"explain", "--harness", "codex-work"},
-			"{directory:string,harness:string,id:string,required_environment:[],resources:[{id:string,kind:string}]," +
+			"{directory:string,harness:string,id:string,mcp_skills_mode:string,required_environment:[],resources:[{id:string,kind:string}]," +
 				"settings:[],traces:[{resource:{id:string,kind:string},selected:bool," +
 				"steps:[{change:string,scope_directory:string,source:" + source + "}]}]}",
 		},
@@ -101,7 +101,7 @@ func TestJSONShapes(t *testing.T) {
 		{
 			[]string{"harness", "list"},
 			"[{args:null,builtin:string,chain:[string],display_name:string,enabled:bool,environment:{}," +
-				"executable:string,hidden:bool,name:string," +
+				"executable:string,hidden:bool,mcp_skills:string,name:string," +
 				"setting_sources:null,settings:{}}]",
 		},
 		{

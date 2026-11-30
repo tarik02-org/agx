@@ -60,6 +60,7 @@ func readLocalResources(ctx context.Context, q *statedb.Queries, root string, de
 			m["hidden"] = r.Hidden.Bool
 		}
 		localStrings(m, "display_name", r.DisplayName)
+		localStrings(m, "mcp_skills", r.McpSkills)
 		if r.Enabled.Valid {
 			m["enabled"] = r.Enabled.Bool
 		}
@@ -96,6 +97,9 @@ func readLocalResources(ctx context.Context, q *statedb.Queries, root string, de
 	for _, r := range servers {
 		m := defs[r.Key].body
 		localStrings(m, "url", r.Url, "cwd", r.Cwd, "description", r.Description, "load", r.Load)
+		if r.Skills {
+			m["skills"] = true
+		}
 		if r.ShareIdle.Valid {
 			m["share"] = map[string]any{"type": r.ShareType, "idle": r.ShareIdle.String}
 		} else if r.ShareType != "" {

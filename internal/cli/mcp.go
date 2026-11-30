@@ -45,6 +45,7 @@ func mcpAddCommand(a *app) *cobra.Command {
 	var flags editFlags
 	var headers, env []string
 	authValue, clientID, description, load, share := "", "", "", "", ""
+	skills := false
 	noBrowser := false
 	var contextParts []string
 	cmd := &cobra.Command{
@@ -186,6 +187,9 @@ func mcpAddCommand(a *app) *cobra.Command {
 			if share != "" {
 				definition["share"] = share
 			}
+			if skills {
+				definition["skills"] = true
+			}
 			if err := s.define(config.KindMCPServers, id, definition); err != nil {
 				return err
 			}
@@ -223,6 +227,8 @@ func mcpAddCommand(a *app) *cobra.Command {
 		"native (in the harness's tool list) or on_demand (reached with agx mcp call); default native")
 	cmd.Flags().StringVar(&share, "share", "",
 		"stdio: none (a process per session), or one process per directory, repo, or global; default none")
+	cmd.Flags().BoolVar(&skills, "skills", false,
+		"materialize the skills the server serves (MCP Skills extension) for harnesses that cannot load them")
 	return cmd
 }
 
@@ -358,7 +364,7 @@ func listCommand(a *app, kind config.Kind) *cobra.Command {
 			case config.KindMCPServers:
 				headers, rows, document = mcpRows(c)
 			case config.KindSkills:
-				headers, rows, document = skillRows(c)
+				headers, rows, document = skillRows(c, a.paths.Cache)
 			case config.KindInstructions:
 				headers, rows, document = instructionsRows(c)
 			default:

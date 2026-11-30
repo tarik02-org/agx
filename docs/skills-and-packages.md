@@ -110,6 +110,72 @@ For an inline skill, `description` is required and `content` is the body of
 Folder and Git skills take their name and description from their own
 `SKILL.md`.
 
+## Skills from MCP servers
+
+An MCP server can serve skills itself, through the MCP Skills extension. Some
+harnesses load these over their MCP connection; for the others, agx can fetch
+them and deploy them like its own skills. Turn this on per server:
+
+```yaml
+mcp:
+  hub:
+    url: https://hub.example.com/mcp
+    skills: true
+```
+
+or `agx mcp add hub https://hub.example.com/mcp --skills`. It is off by default,
+since agx then connects to the server when a launch starts.
+
+Each harness says how it gets these skills with `mcp_skills` in its
+[definition](harnesses.md#harness-definitions), which definitions based on it
+inherit:
+
+| Value         | Meaning                                                          | Default for             |
+| ------------- | ---------------------------------------------------------------- | ----------------------- |
+| `native`      | the harness loads them over MCP itself; agx adds nothing         | Claude Code, ACP agents |
+| `materialize` | agx fetches them and deploys them as native skills               | Codex, Pi, OpenCode     |
+| `none`        | agx gives the harness none (a native loader still loads its own) |                         |
+
+```yaml
+harnesses:
+  claude:
+    mcp_skills: materialize # e.g. while Claude Code cannot reach the skills itself
+  opencode:
+    mcp_skills: native # with OpenCode's experimental mcp_skills flag on
+```
+
+Selecting a server with `skills: true` selects every skill it serves. Each has
+the ID `<server>/<name>`, so scope rules, harness definitions and bundles add
+and remove them like other skills, and `<server>/*` names all of them:
+
+```yaml
+scopes:
+  - directory: ~/work/legacy
+    remove:
+      skills: [hub/deploy] # one skill
+  - harnesses: [pi]
+    remove:
+      skills: [hub/*] # all of them, for Pi
+```
+
+Harnesses see a skill under its own name (`deploy`, not `hub/deploy`). A
+configured skill with the same name wins, so you can keep a local `deploy`
+while the server also serves one, and remove the local one once the server's
+should take over. Of two servers serving the same name, the first by ID wins.
+
+The daemon fetches a server's skills through the launch's own connection, so
+the server's login and the directory's selection apply, and keeps them in its
+cache. Launches use the cache and refresh it in the background when it is older
+than five minutes. Only a server never fetched before makes a launch wait, for
+at most five seconds. A server that fails or needs a login does not stop the
+launch: it gets the skills fetched last, if any. `agx explain` shows each skill
+and why it is selected, removed or shadowed, `agx skill list` lists the fetched
+skills, and `agx doctor` reports failed fetches.
+
+Every file a skill lists is fetched and checked against its digest. A skill the
+server generates on request (`resources: dynamic`) gets its `SKILL.md` only.
+Fetched files are not executable.
+
 ## Packages
 
 A package is a folder or Git repository of resources:
