@@ -17,6 +17,14 @@ import (
 // help/version probes and native management commands; argument groups skip it unless named.
 const ModePassthrough = "passthrough"
 
+// How a harness gets the skills MCP servers serve over the MCP Skills extension: it loads them
+// over its own MCP connections, agx deploys them as native skills, or neither.
+const (
+	MCPSkillsNative      = "native"
+	MCPSkillsMaterialize = "materialize"
+	MCPSkillsNone        = "none"
+)
+
 // Builtins describes what agx provides that configuration resolves against but cannot import:
 // the built-in harnesses with the modes their adapters classify invocations into, and the
 // command names harness definitions must not shadow.
@@ -26,6 +34,9 @@ type Builtins struct {
 	// Settings checks the native settings of definitions based on a built-in, given their
 	// resolved settings and literal arguments; a built-in without an entry takes no settings.
 	Settings map[string]func(settings map[string]any, args []string) error
+	// MCPSkills is how each built-in gets the skills MCP servers serve unless a definition says;
+	// MCPSkillsMaterialize for a built-in without an entry.
+	MCPSkills map[string]string
 }
 
 // Bare returns a configuration without fragments, in which only the built-in harnesses resolve.
@@ -88,6 +99,7 @@ type Harness struct {
 	DisplayName string           `yaml:"display_name" jsonschema_description:"Name shown to people in place of the harness name, in the launcher and to tools listing harnesses. Not inherited."`
 	Enabled     *bool            `yaml:"enabled"      jsonschema_description:"false keeps the harness defined but unable to launch: no command, shim, or launcher entry. Definitions based on it still launch. Not inherited."`
 	Settings    Settings         `yaml:"settings"     jsonschema_description:"Native settings in the harness's own schema: Codex config.toml keys, Claude Code settings.json keys."`
+	MCPSkills   string           `yaml:"mcp_skills"   jsonschema_description:"How the harness gets the skills MCP servers with skills: true serve: native loads them over MCP itself, materialize has agx deploy them as native skills, none leaves them out. Inherited; the default depends on the built-in." jsonschema:"enum=native,enum=materialize,enum=none"`
 	Override    bool             `yaml:"override"     jsonschema_description:"Replace the definition from earlier fragments."`
 }
 
@@ -101,6 +113,7 @@ type HarnessDefinition struct {
 	Hidden      bool               `json:"hidden,omitempty"`
 	DisplayName string             `json:"display_name,omitempty"`
 	Disabled    bool               `json:"disabled,omitempty"`
+	MCPSkills   string             `json:"mcp_skills,omitempty"`
 	// Settings are the definition's own native settings; null leaves remove inherited keys.
 	Settings map[string]any `json:"settings,omitempty"`
 	// SettingSources locates each leaf of Settings, keyed by settingKey of its path.
@@ -134,6 +147,9 @@ type ResolvedHarness struct {
 	// Enabled is false for a harness that stays defined but cannot launch. Like Hidden, it is the
 	// definition's own, so disabling a built-in leaves its variants launchable.
 	Enabled bool `json:"enabled"`
+	// MCPSkills is how the harness gets the skills MCP servers serve: MCPSkillsNative,
+	// MCPSkillsMaterialize or MCPSkillsNone, from the last definition in the chain that sets it.
+	MCPSkills string `json:"mcp_skills"`
 	// Settings are the native settings layered along the chain, without nulls.
 	Settings map[string]any `json:"settings"`
 	// SettingSources locates each resolved leaf in the definition that set it.
@@ -187,11 +203,15 @@ func (c *Config) Harness(name string) (ResolvedHarness, error) {
 		DisplayName: cmp.Or(c.Harnesses[name].DisplayName, name),
 		Enabled:     !c.Harnesses[name].Disabled,
 	}
+	h.MCPSkills = cmp.Or(c.builtins.MCPSkills[h.Builtin], MCPSkillsMaterialize)
 	settings := map[string]any{}
 	for _, n := range chain {
 		def := c.Harnesses[n]
 		if def.Executable != "" {
 			h.Executable = def.Executable
+		}
+		if def.MCPSkills != "" {
+			h.MCPSkills = def.MCPSkills
 		}
 		h.Args = append(h.Args, def.Args...)
 		for key, value := range def.Environment {
@@ -298,6 +318,11 @@ func (m *merger) harnesses(d Document) error {
 		}
 		if h.Enabled != nil {
 			if err := set("enabled", at("enabled"), func() { def.Disabled = !*h.Enabled }); err != nil {
+				return err
+			}
+		}
+		if h.MCPSkills != "" {
+			if err := set("mcp_skills", at("mcp_skills"), func() { def.MCPSkills = h.MCPSkills }); err != nil {
 				return err
 			}
 		}

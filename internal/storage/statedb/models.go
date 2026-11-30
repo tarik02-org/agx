@@ -110,6 +110,7 @@ type LocalHarness struct {
 	Settings    sql.NullString
 	DisplayName string
 	Enabled     sql.NullBool
+	McpSkills   string
 }
 
 type LocalHeader struct {
@@ -143,6 +144,7 @@ type LocalMcp struct {
 	AuthKind     string
 	AuthValue    string
 	InlineSecret sql.NullString
+	Skills       bool
 }
 
 type LocalPackage struct {

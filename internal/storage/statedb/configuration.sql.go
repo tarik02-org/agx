@@ -250,8 +250,8 @@ func (q *Queries) InsertLocalEnvironment(ctx context.Context, arg InsertLocalEnv
 }
 
 const insertLocalHarness = `-- name: InsertLocalHarness :exec
-INSERT INTO local_harnesses(root, key, base, executable, hidden, settings, display_name, enabled)
-VALUES (?, ?, ?, ?, ?, ?, ?, ?)
+INSERT INTO local_harnesses(root, key, base, executable, hidden, settings, display_name, enabled, mcp_skills)
+VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?)
 `
 
 type InsertLocalHarnessParams struct {
@@ -263,6 +263,7 @@ type InsertLocalHarnessParams struct {
 	Settings    sql.NullString
 	DisplayName string
 	Enabled     sql.NullBool
+	McpSkills   string
 }
 
 func (q *Queries) InsertLocalHarness(ctx context.Context, arg InsertLocalHarnessParams) error {
@@ -275,6 +276,7 @@ func (q *Queries) InsertLocalHarness(ctx context.Context, arg InsertLocalHarness
 		arg.Settings,
 		arg.DisplayName,
 		arg.Enabled,
+		arg.McpSkills,
 	)
 	return err
 }
@@ -332,7 +334,7 @@ func (q *Queries) InsertLocalInstruction(ctx context.Context, arg InsertLocalIns
 }
 
 const insertLocalMCP = `-- name: InsertLocalMCP :exec
-INSERT INTO local_mcp(root, key, url, cwd, description, load, share_type, share_idle, auth_kind, auth_value, inline_secret) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
+INSERT INTO local_mcp(root, key, url, cwd, description, load, share_type, share_idle, skills, auth_kind, auth_value, inline_secret) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
 `
 
 type InsertLocalMCPParams struct {
@@ -344,6 +346,7 @@ type InsertLocalMCPParams struct {
 	Load         string
 	ShareType    string
 	ShareIdle    sql.NullString
+	Skills       bool
 	AuthKind     string
 	AuthValue    string
 	InlineSecret sql.NullString
@@ -359,6 +362,7 @@ func (q *Queries) InsertLocalMCP(ctx context.Context, arg InsertLocalMCPParams) 
 		arg.Load,
 		arg.ShareType,
 		arg.ShareIdle,
+		arg.Skills,
 		arg.AuthKind,
 		arg.AuthValue,
 		arg.InlineSecret,
@@ -869,7 +873,7 @@ func (q *Queries) ListLocalEnvironments(ctx context.Context, root string) ([]Loc
 }
 
 const listLocalHarnesses = `-- name: ListLocalHarnesses :many
-SELECT root, "key", base, executable, hidden, settings, display_name, enabled FROM local_harnesses WHERE root = ? ORDER BY root, key
+SELECT root, "key", base, executable, hidden, settings, display_name, enabled, mcp_skills FROM local_harnesses WHERE root = ? ORDER BY root, key
 `
 
 func (q *Queries) ListLocalHarnesses(ctx context.Context, root string) ([]LocalHarness, error) {
@@ -890,6 +894,7 @@ func (q *Queries) ListLocalHarnesses(ctx context.Context, root string) ([]LocalH
 			&i.Settings,
 			&i.DisplayName,
 			&i.Enabled,
+			&i.McpSkills,
 		); err != nil {
 			return nil, err
 		}
@@ -974,7 +979,7 @@ func (q *Queries) ListLocalInstructions(ctx context.Context, root string) ([]Loc
 }
 
 const listLocalMCPs = `-- name: ListLocalMCPs :many
-SELECT root, "key", url, cwd, description, load, share_type, share_idle, auth_kind, auth_value, inline_secret FROM local_mcp WHERE root = ? ORDER BY root, key
+SELECT root, "key", url, cwd, description, load, share_type, share_idle, auth_kind, auth_value, inline_secret, skills FROM local_mcp WHERE root = ? ORDER BY root, key
 `
 
 func (q *Queries) ListLocalMCPs(ctx context.Context, root string) ([]LocalMcp, error) {
@@ -998,6 +1003,7 @@ func (q *Queries) ListLocalMCPs(ctx context.Context, root string) ([]LocalMcp, e
 			&i.AuthKind,
 			&i.AuthValue,
 			&i.InlineSecret,
+			&i.Skills,
 		); err != nil {
 			return nil, err
 		}

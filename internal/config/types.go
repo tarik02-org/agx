@@ -139,6 +139,9 @@ type Skill struct {
 	// Inline marks definitions written in a selection list, whose IDs may not be reused.
 	Inline bool   `yaml:"-" json:"-"`
 	Source Source `yaml:"-" json:"source"`
+	// MCP names the MCP server that serves the skill, which a launch fetched; such skills are
+	// never part of loaded configuration.
+	MCP ID `yaml:"-" json:"mcp,omitempty"`
 	// installed is the content hash of a skill inside an installed package, which follows from
 	// the package's content hash without reading the files.
 	installed string
@@ -168,8 +171,9 @@ type MCPServer struct {
 	Headers     map[string]Value `yaml:"headers"     json:"headers,omitempty"     jsonschema_description:"http: extra request headers."`
 	Auth        MCPAuth          `yaml:"auth"        json:"auth"`
 	Description string           `yaml:"description" json:"description,omitempty" jsonschema_description:"What the server offers, shown by agx mcp tools."`
-	Load        string           `yaml:"load"        json:"load"                  jsonschema_description:"native: in the harness's tool list (default); on_demand: reached with agx mcp call." jsonschema:"enum=native,enum=on_demand"`
+	Load        string           `yaml:"load"        json:"load"                  jsonschema_description:"native: in the harness's tool list (default); on_demand: reached with agx mcp call."                                                    jsonschema:"enum=native,enum=on_demand"`
 	Share       MCPShare         `yaml:"share"       json:"share,omitzero"`
+	Skills      bool             `yaml:"skills"      json:"skills,omitempty"      jsonschema_description:"Materialize the skills the server serves over the MCP Skills extension as native skills, for harnesses that cannot load them over MCP."`
 	Override    bool             `yaml:"override"    json:"-"                     jsonschema_description:"Replace an existing definition."`
 	Inline      bool             `yaml:"-"           json:"-"`
 	Source      Source           `yaml:"-"           json:"source"`
@@ -395,6 +399,74 @@ type Step struct {
 	BundleChain []ID   `json:"bundle_chain,omitempty"`
 }
 
+// KindMCPSkill is the resource kind of a reference to skills an MCP server serves: <server>/<name>,
+// or <server>/* for all of them. The skills themselves are known only once the server is asked.
+const KindMCPSkill = "mcp_skill"
+
+// MCPSkillRule adds or removes skills of an MCP server serving skills.
+type MCPSkillRule struct {
+	Server ID `json:"server"`
+	// Name is a skill's name, or * for every skill of the server.
+	Name string `json:"name"`
+	Add  bool   `json:"add"`
+	// Implicit marks the rule selecting the server adds for all its skills.
+	Implicit bool `json:"implicit,omitempty"`
+	Step     Step `json:"step"`
+}
+
+// MCPSkillSelected reports whether the skill name of server is selected, and the rule deciding it;
+// nil when no rule names it. The server itself must be selected too.
+func (s *Snapshot) MCPSkillSelected(server ID, name string) (bool, *MCPSkillRule) {
+	if !slices.Contains(s.Resources, Resource{Kind: "mcp", ID: server}) {
+		return false, nil
+	}
+	for i := len(s.MCPSkills) - 1; i >= 0; i-- {
+		r := &s.MCPSkills[i]
+		if r.Server == server && (r.Name == "*" || r.Name == name) {
+			return r.Add, r
+		}
+	}
+	return false, nil
+}
+
+// MCPSkillServers lists the selected MCP servers whose skills the launch materializes, sorted:
+// none unless the harness materializes them.
+func (s *Snapshot) MCPSkillServers() []ID {
+	ids := []ID{}
+	if s.MCPSkillsMode != MCPSkillsMaterialize {
+		return ids
+	}
+	for _, r := range s.Resources {
+		if r.Kind == "mcp" && s.Config.MCP[r.ID].Skills {
+			ids = append(ids, r.ID)
+		}
+	}
+	return ids
+}
+
+// mcpSkillReference splits a skill reference naming skills of an MCP server serving skills:
+// <server>/<name> or <server>/*. ok is false for an ID that names no such server; err explains a
+// reference to a server that does not serve skills to agx.
+func (c *Config) mcpSkillReference(id ID) (server ID, name string, ok bool, err error) {
+	at := strings.LastIndex(string(id), "/")
+	if at < 0 {
+		return "", "", false, nil
+	}
+	server, name = id[:at], string(id[at+1:])
+	definition, defined := c.MCP[server]
+	switch {
+	case !defined:
+		return "", "", false, nil
+	case !definition.Skills:
+		return "", "", false, fmt.Errorf(
+			"skill %q names MCP server %s, which does not serve skills to agx; set skills: true on it", id, server,
+		)
+	case name != "*" && !skillNamePattern.MatchString(name):
+		return "", "", false, fmt.Errorf("skill %q: %q is not a skill name", id, name)
+	}
+	return server, name, true, nil
+}
+
 type Trace struct {
 	Resource Resource `json:"resource"`
 	Selected bool     `json:"selected"`
@@ -414,6 +486,11 @@ type Snapshot struct {
 	Missing []ID `json:"missing,omitempty"`
 	// Injections lists tagged values the launch resolves, as configured; never their values.
 	Injections []Injection `json:"injections,omitempty"`
+	// MCPSkills are the rules, in resolution order, that decide which skills of the selected
+	// servers serving skills the launch gets; the last rule naming a skill decides.
+	MCPSkills []MCPSkillRule `json:"mcp_skills,omitempty"`
+	// MCPSkillsMode is how the harness gets the skills MCP servers serve; empty without a harness.
+	MCPSkillsMode string `json:"mcp_skills_mode,omitempty"`
 	// SkillHashes holds the content hash of each selected skill as resolution found it.
 	SkillHashes       map[ID]string `json:"-"`
 	InstructionHashes map[ID]string `json:"-"`
@@ -468,8 +545,20 @@ func (c *Config) ResolveContext(dir, harness string) (*Snapshot, error) {
 	selectedAt := map[Resource]int{}
 	sequence := 0
 	missing := map[ID]bool{}
+	rules := []MCPSkillRule{}
 	apply := func(change string, selection Selection, step Step) error {
 		err := c.expandSkipping(selection, nil, func(r Resource, bundles []ID) {
+			step := step
+			step.Change = change
+			step.BundleChain = append([]ID(nil), bundles...)
+			if r.Kind == KindMCPSkill {
+				server, name, _, _ := c.mcpSkillReference(r.ID)
+				rules = append(rules, MCPSkillRule{Server: server, Name: name, Add: change == "add", Step: step})
+				return
+			}
+			if r.Kind == "mcp" && change == "add" && c.MCP[r.ID].Skills {
+				rules = append(rules, MCPSkillRule{Server: r.ID, Name: "*", Add: true, Implicit: true, Step: step})
+			}
 			t := traces[r]
 			if t == nil {
 				t = &Trace{Resource: r}
@@ -480,9 +569,6 @@ func (c *Config) ResolveContext(dir, harness string) (*Snapshot, error) {
 				selectedAt[r] = sequence
 			}
 			t.Selected = change == "add"
-			step := step
-			step.Change = change
-			step.BundleChain = append([]ID(nil), bundles...)
 			t.Steps = append(t.Steps, step)
 		}, func(pkg ID) {
 			if change == "add" {
@@ -535,6 +621,8 @@ func (c *Config) ResolveContext(dir, harness string) (*Snapshot, error) {
 		Resources:           []Resource{},
 		RequiredEnvironment: []string{},
 		Missing:             slices.Sorted(maps.Keys(missing)),
+		MCPSkills:           rules,
+		MCPSkillsMode:       h.MCPSkills,
 	}
 	for r, t := range traces {
 		if t.Selected {
@@ -685,7 +773,17 @@ func (c *Config) expandSkipping(
 			exists := false
 			switch group.kind {
 			case "skill":
-				_, exists = c.Skills[id]
+				if _, exists = c.Skills[id]; exists {
+					break
+				}
+				_, _, mcpSkill, err := c.mcpSkillReference(id)
+				if err != nil {
+					return err
+				}
+				if mcpSkill {
+					visit(Resource{Kind: KindMCPSkill, ID: id}, chain)
+					continue
+				}
 			case "instructions":
 				_, exists = c.Instructions[id]
 			case "mcp":
@@ -743,6 +841,13 @@ func (c *Config) SelectableSkills() []ID {
 	for _, h := range c.Harnesses {
 		for _, s := range h.Selections {
 			_ = c.expand(s.Add, nil, visit)
+		}
+	}
+	// Skills an MCP server serves are defined only in the configuration of the launch they were
+	// fetched for, which selects them all.
+	for id, skill := range c.Skills {
+		if skill.MCP != "" {
+			selected[id] = true
 		}
 	}
 	return slices.Sorted(maps.Keys(selected))

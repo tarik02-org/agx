@@ -313,6 +313,10 @@
           },
           "share": {
             "$ref": "#/$defs/MCPShare"
+          },
+          "skills": {
+            "type": "boolean",
+            "description": "Materialize the skills the server serves over the MCP Skills extension as native skills, for harnesses that cannot load them over MCP."
           }
         },
         "additionalProperties": false,
@@ -402,6 +406,10 @@
         },
         "share": {
           "$ref": "#/$defs/MCPShare"
+        },
+        "skills": {
+          "type": "boolean",
+          "description": "Materialize the skills the server serves over the MCP Skills extension as native skills, for harnesses that cannot load them over MCP."
         },
         "override": {
           "type": "boolean",
@@ -772,6 +780,9 @@
           },
           {
             "pattern": "^([./~]|[A-Za-z]:[\\\\/]|\\\\\\\\)"
+          },
+          {
+            "pattern": "^[a-zA-Z0-9][a-zA-Z0-9._-]*(/[a-zA-Z0-9][a-zA-Z0-9._-]*)*/\\*$"
           }
         ],
         "type": "string"
@@ -894,7 +905,7 @@
         "additionalProperties": false,
         "type": "object"
       },
-      "description": "A skill ID, a skill directory path, or an inline skill definition."
+      "description": "A skill ID, a skill directory path, an inline skill definition, or \u003cserver\u003e/* for every skill an MCP server with skills: true serves."
     },
     "Value": {
       "type": "string",

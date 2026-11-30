@@ -17,6 +17,8 @@ var (
 	environmentPattern = validEnvironment.String()
 	// pathPattern matches selection entries read as paths: ., /, ~, or an absolute Windows path.
 	pathPattern = `^([./~]|[A-Za-z]:[\\/]|\\\\)`
+	// mcpSkillsPattern names every skill an MCP server serves: <server>/*.
+	mcpSkillsPattern = `^[a-zA-Z0-9][a-zA-Z0-9._-]*(/[a-zA-Z0-9][a-zA-Z0-9._-]*)*/\*$`
 	// skillFileKey rejects absolute keys, . and .. segments, backslashes, and SKILL.md.
 	skillFileKey = `^/|(^|/)\.{1,2}(/|$)|//|\\|(^|/)\.git(/|$)|^[Ss][Kk][Ii][Ll][Ll]\.[Mm][Dd]$`
 )
@@ -287,7 +289,13 @@ func selectionEntry(s *jsonschema.Schema, description string, reference *jsonsch
 func (SkillItem) JSONSchemaExtend(s *jsonschema.Schema) {
 	skillSchema(s)
 	s.AllOf = append(s.AllOf, &jsonschema.Schema{If: requires("content"), Then: requires("id")})
-	selectionEntry(s, "A skill ID, a skill directory path, or an inline skill definition.", pathOrID())
+	reference := pathOrID()
+	reference.AnyOf = append(reference.AnyOf, &jsonschema.Schema{Pattern: mcpSkillsPattern})
+	selectionEntry(
+		s,
+		"A skill ID, a skill directory path, an inline skill definition, or <server>/* for every skill an MCP server with skills: true serves.",
+		reference,
+	)
 }
 
 func (InstructionsItem) JSONSchemaExtend(s *jsonschema.Schema) {

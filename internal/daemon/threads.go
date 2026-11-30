@@ -90,7 +90,11 @@ func (s *Server) ResolveThread(
 		ctx,
 		p.adapter,
 		p.threads,
-		adapters.Launch{Snapshot: snapshot, Cache: s.paths.Cache, Target: p.target},
+		adapters.Launch{
+			Snapshot: s.withMCPSkills(ctx, ctx, snapshot, nil, false),
+			Cache:    s.paths.Cache,
+			Target:   p.target,
+		},
 		"",
 	)
 	if err != nil {
@@ -132,6 +136,7 @@ func (s *Server) PrepareThreadLaunch(
 	s.mu.Unlock()
 	launchCtx, cancel := context.WithCancel(parentCtx)
 	endpoints, nativeEndpoints := s.endpoints(launchCtx, id, snapshot, inputs, snapshot.Directory)
+	snapshot = s.withMCPSkills(ctx, launchCtx, snapshot, endpoints, true)
 	discard := func() {
 		cancel()
 		s.release(id, endpoints)

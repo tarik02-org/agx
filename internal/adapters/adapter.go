@@ -109,6 +109,13 @@ type LeadingArgumentsAdapter interface {
 	LeadingArguments(h config.ResolvedHarness, args []string) int
 }
 
+// MCPSkillsLoader is an adapter whose harness loads the skills MCP servers serve (the MCP Skills
+// extension) over its own MCP connections, so agx leaves them to it unless a definition says
+// otherwise. Skills agx deployed as well would appear twice.
+type MCPSkillsLoader interface {
+	LoadsMCPSkills()
+}
+
 // SettingsValidator checks native settings without requiring process delivery.
 type SettingsValidator interface {
 	// ValidateSettings checks resolved settings, and the definition's literal arguments, for what
@@ -403,6 +410,7 @@ func (r Registry) Names() []string { return slices.Sorted(maps.Keys(r.adapters))
 func (r Registry) Builtins(commands []string) config.Builtins {
 	harnesses := map[string][]string{}
 	settings := map[string]func(map[string]any, []string) error{}
+	mcpSkills := map[string]string{}
 	for name, a := range r.adapters {
 		harnesses[name] = nil
 		if launcher, ok := a.(Launcher); ok {
@@ -413,8 +421,11 @@ func (r Registry) Builtins(commands []string) config.Builtins {
 		if s, ok := a.(SettingsValidator); ok {
 			settings[name] = s.ValidateSettings
 		}
+		if _, ok := a.(MCPSkillsLoader); ok {
+			mcpSkills[name] = config.MCPSkillsNative
+		}
 	}
-	return config.Builtins{Harnesses: harnesses, Commands: commands, Settings: settings}
+	return config.Builtins{Harnesses: harnesses, Commands: commands, Settings: settings, MCPSkills: mcpSkills}
 }
 
 // Install runs every adapter's native installation, in name order, for every harness

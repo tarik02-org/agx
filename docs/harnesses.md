@@ -103,22 +103,23 @@ the command line with:
 agx harness add codex-work --base codex --env 'OPENAI_API_KEY=!env WORK_OPENAI_KEY' -- --profile work
 ```
 
-| Field           | Meaning                                                                                    |
-| --------------- | ------------------------------------------------------------------------------------------ |
-| `base`          | the harness this one extends: a built-in or another definition                             |
-| `executable`    | absolute path of the binary; default: found on `PATH`                                      |
-| `args`          | arguments placed before the ones you type                                                  |
-| `environment`   | environment variables for the harness                                                      |
-| `settings`      | the harness's own settings, see [Settings](#settings)                                      |
-| `add`, `remove` | resources for every launch of this harness, applied after directory rules                  |
-| `hidden`        | `true` leaves the harness out of the [launcher](sessions.md)'s new-session list            |
-| `display_name`  | the name shown to people in place of the harness name; default: the name                   |
-| `enabled`       | `false` keeps the definition but stops it launching, see [Disabling](#disabling-harnesses) |
+| Field           | Meaning                                                                                                                   |
+| --------------- | ------------------------------------------------------------------------------------------------------------------------- |
+| `base`          | the harness this one extends: a built-in or another definition                                                            |
+| `executable`    | absolute path of the binary; default: found on `PATH`                                                                     |
+| `args`          | arguments placed before the ones you type                                                                                 |
+| `environment`   | environment variables for the harness                                                                                     |
+| `settings`      | the harness's own settings, see [Settings](#settings)                                                                     |
+| `add`, `remove` | resources for every launch of this harness, applied after directory rules                                                 |
+| `hidden`        | `true` leaves the harness out of the [launcher](sessions.md)'s new-session list                                           |
+| `display_name`  | the name shown to people in place of the harness name; default: the name                                                  |
+| `enabled`       | `false` keeps the definition but stops it launching, see [Disabling](#disabling-harnesses)                                |
+| `mcp_skills`    | `native`, `materialize` or `none`: how launches get [MCP servers' skills](skills-and-packages.md#skills-from-mcp-servers) |
 
 A definition inherits from its base: arguments add up (base first),
-`environment` and `settings` merge key by key, and `executable` is replaced; `hidden`,
-`display_name` and `enabled` are not inherited. Names cannot clash with agx commands such as
-`install`.
+`environment` and `settings` merge key by key, and `executable` and `mcp_skills` are replaced;
+`hidden`, `display_name` and `enabled` are not inherited. Names cannot clash with agx commands
+such as `install`.
 
 ### Arguments per mode
 

@@ -151,7 +151,9 @@ add:
 
 - A string starting with `.`, `/`, or `~` is a path. MCP servers have no path
   form.
-- Any other string is an ID.
+- Any other string is an ID. In `skills`, `<server>/<name>` and `<server>/*`
+  name skills an MCP server with `skills: true` serves; see
+  [Skills from MCP servers](skills-and-packages.md#skills-from-mcp-servers).
 - A mapping is a full definition with an `id`.
 
 An inline definition is the same as a top-level one: its ID must be unique, and
