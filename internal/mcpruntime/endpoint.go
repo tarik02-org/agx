@@ -124,6 +124,10 @@ func New(
 	return e
 }
 
+// Definition is the definition the endpoint runs: the launch's, with its working directory and
+// the context headers it sends.
+func (e *Endpoint) Definition() config.MCPServer { return e.definition }
+
 // State reports the endpoint state and, unless ready, why the last attempt failed.
 func (e *Endpoint) State() (string, string) {
 	e.mu.Lock()

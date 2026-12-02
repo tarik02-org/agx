@@ -2,7 +2,9 @@ package daemon
 
 import (
 	"fmt"
+	"net/http"
 	"net/http/httptest"
+	"net/url"
 	"os"
 	"path/filepath"
 	"strings"
@@ -13,6 +15,7 @@ import (
 
 	"github.com/tarik02-org/agx/internal/adapters"
 	"github.com/tarik02-org/agx/internal/config"
+	"github.com/tarik02-org/agx/internal/launchcontext"
 	"github.com/tarik02-org/agx/internal/mcpskills"
 	"github.com/tarik02-org/agx/internal/mcpskills/mcpskillstest"
 )
@@ -207,5 +210,117 @@ scopes:
 			s.syncSkillWatches()
 			eventually(t, "the stream closes", func() bool { return fake.Streams() == 0 })
 		})
+	}
+}
+
+// A server sending context may serve each directory its own skills: launches in one directory
+// share its entry, fetch and watch whatever their sessions, and those in another get their own.
+func TestMCPSkillsPerLaunchContext(t *testing.T) {
+	skill := func(name string) mcpskillstest.Skill {
+		return mcpskillstest.Skill{
+			Dir: name, Name: name, Description: "Served " + name + ".",
+			Files: map[string]string{"SKILL.md": mcpskillstest.Document(name, "Served "+name+".", "")},
+		}
+	}
+	front, back := mcpskillstest.New(skill("review")), mcpskillstest.New(skill("deploy"))
+	var s *Server
+	var dir string
+	remote := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		cwd, _ := url.PathUnescape(r.Header.Get(launchcontext.CwdHeader))
+		if cwd == filepath.Join(dir, "front") {
+			front.ServeHTTP(w, r)
+		} else {
+			back.ServeHTTP(w, r)
+		}
+	}))
+	t.Cleanup(remote.Close)
+	s, dir = editorServer(t, fmt.Sprintf(`mcp:
+  hub: {url: '%s', auth: none, skills: true, context: {cwd: true, session: true}}
+scopes:
+  - add: {mcp: [hub]}
+`, remote.URL))
+	s.builtins = config.Builtins{Harnesses: map[string][]string{"codex": nil}}
+	s.changed, s.clients, s.launches, s.ctx = &notifier{}, newClientPool(), map[string]*launch{}, t.Context()
+	t.Cleanup(s.clients.closeAll)
+	t.Cleanup(s.stopSkillWatches)
+	c, err := s.reload()
+	if err != nil {
+		t.Fatal(err)
+	}
+	launchIn := func(id, directory string) *launch {
+		t.Helper()
+		writeFile(t, filepath.Join(dir, directory, ".keep"), "")
+		snapshot, err := c.Resolve(filepath.Join(dir, directory), "codex")
+		if err != nil {
+			t.Fatal(err)
+		}
+		endpoints, _ := s.endpoints(t.Context(), id, snapshot, nil, snapshot.Directory)
+		t.Cleanup(func() { closeEndpoints(endpoints) })
+		return &launch{
+			view:      &v1.Launch{Id: id, State: v1.Launch_STATE_RUNNING},
+			ctx:       t.Context(),
+			endpoints: endpoints,
+			snapshot:  s.withMCPSkills(t.Context(), t.Context(), snapshot, endpoints, true),
+		}
+	}
+	served := func(snapshot *config.Snapshot) string {
+		t.Helper()
+		content, err := snapshot.Content()
+		if err != nil {
+			t.Fatal(err)
+		}
+		ids := []string{}
+		for _, skill := range content.Skills {
+			ids = append(ids, skill.ID)
+		}
+		return strings.Join(ids, " ")
+	}
+
+	first := launchIn("front-1", "front")
+	if got := served(first.snapshot); got != "hub/review" {
+		t.Fatalf("the front launch got %q", got)
+	}
+	other := launchIn("back-1", "back")
+	if got := served(other.snapshot); got != "hub/deploy" {
+		t.Fatalf("the back launch got %q, the front directory's skills leaked", got)
+	}
+	lists := front.Lists.Load()
+	second := launchIn("front-2", "front")
+	if got := served(second.snapshot); got != "hub/review" || front.Lists.Load() != lists {
+		t.Fatalf("a second launch in the front directory got %q, fetching again: %v", got, front.Lists.Load() != lists)
+	}
+	// What a launch materializes is what the cache-only reads, as of the CLI, find.
+	backSnapshot, err := c.Resolve(filepath.Join(dir, "back"), "codex")
+	if err != nil {
+		t.Fatal(err)
+	}
+	if got := served(s.withMCPSkills(t.Context(), t.Context(), backSnapshot, nil, false)); got != "hub/deploy" {
+		t.Fatalf("the cache read for the back directory gives %q", got)
+	}
+
+	s.mu.Lock()
+	for _, l := range []*launch{first, other, second} {
+		s.launches[l.view.Id] = l
+	}
+	s.mu.Unlock()
+	s.syncSkillWatches()
+	eventually(t, "a stream opens per directory", func() bool { return front.Streams() == 1 && back.Streams() == 1 })
+	s.skillWatches.mu.Lock()
+	watches := len(s.skillWatches.running)
+	s.skillWatches.mu.Unlock()
+	if watches != 2 {
+		t.Fatalf("%d watches for two directories", watches)
+	}
+	back.SetSkills(skill("deploy"), skill("release"))
+	back.Notify("notifications/resources/list_changed", map[string]any{})
+	eventually(t, "the back directory's skills are fetched again", func() bool {
+		return served(s.withMCPSkills(t.Context(), t.Context(), backSnapshot, nil, false)) == "hub/deploy hub/release"
+	})
+	frontSnapshot, err := c.Resolve(filepath.Join(dir, "front"), "codex")
+	if err != nil {
+		t.Fatal(err)
+	}
+	if got := served(s.withMCPSkills(t.Context(), t.Context(), frontSnapshot, nil, false)); got != "hub/review" {
+		t.Fatalf("a change in the back directory reached the front one: %q", got)
 	}
 }

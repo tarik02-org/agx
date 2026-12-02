@@ -48,8 +48,10 @@ the hub.
 A launch fetches through its own endpoint of each server, so its directory's selection, the
 server's credentials and the launch's inputs apply as for the harness's own calls. The daemon
 keeps what it fetched in the cache, an entry per server definition and a directory per
-distinct skill content. Launches use the cache; a launch finding it older than five minutes, or
-empty, fetches again in the background. Only when a server was never fetched does preparing a
+distinct skill content. A server asking for launch context gets an entry per context it is sent,
+without the session: it may serve each directory, repository or harness other skills, and an
+entry per launch would fetch on every launch. Launches use the cache; a launch finding it older
+than five minutes, or empty, fetches again in the background. Only when a server was never fetched does preparing a
 launch wait, at most five seconds. A server that fails or needs a login is skipped: launches go
 on with the skills fetched last, and `agx explain` and `agx doctor` report why. Resource leases
 take skills as fetches complete, as they take other changes (ADR 0033); a process launch keeps

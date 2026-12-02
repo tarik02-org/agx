@@ -165,15 +165,19 @@ should take over. Of two servers serving the same name, the first by ID wins.
 
 The daemon fetches a server's skills through the launch's own connection, so
 the server's login and the directory's selection apply, and keeps them in its
-cache. While a launch uses the server, the daemon follows its change
-notifications and fetches its skills again as they change; OpenCode picks them
-up at once, and other harnesses at their next launch. Launches also refresh the
-cache in the background when it is older than five minutes. Only a server never
-fetched before makes a launch wait, for at most five seconds. A server that
-fails or needs a login does not stop the launch: it gets the skills fetched
-last, if any. `agx explain` shows each skill
-and why it is selected, removed or shadowed, `agx skill list` lists the fetched
-skills, and `agx doctor` reports failed fetches.
+cache. A server with [`context`](mcp.md#launch-context) may serve each
+directory or harness other skills, so its skills are kept per context it is
+sent, except the session: launches in one context share them. While a launch
+uses the server, the daemon follows its change notifications and fetches its
+skills again as they change; OpenCode picks them up at once, and other harnesses
+at their next launch. Launches also refresh the cache in the background when it
+is older than five minutes. Only a server never fetched before makes a launch
+wait, for at most five seconds. A server that fails or needs a login does not
+stop the launch: it gets the skills fetched last, if any. `agx explain` shows
+each skill and why it is selected, removed or shadowed, `agx skill list` lists
+the fetched skills, and `agx doctor` reports failed fetches; for a server with
+`context`, these two read those of their directory, for launches of the harness
+given with `--harness`, else of none.
 
 Every file a skill lists is fetched and checked against its digest. A skill the
 server generates on request (`resources: dynamic`) gets its `SKILL.md` only.

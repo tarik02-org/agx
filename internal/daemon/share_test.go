@@ -6,6 +6,7 @@ import (
 	"testing"
 
 	"github.com/tarik02-org/agx/internal/config"
+	"github.com/tarik02-org/agx/internal/launchcontext"
 )
 
 func TestMCPDefinitionSharesPerRepositoryRoot(t *testing.T) {
@@ -33,18 +34,28 @@ func TestMCPDefinitionSharesPerRepositoryRoot(t *testing.T) {
 		nested:     worktree,
 		outside:    outside,
 	} {
-		definition, root := mcpDefinition(server, directory, launchContext{})
+		definition, root := mcpDefinition(server, directory, launchcontext.Context{})
 		if root != want || definition.Cwd != want {
 			t.Errorf("%s: root %s, cwd %s; want %s", directory, root, definition.Cwd, want)
 		}
 	}
 	server.Share.Type = config.ShareDirectory
-	if definition, root := mcpDefinition(server, nested, launchContext{}); root != nested || definition.Cwd != nested {
+	if definition, root := mcpDefinition(
+		server,
+		nested,
+		launchcontext.Context{},
+	); root != nested ||
+		definition.Cwd != nested {
 		t.Errorf("directory share: root %s, cwd %s", root, definition.Cwd)
 	}
 	server.Share.Type, server.Cwd = config.ShareGlobal, ""
 	home, _ := os.UserHomeDir()
-	if definition, root := mcpDefinition(server, nested, launchContext{}); root != "" || definition.Cwd != home {
+	if definition, root := mcpDefinition(
+		server,
+		nested,
+		launchcontext.Context{},
+	); root != "" ||
+		definition.Cwd != home {
 		t.Errorf("global share: root %q, cwd %s", root, definition.Cwd)
 	}
 }

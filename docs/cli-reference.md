@@ -79,7 +79,7 @@ go before it.
 | `agx mcp list`                                         | list MCP servers                                                                                           |
 | `agx mcp remove <id>`                                  | remove an MCP server definition                                                                            |
 | `agx skill add <source>`                               | add skills from a folder, Git URL, or `owner/repo[@ref][/path]`                                            |
-| `agx skill list`                                       | list skills                                                                                                |
+| `agx skill list [--harness <name>]`                    | list skills; with `--harness`, the MCP skills fetched for its launches                                     |
 | `agx skill remove <id \| package-id>`                  | remove a skill definition, or a Git package `skill add` declared with the rule entries enabling its skills |
 | `agx instructions add <path>`                          | add instructions from a file                                                                               |
 | `agx instructions add --id <id> --text <text>`         | add instructions from text                                                                                 |
@@ -122,7 +122,7 @@ In `--header` and `--env`, a value written `!secret <id>`, `!env NAME`, or
 
 | Command                                               | Description                                                                       |
 | ----------------------------------------------------- | --------------------------------------------------------------------------------- |
-| `agx doctor [dir] [--all]`                            | check configuration, harnesses, daemon, MCP servers, secrets, and shims           |
+| `agx doctor [dir] [--all] [--harness <name>]`         | check configuration, harnesses, daemon, MCP servers, secrets, and shims           |
 | `agx daemon start`                                    | start the daemon                                                                  |
 | `agxd [--config path] [--cache path]`                 | serve in the foreground; also accepts `--version`                                 |
 | `agx daemon status`                                   | show whether it runs, its version, and its launches                               |

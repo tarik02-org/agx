@@ -10,6 +10,7 @@ import (
 	"time"
 
 	"github.com/tarik02-org/agx/internal/config"
+	"github.com/tarik02-org/agx/internal/launchcontext"
 	"github.com/tarik02-org/agx/internal/mcpskills"
 	"github.com/tarik02-org/agx/internal/mcpskills/mcpskillstest"
 )
@@ -294,5 +295,92 @@ func TestListenRefusesAServerWithoutTheExtension(t *testing.T) {
 	err := mcpskills.Listener{Opened: func() {}, Changed: func() {}}.Listen(t.Context(), server.Client(), server.URL)
 	if !errors.Is(err, mcpskills.ErrNotServed) {
 		t.Fatalf("err = %v", err)
+	}
+}
+
+// A server sending context keeps an entry per context, without the session, which only names a
+// launch; one sending none keeps the entry of its definition as configured. Entries of contexts
+// no launch fetched for a month go, with the skill directories only they named.
+func TestStoreKeepsContextsApart(t *testing.T) {
+	plain := config.MCPServer{Transport: "http", URL: "https://plain.example/mcp", Skills: true}
+	hub := config.MCPServer{
+		Transport: "http", URL: "https://hub.example/mcp", Skills: true,
+		Context: config.MCPContext{Cwd: true, Session: true, Tags: true},
+	}
+	c := &config.Config{MCP: map[config.ID]config.MCPServer{"plain": plain, "hub": hub}}
+	in := func(directory string, tags ...string) *config.Snapshot {
+		return &config.Snapshot{Config: c, Directory: directory, Tags: tags}
+	}
+	sent := func(snapshot *config.Snapshot, launch string) config.MCPServer {
+		return launchcontext.Headers(hub, snapshot.Directory, launchcontext.Of(snapshot, launch))
+	}
+
+	if got := mcpskills.Definition(in("/work/a"), "plain"); config.Digest(got) != config.Digest(plain) {
+		t.Fatalf("a server without context is kept under %+v", got)
+	}
+	a, b, tagged := in("/work/a"), in("/work/b"), in("/work/a", "team:web")
+	if config.Digest(mcpskills.Sent(hub, sent(a, "launch-1"))) != config.Digest(mcpskills.Definition(a, "hub")) ||
+		config.Digest(mcpskills.Sent(hub, sent(a, "launch-2"))) != config.Digest(mcpskills.Definition(a, "hub")) {
+		t.Fatal("launches in one context, or the CLI reading it, key it apart")
+	}
+
+	cache := t.TempDir()
+	store := mcpskills.NewStore(cache)
+	skill := func(name string) []mcpskills.Skill {
+		return []mcpskills.Skill{{
+			Name: name, URI: "skill://" + name + "/SKILL.md",
+			Files: []mcpskills.File{{Path: "SKILL.md", Content: []byte(name)}},
+		}}
+	}
+	now := time.Now()
+	for _, save := range []struct {
+		snapshot *config.Snapshot
+		name     string
+	}{{a, "review"}, {b, "deploy"}} {
+		if _, err := store.Save(
+			"hub",
+			mcpskills.Sent(hub, sent(save.snapshot, "launch")),
+			skill(save.name),
+			nil,
+			false,
+			now,
+		); err != nil {
+			t.Fatal(err)
+		}
+	}
+	for snapshot, want := range map[*config.Snapshot]string{a: "review", b: "deploy", tagged: ""} {
+		entry, _ := store.Load("hub", mcpskills.Definition(snapshot, "hub"))
+		got := ""
+		for _, skill := range entry.Skills {
+			got += skill.Name
+		}
+		if got != want {
+			t.Errorf("%s %v: skills %q, want %q", snapshot.Directory, snapshot.Tags, got, want)
+		}
+	}
+
+	old := now.Add(-31 * 24 * time.Hour)
+	for _, sub := range []string{"servers", "trees"} {
+		files, _ := os.ReadDir(filepath.Join(cache, "mcp-skills", sub))
+		for _, file := range files {
+			if err := os.Chtimes(filepath.Join(cache, "mcp-skills", sub, file.Name()), old, old); err != nil {
+				t.Fatal(err)
+			}
+		}
+	}
+	if _, err := store.Save("hub", mcpskills.Definition(a, "hub"), skill("review"), nil, false, now); err != nil {
+		t.Fatal(err)
+	}
+	store.RemoveUnused(now)
+	if _, ok := store.Load("hub", mcpskills.Definition(b, "hub")); ok {
+		t.Error("the entry of a context unused for a month was kept")
+	}
+	entry, ok := store.Load("hub", mcpskills.Definition(a, "hub"))
+	if !ok {
+		t.Fatal("the entry of a context in use was removed")
+	}
+	trees, _ := os.ReadDir(filepath.Join(cache, "mcp-skills", "trees"))
+	if len(trees) != 1 || trees[0].Name() != entry.Skills[0].Tree {
+		t.Errorf("trees %v, want only %s", trees, entry.Skills[0].Tree)
 	}
 }

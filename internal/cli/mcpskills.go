@@ -10,6 +10,7 @@ import (
 	"github.com/tarik02-org/agx/internal/cli/ui"
 	"github.com/tarik02-org/agx/internal/config"
 	"github.com/tarik02-org/agx/internal/mcpskills"
+	"github.com/tarik02-org/agx/internal/platform"
 )
 
 // mcpSkillServer is what explain knows of a selected server serving skills: its last fetch, as
@@ -30,7 +31,7 @@ func explainMCPSkills(snapshot *config.Snapshot, cache string) []mcpSkillServer 
 		if r.Kind != "mcp" || !snapshot.Config.MCP[r.ID].Skills {
 			continue
 		}
-		entry, _ := store.Load(r.ID, snapshot.Config.MCP[r.ID])
+		entry, _ := store.Load(r.ID, mcpskills.Definition(snapshot, r.ID))
 		entries[r.ID] = entry
 		servers = append(servers, mcpSkillServer{
 			Server: r.ID, Fetched: entry.Fetched, Error: entry.Error, NeedsLogin: entry.NeedsLogin,
@@ -114,14 +115,15 @@ func printMCPSkills(
 
 // mcpSkillChecks reports, for each server serving skills, how its skills were last fetched, as
 // the daemon's cache has it; doctor does not fetch them itself.
-func mcpSkillChecks(c *config.Config, cache string) []check {
+func mcpSkillChecks(c *config.Config, cache, directory, harness string) []check {
 	store := mcpskills.NewStore(cache)
+	definitions := skillDefinitions(c, directory, harness)
 	rows := []check{}
 	for _, id := range slices.Sorted(maps.Keys(c.MCP)) {
 		if !c.MCP[id].Skills {
 			continue
 		}
-		entry, _ := store.Load(id, c.MCP[id])
+		entry, _ := store.Load(id, definitions(id))
 		row := check{Group: "mcp skills", Name: string(id), Status: checkPass}
 		switch {
 		case entry.Error != "":
@@ -133,6 +135,9 @@ func mcpSkillChecks(c *config.Config, cache string) []check {
 			if entry.NeedsLogin && c.MCP[id].Auth.Secret != "" {
 				row.Hint = "agx secret login " + string(c.MCP[id].Auth.Secret)
 			}
+		case entry.Fetched.IsZero() && harness == "" && perHarness(c.MCP[id]):
+			row.Status, row.Detail = checkWarn, "skills are fetched per harness"
+			row.Hint = "agx doctor --harness <name>"
 		case entry.Fetched.IsZero():
 			row.Status, row.Detail = checkWarn, "not fetched yet"
 			row.Hint = "launch a harness that materializes MCP skills in a directory selecting " + string(id)
@@ -146,4 +151,34 @@ func mcpSkillChecks(c *config.Config, cache string) []check {
 		rows = append(rows, row)
 	}
 	return rows
+}
+
+// skillDefinitions keys the cache entries of c's servers serving skills, as mcpskills.Definition
+// does, for a launch of harness, empty for none, in directory: a server sending context has an
+// entry per context. Directory is resolved only for servers that ask for context; one that does
+// not resolve gives no tags.
+func skillDefinitions(c *config.Config, directory, harness string) func(config.ID) config.MCPServer {
+	var snapshot *config.Snapshot
+	return func(id config.ID) config.MCPServer {
+		if c.MCP[id].Context == (config.MCPContext{}) {
+			return c.MCP[id]
+		}
+		if snapshot == nil {
+			var err error
+			if snapshot, err = c.Resolve(directory, harness); err != nil {
+				canonical, err := platform.Canonical(directory)
+				if err != nil {
+					canonical = directory
+				}
+				snapshot = &config.Snapshot{Config: c, Directory: canonical, Harness: harness}
+			}
+		}
+		return mcpskills.Definition(snapshot, id)
+	}
+}
+
+// perHarness reports whether definition's skills are kept per harness, so that reading them
+// without one finds only those of launches without a harness.
+func perHarness(definition config.MCPServer) bool {
+	return definition.Context.Harness && definition.Transport == "http"
 }
