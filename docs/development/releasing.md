@@ -5,11 +5,11 @@
 to [Conventional Commits](https://www.conventionalcommits.org). GoReleaser
 (`.goreleaser.yaml`) builds the archives of releases, nightlies, and previews alike.
 
-| What | Tag | Made by |
-| --- | --- | --- |
-| Release | `v<version>`, such as `v0.1.0` | merging the release pull request |
-| Nightly | `nightly-<last release>.<commits since>-<commit>` | every push to `master` that passes CI |
-| Preview | `preview-<pull request>.<run>-<commit>` | a pull request labelled `build-artifacts` |
+| What    | Tag                                               | Made by                                   |
+| ------- | ------------------------------------------------- | ----------------------------------------- |
+| Release | `v<version>`, such as `v0.1.0`                    | merging the release pull request          |
+| Nightly | `nightly-<last release>.<commits since>-<commit>` | every push to `master` that passes CI     |
+| Preview | `preview-<pull request>.<run>-<commit>`           | a pull request labelled `build-artifacts` |
 
 Nightlies and previews are GitHub prereleases, so `releases/latest`, the README badge, and
 mise's `github:tarik02-org/agx` never pick them.
@@ -99,10 +99,10 @@ For example `feat: launch gemini`, `fix(daemon): keep launches across restarts`,
 
 In the repository's settings:
 
-| Name | Kind | For |
-| --- | --- | --- |
-| `APP_ID` | Actions variable | The GitHub App release-please acts as. A pull request opened with `GITHUB_TOKEN` starts no workflows, so the release pull request would have no checks. |
-| `APP_PRIVATE_KEY` | Actions secret | That App's private key. |
+| Name              | Kind             | For                                                                                                                                                     |
+| ----------------- | ---------------- | ------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| `APP_ID`          | Actions variable | The GitHub App release-please acts as. A pull request opened with `GITHUB_TOKEN` starts no workflows, so the release pull request would have no checks. |
+| `APP_PRIVATE_KEY` | Actions secret   | That App's private key.                                                                                                                                 |
 
 The App is installed on this repository with read and write access to **Contents** and
 **Pull requests**. The workflows need nothing else: the archives are uploaded with
