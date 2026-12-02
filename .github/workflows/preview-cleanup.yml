@@ -42,6 +42,7 @@ jobs:
               echo "deleting $tag"
               gh release delete "$tag" --cleanup-tag --yes
             done
+
       - name: Delete the previews of closed pull requests
         if: github.event_name != 'pull_request'
         run: |

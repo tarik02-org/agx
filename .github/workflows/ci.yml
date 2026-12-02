@@ -19,16 +19,22 @@ jobs:
     timeout-minutes: 15
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7
+
       - uses: pnpm/action-setup@73e46992e05b19abd31f2f3c20e0e7370d762115 # v6.1.1
+
       - uses: actions/setup-node@949feb2413d6458794dcd2491c4babbbce0c15c1 # v7.1.0
         with:
           node-version: 24
           cache: pnpm
+
       - uses: actions/setup-go@b7ad1dad31e06c5925ef5d2fc7ad053ef454303e # v7
         with:
           go-version-file: go.mod
+
       - run: pnpm install --frozen-lockfile
+
       - run: pnpm check
+
       - run: pnpm test
 
   test:
@@ -39,9 +45,11 @@ jobs:
     runs-on: ${{ matrix.os }}
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7
+
       - uses: actions/setup-go@b7ad1dad31e06c5925ef5d2fc7ad053ef454303e # v7
         with:
           go-version-file: go.mod
+
       - name: Install sops and age
         # The real sops round-trip test skips without them; Windows runners lack Homebrew.
         if: runner.os != 'Windows'
@@ -54,13 +62,17 @@ jobs:
             echo "$HOMEBREW_PREFIX/bin" >> "$GITHUB_PATH"
           fi
           brew install sops age
+
       - name: Test
         run: go test ./...
+
       - name: Test with the race detector
         if: runner.os == 'Linux'
         run: go test -race ./...
+
       - name: End-to-end test
         run: go test -tags e2e ./internal/e2e/...
+
       - name: Build
         run: go build ./cmd/...
 
@@ -72,9 +84,11 @@ jobs:
     runs-on: ubuntu-latest
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7
+
       - uses: actions/setup-go@b7ad1dad31e06c5925ef5d2fc7ad053ef454303e # v7
         with:
           go-version-file: go.mod
+
       - uses: golangci/golangci-lint-action@ba0d7d2ec06a0ea1cb5fa41b2e4a3ab91d21278a # v9
         env:
           GOOS: ${{ matrix.goos }}
@@ -86,18 +100,23 @@ jobs:
     runs-on: ubuntu-latest
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7
+
       - uses: actions/setup-go@b7ad1dad31e06c5925ef5d2fc7ad053ef454303e # v7
         with:
           go-version-file: go.mod
+
       - uses: bufbuild/buf-action@37ac33d8960807670a6e9719080e885197b09cc6 # v1
         with:
           setup_only: true
+
       - name: Lint Protobuf
         run: buf lint
+
       - name: Regenerate
         run: |
           buf generate
           go generate ./...
+
       - name: Check for drift
         run: |
           git add --intent-to-add .
@@ -111,5 +130,7 @@ jobs:
     runs-on: ${{ matrix.os }}
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7
+
       - uses: cachix/install-nix-action@3dc140bfc76c49fbd4dd958429132e3746bcb086 # v31
+
       - run: nix flake check
