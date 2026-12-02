@@ -24,7 +24,7 @@ const (
 	mcpSkillsTimeout = time.Minute
 )
 
-// skillFetches runs at most one fetch per server definition.
+// skillFetches runs at most one fetch per server definition, as skillDefinition keys it.
 type skillFetches struct {
 	mu      sync.Mutex
 	running map[string]chan struct{}
@@ -47,10 +47,12 @@ func (s *Server) withMCPSkills(
 	}
 	store := mcpskills.NewStore(s.paths.Cache)
 	waiting := []<-chan struct{}{}
+	definitions := map[config.ID]config.MCPServer{}
 	for _, id := range servers {
-		definition := snapshot.Config.MCP[id]
-		entry, ok := store.Load(id, definition)
 		endpoint := endpoints[id]
+		definition := skillDefinition(snapshot, id, endpoint)
+		definitions[id] = definition
+		entry, ok := store.Load(id, definition)
 		if endpoint == nil || ok && time.Since(entry.Attempted) < mcpSkillsFresh {
 			continue
 		}
@@ -75,7 +77,7 @@ func (s *Server) withMCPSkills(
 	}
 	entries := map[config.ID]mcpskills.Entry{}
 	for _, id := range servers {
-		if entry, ok := store.Load(id, snapshot.Config.MCP[id]); ok && !entry.Fetched.IsZero() {
+		if entry, ok := store.Load(id, definitions[id]); ok && !entry.Fetched.IsZero() {
 			entries[id] = entry
 		}
 	}
@@ -132,4 +134,14 @@ func (s *Server) fetchMCPSkills(
 		}
 	}()
 	return finished, true
+}
+
+// skillDefinition is the definition the skills of server id of snapshot are kept and fetched
+// under (mcpskills.Definition): from the context headers endpoint sends, when the launch has
+// one, which follow where its servers run.
+func skillDefinition(snapshot *config.Snapshot, id config.ID, endpoint *mcpruntime.Endpoint) config.MCPServer {
+	if endpoint == nil {
+		return mcpskills.Definition(snapshot, id)
+	}
+	return mcpskills.Sent(snapshot.Config.MCP[id], endpoint.Definition())
 }

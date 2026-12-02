@@ -364,7 +364,7 @@ func listCommand(a *app, kind config.Kind) *cobra.Command {
 			case config.KindMCPServers:
 				headers, rows, document = mcpRows(c)
 			case config.KindSkills:
-				headers, rows, document = skillRows(c, a.paths.Cache)
+				headers, rows, document = skillRows(c, a.paths.Cache, ".")
 			case config.KindInstructions:
 				headers, rows, document = instructionsRows(c)
 			default:

@@ -192,7 +192,7 @@ func (a *app) runDoctor(
 	}
 	if loaded {
 		add(cleartextChecks(c)...)
-		add(mcpSkillChecks(c, a.paths.Cache)...)
+		add(mcpSkillChecks(c, a.paths.Cache, directory)...)
 	}
 	if client != nil {
 		add(secretChecks(ctx, client)...)

@@ -289,8 +289,8 @@ func (s *session) addPackageSkills(
 }
 
 // skillRows lists the configured skills, and those the servers serving skills served when last
-// asked, as the cache under cache has them.
-func skillRows(c *config.Config, cache string) ([]string, [][]string, any) {
+// asked, as the cache under cache has them for directory.
+func skillRows(c *config.Config, cache, directory string) ([]string, [][]string, any) {
 	out := ui.Stdout
 	rows := [][]string{}
 	document := map[config.ID]config.Skill{}
@@ -310,11 +310,12 @@ func skillRows(c *config.Config, cache string) ([]string, [][]string, any) {
 		rows = append(rows, []string{out.ID(string(id)), kind, from, out.Path(location(c, skill.Source))})
 	}
 	store := mcpskills.NewStore(cache)
+	definitions := skillDefinitions(c, directory)
 	for _, server := range slices.Sorted(maps.Keys(c.MCP)) {
 		if !c.MCP[server].Skills {
 			continue
 		}
-		entry, _ := store.Load(server, c.MCP[server])
+		entry, _ := store.Load(server, definitions(server))
 		if entry.Fetched.IsZero() {
 			status := "not fetched yet; a launch selecting the server fetches them"
 			if entry.Error != "" {

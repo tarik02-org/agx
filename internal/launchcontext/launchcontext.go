@@ -1,4 +1,6 @@
-package daemon
+// Package launchcontext describes the launch context HTTP MCP servers ask for with context, as
+// the request headers the daemon sends them.
+package launchcontext
 
 import (
 	"context"
@@ -16,45 +18,45 @@ import (
 
 // Headers carrying the launch context an HTTP MCP server asks for with context.
 const (
-	cwdHeader         = "X-Agx-Cwd"
-	gitRemoteHeader   = "X-Agx-Git-Remote"
-	sessionHeader     = "X-Agx-Session"
-	harnessHeader     = "X-Agx-Harness"
-	harnessNameHeader = "X-Agx-Harness-Name"
-	tagsHeader        = "X-Agx-Tags"
+	CwdHeader         = "X-Agx-Cwd"
+	GitRemoteHeader   = "X-Agx-Git-Remote"
+	SessionHeader     = "X-Agx-Session"
+	HarnessHeader     = "X-Agx-Harness"
+	HarnessNameHeader = "X-Agx-Harness-Name"
+	TagsHeader        = "X-Agx-Tags"
 )
 
-// launchContext is what context headers describe besides the directory: the launch, with its
+// Context is what context headers describe besides the directory: the launch, with its
 // harness, all empty outside one, and the directory's scope tags.
-type launchContext struct {
-	id string
-	// harness is the built-in the definition harnessName resolves to.
-	harness, harnessName string
-	tags                 []string
+type Context struct {
+	ID string
+	// Harness is the built-in the definition HarnessName resolves to.
+	Harness, HarnessName string
+	Tags                 []string
 }
 
-// snapshotContext is the context of launch id, resolved as snapshot; a launch without a
-// snapshot, which serves only threads, has neither harness nor tags.
-func snapshotContext(snapshot *config.Snapshot, id string) launchContext {
-	lc := launchContext{id: id}
+// Of is the context of launch id, resolved as snapshot; a launch without a snapshot, which
+// serves only threads, has neither harness nor tags.
+func Of(snapshot *config.Snapshot, id string) Context {
+	lc := Context{ID: id}
 	if snapshot == nil {
 		return lc
 	}
-	lc.tags = snapshot.Tags
+	lc.Tags = snapshot.Tags
 	if snapshot.Harness != "" {
 		// Resolution of the snapshot already resolved its harness.
 		if h, err := snapshot.Config.Harness(snapshot.Harness); err == nil {
-			lc.harness, lc.harnessName = h.Builtin, h.Name
+			lc.Harness, lc.HarnessName = h.Builtin, h.Name
 		}
 	}
 	return lc
 }
 
-// withContextHeaders adds the context headers an HTTP server asks for, of lc in directory. The
-// definition's own header map is shared with the snapshot, so it is copied, not changed. Values
-// that may hold any character are percent-encoded, which JavaScript's decodeURIComponent
-// reverses, so every header value stays printable ASCII.
-func withContextHeaders(definition config.MCPServer, directory string, lc launchContext) config.MCPServer {
+// Headers adds the context headers an HTTP server asks for, of lc in directory. The definition's
+// own header map is shared with the snapshot, so it is copied, not changed. Values that may hold
+// any character are percent-encoded, which JavaScript's decodeURIComponent reverses, so every
+// header value stays printable ASCII.
+func Headers(definition config.MCPServer, directory string, lc Context) config.MCPServer {
 	asked := definition.Context
 	if asked == (config.MCPContext{}) || definition.Transport != "http" {
 		return definition
@@ -64,27 +66,27 @@ func withContextHeaders(definition config.MCPServer, directory string, lc launch
 		headers = map[string]config.Value{}
 	}
 	if asked.Cwd && directory != "" {
-		headers[cwdHeader] = config.Value{Literal: url.PathEscape(directory)}
+		headers[CwdHeader] = config.Value{Literal: url.PathEscape(directory)}
 	}
 	if asked.GitRemote && directory != "" {
 		if remote := gitRemote(directory); remote != "" {
-			headers[gitRemoteHeader] = config.Value{Literal: url.PathEscape(remote)}
+			headers[GitRemoteHeader] = config.Value{Literal: url.PathEscape(remote)}
 		}
 	}
-	if asked.Session && lc.id != "" {
-		headers[sessionHeader] = config.Value{Literal: lc.id}
+	if asked.Session && lc.ID != "" {
+		headers[SessionHeader] = config.Value{Literal: lc.ID}
 	}
 	// Harness names are ID segments, already safe in a header.
-	if asked.Harness && lc.harness != "" {
-		headers[harnessHeader] = config.Value{Literal: lc.harness}
-		headers[harnessNameHeader] = config.Value{Literal: lc.harnessName}
+	if asked.Harness && lc.Harness != "" {
+		headers[HarnessHeader] = config.Value{Literal: lc.Harness}
+		headers[HarnessNameHeader] = config.Value{Literal: lc.HarnessName}
 	}
-	if asked.Tags && len(lc.tags) > 0 {
-		encoded := make([]string, len(lc.tags))
-		for i, tag := range lc.tags {
+	if asked.Tags && len(lc.Tags) > 0 {
+		encoded := make([]string, len(lc.Tags))
+		for i, tag := range lc.Tags {
 			encoded[i] = url.PathEscape(tag)
 		}
-		headers[tagsHeader] = config.Value{Literal: strings.Join(encoded, ",")}
+		headers[TagsHeader] = config.Value{Literal: strings.Join(encoded, ",")}
 	}
 	definition.Headers = headers
 	return definition

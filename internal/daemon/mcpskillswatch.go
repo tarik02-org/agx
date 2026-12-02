@@ -22,13 +22,15 @@ const (
 )
 
 // skillWatches holds a notification stream open per server definition serving skills that a
-// running launch materializes, so its skills are fetched again as they change.
+// running launch materializes, as skillDefinition keys it, so a server sending context is
+// followed in each context launches use it in, and its skills are fetched again as they change.
 type skillWatches struct {
 	mu      sync.Mutex
 	running map[string]context.CancelFunc
 }
 
-// skillWatch is a server definition a launch uses, and that launch's endpoint and life.
+// skillWatch is a server definition a launch uses, as skillDefinition keys it, and that launch's
+// endpoint and life.
 type skillWatch struct {
 	id         config.ID
 	definition config.MCPServer
@@ -51,7 +53,7 @@ func (s *Server) skillWatchTargets() map[string]skillWatch {
 			if endpoint == nil {
 				continue
 			}
-			definition := l.snapshot.Config.MCP[id]
+			definition := skillDefinition(l.snapshot, id, endpoint)
 			targets[config.Digest([]any{id, definition})] = skillWatch{id, definition, endpoint, l.ctx}
 		}
 	}

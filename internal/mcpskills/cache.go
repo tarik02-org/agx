@@ -4,6 +4,7 @@ import (
 	"crypto/sha256"
 	"encoding/hex"
 	"encoding/json"
+	"maps"
 	"os"
 	"path/filepath"
 	"slices"
@@ -11,6 +12,7 @@ import (
 	"time"
 
 	"github.com/tarik02-org/agx/internal/config"
+	"github.com/tarik02-org/agx/internal/launchcontext"
 	"github.com/tarik02-org/agx/internal/securefs"
 )
 
@@ -47,6 +49,26 @@ type CachedSkill struct {
 type Store struct{ dir string }
 
 func NewStore(cache string) Store { return Store{dir: filepath.Join(cache, "mcp-skills")} }
+
+// Definition is server id of snapshot as launches in the snapshot's directory send it, which its
+// entry is kept under: with the context headers it asks for, since a server may serve other
+// skills in another directory, repository or harness, but without the launch's session, which
+// would leave every launch an entry of its own. A server asking for no context keeps its
+// definition as configured.
+func Definition(snapshot *config.Snapshot, id config.ID) config.MCPServer {
+	return launchcontext.Headers(snapshot.Config.MCP[id], snapshot.Directory, launchcontext.Of(snapshot, ""))
+}
+
+// Sent is what Definition is for the definition a launch's endpoint sends, sent, made of
+// definition: definition with the context headers of sent, the session's left out.
+func Sent(definition, sent config.MCPServer) config.MCPServer {
+	if definition.Context == (config.MCPContext{}) || definition.Transport != "http" {
+		return definition
+	}
+	definition.Headers = maps.Clone(sent.Headers)
+	delete(definition.Headers, launchcontext.SessionHeader)
+	return definition
+}
 
 // key names a server's entry after its definition, so an edited server starts over.
 func key(id config.ID, definition config.MCPServer) string {

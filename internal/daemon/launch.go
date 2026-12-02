@@ -19,6 +19,7 @@ import (
 	"github.com/tarik02-org/agx/internal/adapters"
 	"github.com/tarik02-org/agx/internal/config"
 	"github.com/tarik02-org/agx/internal/control"
+	"github.com/tarik02-org/agx/internal/launchcontext"
 	"github.com/tarik02-org/agx/internal/mcpruntime"
 	"github.com/tarik02-org/agx/internal/securefs"
 )
@@ -367,7 +368,7 @@ func endpointBasis(
 	directory string,
 	launch string,
 ) (config.MCPServer, string, map[string]string) {
-	definition, root := mcpDefinition(snapshot.Config.MCP[id], directory, snapshotContext(snapshot, launch))
+	definition, root := mcpDefinition(snapshot.Config.MCP[id], directory, launchcontext.Of(snapshot, launch))
 	own := map[string]string{}
 	for _, name := range scopeSnapshot(snapshot.Config, []config.ID{id}).MCPEnvironment() {
 		if value, ok := inputs[name]; ok {
@@ -388,7 +389,7 @@ func (s *Server) nativeEndpoint(launchID string, id config.ID) adapters.Endpoint
 // directory, and the root a shared server keys on, empty unless it shares per directory or
 // repository. A global server runs in the home directory, since no launch's directory is its.
 // An HTTP server also gets the context headers it asks for, of lc.
-func mcpDefinition(definition config.MCPServer, directory string, lc launchContext) (config.MCPServer, string) {
+func mcpDefinition(definition config.MCPServer, directory string, lc launchcontext.Context) (config.MCPServer, string) {
 	root := ""
 	switch definition.Share.Type {
 	case config.ShareDirectory:
@@ -406,7 +407,7 @@ func mcpDefinition(definition config.MCPServer, directory string, lc launchConte
 			definition.Cwd = directory
 		}
 	}
-	return withContextHeaders(definition, directory, lc), root
+	return launchcontext.Headers(definition, directory, lc), root
 }
 
 // repositoryRoot is the closest directory at or above directory holding .git, so each

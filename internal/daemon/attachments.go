@@ -13,6 +13,7 @@ import (
 
 	v1 "github.com/tarik02-org/agx/gen/agx/v1"
 	"github.com/tarik02-org/agx/internal/config"
+	"github.com/tarik02-org/agx/internal/launchcontext"
 	"github.com/tarik02-org/agx/internal/mcpruntime"
 	"github.com/tarik02-org/agx/internal/secretstore"
 	"github.com/tarik02-org/agx/internal/storage"
@@ -290,7 +291,7 @@ func (s *Server) attachmentEndpoint(l *launch, id config.ID, a *attachment) (*mc
 	s.mu.Lock()
 	snapshot := l.snapshot
 	s.mu.Unlock()
-	definition, root := mcpDefinition(a.Server, directory, snapshotContext(snapshot, l.view.Id))
+	definition, root := mcpDefinition(a.Server, directory, launchcontext.Of(snapshot, l.view.Id))
 	return mcpruntime.New(l.ctx, id, definition, a.Secrets, a.Inputs, s.manager, s.shared, root), nil
 }
 
