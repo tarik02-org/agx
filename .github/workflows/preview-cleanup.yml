@@ -1,0 +1,58 @@
+name: Preview cleanup
+
+# Deletes what preview.yml published of a pull request, with the tags, once it is closed,
+# merged or not. The schedule deletes what a failed run left of a closed one.
+on:
+  pull_request:
+    types: [closed]
+  schedule:
+    - cron: "41 3 * * *"
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+# Shared with preview.yml: a closed pull request's build in progress is cancelled.
+concurrency:
+  group: preview-${{ github.event.pull_request.number || 'sweep' }}
+  cancel-in-progress: ${{ github.event_name == 'pull_request' }}
+
+jobs:
+  cleanup:
+    # A fork's pull request has no previews, and its token could delete none.
+    if: >-
+      github.event_name != 'pull_request' ||
+      github.event.pull_request.head.repo.full_name == github.repository
+    runs-on: ubuntu-latest
+    permissions:
+      contents: write
+      pull-requests: read
+    env:
+      GH_REPO: ${{ github.repository }}
+      GH_TOKEN: ${{ github.token }}
+    steps:
+      - name: Delete the pull request's previews
+        if: github.event_name == 'pull_request'
+        env:
+          PR: ${{ github.event.pull_request.number }}
+        run: |
+          gh release list --limit 1000 --json tagName \
+            --jq ".[].tagName | select(startswith(\"preview-$PR.\"))" |
+            while read -r tag; do
+              echo "deleting $tag"
+              gh release delete "$tag" --cleanup-tag --yes
+            done
+
+      - name: Delete the previews of closed pull requests
+        if: github.event_name != 'pull_request'
+        run: |
+          gh release list --limit 1000 --json tagName --jq '.[].tagName | select(startswith("preview-"))' |
+            while read -r tag; do
+              pr=${tag#preview-}
+              pr=${pr%%.*}
+              state=$(gh pr view "$pr" --json state --jq .state)
+              if [ "$state" != OPEN ]; then
+                echo "deleting $tag of #$pr, which is ${state,,}"
+                gh release delete "$tag" --cleanup-tag --yes
+              fi
+            done

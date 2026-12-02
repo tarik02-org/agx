@@ -10,6 +10,7 @@ These notes are for people working on agx itself. For using agx, start at the
   hand, and known limits.
 - [Library choices](libraries.md).
 - [OpenCode plugin](opencode.md): development, distribution and advanced options.
+- [Releasing](releasing.md): releases, nightlies, previews, and pull request titles.
 - [Architecture decision records](../adr/) and the [glossary](../../GLOSSARY.md).
 
 ## Building and testing
@@ -64,15 +65,10 @@ Connect clients with `@connectrpc/connect`. Generator versions are pinned in
 
 ## Releasing
 
-Tag a commit that passed CI on `master`. Pushing a `v*` tag runs
-`.github/workflows/release.yml`, which publishes a GitHub release with GoReleaser
-(`.goreleaser.yaml`); archives include shell completions and the man page. The
-workflow refuses a tag that is not on `master` or whose commit has no successful
-CI run, and attests the provenance of the archives listed in `checksums.txt`
-(`gh attestation verify <archive> --repo tarik02-org/agx`). Workflow actions are
-pinned to commits, which Dependabot proposes to move monthly. Every
-`master` commit that passes CI publishes its own
-`nightly-<version>.<commits>-<commit>` prerelease. Run
-`goreleaser build --snapshot --clean` to build every target locally. With the tag,
-rename `## Unreleased` in `CHANGELOG.md` to the version and set `version` in
-`package.nix`.
+release-please keeps a release pull request open; merging it tags and publishes the
+release, whose archives GoReleaser (`.goreleaser.yaml`) builds with shell completions
+and the man page. Every `master` commit that passes CI publishes a nightly
+prerelease, and a pull request labelled `build-artifacts` a preview. Pull request
+titles follow Conventional Commits. [Releasing](releasing.md) has the details and
+the one-time setup. Workflow actions are pinned to commits, which Dependabot
+proposes to move monthly.
