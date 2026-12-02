@@ -7,6 +7,13 @@ release-please from the titles of the pull requests it contains; see
 
 <!-- release-please adds each release above the first heading that starts with "[" or a digit. -->
 
+## 0.1.0 (2026-12-02)
+
+
+### Miscellaneous Chores
+
+* release 0.1.0 ([4318c11](https://github.com/tarik02-org/agx/commit/4318c11752dd3a7447e7e4f6d0a43e54e73546c7))
+
 ## [Before the first release](https://github.com/tarik02-org/agx/tree/7bb93962ebcbddb4f08fb6469d87c17cbfaa22df)
 
 What agx was when releases began. 0.1.0 is this with the changes its entry lists:
