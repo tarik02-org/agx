@@ -337,6 +337,7 @@ func location(c *config.Config, source config.Source) string {
 
 // listCommand lists the definitions of a kind as a table or JSON.
 func listCommand(a *app, kind config.Kind) *cobra.Command {
+	harness := ""
 	cmd := &cobra.Command{
 		Use: "list",
 		Short: map[config.Kind]string{
@@ -357,6 +358,9 @@ func listCommand(a *app, kind config.Kind) *cobra.Command {
 			if err != nil {
 				return err
 			}
+			if harness != "" && !slices.Contains(c.HarnessNames(), harness) {
+				return fmt.Errorf("unknown harness %s", harness)
+			}
 			var headers []string
 			var rows [][]string
 			var document any
@@ -364,7 +368,7 @@ func listCommand(a *app, kind config.Kind) *cobra.Command {
 			case config.KindMCPServers:
 				headers, rows, document = mcpRows(c)
 			case config.KindSkills:
-				headers, rows, document = skillRows(c, a.paths.Cache, ".")
+				headers, rows, document = skillRows(c, a.paths.Cache, ".", harness)
 			case config.KindInstructions:
 				headers, rows, document = instructionsRows(c)
 			default:
@@ -379,6 +383,11 @@ func listCommand(a *app, kind config.Kind) *cobra.Command {
 				return err
 			})
 		},
+	}
+	if kind == config.KindSkills {
+		cmd.Flags().StringVar(
+			&harness, "harness", "", "list the MCP skills fetched for a harness (default: launches without one)",
+		)
 	}
 	return cmd
 }

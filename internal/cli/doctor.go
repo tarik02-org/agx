@@ -80,6 +80,7 @@ type doctorReport struct {
 
 func doctorCommand(a *app) *cobra.Command {
 	all := false
+	harness := ""
 	command := &cobra.Command{
 		Use:     "doctor [directory]",
 		Short:   "Check the configuration, harnesses, daemon, MCP servers, and secrets",
@@ -100,7 +101,13 @@ func doctorCommand(a *app) *cobra.Command {
 			if err != nil {
 				return err
 			}
-			report := a.runDoctor(cmd.Context(), directory, all)
+			if harness != "" {
+				// A configuration that does not load is reported below.
+				if c, err := a.config(); err == nil && !slices.Contains(c.HarnessNames(), harness) {
+					return fmt.Errorf("unknown harness %s", harness)
+				}
+			}
+			report := a.runDoctor(cmd.Context(), directory, harness, all)
 			if err := emit(report, func() error { return printDoctor(report) }); err != nil {
 				return err
 			}
@@ -111,12 +118,14 @@ func doctorCommand(a *app) *cobra.Command {
 		},
 	}
 	command.Flags().BoolVar(&all, "all", false, "test every MCP server, not only those selected for the directory")
+	command.Flags().
+		StringVar(&harness, "harness", "", "check the MCP skills fetched for a harness (default: launches without one)")
 	return command
 }
 
 func (a *app) runDoctor(
 	ctx context.Context,
-	directory string,
+	directory, harness string,
 	all bool,
 ) doctorReport {
 	report := doctorReport{Directory: directory, Root: a.paths.Config, Files: []string{}}
@@ -192,7 +201,7 @@ func (a *app) runDoctor(
 	}
 	if loaded {
 		add(cleartextChecks(c)...)
-		add(mcpSkillChecks(c, a.paths.Cache, directory)...)
+		add(mcpSkillChecks(c, a.paths.Cache, directory, harness)...)
 	}
 	if client != nil {
 		add(secretChecks(ctx, client)...)

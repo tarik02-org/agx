@@ -176,7 +176,8 @@ wait, for at most five seconds. A server that fails or needs a login does not
 stop the launch: it gets the skills fetched last, if any. `agx explain` shows
 each skill and why it is selected, removed or shadowed, `agx skill list` lists
 the fetched skills, and `agx doctor` reports failed fetches; for a server with
-`context`, these two read those of their directory without a harness.
+`context`, these two read those of their directory, for launches of the harness
+given with `--harness`, else of none.
 
 Every file a skill lists is fetched and checked against its digest. A skill the
 server generates on request (`resources: dynamic`) gets its `SKILL.md` only.
