@@ -5,6 +5,9 @@ updates:
     directory: /
     schedule:
       interval: monthly
+    # Its pull requests' titles have to pass pr-title.yml: "ci: bump the actions group …".
+    commit-message:
+      prefix: ci
     groups:
       actions:
         patterns: ["*"]

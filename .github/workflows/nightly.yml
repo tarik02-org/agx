@@ -12,8 +12,12 @@ permissions:
 
 jobs:
   nightly:
-    # A fork's pull request from its own master also reports branch master.
-    if: github.event.workflow_run.conclusion == 'success' && github.event.workflow_run.event == 'push'
+    # A fork's pull request from its own master also reports branch master. A release's commit
+    # is published as the release.
+    if: >-
+      github.event.workflow_run.conclusion == 'success' &&
+      github.event.workflow_run.event == 'push' &&
+      !startsWith(github.event.workflow_run.head_commit.message, 'chore(master): release ')
     runs-on: ubuntu-latest
     permissions:
       contents: write
@@ -42,11 +46,11 @@ jobs:
             count=$(git rev-list --count HEAD)
           fi
           short=$(git rev-parse --short HEAD)
-          echo "NIGHTLY_VERSION=$base+nightly.$count.$short" >>"$GITHUB_ENV"
+          echo "SNAPSHOT_VERSION=$base+nightly.$count.$short" >>"$GITHUB_ENV"
           echo "NIGHTLY_TAG=nightly-$base.$count-$short" >>"$GITHUB_ENV"
-      - name: Forget nightly tags
+      - name: Forget nightly and preview tags
         # GoReleaser would take one as the current or previous tag.
-        run: git tag --list 'nightly*' | xargs --no-run-if-empty git tag --delete
+        run: git tag --list 'nightly-*' 'preview-*' | xargs --no-run-if-empty git tag --delete
       - uses: goreleaser/goreleaser-action@a4f02ab5355a589de60d917a659ce617ed19b3de # v7
         with:
           version: "~> v2"
@@ -56,13 +60,19 @@ jobs:
         env:
           GH_TOKEN: ${{ github.token }}
         run: |
-          notes="Built from $SHA on master. Version $NIGHTLY_VERSION; not a stable release."
+          notes="Built from $SHA on master. Version $SNAPSHOT_VERSION; not a stable release."
           # With assets, gh creates a draft, uploads them, then publishes it.
           gh release create "$NIGHTLY_TAG" dist/*.tar.gz dist/*.zip dist/checksums.txt \
-            --prerelease --target "$SHA" --title "Nightly $NIGHTLY_VERSION" --notes "$notes"
+            --prerelease --target "$SHA" --title "Nightly $SNAPSHOT_VERSION" --notes "$notes"
 
   opencode-plugin:
     needs: nightly
+    # Also for a release's commit, which has no nightly.
+    if: >-
+      !cancelled() &&
+      github.event.workflow_run.conclusion == 'success' &&
+      github.event.workflow_run.event == 'push' &&
+      needs.nightly.result != 'failure'
     runs-on: ubuntu-latest
     permissions:
       contents: write

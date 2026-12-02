@@ -1,10 +1,15 @@
 # Changelog
 
-All notable changes are listed here. Versions follow [Semantic Versioning](https://semver.org).
+All notable changes are listed here. Versions follow [Semantic Versioning](https://semver.org);
+before 1.0.0, a breaking change raises the minor version. Each release's entry is written by
+release-please from the titles of the pull requests it contains; see
+[Releasing](docs/development/releasing.md).
 
-## Unreleased
+<!-- release-please adds each release above the first heading that starts with "[" or a digit. -->
 
-agx has not been released yet. What the first release contains:
+## [Before the first release](https://github.com/tarik02-org/agx/tree/7bb93962ebcbddb4f08fb6469d87c17cbfaa22df)
+
+What agx was when releases began. 0.1.0 is this with the changes its entry lists:
 
 - Directory-scoped configuration: scope rules that add and remove skills, instructions, MCP
   servers, and bundles per directory or harness, and `agx explain` with provenance.

@@ -39,9 +39,10 @@ builds:
 archives:
   - id: agx
     ids: [agx, agxd]
-    # A nightly's version lives in its release title; its archives are named agx_nightly_*.
+    # A nightly's or a preview's version lives in its release title; its archives are named
+    # agx_nightly_* or agx_preview_*.
     name_template: >-
-      {{ .ProjectName }}_{{ if .IsSnapshot }}nightly{{ else }}{{ .Version }}{{ end }}_{{ .Os }}_{{ .Arch }}
+      {{ .ProjectName }}_{{ if .IsSnapshot }}{{ envOrDefault "SNAPSHOT_CHANNEL" "nightly" }}{{ else }}{{ .Version }}{{ end }}_{{ .Os }}_{{ .Arch }}
     formats: [tar.gz]
     format_overrides:
       - goos: windows
@@ -60,18 +61,20 @@ checksum:
   name_template: checksums.txt
 
 snapshot:
-  # The nightly job computes <last release>+nightly.<commits since>.<short sha>.
-  version_template: '{{ envOrDefault "NIGHTLY_VERSION" (printf "%s-snapshot" .ShortCommit) }}'
+  # nightly.yml computes <last release>+nightly.<commits since>.<short sha>, preview.yml
+  # <last release>+pr.<number>.<run>.<short sha>.
+  version_template: '{{ envOrDefault "SNAPSHOT_VERSION" (printf "%s-snapshot" .ShortCommit) }}'
 
 changelog:
-  use: git
-  sort: asc
-  filters:
-    exclude:
-      - "^Merge "
+  # release-please writes the notes of the release the archives are added to.
+  disable: true
 
 release:
   github:
     owner: tarik02-org
     name: agx
   prerelease: auto
+  # release-please has made the release; GoReleaser only uploads the archives to it.
+  mode: keep-existing
+  # A re-run of a failed publish job uploads again what the first run left.
+  replace_existing_artifacts: true

@@ -1,0 +1,36 @@
+name: Prune nightlies
+
+on:
+  schedule:
+    - cron: "17 3 * * *"
+  workflow_dispatch:
+    inputs:
+      keep:
+        description: How many of the newest nightlies to keep
+        default: "10"
+
+permissions:
+  contents: read
+
+concurrency:
+  group: prune-nightlies
+  cancel-in-progress: false
+
+jobs:
+  prune:
+    runs-on: ubuntu-latest
+    permissions:
+      contents: write
+    steps:
+      - name: Delete all but the newest nightlies
+        env:
+          GH_REPO: ${{ github.repository }}
+          GH_TOKEN: ${{ github.token }}
+          KEEP: ${{ inputs.keep || '10' }}
+        run: |
+          gh release list --limit 1000 --json tagName,createdAt \
+            --jq "[.[] | select(.tagName | startswith(\"nightly-\"))] | sort_by(.createdAt) | reverse | .[$KEEP:][] | .tagName" |
+            while read -r tag; do
+              echo "deleting $tag"
+              gh release delete "$tag" --cleanup-tag --yes
+            done
