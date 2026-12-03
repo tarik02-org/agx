@@ -6,9 +6,8 @@ import type { DaemonError } from "agx-client/error";
 import type { Discovery } from "agx-client/schema";
 import * as Clock from "effect/Clock";
 import * as Config from "effect/Config";
-import * as Crypto from "effect/Crypto";
+import { Digest } from "effect/crypto";
 import * as Effect from "effect/Effect";
-import * as Hex from "effect/encoding/Hex";
 import * as Option from "effect/Option";
 import * as Schedule from "effect/Schedule";
 import * as Schema from "effect/Schema";
@@ -61,7 +60,7 @@ export const acquireLease = Effect.fn("acquireLease")(function* (
   const connection = yield* AgxConnection;
   const configuration = yield* Configuration;
   const deployer = yield* SkillDeployer;
-  const crypto = yield* Crypto.Crypto;
+  const digest = yield* Digest.Digest;
   const lock = Semaphore.makeUnsafe(1);
 
   const environmentFor = Effect.fn("lease.environmentFor")(function* (
@@ -102,17 +101,9 @@ export const acquireLease = Effect.fn("acquireLease")(function* (
     const endpoints = yield* Effect.forEach(
       resources.mcp,
       Effect.fn("lease.endpoint")(function* (endpoint) {
-        const digest = yield* crypto
-          .digest("SHA-256", new TextEncoder().encode(endpoint.id))
-          .pipe(
-            Effect.catchTag("PlatformError", (cause) =>
-              Effect.fail(
-                new IntegrationError({ operation: "MCP identity", reason: "content", cause }),
-              ),
-            ),
-          );
+        const hash = yield* digest.digestHex(Digest.sha256, new TextEncoder().encode(endpoint.id));
         const label = endpoint.id.replace(/[^a-zA-Z0-9_-]/g, "-").slice(0, 15);
-        return { name: `agx-${label}-${Hex.encode(digest).slice(0, 12)}`, url: endpoint.url };
+        return { name: `agx-${label}-${hash.slice(0, 12)}`, url: endpoint.url };
       }),
     );
     return { resources, skills, endpoints };

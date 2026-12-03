@@ -32,14 +32,6 @@ const register = Effect.fn("register")(function* (ctx: Context) {
             cause,
           }),
         ),
-      PlatformError: (cause) =>
-        Effect.die(
-          new IntegrationError({
-            operation: "session provider identity",
-            reason: "filesystem",
-            cause,
-          }),
-        ),
     }),
   );
   yield* ctx.skill.transform((editor) => {

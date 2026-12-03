@@ -15,11 +15,10 @@ import {
   type ProviderSessionInput,
   type SessionSourceInput,
 } from "agx-client/SessionProviderClient";
-import * as Crypto from "effect/Crypto";
+import { Digest, SecureRandom } from "effect/crypto";
 import * as DateTime from "effect/DateTime";
 import * as Deferred from "effect/Deferred";
 import * as Effect from "effect/Effect";
-import * as Hex from "effect/encoding/Hex";
 import * as Match from "effect/Match";
 import * as Option from "effect/Option";
 import * as Result from "effect/Result";
@@ -102,7 +101,8 @@ export const registerSessions = Effect.fn("registerSessions")(function* (ctx: Co
   const configuration = yield* Configuration;
   const connection = yield* AgxConnection;
   const client = yield* SessionProviderClient;
-  const crypto = yield* Crypto.Crypto;
+  const digest = yield* Digest.Digest;
+  const random = yield* SecureRandom.SecureRandom;
   const options = yield* Schema.decodeUnknownEffect(SessionOptions)(ctx.options);
   const sourceId = yield* Effect.gen(function* () {
     if (options.sessionSourceId !== undefined) {
@@ -113,16 +113,14 @@ export const registerSessions = Effect.fn("registerSessions")(function* (ctx: Co
     if (storedSource !== undefined) {
       return yield* Schema.decodeUnknownEffect(Schema.NonEmptyString)(storedSource);
     }
-    const created = yield* crypto.randomUUIDv4();
+    const created = yield* random.uuidV4();
     yield* ctx.storage.set("agx.session-source-id", created);
     return created;
   }).pipe(sourceIdentityGate.withPermits(1));
-  const epoch = yield* crypto.randomUUIDv4();
-  const scopeId = Hex.encode(
-    yield* crypto.digest(
-      "SHA-256",
-      new TextEncoder().encode(`${ctx.location.directory}\0${ctx.location.workspaceID ?? ""}`),
-    ),
+  const epoch = yield* random.uuidV4();
+  const scopeId = yield* digest.digestHex(
+    Digest.sha256,
+    new TextEncoder().encode(`${ctx.location.directory}\0${ctx.location.workspaceID ?? ""}`),
   );
   const gate = yield* Semaphore.make(1);
   const initialized = yield* Deferred.make<void>();

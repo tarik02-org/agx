@@ -1,8 +1,7 @@
 import { Skill } from "@opencode/schema/skill";
 import * as Context from "effect/Context";
-import * as Crypto from "effect/Crypto";
+import { Digest } from "effect/crypto";
 import * as Effect from "effect/Effect";
-import * as Hex from "effect/encoding/Hex";
 import * as FileSystem from "effect/FileSystem";
 import * as Layer from "effect/Layer";
 import * as Path from "effect/Path";
@@ -23,7 +22,7 @@ export class SkillDeployer extends Context.Service<
 export const makeSkillDeployer = Effect.fn("makeSkillDeployer")(function* () {
   const fs = yield* FileSystem.FileSystem;
   const path = yield* Path.Path;
-  const crypto = yield* Crypto.Crypto;
+  const digest = yield* Digest.Digest;
   const scope = yield* Effect.scope;
   const deployed = new Map<string, string>();
   let root: string | null = null;
@@ -115,16 +114,8 @@ export const makeSkillDeployer = Effect.fn("makeSkillDeployer")(function* () {
         ),
       ),
     );
-    const hash = yield* crypto
-      .digest("SHA-256", new TextEncoder().encode(tree.id))
-      .pipe(
-        Effect.catchTag("PlatformError", (cause) =>
-          Effect.fail(
-            new IntegrationError({ operation: "skill identity", reason: "content", cause }),
-          ),
-        ),
-      );
-    const id = Skill.ID.make(`agx-${tree.name}-${Hex.encode(hash).slice(0, 12)}`);
+    const hash = yield* digest.digestHex(Digest.sha256, new TextEncoder().encode(tree.id));
+    const id = Skill.ID.make(`agx-${tree.name}-${hash.slice(0, 12)}`);
     const hasAssets =
       tree.files.some((file) => file.path !== "SKILL.md") || tree.directories.length > 0;
     const location = hasAssets ? yield* deploy(tree) : `skill://${id}/SKILL.md`;
