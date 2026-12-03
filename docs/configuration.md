@@ -171,7 +171,10 @@ add:
   form.
 - Any other string is an ID. In `skills`, `<server>/<name>` and `<server>/*`
   name skills an MCP server with `skills: true` serves; see
-  [Skills from MCP servers](skills-and-packages.md#skills-from-mcp-servers).
+  [Skills from MCP servers](skills-and-packages.md#skills-from-mcp-servers). In
+  `instructions`, `<server>/instructions` names the instructions of an HTTP MCP
+  server with `instructions: true`; see
+  [Server instructions](mcp.md#server-instructions).
 - A mapping is a full definition with an `id`.
 
 An inline definition is the same as a top-level one: its ID must be unique, and

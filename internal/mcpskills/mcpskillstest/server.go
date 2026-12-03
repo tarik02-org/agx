@@ -30,8 +30,12 @@ type Skill struct {
 // Server is a streamable HTTP MCP server. It answers in event streams unless JSON is set, and
 // lists one skill per page.
 type Server struct {
-	mu     sync.Mutex
-	skills []Skill
+	mu           sync.Mutex
+	skills       []Skill
+	instructions string
+	// FullInstructions, when set, is served in place of instructions on requests carrying
+	// X-Agx-Instructions: full.
+	FullInstructions string
 	// NoExtension leaves the extension out of the server's capabilities.
 	NoExtension bool
 	JSON        bool
@@ -49,6 +53,20 @@ func (s *Server) SetSkills(skills ...Skill) {
 	s.mu.Lock()
 	defer s.mu.Unlock()
 	s.skills = skills
+}
+
+// SetInstructions replaces the instructions initialize answers with.
+func (s *Server) SetInstructions(text string) {
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	s.instructions = text
+}
+
+// SetFullInstructions replaces the instructions initialize answers with when X-Agx-Instructions: full is sent.
+func (s *Server) SetFullInstructions(text string) {
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	s.FullInstructions = text
 }
 
 func (s *Server) ServeHTTP(w http.ResponseWriter, r *http.Request) {
@@ -98,7 +116,7 @@ func (s *Server) ServeHTTP(w http.ResponseWriter, r *http.Request) {
 		http.Error(w, "session required", http.StatusBadRequest)
 		return
 	}
-	result, rpcErr := s.handle(req.Method, req.Params)
+	result, rpcErr := s.handle(req.Method, req.Params, r.Header)
 	response := map[string]any{"jsonrpc": "2.0", "id": req.ID}
 	if rpcErr != nil {
 		response["error"] = rpcErr
@@ -122,7 +140,7 @@ func (s *Server) ServeHTTP(w http.ResponseWriter, r *http.Request) {
 	_, _ = fmt.Fprintf(w, "event: message\ndata: %s\n\n", b)
 }
 
-func (s *Server) handle(method string, params json.RawMessage) (any, map[string]any) {
+func (s *Server) handle(method string, params json.RawMessage, header http.Header) (any, map[string]any) {
 	s.mu.Lock()
 	defer s.mu.Unlock()
 	switch method {
@@ -131,11 +149,19 @@ func (s *Server) handle(method string, params json.RawMessage) (any, map[string]
 		if !s.NoExtension {
 			capabilities["extensions"] = map[string]any{"io.modelcontextprotocol/skills": map[string]any{}}
 		}
-		return map[string]any{
+		res := map[string]any{
 			"protocolVersion": "2025-11-25",
 			"capabilities":    capabilities,
 			"serverInfo":      map[string]any{"name": "skills", "version": "1"},
-		}, nil
+		}
+		instructions := s.instructions
+		if header.Get("X-Agx-Instructions") == "full" && s.FullInstructions != "" {
+			instructions = s.FullInstructions
+		}
+		if instructions != "" {
+			res["instructions"] = instructions
+		}
+		return res, nil
 	case "resources/subscribe":
 		return map[string]any{}, nil
 	case "skills/list":

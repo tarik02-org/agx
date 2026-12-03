@@ -86,8 +86,10 @@ func (e *RPCError) Error() string { return fmt.Sprintf("%s (%d)", e.Message, e.C
 type session struct {
 	client   *http.Client
 	endpoint string
-	id       string
-	next     atomic.Int64
+	// header is added to every request.
+	header http.Header
+	id     string
+	next   atomic.Int64
 }
 
 // Fetch opens an MCP session at endpoint and reads every skill the server lists with each of its
@@ -165,6 +167,30 @@ func Fetch(ctx context.Context, client *http.Client, endpoint string) ([]Skill, 
 		})
 	}
 	return skills, g.Wait()
+}
+
+// Initialize opens an MCP session at endpoint with header added to each request, and returns
+// the server's initialize result once the session is ended again.
+func Initialize(
+	ctx context.Context,
+	client *http.Client,
+	endpoint string,
+	header http.Header,
+) (json.RawMessage, error) {
+	s := &session{client: client, endpoint: endpoint, header: header}
+	var result json.RawMessage
+	if err := s.call(ctx, "initialize", map[string]any{
+		"protocolVersion": protocolVersion,
+		"capabilities":    map[string]any{},
+		"clientInfo":      map[string]string{"name": "agx", "version": "1"},
+	}, &result); err != nil {
+		return nil, fmt.Errorf("initialize: %w", err)
+	}
+	defer s.close()
+	if err := s.notify(ctx, "notifications/initialized"); err != nil {
+		return nil, err
+	}
+	return result, nil
 }
 
 func (s *session) skill(ctx context.Context, uri, name, description string, resources json.RawMessage) (Skill, error) {
@@ -269,6 +295,9 @@ func (s *session) post(ctx context.Context, message any) (*http.Response, error)
 	req, err := http.NewRequestWithContext(ctx, http.MethodPost, s.endpoint, bytes.NewReader(body))
 	if err != nil {
 		return nil, err
+	}
+	for name, values := range s.header {
+		req.Header[name] = values
 	}
 	req.Header.Set("Content-Type", "application/json")
 	req.Header.Set("Accept", "application/json, text/event-stream")

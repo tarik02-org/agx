@@ -202,6 +202,7 @@ func (a *app) runDoctor(
 	if loaded {
 		add(cleartextChecks(c)...)
 		add(mcpSkillChecks(c, a.paths.Cache, directory, harness)...)
+		add(mcpInstructionsChecks(c, a.paths.Cache, directory, harness)...)
 	}
 	if client != nil {
 		add(secretChecks(ctx, client)...)

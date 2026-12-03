@@ -27,6 +27,9 @@ type Listener struct {
 	// Changed is called for each notification that may change the server's skills. The extension
 	// defines none of its own: a server announces changed skills as changed resources.
 	Changed func()
+	// AllowWithoutSkills follows list change notifications even when the server does not declare
+	// the MCP Skills extension, for servers watched for their instructions.
+	AllowWithoutSkills bool
 }
 
 // Listen opens a stream of the server's notifications at endpoint and follows it until it ends:
@@ -115,7 +118,7 @@ func (l Listener) session(ctx context.Context, client *http.Client, endpoint str
 	if err := s.notify(ctx, "notifications/initialized"); err != nil {
 		return err
 	}
-	if _, ok := initialized.Capabilities.Extensions[Extension]; !ok {
+	if _, ok := initialized.Capabilities.Extensions[Extension]; !ok && !l.AllowWithoutSkills {
 		return ErrNotServed
 	}
 	if initialized.Capabilities.Resources.Subscribe {

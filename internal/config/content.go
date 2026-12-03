@@ -47,7 +47,12 @@ func (s *Snapshot) InstructionsContent() ([]byte, error) {
 		if r.Kind != "instructions" {
 			continue
 		}
-		b, err := s.Config.Instructions[r.ID].Read()
+		i, defined := s.Config.Instructions[r.ID]
+		if !defined {
+			// An MCP server's instructions no fetch supplied.
+			continue
+		}
+		b, err := i.Read()
 		if err != nil {
 			return nil, err
 		}

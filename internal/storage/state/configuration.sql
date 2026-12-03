@@ -39,7 +39,7 @@ VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?);
 SELECT * FROM local_mcp WHERE root = ? ORDER BY root, key;
 
 -- name: InsertLocalMCP :exec
-INSERT INTO local_mcp(root, key, url, cwd, description, load, share_type, share_idle, skills, context_cwd, context_git_remote, context_session, context_harness, context_tags, auth_kind, auth_value, inline_secret) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?);
+INSERT INTO local_mcp(root, key, url, cwd, description, load, share_type, share_idle, skills, instructions, instructions_order, context_cwd, context_git_remote, context_session, context_harness, context_tags, auth_kind, auth_value, inline_secret) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?);
 
 -- name: ListLocalSecrets :many
 SELECT * FROM local_secrets WHERE root = ? ORDER BY root, key;

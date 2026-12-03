@@ -62,7 +62,7 @@ scopes:
 	}
 	endpoints, _ := s.endpoints(t.Context(), "native", native, nil, dir)
 	t.Cleanup(func() { closeEndpoints(endpoints) })
-	if got := s.withMCPSkills(
+	if got := s.withMCPServed(
 		t.Context(),
 		t.Context(),
 		native,
@@ -79,7 +79,7 @@ scopes:
 	}
 	endpoints, _ = s.endpoints(t.Context(), "launch", snapshot, nil, dir)
 	t.Cleanup(func() { closeEndpoints(endpoints) })
-	got := s.withMCPSkills(t.Context(), t.Context(), snapshot, endpoints, true)
+	got := s.withMCPServed(t.Context(), t.Context(), snapshot, endpoints, true)
 	content, err := got.Content()
 	if err != nil {
 		t.Fatal(err)
@@ -102,7 +102,7 @@ scopes:
 	}
 
 	lists := fake.Lists.Load()
-	s.withMCPSkills(t.Context(), t.Context(), snapshot, endpoints, true)
+	s.withMCPServed(t.Context(), t.Context(), snapshot, endpoints, true)
 	if fake.Lists.Load() != lists {
 		t.Fatal("fresh skills come from the cache")
 	}
@@ -145,7 +145,7 @@ scopes:
 			}
 			endpoints, _ := s.endpoints(t.Context(), "launch", snapshot, nil, dir)
 			t.Cleanup(func() { closeEndpoints(endpoints) })
-			launched := s.withMCPSkills(t.Context(), t.Context(), snapshot, endpoints, true)
+			launched := s.withMCPServed(t.Context(), t.Context(), snapshot, endpoints, true)
 			store := mcpskills.NewStore(s.paths.Cache)
 			served := func() int {
 				entry, _ := store.Load("hub", c.MCP["hub"])
@@ -157,7 +157,7 @@ scopes:
 			artifacts := func() string {
 				t.Helper()
 				dir, err := adapters.Launch{
-					Snapshot: s.withMCPSkills(t.Context(), t.Context(), snapshot, nil, false),
+					Snapshot: s.withMCPServed(t.Context(), t.Context(), snapshot, nil, false),
 					Cache:    s.paths.Cache,
 				}.Materialize()
 				if err != nil {
@@ -260,7 +260,7 @@ scopes:
 			view:      &v1.Launch{Id: id, State: v1.Launch_STATE_RUNNING},
 			ctx:       t.Context(),
 			endpoints: endpoints,
-			snapshot:  s.withMCPSkills(t.Context(), t.Context(), snapshot, endpoints, true),
+			snapshot:  s.withMCPServed(t.Context(), t.Context(), snapshot, endpoints, true),
 		}
 	}
 	served := func(snapshot *config.Snapshot) string {
@@ -294,7 +294,7 @@ scopes:
 	if err != nil {
 		t.Fatal(err)
 	}
-	if got := served(s.withMCPSkills(t.Context(), t.Context(), backSnapshot, nil, false)); got != "hub/deploy" {
+	if got := served(s.withMCPServed(t.Context(), t.Context(), backSnapshot, nil, false)); got != "hub/deploy" {
 		t.Fatalf("the cache read for the back directory gives %q", got)
 	}
 
@@ -314,13 +314,140 @@ scopes:
 	back.SetSkills(skill("deploy"), skill("release"))
 	back.Notify("notifications/resources/list_changed", map[string]any{})
 	eventually(t, "the back directory's skills are fetched again", func() bool {
-		return served(s.withMCPSkills(t.Context(), t.Context(), backSnapshot, nil, false)) == "hub/deploy hub/release"
+		return served(s.withMCPServed(t.Context(), t.Context(), backSnapshot, nil, false)) == "hub/deploy hub/release"
 	})
 	frontSnapshot, err := c.Resolve(filepath.Join(dir, "front"), "codex")
 	if err != nil {
 		t.Fatal(err)
 	}
-	if got := served(s.withMCPSkills(t.Context(), t.Context(), frontSnapshot, nil, false)); got != "hub/review" {
+	if got := served(s.withMCPServed(t.Context(), t.Context(), frontSnapshot, nil, false)); got != "hub/review" {
 		t.Fatalf("a change in the back directory reached the front one: %q", got)
+	}
+}
+
+func TestMCPInstructionsPerContextAndWatch(t *testing.T) {
+	front := mcpskillstest.New()
+	front.NoExtension = true
+	front.SetInstructions("truncated front")
+	front.SetFullInstructions("full front instructions")
+	back := mcpskillstest.New()
+	back.NoExtension = true
+	back.SetInstructions("truncated back")
+	back.SetFullInstructions("full back instructions")
+	var s *Server
+	var dir string
+	upstream := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		cwd, _ := url.PathUnescape(r.Header.Get(launchcontext.CwdHeader))
+		switch filepath.Base(cwd) {
+		case "front":
+			front.ServeHTTP(w, r)
+		case "back":
+			back.ServeHTTP(w, r)
+		default:
+			http.Error(w, "unexpected cwd "+cwd, http.StatusBadRequest)
+		}
+	}))
+	t.Cleanup(upstream.Close)
+
+	s, dir = editorServer(t, fmt.Sprintf(`mcp:
+  hub:
+    url: %s
+    auth: none
+    instructions:
+      order: 100
+    context:
+      cwd: true
+instructions:
+  local:
+    order: 200
+    text: local rules
+scopes:
+  - add:
+      mcp: [hub]
+      instructions: [local]
+`, upstream.URL))
+	s.builtins = config.Builtins{Harnesses: map[string][]string{"codex": nil}}
+	s.changed, s.clients, s.launches, s.ctx = &notifier{}, newClientPool(), map[string]*launch{}, t.Context()
+	t.Cleanup(s.clients.closeAll)
+	t.Cleanup(s.stopSkillWatches)
+	c, err := s.reload()
+	if err != nil {
+		t.Fatal(err)
+	}
+	launchIn := func(id, directory string) *launch {
+		t.Helper()
+		writeFile(t, filepath.Join(dir, directory, ".keep"), "")
+		snapshot, err := c.Resolve(filepath.Join(dir, directory), "codex")
+		if err != nil {
+			t.Fatal(err)
+		}
+		endpoints, _ := s.endpoints(t.Context(), id, snapshot, nil, snapshot.Directory)
+		t.Cleanup(func() { closeEndpoints(endpoints) })
+		return &launch{
+			view:      &v1.Launch{Id: id, State: v1.Launch_STATE_RUNNING},
+			ctx:       t.Context(),
+			endpoints: endpoints,
+			snapshot:  s.withMCPServed(t.Context(), t.Context(), snapshot, endpoints, true),
+		}
+	}
+	textOf := func(snapshot *config.Snapshot) string {
+		t.Helper()
+		b, err := snapshot.InstructionsContent()
+		if err != nil {
+			t.Fatal(err)
+		}
+		return string(b)
+	}
+
+	first := launchIn("front-1", "front")
+	if got := textOf(first.snapshot); got != "full front instructions\n\nlocal rules\n\n" {
+		t.Fatalf("front launch instructions = %q", got)
+	}
+	if !first.endpoints["hub"].InstructionsDelivered() {
+		t.Fatal("front endpoint did not mark instructions delivered")
+	}
+	other := launchIn("back-1", "back")
+	if got := textOf(other.snapshot); got != "full back instructions\n\nlocal rules\n\n" {
+		t.Fatalf("back launch instructions = %q, front context leaked", got)
+	}
+
+	// Harness initialize through the launch endpoint has instructions stripped.
+	client, closeClient := handlerClient(first.endpoints["hub"])
+	defer closeClient()
+	result, err := mcpskills.Initialize(t.Context(), client, handlerURL, nil)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if strings.Contains(string(result), "instructions") {
+		t.Fatalf("harness initialize still contained instructions: %s", result)
+	}
+
+	// Watching notifications works even when skills: false (instructions-only server).
+	s.mu.Lock()
+	s.launches[first.view.Id] = first
+	s.launches[other.view.Id] = other
+	s.mu.Unlock()
+	s.syncSkillWatches()
+	eventually(t, "instruction watches open per directory", func() bool {
+		return front.Streams() == 1 && back.Streams() == 1
+	})
+	back.SetFullInstructions("updated back instructions")
+	back.Notify("notifications/resources/list_changed", map[string]any{})
+	backSnapshot, err := c.Resolve(filepath.Join(dir, "back"), "codex")
+	if err != nil {
+		t.Fatal(err)
+	}
+	eventually(t, "back instructions refetched on change", func() bool {
+		return textOf(s.withMCPServed(t.Context(), t.Context(), backSnapshot, nil, false)) ==
+			"updated back instructions\n\nlocal rules\n\n"
+	})
+	frontSnapshot, err := c.Resolve(filepath.Join(dir, "front"), "codex")
+	if err != nil {
+		t.Fatal(err)
+	}
+	if got := textOf(
+		s.withMCPServed(t.Context(), t.Context(), frontSnapshot, nil, false),
+	); got != "full front instructions\n\nlocal rules\n\n" {
+		t.Fatalf("back update leaked into front cache: %q", got)
 	}
 }

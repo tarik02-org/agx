@@ -46,6 +46,7 @@ func mcpAddCommand(a *app) *cobra.Command {
 	var headers, env []string
 	authValue, clientID, description, load, share := "", "", "", "", ""
 	skills := false
+	instructions := false
 	noBrowser := false
 	var contextParts []string
 	cmd := &cobra.Command{
@@ -127,10 +128,10 @@ func mcpAddCommand(a *app) *cobra.Command {
 					items = append(items, arg)
 				}
 				definition["command"] = items
-				if len(headers) > 0 || authValue != "" || clientID != "" || len(launchContext) > 0 {
+				if len(headers) > 0 || authValue != "" || clientID != "" || len(launchContext) > 0 || instructions {
 					return &usageError{
 						fmt.Errorf(
-							"--header, --auth, --client-id, and --context apply to HTTP servers; use --env for stdio",
+							"--header, --auth, --client-id, --context, and --instructions apply to HTTP servers; use --env for stdio",
 						),
 					}
 				}
@@ -190,6 +191,9 @@ func mcpAddCommand(a *app) *cobra.Command {
 			if skills {
 				definition["skills"] = true
 			}
+			if instructions {
+				definition["instructions"] = true
+			}
 			if err := s.define(config.KindMCPServers, id, definition); err != nil {
 				return err
 			}
@@ -229,6 +233,8 @@ func mcpAddCommand(a *app) *cobra.Command {
 		"stdio: none (a process per session), or one process per directory, repo, or global; default none")
 	cmd.Flags().BoolVar(&skills, "skills", false,
 		"materialize the skills the server serves (MCP Skills extension) for harnesses that cannot load them")
+	cmd.Flags().BoolVar(&instructions, "instructions", false,
+		"HTTP: deliver the server's instructions to harnesses natively in place of its MCP initialize instructions")
 	return cmd
 }
 
