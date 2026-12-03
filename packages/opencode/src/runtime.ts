@@ -2,6 +2,7 @@ import * as NodeServices from "@effect/platform-node/NodeServices";
 import { AgxClientLive } from "agx-client/AgxClient";
 import { AgxConnectionLive } from "agx-client/AgxConnection";
 import { SessionProviderClientLive } from "agx-client/SessionProviderClient";
+import { Digest, SecureRandom } from "effect/crypto";
 import * as Layer from "effect/Layer";
 
 import { Configuration } from "./Configuration.ts";
@@ -15,6 +16,11 @@ export const runtime = (configuration: Configuration["Service"]) =>
     SkillDeployerLive,
   ).pipe(
     Layer.provideMerge(
-      Layer.merge(NodeServices.layer, Layer.succeed(Configuration, configuration)),
+      Layer.mergeAll(
+        NodeServices.layer,
+        Digest.layerWebCrypto,
+        SecureRandom.layerWebCrypto,
+        Layer.succeed(Configuration, configuration),
+      ),
     ),
   );

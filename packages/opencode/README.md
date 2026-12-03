@@ -17,7 +17,7 @@ OpenCode after adding the plugin. AGX must be available on the server's PATH; th
 plugin connects to the daemon and starts it when needed.
 
 The package is published to the `opencode-plugin` branch after successful builds
-of AGX's main branch. It is tested with OpenCode 2.2.5.
+of AGX's main branch. It is tested with OpenCode 2.4.4. The plugin uses the Effect runtime supplied by OpenCode.
 
 ## Use it
 
