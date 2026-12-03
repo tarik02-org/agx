@@ -7,6 +7,13 @@ release-please from the titles of the pull requests it contains; see
 
 <!-- release-please adds each release above the first heading that starts with "[" or a digit. -->
 
+## [0.2.0](https://github.com/tarik02-org/agx/compare/v0.1.0...v0.2.0) (2026-12-03)
+
+
+### Features
+
+* deliver HTTP MCP server instructions through native harness channels ([#83](https://github.com/tarik02-org/agx/issues/83)) ([eb71e4b](https://github.com/tarik02-org/agx/commit/eb71e4b4af32bdf0ff4cf68efec344f617f7bac3))
+
 ## 0.1.0 (2026-12-02)
 
 
