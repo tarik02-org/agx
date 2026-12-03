@@ -80,6 +80,22 @@ func (s *MCPShare) UnmarshalYAML(node *yaml.Node) error {
 	return nil
 }
 
+// UnmarshalYAML reads true or false, or {order}, which turns delivery on.
+func (i *MCPInstructions) UnmarshalYAML(node *yaml.Node) error {
+	*i = MCPInstructions{}
+	if node.Kind != yaml.MappingNode {
+		return node.Load(&i.Enabled)
+	}
+	var fields struct {
+		Order int `yaml:"order"`
+	}
+	if err := node.Load(&fields); err != nil {
+		return err
+	}
+	*i = MCPInstructions{Enabled: true, Order: fields.Order}
+	return nil
+}
+
 func (a *MCPAuth) UnmarshalYAML(node *yaml.Node) error {
 	*a = MCPAuth{}
 	switch {

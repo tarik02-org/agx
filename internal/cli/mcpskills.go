@@ -9,6 +9,7 @@ import (
 
 	"github.com/tarik02-org/agx/internal/cli/ui"
 	"github.com/tarik02-org/agx/internal/config"
+	"github.com/tarik02-org/agx/internal/mcpinstructions"
 	"github.com/tarik02-org/agx/internal/mcpskills"
 	"github.com/tarik02-org/agx/internal/platform"
 )
@@ -145,6 +146,47 @@ func mcpSkillChecks(c *config.Config, cache, directory, harness string) []check 
 			row.Detail = fmt.Sprintf(
 				"%s, fetched %s",
 				plural(len(entry.Skills), "skill"),
+				entry.Fetched.Format(time.DateTime),
+			)
+		}
+		rows = append(rows, row)
+	}
+	return rows
+}
+
+// mcpInstructionsChecks reports, for each server whose instructions agx delivers, how its
+// instructions were last fetched, as the daemon's cache has it; doctor does not fetch them itself.
+func mcpInstructionsChecks(c *config.Config, cache, directory, harness string) []check {
+	store := mcpinstructions.NewStore(cache)
+	definitions := skillDefinitions(c, directory, harness)
+	rows := []check{}
+	for _, id := range slices.Sorted(maps.Keys(c.MCP)) {
+		if !c.MCP[id].Instructions.Enabled {
+			continue
+		}
+		entry, _ := store.Load(id, definitions(id))
+		row := check{Group: "mcp instructions", Name: string(id), Status: checkPass}
+		switch {
+		case entry.Error != "":
+			row.Status, row.Detail = checkWarn, entry.Error
+			if !entry.Fetched.IsZero() {
+				row.Detail += fmt.Sprintf("; launches use instructions fetched %s", entry.Fetched.Format(time.DateTime))
+			}
+			if entry.NeedsLogin && c.MCP[id].Auth.Secret != "" {
+				row.Hint = "agx secret login " + string(c.MCP[id].Auth.Secret)
+			}
+		case entry.Fetched.IsZero() && harness == "" && perHarness(c.MCP[id]):
+			row.Status, row.Detail = checkWarn, "instructions are fetched per harness"
+			row.Hint = "agx doctor --harness <name>"
+		case entry.Fetched.IsZero():
+			row.Status, row.Detail = checkWarn, "not fetched yet"
+			row.Hint = "launch a harness in a directory selecting " + string(id)
+		case entry.Instructions == "":
+			row.Detail = fmt.Sprintf("none, fetched %s", entry.Fetched.Format(time.DateTime))
+		default:
+			row.Detail = fmt.Sprintf(
+				"%d bytes, fetched %s",
+				len(entry.Instructions),
 				entry.Fetched.Format(time.DateTime),
 			)
 		}

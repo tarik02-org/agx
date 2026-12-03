@@ -14,6 +14,7 @@ import (
 	"slices"
 	"strings"
 	"sync"
+	"sync/atomic"
 	"time"
 
 	"github.com/modelcontextprotocol/go-sdk/mcp"
@@ -65,6 +66,8 @@ type Endpoint struct {
 	state          string
 	// problem explains the latest failure for runtime views; it never contains values.
 	problem string
+	// instructionsDelivered is set while the launch gets the server's instructions from agx.
+	instructionsDelivered atomic.Bool
 }
 
 // stdioSession is a harness session on a stdio server's process: one it shares, or its own.
@@ -356,14 +359,15 @@ func initialRequest(r *http.Request) (string, error) {
 // sessionlessRequest reports whether a request without a session ID uses a protocol revision
 // without sessions (2026-07-28 and later): one naming a version the initialize handshake does
 // not, in the MCP-Protocol-Version header or the request's _meta, on anything but initialize.
-func sessionlessRequest(r *http.Request) (bool, error) {
+// method is the request's JSON-RPC method, empty for a GET.
+func sessionlessRequest(r *http.Request) (sessionless bool, method string, err error) {
 	version := r.Header.Get("Mcp-Protocol-Version")
 	if r.Method != http.MethodPost {
-		return version != "" && !slices.Contains(protocolVersions, version), nil
+		return version != "" && !slices.Contains(protocolVersions, version), "", nil
 	}
 	data, err := io.ReadAll(r.Body)
 	if err != nil {
-		return false, err
+		return false, "", err
 	}
 	r.Body = io.NopCloser(bytes.NewReader(data))
 	var msg struct {
@@ -378,12 +382,12 @@ func sessionlessRequest(r *http.Request) (bool, error) {
 	// upstream to judge; without one, initialRequest rejects it.
 	_ = json.Unmarshal(data, &msg)
 	if msg.Method == "initialize" {
-		return false, nil
+		return false, msg.Method, nil
 	}
 	if version == "" {
 		version = msg.Params.Meta.ProtocolVersion
 	}
-	return version != "" && !slices.Contains(protocolVersions, version), nil
+	return version != "" && !slices.Contains(protocolVersions, version), msg.Method, nil
 }
 
 func (e *Endpoint) serveStdio(w http.ResponseWriter, r *http.Request) {
@@ -670,13 +674,15 @@ func (e *Endpoint) sessionEnded(id string, s *stdioSession) {
 
 func (e *Endpoint) serveRemote(w http.ResponseWriter, r *http.Request) {
 	localID := r.Header.Get("Mcp-Session-Id")
-	initial, sessionless := false, false
+	initial, sessionless, strip := false, false, false
 	if localID == "" {
 		var err error
-		if sessionless, err = sessionlessRequest(r); err != nil {
+		var method string
+		if sessionless, method, err = sessionlessRequest(r); err != nil {
 			http.Error(w, "cannot read request", http.StatusBadRequest)
 			return
 		}
+		strip = e.stripsInstructions(r, method)
 		if !sessionless {
 			if _, err := initialRequest(r); err != nil {
 				http.Error(w, err.Error(), http.StatusBadRequest)
@@ -804,6 +810,16 @@ func (e *Endpoint) serveRemote(w http.ResponseWriter, r *http.Request) {
 			pr.Out.Header.Del("Cookie")
 			pr.Out.Header.Del("Origin")
 			pr.Out.Header.Del("Mcp-Session-Id")
+			keepInstructions := r.Header.Get(KeepInstructionsHeader) != ""
+			pr.Out.Header.Del(KeepInstructionsHeader)
+			if e.instructionsDelivered.Load() || keepInstructions {
+				pr.Out.Header.Set(FullInstructionsHeader, FullInstructionsValue)
+			}
+			if strip {
+				// The transport then asks for compression itself and undoes it, so the result
+				// can be rewritten.
+				pr.Out.Header.Del("Accept-Encoding")
+			}
 			for name, value := range headers {
 				pr.Out.Header.Set(name, value)
 			}
@@ -825,6 +841,11 @@ func (e *Endpoint) serveRemote(w http.ResponseWriter, r *http.Request) {
 				unauthorized = e.unauthorized(resp.Request.Context(), credential, challenge, refreshErr)
 			}
 			success := resp.StatusCode >= http.StatusOK && resp.StatusCode < http.StatusMultipleChoices
+			if strip && success {
+				if err := stripInstructions(resp); err != nil {
+					return err
+				}
+			}
 			e.mu.Lock()
 			defer e.mu.Unlock()
 			if !current() {

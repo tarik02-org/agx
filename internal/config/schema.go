@@ -336,9 +336,29 @@ func mcpSchema(s *jsonschema.Schema) {
 	command.PrefixItems = []*jsonschema.Schema{{MinLength: ptr(uint64(1))}}
 	// Shared processes are for stdio; an HTTP server already serves many sessions.
 	http := forbid("command", "environment", "cwd", "share")
-	stdio := forbid("headers", "auth", "context")
+	stdio := forbid("headers", "auth", "context", "instructions")
 	stdio.Required = []string{"command"}
 	s.If, s.Then, s.Else = requires("url"), http, stdio
+}
+
+// JSONSchema accepts a boolean, or {order}, which turns delivery on.
+func (MCPInstructions) JSONSchema() *jsonschema.Schema {
+	properties := jsonschema.NewProperties()
+	properties.Set("order", &jsonschema.Schema{
+		Type:        "integer",
+		Description: "Sorts the server's instructions among selected instructions, lower first; defaults to 0.",
+	})
+	return &jsonschema.Schema{
+		Description: "http: deliver the server's instructions to harnesses as the instructions " +
+			"<server>/instructions, in full and in place of the server's own; true, or {order}.",
+		If:   &jsonschema.Schema{Type: "boolean"},
+		Then: &jsonschema.Schema{Type: "boolean"},
+		Else: &jsonschema.Schema{
+			Type:                 "object",
+			Properties:           properties,
+			AdditionalProperties: jsonschema.FalseSchema,
+		},
+	}
 }
 
 // JSONSchema accepts a string for the kind shorthand, none, and !secret ID, which YAML editors

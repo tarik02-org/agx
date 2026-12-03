@@ -33,6 +33,7 @@ import (
 	"github.com/tarik02-org/agx/internal/config"
 	"github.com/tarik02-org/agx/internal/configstore"
 	"github.com/tarik02-org/agx/internal/control"
+	"github.com/tarik02-org/agx/internal/mcpinstructions"
 	"github.com/tarik02-org/agx/internal/mcpruntime"
 	"github.com/tarik02-org/agx/internal/mcpskills"
 	"github.com/tarik02-org/agx/internal/platform"
@@ -132,9 +133,10 @@ type Server struct {
 	// reconcileMu serializes bringing launches to their directories' configuration.
 	reconcileMu sync.Mutex
 	// edited wakes the reconciler when an edit is committed through this daemon.
-	edited       notifier
-	skillFetches skillFetches
-	skillWatches skillWatches
+	edited             notifier
+	skillFetches       fetches
+	instructionFetches fetches
+	skillWatches       skillWatches
 	// changed wakes runtime watchers when launches or their MCP servers change.
 	changed *notifier
 	// clients pools the daemon's own MCP client sessions for ListTools and CallTool.
@@ -778,6 +780,7 @@ const abandonedCacheEntry = time.Hour
 func (s *Server) cleanCache(now time.Time) {
 	adapters.RemoveUnusedArtifacts(s.paths.Cache, now)
 	mcpskills.NewStore(s.paths.Cache).RemoveUnused(now)
+	mcpinstructions.NewStore(s.paths.Cache).RemoveUnused(now)
 	for sub, prefixes := range cacheLeftovers {
 		dir := filepath.Join(s.paths.Cache, sub)
 		entries, err := os.ReadDir(dir)

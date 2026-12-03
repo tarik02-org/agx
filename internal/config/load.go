@@ -1163,6 +1163,18 @@ func (c *Config) Validate() error {
 				return errorAt(at, "MCP server %s: %w", id, err)
 			}
 		}
+		if server.Instructions.Enabled {
+			if server.Transport != "http" {
+				return errorAt(at, "MCP server %s: instructions applies to http servers only", id)
+			}
+			if _, taken := c.Instructions[MCPInstructionsID(id)]; taken {
+				return errorAt(
+					at, "MCP server %s: instructions %s already exists; rename it or turn instructions off",
+					id,
+					MCPInstructionsID(id),
+				)
+			}
+		}
 		for name := range server.Headers {
 			switch strings.ToLower(name) {
 			case "authorization", "proxy-authorization", "cookie", "host", "mcp-session-id":
@@ -1175,6 +1187,8 @@ func (c *Config) Validate() error {
 			switch strings.ToLower(name) {
 			case "x-agx-cwd", "x-agx-git-remote", "x-agx-session", "x-agx-harness", "x-agx-harness-name", "x-agx-tags":
 				return errorAt(at, "MCP server %s: header %s is sent by agx; use context", id, name)
+			case "x-agx-instructions":
+				return errorAt(at, "MCP server %s: header %s is managed by agx; use instructions", id, name)
 			}
 		}
 		if ref := server.Auth.Secret; ref != "" {

@@ -100,6 +100,13 @@ func readLocalResources(ctx context.Context, q *statedb.Queries, root string, de
 		if r.Skills {
 			m["skills"] = true
 		}
+		if r.Instructions {
+			if r.InstructionsOrder != 0 {
+				m["instructions"] = map[string]any{"order": int(r.InstructionsOrder)}
+			} else {
+				m["instructions"] = true
+			}
+		}
 		if r.ShareIdle.Valid {
 			m["share"] = map[string]any{"type": r.ShareType, "idle": r.ShareIdle.String}
 		} else if r.ShareType != "" {

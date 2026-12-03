@@ -250,26 +250,36 @@ func writeLocalMCP(ctx context.Context, q *statedb.Queries, root, key string, m 
 		}
 	}
 	launchContext := localObject(m["context"])
+	instructions := false
+	var instructionsOrder int64
+	if enabled, ok := m["instructions"].(bool); ok {
+		instructions = enabled
+	} else if obj := localObject(m["instructions"]); obj != nil {
+		instructions = true
+		instructionsOrder = localInteger(obj["order"])
+	}
 	return q.InsertLocalMCP(
 		ctx,
 		statedb.InsertLocalMCPParams{
-			Root:             root,
-			Key:              key,
-			Url:              localText(m, "url"),
-			Cwd:              localText(m, "cwd"),
-			Description:      localText(m, "description"),
-			Load:             localText(m, "load"),
-			ShareType:        shareType,
-			ShareIdle:        idle,
-			Skills:           localFlag(m, "skills"),
-			ContextCwd:       localFlag(launchContext, "cwd"),
-			ContextGitRemote: localFlag(launchContext, "git_remote"),
-			ContextSession:   localFlag(launchContext, "session"),
-			ContextHarness:   localFlag(launchContext, "harness"),
-			ContextTags:      localFlag(launchContext, "tags"),
-			AuthKind:         authKind,
-			AuthValue:        authValue,
-			InlineSecret:     inline,
+			Root:              root,
+			Key:               key,
+			Url:               localText(m, "url"),
+			Cwd:               localText(m, "cwd"),
+			Description:       localText(m, "description"),
+			Load:              localText(m, "load"),
+			ShareType:         shareType,
+			ShareIdle:         idle,
+			Skills:            localFlag(m, "skills"),
+			Instructions:      instructions,
+			InstructionsOrder: instructionsOrder,
+			ContextCwd:        localFlag(launchContext, "cwd"),
+			ContextGitRemote:  localFlag(launchContext, "git_remote"),
+			ContextSession:    localFlag(launchContext, "session"),
+			ContextHarness:    localFlag(launchContext, "harness"),
+			ContextTags:       localFlag(launchContext, "tags"),
+			AuthKind:          authKind,
+			AuthValue:         authValue,
+			InlineSecret:      inline,
 		},
 	)
 }

@@ -473,6 +473,36 @@ server's own `headers` cannot set them.
 Local servers have no `context`: one that is not shared already runs in the
 launch directory, and a shared process serves several launches at once.
 
+## Server instructions
+
+An HTTP MCP server can return standing instructions in its `initialize` result.
+Harnesses handle MCP server instructions unevenly — some truncate them and some
+do not inject them into the system prompt at all. Setting `instructions: true`
+(or `instructions: {order: 500}`) on an HTTP server tells agx to fetch its
+instructions itself and deliver them through each harness's native instructions
+channel as `<server>/instructions`:
+
+```yaml
+mcp:
+  hub:
+    url: https://hub.example.com/mcp
+    instructions:
+      order: 500
+```
+
+When agx delivers a server's instructions:
+
+- agx sends `X-Agx-Instructions: full` to the server so servers that budget MCP
+  `initialize` instructions (such as agx hub) return every section in full and
+  omit any overflow skill;
+- agx strips `instructions` from the `initialize` and `server/discover`
+  responses forwarded to the harness so they are not delivered twice;
+- fetched instructions are cached per server definition (including any launch
+  context headers, minus `X-Agx-Session`) and refreshed when the server
+  announces `resources/list_changed`;
+- selecting the server selects `<server>/instructions` automatically, and scope
+  rules can exclude it with `remove: {instructions: [<server>/instructions]}`.
+
 ## Code mode
 
 When a task chains several calls or filters large results, a script is cheaper

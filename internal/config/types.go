@@ -157,6 +157,9 @@ type Instructions struct {
 	Package   ID     `yaml:"-"        json:"package,omitempty"`
 	Inline    bool   `yaml:"-"        json:"-"`
 	Source    Source `yaml:"-"        json:"source"`
+	// MCP names the MCP server whose instructions these are, which a launch fetched; such
+	// instructions are never part of loaded configuration.
+	MCP ID `yaml:"-" json:"mcp,omitempty"`
 }
 
 // MCPServer is an MCP server together with the account and settings used to reach it. Load is
@@ -175,9 +178,11 @@ type MCPServer struct {
 	Share       MCPShare         `yaml:"share"       json:"share,omitzero"`
 	Skills      bool             `yaml:"skills"      json:"skills,omitempty"      jsonschema_description:"Materialize the skills the server serves over the MCP Skills extension as native skills, for harnesses that cannot load them over MCP."`
 	Context     MCPContext       `yaml:"context"     json:"context,omitzero"      jsonschema_description:"http: launch context sent as request headers; none unless asked for."`
-	Override    bool             `yaml:"override"    json:"-"                     jsonschema_description:"Replace an existing definition."`
-	Inline      bool             `yaml:"-"           json:"-"`
-	Source      Source           `yaml:"-"           json:"source"`
+	// Instructions is whether agx delivers the server's instructions itself.
+	Instructions MCPInstructions `yaml:"instructions" json:"instructions,omitzero"`
+	Override     bool            `yaml:"override"     json:"-"                     jsonschema_description:"Replace an existing definition."`
+	Inline       bool            `yaml:"-"            json:"-"`
+	Source       Source          `yaml:"-"            json:"source"`
 }
 
 // Load modes of an MCP server: a native server is in the harness's tool list; an on-demand
@@ -223,6 +228,21 @@ type MCPContext struct {
 	Harness   bool `yaml:"harness"    json:"harness,omitempty"    jsonschema_description:"Send the launch's built-in harness as X-Agx-Harness and its definition as X-Agx-Harness-Name."`
 	Tags      bool `yaml:"tags"       json:"tags,omitempty"       jsonschema_description:"Send the launch directory's scope tags as X-Agx-Tags."`
 }
+
+// MCPInstructions is whether agx delivers an HTTP MCP server's instructions to harnesses as the
+// instructions entry <server>/instructions, in place of the server's own: true, or {order} to
+// also sort the entry among selected instructions.
+type MCPInstructions struct {
+	Enabled bool `json:"enabled,omitempty"`
+	// Order sorts the entry like Instructions.Order.
+	Order int `json:"order,omitempty"`
+}
+
+// MCPInstructionsName is the last segment of the ID of an MCP server's instructions entry.
+const MCPInstructionsName = "instructions"
+
+// MCPInstructionsID is the ID of the instructions entry of MCP server id.
+func MCPInstructionsID(id ID) ID { return id + "/" + MCPInstructionsName }
 
 // MCPAuth is the credential an HTTP MCP server sends as its bearer token: a tagged value
 // (!secret, !env, or !file), an inline secret owned by the entry, or none. Merging stores an
@@ -481,6 +501,60 @@ func (c *Config) mcpSkillReference(id ID) (server ID, name string, ok bool, err 
 	return server, name, true, nil
 }
 
+// mcpInstructionsServer returns the MCP server whose instructions entry id is, <server>/instructions;
+// ok is false for an ID that names no such server, and err explains one naming a server whose
+// instructions agx does not deliver.
+func (c *Config) mcpInstructionsServer(id ID) (server ID, ok bool, err error) {
+	name, found := strings.CutSuffix(string(id), "/"+MCPInstructionsName)
+	if !found {
+		return "", false, nil
+	}
+	server = ID(name)
+	definition, defined := c.MCP[server]
+	switch {
+	case !defined:
+		return "", false, nil
+	case !definition.Instructions.Enabled:
+		return "", false, fmt.Errorf(
+			"instructions %q names MCP server %s, whose instructions agx does not deliver; set instructions: true on it",
+			id,
+			server,
+		)
+	}
+	return server, true, nil
+}
+
+// instructionsOrder is the sort key of selected instructions id: its own order, or for an MCP
+// server's instructions, the order on the server.
+func (c *Config) instructionsOrder(id ID) int {
+	if i, ok := c.Instructions[id]; ok {
+		return i.Order
+	}
+	if server, ok, _ := c.mcpInstructionsServer(id); ok {
+		return c.MCP[server].Instructions.Order
+	}
+	return 0
+}
+
+// MCPInstructionsServers lists the selected MCP servers whose instructions the launch gets, in
+// instructions order. Until a launch adds their fetched text, their entries are selected
+// resources without a definition; afterward their definitions carry MCP.
+func (s *Snapshot) MCPInstructionsServers() []ID {
+	ids := []ID{}
+	for _, r := range s.Resources {
+		if r.Kind != "instructions" {
+			continue
+		}
+		if i, defined := s.Config.Instructions[r.ID]; defined && i.MCP == "" {
+			continue
+		}
+		if server, ok, _ := s.Config.mcpInstructionsServer(r.ID); ok {
+			ids = append(ids, server)
+		}
+	}
+	return ids
+}
+
 type Trace struct {
 	Resource Resource `json:"resource"`
 	Selected bool     `json:"selected"`
@@ -562,6 +636,19 @@ func (c *Config) ResolveContext(dir, harness string) (*Snapshot, error) {
 	sequence := 0
 	missing := map[ID]bool{}
 	rules := []MCPSkillRule{}
+	record := func(r Resource, step Step) {
+		t := traces[r]
+		if t == nil {
+			t = &Trace{Resource: r}
+			traces[r] = t
+		}
+		sequence++
+		if step.Change == "add" && !t.Selected {
+			selectedAt[r] = sequence
+		}
+		t.Selected = step.Change == "add"
+		t.Steps = append(t.Steps, step)
+	}
 	apply := func(change string, selection Selection, step Step) error {
 		err := c.expandSkipping(selection, nil, func(r Resource, bundles []ID) {
 			step := step
@@ -575,17 +662,11 @@ func (c *Config) ResolveContext(dir, harness string) (*Snapshot, error) {
 			if r.Kind == "mcp" && change == "add" && c.MCP[r.ID].Skills {
 				rules = append(rules, MCPSkillRule{Server: r.ID, Name: "*", Add: true, Implicit: true, Step: step})
 			}
-			t := traces[r]
-			if t == nil {
-				t = &Trace{Resource: r}
-				traces[r] = t
+			record(r, step)
+			// Selecting a server delivering its instructions selects them too, at this place.
+			if r.Kind == "mcp" && change == "add" && c.MCP[r.ID].Instructions.Enabled {
+				record(Resource{Kind: "instructions", ID: MCPInstructionsID(r.ID)}, step)
 			}
-			sequence++
-			if change == "add" && !t.Selected {
-				selectedAt[r] = sequence
-			}
-			t.Selected = change == "add"
-			t.Steps = append(t.Steps, step)
 		}, func(pkg ID) {
 			if change == "add" {
 				missing[pkg] = true
@@ -648,10 +729,16 @@ func (c *Config) ResolveContext(dir, harness string) (*Snapshot, error) {
 		Tags:                tags,
 	}
 	for r, t := range traces {
+		if server, ok, _ := c.mcpInstructionsServer(r.ID); ok && r.Kind == "instructions" && t.Selected {
+			// A server's instructions come through the server, so they need it selected.
+			if st := traces[Resource{Kind: "mcp", ID: server}]; st == nil || !st.Selected {
+				t.Selected = false
+			}
+		}
 		if t.Selected {
 			s.Resources = append(s.Resources, r)
 			if r.Kind == "instructions" {
-				t.Order = c.Instructions[r.ID].Order
+				t.Order = c.instructionsOrder(r.ID)
 			}
 		}
 		s.Traces = append(s.Traces, *t)
@@ -667,7 +754,7 @@ func (c *Config) ResolveContext(dir, harness string) (*Snapshot, error) {
 	sort.Slice(s.Resources, func(i, j int) bool {
 		a, b := s.Resources[i], s.Resources[j]
 		if a.Kind == "instructions" && b.Kind == "instructions" {
-			if oa, ob := c.Instructions[a.ID].Order, c.Instructions[b.ID].Order; oa != ob {
+			if oa, ob := c.instructionsOrder(a.ID), c.instructionsOrder(b.ID); oa != ob {
 				return oa < ob
 			}
 			return selectedAt[a] < selectedAt[b]
@@ -709,7 +796,13 @@ func (c *Config) ResolveContext(dir, harness string) (*Snapshot, error) {
 			s.SkillHashes[r.ID] = h
 			content = append(content, h)
 		case "instructions":
-			b, err := c.Instructions[r.ID].Read()
+			i, defined := c.Instructions[r.ID]
+			if !defined {
+				// An MCP server's instructions: its definition is in the snapshot ID already, and
+				// their text arrives with the launch, as fetched skills do.
+				continue
+			}
+			b, err := i.Read()
 			if err != nil {
 				return nil, fmt.Errorf("instructions %s: %w", r.ID, err)
 			}
@@ -808,7 +901,14 @@ func (c *Config) expandSkipping(
 					continue
 				}
 			case "instructions":
-				_, exists = c.Instructions[id]
+				if _, exists = c.Instructions[id]; exists {
+					break
+				}
+				_, mcpInstructions, err := c.mcpInstructionsServer(id)
+				if err != nil {
+					return err
+				}
+				exists = mcpInstructions
 			case "mcp":
 				_, exists = c.MCP[id]
 			}

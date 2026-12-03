@@ -8,6 +8,7 @@ import (
 	"time"
 
 	"github.com/tarik02-org/agx/internal/config"
+	"github.com/tarik02-org/agx/internal/mcpinstructions"
 	"github.com/tarik02-org/agx/internal/mcpruntime"
 	"github.com/tarik02-org/agx/internal/mcpskills"
 )
@@ -30,31 +31,47 @@ type skillWatches struct {
 }
 
 // skillWatch is a server definition a launch uses, as skillDefinition keys it, and that launch's
-// endpoint and life.
+// endpoint and life, together with which served content launches read from it.
 type skillWatch struct {
-	id         config.ID
-	definition config.MCPServer
-	endpoint   *mcpruntime.Endpoint
-	life       context.Context
+	id           config.ID
+	definition   config.MCPServer
+	endpoint     *mcpruntime.Endpoint
+	life         context.Context
+	skills       bool
+	instructions bool
 }
 
-// skillWatchTargets lists, by the key their fetches use, the server definitions serving skills
-// that running launches materialize, each with an endpoint of one of those launches.
+// skillWatchTargets lists, by the key their fetches use, the server definitions serving skills or
+// instructions that running launches use, each with an endpoint of one of those launches.
 func (s *Server) skillWatchTargets() map[string]skillWatch {
 	targets := map[string]skillWatch{}
 	s.mu.Lock()
 	defer s.mu.Unlock()
+	add := func(l *launch, id config.ID, skills, instructions bool) {
+		endpoint := l.endpoints[id]
+		if endpoint == nil {
+			return
+		}
+		definition := skillDefinition(l.snapshot, id, endpoint)
+		key := config.Digest([]any{id, definition})
+		target := targets[key]
+		target.id = id
+		target.definition = definition
+		target.endpoint = endpoint
+		target.life = l.ctx
+		target.skills = target.skills || skills
+		target.instructions = target.instructions || instructions
+		targets[key] = target
+	}
 	for _, l := range s.launches {
 		if !active(l.view.State) || l.snapshot == nil {
 			continue
 		}
 		for _, id := range l.snapshot.MCPSkillServers() {
-			endpoint := l.endpoints[id]
-			if endpoint == nil {
-				continue
-			}
-			definition := skillDefinition(l.snapshot, id, endpoint)
-			targets[config.Digest([]any{id, definition})] = skillWatch{id, definition, endpoint, l.ctx}
+			add(l, id, true, false)
+		}
+		for _, id := range l.snapshot.MCPInstructionsServers() {
+			add(l, id, false, true)
 		}
 	}
 	return targets
@@ -102,6 +119,7 @@ func (s *Server) stopSkillWatches() {
 // or that the server does not offer only as often as skills go stale.
 func (s *Server) watchMCPSkills(ctx context.Context, key string, id config.ID, definition config.MCPServer) {
 	store := mcpskills.NewStore(s.paths.Cache)
+	instructions := mcpinstructions.NewStore(s.paths.Cache)
 	var mu sync.Mutex
 	var settle *time.Timer
 	defer func() {
@@ -114,6 +132,22 @@ func (s *Server) watchMCPSkills(ctx context.Context, key string, id config.ID, d
 	refetch := func() {
 		target, ok := s.skillWatchTargets()[key]
 		if !ok || ctx.Err() != nil {
+			return
+		}
+		// A server announces no change of its instructions, but a hub's tend to change with its
+		// skills or resources, which list_changed reports.
+		if target.instructions {
+			go func() {
+				for {
+					done, started := s.fetchMCPInstructions(target.life, instructions, id, definition, target.endpoint)
+					<-done
+					if started {
+						return
+					}
+				}
+			}()
+		}
+		if !target.skills {
 			return
 		}
 		// A fetch already running may have read the skills before the change.
@@ -150,7 +184,8 @@ func (s *Server) watchMCPSkills(ctx context.Context, key string, id config.ID, d
 				}
 				streamed = true
 			},
-			Changed: changed,
+			Changed:            changed,
+			AllowWithoutSkills: target.instructions,
 		}.Listen(ctx, client, handlerURL)
 		closeClient()
 		wait := retry

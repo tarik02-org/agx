@@ -367,6 +367,25 @@
       "additionalProperties": false,
       "type": "object"
     },
+    "MCPInstructions": {
+      "if": {
+        "type": "boolean"
+      },
+      "then": {
+        "type": "boolean"
+      },
+      "else": {
+        "properties": {
+          "order": {
+            "type": "integer",
+            "description": "Sorts the server's instructions among selected instructions, lower first; defaults to 0."
+          }
+        },
+        "additionalProperties": false,
+        "type": "object"
+      },
+      "description": "http: deliver the server's instructions to harnesses as the instructions \u003cserver\u003e/instructions, in full and in place of the server's own; true, or {order}."
+    },
     "MCPItem": {
       "if": {
         "type": "string"
@@ -392,7 +411,8 @@
           "properties": {
             "headers": false,
             "auth": false,
-            "context": false
+            "context": false,
+            "instructions": false
           },
           "required": [
             "command"
@@ -466,6 +486,9 @@
           "context": {
             "$ref": "#/$defs/MCPContext",
             "description": "http: launch context sent as request headers; none unless asked for."
+          },
+          "instructions": {
+            "$ref": "#/$defs/MCPInstructions"
           }
         },
         "additionalProperties": false,
@@ -494,7 +517,8 @@
         "properties": {
           "headers": false,
           "auth": false,
-          "context": false
+          "context": false,
+          "instructions": false
         },
         "required": [
           "command"
@@ -564,6 +588,9 @@
         "context": {
           "$ref": "#/$defs/MCPContext",
           "description": "http: launch context sent as request headers; none unless asked for."
+        },
+        "instructions": {
+          "$ref": "#/$defs/MCPInstructions"
         },
         "override": {
           "type": "boolean",

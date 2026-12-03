@@ -23,7 +23,7 @@ func TestLocalRelationalRoundTrip(t *testing.T) {
   "secrets":{"credential":{"kind":"keychain"},"command":{"kind":"command","command":["get-token","--raw"]},"encrypted":{"kind":"sops","file":"secrets.yaml","key":["account","token.value"],"age_key":{"$env":"AGE_IDENTITY"}}},
   "mcp":{
    "stdio":{"command":["tool","serve"],"cwd":".","description":"Local tools","load":"on_demand","share":{"type":"directory","idle":"3m"},"environment":{"TOKEN":{"$secret":"credential"},"FILE":{"$file":"token.txt"},"NAME":{"$env":"NAME"}}},
-   "http":{"url":"https://example.com/mcp","headers":{"X-Mode":"work"},"skills":true,"context":{"cwd":true,"session":true,"harness":true,"tags":true},"auth":{"kind":"oauth","issuer":"https://example.com","client_id":"agx","resource":"https://example.com/mcp","scopes":["read","write"]}}
+   "http":{"url":"https://example.com/mcp","headers":{"X-Mode":"work"},"skills":true,"instructions":{"order":400},"context":{"cwd":true,"session":true,"harness":true,"tags":true},"auth":{"kind":"oauth","issuer":"https://example.com","client_id":"agx","resource":"https://example.com/mcp","scopes":["read","write"]}}
   },
   "bundles":{"work":{"skills":["guide"],"instructions":[{"id":"inline-policy","text":"Inline policy."}],"mcp":["stdio","http"]}},
   "harnesses":{"work":{"base":"codex","hidden":false,"display_name":"Work","enabled":false,"mcp_skills":"native","args":[{"values":["--model","example"],"modes":["interactive"]},{"values":[{"$file":"prompt.txt"}]}],"environment":{"MODE":"work"},"settings":{"model":"example","custom":{"$env":"literal-env"},"credential":{"$secret":"literal-secret"},"removed":null},"add":{"bundles":["work"]},"remove":{"mcp":["http"]}}},

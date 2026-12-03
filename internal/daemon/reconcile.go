@@ -100,11 +100,20 @@ func (s *Server) reconcileLaunch(l *launch) {
 			stale[id] = e
 		}
 	}
+	if !resource {
+		// The harness keeps the instructions it started with, so a restarted server's endpoint
+		// strips its instructions exactly when the endpoint it replaces did.
+		for id, e := range fresh {
+			if old := current[id]; old != nil {
+				e.SetInstructionsDelivered(old.InstructionsDelivered())
+			}
+		}
+	}
 	var leased *v1.LeaseResources
 	revision := ""
 	if resource {
-		// The cache only: a lease takes skills fetched later at the reconciliation they wake.
-		snapshot = s.withMCPSkills(l.ctx, l.ctx, snapshot, endpoints, false)
+		// The cache only: a lease takes what is fetched later at the reconciliation it wakes.
+		snapshot = s.withMCPServed(l.ctx, l.ctx, snapshot, endpoints, false)
 		var content resources.Set
 		if content, err = snapshot.Content(); err != nil {
 			closeEndpoints(fresh)
