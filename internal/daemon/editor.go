@@ -265,7 +265,7 @@ func (s *Server) UpdateConfiguration(
 		// Only an edit repairs local definitions, which no file holds. The fragments and local
 		// configuration alone carry it; committing decides whether what results is saved.
 		invalid := err
-		if c, err = configstore.Load(s.paths.Config, s.paths.State, config.Options{Builtins: s.builtins}); err != nil {
+		if c, err = configstore.Load(s.paths.Config, s.state, config.Options{Builtins: s.builtins}); err != nil {
 			return nil, configError(invalid)
 		}
 	}
@@ -282,7 +282,7 @@ func (s *Server) UpdateConfiguration(
 		}
 	}
 	if _, err := session.Commit(ctx, func(ctx context.Context, root string, local *config.Local) (int64, error) {
-		return configstore.Write(ctx, s.paths.State, root, local)
+		return configstore.Write(ctx, s.state, root, local)
 	}); err != nil {
 		return nil, editError(err)
 	}

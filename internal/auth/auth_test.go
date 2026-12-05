@@ -24,6 +24,7 @@ import (
 	"github.com/tarik02-org/agx/internal/config"
 	"github.com/tarik02-org/agx/internal/configstore"
 	"github.com/tarik02-org/agx/internal/secretstore"
+	"github.com/tarik02-org/agx/internal/storage/storagetest"
 )
 
 // provider is an authorization server issuing a short-lived token, then a refreshed one.
@@ -111,7 +112,7 @@ func (p *provider) check(t *testing.T) {
 // newManager serves the manager's OAuth callback.
 func newManager(t *testing.T) (*auth.Manager, string) {
 	t.Helper()
-	return newManagerWith(t, secretstore.Open(t.TempDir()))
+	return newManagerWith(t, secretStore(t, t.TempDir()))
 }
 
 func newManagerWith(t *testing.T, store auth.Store) (*auth.Manager, string) {
@@ -793,7 +794,7 @@ func TestCloseWaitsForRefresh(t *testing.T) {
 	keyring.MockInit()
 	p := newProvider(t)
 	dir := t.TempDir()
-	manager, callback := newManagerWith(t, secretstore.Open(dir))
+	manager, callback := newManagerWith(t, secretStore(t, dir))
 	secret := config.Secret{Kind: "oauth", Issuer: p.URL, ClientID: "public-fixture"}
 	login(t, manager, callback, p, secret)
 
@@ -831,7 +832,7 @@ func TestCloseWaitsForRefresh(t *testing.T) {
 
 	// The next daemon finds the rotated credential.
 	p.answer.Store(nil)
-	next, _ := newManagerWith(t, secretstore.Open(dir))
+	next, _ := newManagerWith(t, secretStore(t, dir))
 	value, err := next.Value(t.Context(), "fixture", secret, nil, nil, p.URL)
 	if err != nil || value != "refreshed" || p.refreshes.Load() != 1 {
 		t.Fatalf("value after restart = %q, %v after %d refreshes", value, err, p.refreshes.Load())
@@ -985,26 +986,29 @@ func TestRefreshedCredentialStoredLater(t *testing.T) {
 func TestStore(t *testing.T) {
 	keyring.MockInit()
 	dir := t.TempDir()
-	store := secretstore.Open(dir)
+	store := secretStore(t, dir)
 	long := strings.Repeat("x", 10000)
 	if err := store.Set("a", long); err != nil {
 		t.Fatal(err)
 	}
 	// Another process opens the same store and asks the keychain for the key itself.
-	if got, err := secretstore.Open(dir).Get("a"); err != nil || got != long {
+	if got, err := secretStore(t, dir).Get("a"); err != nil || got != long {
 		t.Fatalf("Get from another store = %d bytes, %v", len(got), err)
 	}
-	b, err := os.ReadFile(filepath.Join(dir, "state.db"))
-	if err != nil {
-		t.Fatal(err)
-	}
-	if strings.Contains(string(b), "xxxx") {
-		t.Fatal("the store file holds a value in plaintext")
+	// The open database keeps recent writes in its write-ahead log.
+	for _, name := range []string{"state.db", "state.db-wal"} {
+		b, err := os.ReadFile(filepath.Join(dir, name))
+		if err != nil {
+			t.Fatal(err)
+		}
+		if strings.Contains(string(b), "xxxx") {
+			t.Fatalf("%s holds a value in plaintext", name)
+		}
 	}
 	if err := store.Delete("a"); err != nil {
 		t.Fatal(err)
 	}
-	if _, err := secretstore.Open(dir).Get("a"); err == nil {
+	if _, err := secretStore(t, dir).Get("a"); err == nil {
 		t.Fatal("a deleted value is still there")
 	}
 
@@ -1013,7 +1017,7 @@ func TestStore(t *testing.T) {
 	}
 	// A keychain that lost the master key, as after a reset, leaves the store unreadable.
 	keyring.MockInit()
-	if _, err := secretstore.Open(dir).Get("b"); err == nil || !strings.Contains(err.Error(), "no master key") {
+	if _, err := secretStore(t, dir).Get("b"); err == nil || !strings.Contains(err.Error(), "no master key") {
 		t.Fatalf("a store without its master key: %v", err)
 	}
 }
@@ -1028,7 +1032,7 @@ func TestCommandSecretReused(t *testing.T) {
 		script := `echo >> "$0"; echo ` + prefix + `$(wc -l < "$0")`
 		return config.Secret{Kind: "command", Command: []string{"sh", "-c", script, runs}}
 	}
-	manager := auth.New("", secretstore.Open(t.TempDir()))
+	manager := auth.New("", secretStore(t, t.TempDir()))
 	value := func(s config.Secret) string {
 		t.Helper()
 		got, err := manager.Value(t.Context(), "token", s, nil, nil, "")
@@ -1052,8 +1056,8 @@ func TestCommandSecretReused(t *testing.T) {
 func TestResetCredentialsPreservesConfiguration(t *testing.T) {
 	keyring.MockInit()
 	dir := t.TempDir()
-	store := secretstore.Open(dir)
-	manager := auth.New("", store)
+	db := storagetest.State(t, dir)
+	manager := auth.New("", secretstore.New(db, dir))
 	secret := config.Secret{Kind: "keychain"}
 	if err := manager.Set("orphaned", secret, []byte("private")); err != nil {
 		t.Fatal(err)
@@ -1061,13 +1065,13 @@ func TestResetCredentialsPreservesConfiguration(t *testing.T) {
 	root := filepath.Join(dir, "agx.yaml")
 	local := config.EmptyLocal()
 	local.Document["instructions"] = map[string]any{"style": map[string]any{"text": "Keep me."}}
-	if _, err := configstore.Write(t.Context(), dir, root, local); err != nil {
+	if _, err := configstore.Write(t.Context(), db, root, local); err != nil {
 		t.Fatal(err)
 	}
 	if err := manager.Reset(); err != nil {
 		t.Fatal(err)
 	}
-	loaded, err := configstore.Read(t.Context(), dir, root)
+	loaded, err := configstore.Read(t.Context(), db, root)
 	if err != nil || loaded.Revision != 1 || loaded.Document["instructions"] == nil {
 		t.Fatalf("local config lost: %+v %v", loaded, err)
 	}
@@ -1103,4 +1107,10 @@ func TestResetCancelsPendingLogin(t *testing.T) {
 	if state := manager.Status("fixture", secret, nil).State; state != "needs_login" {
 		t.Fatalf("credential after callback: %s", state)
 	}
+}
+
+// secretStore keeps secrets in the state database in dir, open until the test ends.
+func secretStore(t testing.TB, dir string) *secretstore.Store {
+	t.Helper()
+	return secretstore.New(storagetest.State(t, dir), dir)
 }

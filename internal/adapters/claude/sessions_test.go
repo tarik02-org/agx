@@ -12,16 +12,16 @@ import (
 	"github.com/tarik02-org/agx/internal/adapters/claude"
 	"github.com/tarik02-org/agx/internal/sessions"
 	"github.com/tarik02-org/agx/internal/sessionstore"
+	"github.com/tarik02-org/agx/internal/storage/storagetest"
 )
 
 func list(t *testing.T, home string) (map[string]adapters.Session, sessions.Stats) {
 	t.Helper()
 	t.Setenv("CLAUDE_CONFIG_DIR", home)
-	index, err := sessionstore.OpenIndex(t.Context(), filepath.Join(t.TempDir(), "cache.db"), "claude")
+	index, err := sessionstore.LoadIndex(t.Context(), storagetest.Cache(t, t.TempDir()), "claude")
 	if err != nil {
 		t.Fatal(err)
 	}
-	t.Cleanup(func() { _ = index.Close() })
 	root, err := (claude.Adapter{}).SessionRoot(".", os.Getenv)
 	if err != nil {
 		t.Fatal(err)

@@ -2,6 +2,7 @@ package configedit_test
 
 import (
 	"context"
+	"database/sql"
 	"errors"
 	"os"
 	"path/filepath"
@@ -14,9 +15,13 @@ import (
 	"github.com/tarik02-org/agx/internal/configstore"
 	"github.com/tarik02-org/agx/internal/platform"
 	"github.com/tarik02-org/agx/internal/storage"
+	"github.com/tarik02-org/agx/internal/storage/storagetest"
 )
 
 var builtins = builtin.Registry().Builtins(nil)
+
+// states holds each workspace's state database by directory, for commit.
+var states = map[string]*sql.DB{}
 
 func workspace(t *testing.T) (platform.Paths, func() *configedit.Session) {
 	t.Helper()
@@ -31,9 +36,12 @@ func workspace(t *testing.T) (platform.Paths, func() *configedit.Session) {
 		State:  filepath.Join(dir, "state"),
 		Cache:  filepath.Join(dir, "cache"),
 	}
+	db := storagetest.State(t, paths.State)
+	states[paths.State] = db
+	t.Cleanup(func() { delete(states, paths.State) })
 	load := func() *configedit.Session {
 		t.Helper()
-		c, err := configstore.Load(paths.Config, paths.State, config.Options{Builtins: builtins, Cache: paths.Cache})
+		c, err := configstore.Load(paths.Config, db, config.Options{Builtins: builtins, Cache: paths.Cache})
 		if err != nil {
 			t.Fatal(err)
 		}
@@ -63,9 +71,6 @@ func define(t *testing.T, s *configedit.Session, kind config.Kind, id string, va
 func TestLocalPersistenceAndRootIsolation(t *testing.T) {
 	paths, load := workspace(t)
 	s := load()
-	if _, err := os.Stat(storage.State(paths.State)); !os.IsNotExist(err) {
-		t.Fatalf("read created state: %v", err)
-	}
 	define(t, s, config.KindMCPServers, "docs", map[string]any{"command": []string{"server"}})
 	if _, err := s.Enable(config.KindMCPServers, "docs", configedit.NewScope("", nil)); err != nil {
 		t.Fatal(err)
@@ -79,7 +84,7 @@ func TestLocalPersistenceAndRootIsolation(t *testing.T) {
 		t.Fatalf("created YAML: %v", err)
 	}
 	other, err := configstore.Load(
-		filepath.Join(filepath.Dir(paths.Config), "other.yaml"), paths.State,
+		filepath.Join(filepath.Dir(paths.Config), "other.yaml"), states[paths.State],
 		config.Options{},
 	)
 	if err != nil || len(other.MCP) != 0 {
@@ -166,7 +171,7 @@ func TestTaggedValuesAndRevisionInputs(t *testing.T) {
 	save(t, s)
 	inputs := &config.Inputs{}
 	c, err := configstore.Load(
-		paths.Config, paths.State,
+		paths.Config, states[paths.State],
 		config.Options{Builtins: builtins, Cache: paths.Cache, Inputs: inputs},
 	)
 	if err != nil {
@@ -234,7 +239,7 @@ func TestResourceWriteRestrictions(t *testing.T) {
 }
 
 func TestCancelledCommit(t *testing.T) {
-	paths, load := workspace(t)
+	_, load := workspace(t)
 	s := load()
 	define(t, s, config.KindInstructions, "cancelled", map[string]any{"text": "Do not save."})
 	ctx, cancel := context.WithCancel(t.Context())
@@ -242,8 +247,9 @@ func TestCancelledCommit(t *testing.T) {
 	if _, err := commit(ctx, s); !errors.Is(err, context.Canceled) {
 		t.Fatalf("commit: %v", err)
 	}
-	if _, err := os.Stat(storage.State(paths.State)); !os.IsNotExist(err) {
-		t.Fatalf("cancelled write created database: %v", err)
+	c := load().Config
+	if _, found := c.Instructions["cancelled"]; found || c.Local.Revision != 0 {
+		t.Fatalf("cancelled write committed: %+v", c.Local)
 	}
 }
 
@@ -281,31 +287,6 @@ func TestLocalInlineDefinitionOrigin(t *testing.T) {
 	save(t, s)
 	if source := load().Config.Instructions["inline"].Source; !source.Local || source.Line != 0 {
 		t.Fatalf("inline origin: %+v", source)
-	}
-}
-
-func TestInputsNoticeRepairedDatabase(t *testing.T) {
-	paths, _ := workspace(t)
-	if err := os.MkdirAll(paths.State, 0o700); err != nil {
-		t.Fatal(err)
-	}
-	database := storage.State(paths.State)
-	if err := os.WriteFile(database, []byte(strings.Repeat("invalid", 1000)), 0o600); err != nil {
-		t.Fatal(err)
-	}
-	inputs := &config.Inputs{}
-	_, err := configstore.Load(paths.Config, paths.State, config.Options{Inputs: inputs})
-	if err == nil {
-		t.Fatal("corrupt state loaded")
-	}
-	if err := os.Remove(database); err != nil {
-		t.Fatal(err)
-	}
-	if !inputs.Changed() {
-		t.Fatal("repair did not invalidate cached load failure")
-	}
-	if _, err := configstore.Load(paths.Config, paths.State, config.Options{}); err != nil {
-		t.Fatal(err)
 	}
 }
 
@@ -442,6 +423,6 @@ func TestReferencedSecretNeedsDependentEdit(t *testing.T) {
 
 func commit(ctx context.Context, s *configedit.Session) (bool, error) {
 	return s.Commit(ctx, func(ctx context.Context, root string, local *config.Local) (int64, error) {
-		return configstore.Write(ctx, s.Paths.State, root, local)
+		return configstore.Write(ctx, states[s.Paths.State], root, local)
 	})
 }

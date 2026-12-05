@@ -2,6 +2,7 @@ package daemon
 
 import (
 	"context"
+	"database/sql"
 	"encoding/base64"
 	"io"
 	"maps"
@@ -20,7 +21,6 @@ import (
 
 	"go.yaml.in/yaml/v4"
 
-	"github.com/tarik02-org/agx/internal/storage"
 	"github.com/tarik02-org/agx/internal/storage/cachedb"
 )
 
@@ -103,9 +103,9 @@ func skillIcon(dir, name string) string {
 // the UI can draw it while the server is not running.
 type mcpIcons struct {
 	mu     sync.Mutex
-	path   string
+	db     *sql.DB
 	client *http.Client
-	// icons maps server IDs to their icons; nil until read from the file.
+	// icons maps server IDs to their icons; nil until read from the cache.
 	icons map[string]mcpIcon
 }
 
@@ -116,8 +116,8 @@ type mcpIcon struct {
 	Icon   string `json:"icon"`
 }
 
-func newMCPIcons(path string) *mcpIcons {
-	return &mcpIcons{path: path, client: &http.Client{
+func newMCPIcons(db *sql.DB) *mcpIcons {
+	return &mcpIcons{db: db, client: &http.Client{
 		// A server declares where its icon is; a redirect must not take the daemon anywhere the
 		// declaration could not, such as a service on this machine.
 		CheckRedirect: func(req *http.Request, via []*http.Request) error {
@@ -129,18 +129,13 @@ func newMCPIcons(path string) *mcpIcons {
 	}}
 }
 
-// load reads the file once; a missing or broken one is an empty cache. c.mu is held.
+// load reads the cache once; a failed read leaves it empty. c.mu is held.
 func (c *mcpIcons) load() {
 	if c.icons != nil {
 		return
 	}
 	c.icons = map[string]mcpIcon{}
-	db, err := storage.OpenCache(context.Background(), c.path)
-	if err != nil {
-		return
-	}
-	defer func() { _ = db.Close() }()
-	icons, err := cachedb.New(db).ListIcons(context.Background())
+	icons, err := cachedb.New(c.db).ListIcons(context.Background())
 	if err != nil {
 		return
 	}
@@ -196,14 +191,11 @@ func (c *mcpIcons) update(ctx context.Context, id string, declared []mcp.Icon) s
 		c.icons[id] = next
 	}
 	// An icon that is not remembered is drawn from the server's kind next time; nothing breaks.
-	if db, err := storage.OpenCache(context.Background(), c.path); err == nil {
-		if next.Icon == "" {
-			_ = cachedb.New(db).DeleteIcon(context.Background(), id)
-		} else {
-			_ = cachedb.New(db).
-				PutIcon(context.Background(), cachedb.PutIconParams{ID: id, Source: next.Source, Icon: next.Icon})
-		}
-		_ = db.Close()
+	if next.Icon == "" {
+		_ = cachedb.New(c.db).DeleteIcon(context.Background(), id)
+	} else {
+		_ = cachedb.New(c.db).
+			PutIcon(context.Background(), cachedb.PutIconParams{ID: id, Source: next.Source, Icon: next.Icon})
 	}
 	return next.Icon
 }

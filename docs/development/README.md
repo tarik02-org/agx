@@ -37,6 +37,10 @@ migrations are the schema source for sqlc; `go generate ./internal/storage` uses
 the pinned generator. Generated query code is checked in. Add forward migrations
 with the next version and update `PRAGMA user_version` in the same migration.
 Durable state and disposable cache have independent migration histories.
+`agxd` opens both databases once at startup and passes the handles to the stores
+([ADR 0036](../adr/0036-daemon-keeps-databases-open.md)). Transactions begin
+immediate; read-only ones (`sql.TxOptions{ReadOnly: true}`) begin deferred and do
+not wait for writers.
 
 Release builds set the same version on both binaries, reported by `agx --version`
 and `agxd --version`. Commands compare it to decide whether they replace an older

@@ -18,6 +18,7 @@ import (
 	"github.com/tarik02-org/agx/internal/config"
 	"github.com/tarik02-org/agx/internal/packages"
 	"github.com/tarik02-org/agx/internal/platform"
+	"github.com/tarik02-org/agx/internal/storage/storagetest"
 )
 
 const editorConfig = `skills:
@@ -62,7 +63,13 @@ func editorServer(t *testing.T, configuration string) (*Server, string) {
 		Cache:  filepath.Join(dir, "cache"),
 		State:  filepath.Join(dir, "state"),
 	}
-	return &Server{paths: paths, builtins: config.Builtins{}, manager: auth.New("", nil)}, dir
+	return &Server{
+		paths:    paths,
+		builtins: config.Builtins{},
+		manager:  auth.New("", nil),
+		state:    storagetest.State(t, paths.State),
+		cache:    storagetest.Cache(t, paths.Cache),
+	}, dir
 }
 
 func writeFile(t *testing.T, path, content string) {
@@ -250,7 +257,12 @@ func TestUpdateConfiguration(t *testing.T) {
 		t.Fatal("local definition not listed")
 	}
 	// A fresh daemon reads the same definitions and revision.
-	replacement := &Server{paths: s.paths, builtins: s.builtins, manager: auth.New("", nil)}
+	replacement := &Server{
+		paths:    s.paths,
+		builtins: s.builtins,
+		manager:  auth.New("", nil),
+		state:    storagetest.State(t, s.paths.State),
+	}
 	restored, err := replacement.GetConfiguration(t.Context(), connect.NewRequest(&v1.GetConfigurationRequest{}))
 	if err != nil || restored.Msg.Revision != 1 {
 		t.Fatalf("restart: %+v %v", restored, err)

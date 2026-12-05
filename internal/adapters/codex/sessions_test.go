@@ -10,6 +10,7 @@ import (
 	"github.com/tarik02-org/agx/internal/adapters"
 	"github.com/tarik02-org/agx/internal/adapters/codex"
 	"github.com/tarik02-org/agx/internal/sessionstore"
+	"github.com/tarik02-org/agx/internal/storage/storagetest"
 )
 
 func TestSessions(t *testing.T) {
@@ -18,11 +19,10 @@ func TestSessions(t *testing.T) {
 		t.Fatal(err)
 	}
 	t.Setenv("CODEX_HOME", home)
-	index, err := sessionstore.OpenIndex(t.Context(), filepath.Join(t.TempDir(), "cache.db"), "codex")
+	index, err := sessionstore.LoadIndex(t.Context(), storagetest.Cache(t, t.TempDir()), "codex")
 	if err != nil {
 		t.Fatal(err)
 	}
-	t.Cleanup(func() { _ = index.Close() })
 	root, err := (codex.Adapter{}).SessionRoot(".", os.Getenv)
 	if err != nil {
 		t.Fatal(err)
@@ -73,11 +73,10 @@ func TestSessionsWithoutStore(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	index, err := sessionstore.OpenIndex(t.Context(), filepath.Join(t.TempDir(), "cache.db"), "codex")
+	index, err := sessionstore.LoadIndex(t.Context(), storagetest.Cache(t, t.TempDir()), "codex")
 	if err != nil {
 		t.Fatal(err)
 	}
-	t.Cleanup(func() { _ = index.Close() })
 	found, err := (codex.Adapter{}).Sessions(context.Background(), index, root)
 	if err != nil || len(found) != 0 {
 		t.Fatalf("missing store: %v, %v", found, err)

@@ -5,32 +5,18 @@ import (
 	"database/sql"
 	"errors"
 	"fmt"
-	"io/fs"
 	"reflect"
 
 	"github.com/tarik02-org/agx/internal/config"
 	"github.com/tarik02-org/agx/internal/platform"
-	"github.com/tarik02-org/agx/internal/storage"
 	"github.com/tarik02-org/agx/internal/storage/statedb"
 )
 
-func Read(ctx context.Context, state, root string) (*config.Local, error) {
-	local := config.EmptyLocal()
-	if state == "" {
-		return local, nil
-	}
+func Read(ctx context.Context, db *sql.DB, root string) (*config.Local, error) {
 	root, err := platform.CanonicalFile(root)
 	if err != nil {
 		return nil, err
 	}
-	db, err := storage.OpenExisting(ctx, storage.State(state))
-	if errors.Is(err, fs.ErrNotExist) {
-		return local, nil
-	}
-	if err != nil {
-		return nil, err
-	}
-	defer func() { _ = db.Close() }()
 	tx, err := db.BeginTx(ctx, &sql.TxOptions{ReadOnly: true})
 	if err != nil {
 		return nil, err
@@ -40,19 +26,11 @@ func Read(ctx context.Context, state, root string) (*config.Local, error) {
 }
 
 // Write commits changed definitions, rules and locks with a revision check.
-func Write(ctx context.Context, state, root string, local *config.Local) (int64, error) {
-	if state == "" {
-		return 0, errors.New("local configuration needs a state directory")
-	}
+func Write(ctx context.Context, db *sql.DB, root string, local *config.Local) (int64, error) {
 	root, err := platform.CanonicalFile(root)
 	if err != nil {
 		return 0, err
 	}
-	db, err := storage.Open(ctx, storage.State(state))
-	if err != nil {
-		return 0, err
-	}
-	defer func() { _ = db.Close() }()
 	tx, err := db.BeginTx(ctx, nil)
 	if err != nil {
 		return 0, err
@@ -137,19 +115,11 @@ func Write(ctx context.Context, state, root string, local *config.Local) (int64,
 	return revision, nil
 }
 
-func Revision(state, root string) string {
+func Revision(db *sql.DB, root string) string {
 	root, err := platform.CanonicalFile(root)
 	if err != nil {
 		return "error:" + err.Error()
 	}
-	db, err := storage.OpenExisting(context.Background(), storage.State(state))
-	if errors.Is(err, fs.ErrNotExist) {
-		return "0"
-	}
-	if err != nil {
-		return "error:" + err.Error()
-	}
-	defer func() { _ = db.Close() }()
 	revision, err := statedb.New(db).GetConfigRevision(context.Background(), root)
 	if err != nil && !errors.Is(err, sql.ErrNoRows) {
 		return "error:" + err.Error()

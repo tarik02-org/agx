@@ -8,8 +8,6 @@ import (
 	"os"
 	"time"
 
-	"github.com/tarik02-org/agx/internal/platform"
-	"github.com/tarik02-org/agx/internal/storage"
 	"github.com/tarik02-org/agx/internal/storage/statedb"
 )
 
@@ -28,21 +26,17 @@ type savedState struct {
 	Revoked map[string]time.Time `json:"revoked,omitempty"`
 }
 
-func loadState(paths platform.Paths, now time.Time) (savedState, error) {
+// loadState reads what the daemon of configuration saved in the state database db.
+func loadState(db *sql.DB, configuration string, now time.Time) (savedState, error) {
 	state := savedState{Revoked: map[string]time.Time{}}
-	db, err := storage.Open(context.Background(), storage.State(paths.State))
-	if err != nil {
-		return state, err
-	}
-	defer func() { _ = db.Close() }()
 	q := statedb.New(db)
-	port, err := q.GetDaemonPort(context.Background(), paths.Config)
+	port, err := q.GetDaemonPort(context.Background(), configuration)
 	state.Port = int(port)
 	if err != nil && !errors.Is(err, sql.ErrNoRows) {
 		return state, err
 	}
 	rows, err := q.ListRevocations(context.Background(), statedb.ListRevocationsParams{
-		Configuration: paths.Config, RevokedAt: now.Add(-revokedRetention).UnixNano(),
+		Configuration: configuration, RevokedAt: now.Add(-revokedRetention).UnixNano(),
 	})
 	if err != nil {
 		return state, err
@@ -61,12 +55,7 @@ func (s *Server) saveState() {
 }
 
 func (s *Server) writeState() error {
-	db, err := storage.Open(context.Background(), storage.State(s.paths.State))
-	if err != nil {
-		return err
-	}
-	defer func() { _ = db.Close() }()
-	tx, err := db.BeginTx(context.Background(), nil)
+	tx, err := s.state.BeginTx(context.Background(), nil)
 	if err != nil {
 		return err
 	}

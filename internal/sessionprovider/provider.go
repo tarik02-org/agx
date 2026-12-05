@@ -4,6 +4,7 @@ package sessionprovider
 
 import (
 	"context"
+	"database/sql"
 	"errors"
 	"sync"
 	"time"
@@ -11,7 +12,6 @@ import (
 	v1 "github.com/tarik02-org/agx/gen/agx/v1"
 	"github.com/tarik02-org/agx/internal/adapters"
 	"github.com/tarik02-org/agx/internal/sessions"
-	"github.com/tarik02-org/agx/internal/storage"
 	"github.com/tarik02-org/agx/internal/storage/cachedb"
 )
 
@@ -29,16 +29,17 @@ type Connection struct {
 }
 
 type Catalog struct {
-	path        string
+	db          *sql.DB
 	mu          sync.Mutex
 	connections map[sourceKey]*Connection
 	retired     map[sourceKey]map[string]bool
 	latest      map[sourceKey]string
 }
 
-func New(path string) *Catalog {
+// New indexes summaries in the cache database db.
+func New(db *sql.DB) *Catalog {
 	return &Catalog{
-		path:        path,
+		db:          db,
 		connections: map[sourceKey]*Connection{},
 		retired:     map[sourceKey]map[string]bool{},
 		latest:      map[sourceKey]string{},
@@ -102,12 +103,7 @@ func (c *Catalog) Publish(ctx context.Context, request *v1.PublishSessionsReques
 	if _, err := c.current(request.Source); err != nil {
 		return err
 	}
-	db, err := storage.OpenCache(ctx, c.path)
-	if err != nil {
-		return err
-	}
-	defer func() { _ = db.Close() }()
-	tx, err := db.BeginTx(ctx, nil)
+	tx, err := c.db.BeginTx(ctx, nil)
 	if err != nil {
 		return err
 	}
@@ -168,12 +164,7 @@ func (c *Catalog) Publish(ctx context.Context, request *v1.PublishSessionsReques
 }
 
 func (c *Catalog) List(ctx context.Context) ([]sessions.Entry, error) {
-	db, err := storage.OpenCache(ctx, c.path)
-	if err != nil {
-		return nil, err
-	}
-	defer func() { _ = db.Close() }()
-	rows, err := cachedb.New(db).ListProviderSessions(ctx)
+	rows, err := cachedb.New(c.db).ListProviderSessions(ctx)
 	if err != nil {
 		return nil, err
 	}

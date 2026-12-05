@@ -2,7 +2,6 @@ package sessionprovider
 
 import (
 	"errors"
-	"path/filepath"
 	"testing"
 	"time"
 
@@ -10,12 +9,13 @@ import (
 	"google.golang.org/protobuf/types/known/timestamppb"
 
 	v1 "github.com/tarik02-org/agx/gen/agx/v1"
+	"github.com/tarik02-org/agx/internal/storage/storagetest"
 )
 
 func TestCatalogScopesAndOfflineHistory(t *testing.T) {
 	ctx := t.Context()
-	path := filepath.Join(t.TempDir(), "cache.db")
-	catalog := New(path)
+	dir := t.TempDir()
+	catalog := New(storagetest.Cache(t, dir))
 	alpha := &v1.SessionSource{
 		SourceId: "profile",
 		ScopeId:  "alpha",
@@ -60,7 +60,7 @@ func TestCatalogScopesAndOfflineHistory(t *testing.T) {
 		t.Fatalf("scope replacement changed another location: %+v", entries)
 	}
 	// A replacement daemon reconstructs history without any connected native integration.
-	entries, err = New(path).List(ctx)
+	entries, err = New(storagetest.Cache(t, dir)).List(ctx)
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -71,7 +71,7 @@ func TestCatalogScopesAndOfflineHistory(t *testing.T) {
 }
 
 func TestSupersededEpochCannotPublishOrReconnect(t *testing.T) {
-	catalog := New(filepath.Join(t.TempDir(), "cache.db"))
+	catalog := New(storagetest.Cache(t, t.TempDir()))
 	oldSource := &v1.SessionSource{
 		SourceId: "profile",
 		ScopeId:  "location",
@@ -135,7 +135,7 @@ func TestSupersededEpochCannotPublishOrReconnect(t *testing.T) {
 
 func TestMovedSessionKeepsNewestSummary(t *testing.T) {
 	ctx := t.Context()
-	catalog := New(filepath.Join(t.TempDir(), "cache.db"))
+	catalog := New(storagetest.Cache(t, t.TempDir()))
 	alpha := &v1.SessionSource{
 		SourceId: "profile",
 		ScopeId:  "alpha",

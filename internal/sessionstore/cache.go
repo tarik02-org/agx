@@ -3,6 +3,7 @@ package sessionstore
 import (
 	"cmp"
 	"context"
+	"database/sql"
 	"errors"
 	"fmt"
 	"maps"
@@ -17,7 +18,6 @@ import (
 	"github.com/tarik02-org/agx/internal/config"
 	"github.com/tarik02-org/agx/internal/platform"
 	"github.com/tarik02-org/agx/internal/sessions"
-	"github.com/tarik02-org/agx/internal/storage"
 )
 
 // Catalog retains completed listings and parsed files for caller-selected stores.
@@ -25,8 +25,8 @@ import (
 type Catalog struct {
 	ctx      context.Context
 	registry adapters.Registry
-	cache    string
-	state    string
+	cache    *sql.DB
+	state    *sql.DB
 	mu       sync.Mutex
 	listings map[string]*cachedListing
 	workers  chan struct{}
@@ -40,7 +40,9 @@ type cachedListing struct {
 	err     error
 }
 
-func NewCatalog(ctx context.Context, registry adapters.Registry, cache, state string) *Catalog {
+// NewCatalog keeps parsed files in the cache database and launch associations in the state
+// database.
+func NewCatalog(ctx context.Context, registry adapters.Registry, cache, state *sql.DB) *Catalog {
 	return &Catalog{
 		ctx: ctx, registry: registry, cache: cache, state: state,
 		listings: map[string]*cachedListing{}, workers: make(chan struct{}, 2),
@@ -143,11 +145,10 @@ func (c *Catalog) scan(
 		root := stores[name]
 		group.Go(func() error {
 			result := storeResult{name: name}
-			index, err := OpenIndex(ctx, storage.Cache(c.cache), config.Digest([]string{name, root}))
+			index, err := LoadIndex(ctx, c.cache, config.Digest([]string{name, root}))
 			if err != nil {
 				result.err = err
 			} else {
-				defer func() { _ = index.Close() }()
 				adapter, ok := c.registry.SessionStore(name)
 				if !ok {
 					result.err = fmt.Errorf("harness %s has no local session store", name)

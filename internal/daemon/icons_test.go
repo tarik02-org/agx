@@ -4,11 +4,12 @@ import (
 	"encoding/base64"
 	"net/http"
 	"net/http/httptest"
-	"path/filepath"
 	"sync/atomic"
 	"testing"
 
 	"github.com/modelcontextprotocol/go-sdk/mcp"
+
+	"github.com/tarik02-org/agx/internal/storage/storagetest"
 )
 
 func TestMCPIcons(t *testing.T) {
@@ -28,8 +29,8 @@ func TestMCPIcons(t *testing.T) {
 		}
 	}))
 	defer server.Close()
-	path := filepath.Join(t.TempDir(), "cache.db")
-	icons := &mcpIcons{path: path, client: server.Client()}
+	dir := t.TempDir()
+	icons := &mcpIcons{db: storagetest.Cache(t, dir), client: server.Client()}
 	inline := "data:image/png;base64," + base64.StdEncoding.EncodeToString([]byte("png"))
 	wantSVG := "data:image/svg+xml;base64," + base64.StdEncoding.EncodeToString(svg)
 
@@ -46,7 +47,7 @@ func TestMCPIcons(t *testing.T) {
 	if fetched.Load() != 1 {
 		t.Fatalf("fetched an unchanged icon again")
 	}
-	if got := (&mcpIcons{path: path}).get("docs"); got != wantSVG {
+	if got := (&mcpIcons{db: storagetest.Cache(t, dir)}).get("docs"); got != wantSVG {
 		t.Fatalf("remembered icon = %q, want %q", got, wantSVG)
 	}
 	// What is not an image, or not HTTPS, is not drawn; a server declaring none forgets its icon.

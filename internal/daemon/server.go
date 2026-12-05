@@ -4,6 +4,7 @@ import (
 	"context"
 	"crypto/sha256"
 	"crypto/subtle"
+	"database/sql"
 	"errors"
 	"fmt"
 	"io/fs"
@@ -140,9 +141,11 @@ type Server struct {
 	// changed wakes runtime watchers when launches or their MCP servers change.
 	changed *notifier
 	// clients pools the daemon's own MCP client sessions for ListTools and CallTool.
-	clients   *clientPool
-	sessions  *sessionstore.Catalog
-	providers *sessionprovider.Catalog
+	clients *clientPool
+	// state and cache are the databases, open for the daemon's lifetime.
+	state, cache *sql.DB
+	sessions     *sessionstore.Catalog
+	providers    *sessionprovider.Catalog
 	// shared runs the stdio MCP servers launches share.
 	shared *mcpruntime.Shared
 	// editMu serializes planning and applying configuration changes, so an apply checks and
@@ -209,9 +212,21 @@ func Serve(
 	if err := removeDiscovery(discoveryPath); err != nil {
 		return err
 	}
+	// The databases stay open until the daemon exits: the last writes, such as OAuth credentials
+	// stored by s.manager.Close, come at the end of shutdown.
+	stateDB, err := storage.Open(ctx, storage.State(paths.State))
+	if err != nil {
+		return fmt.Errorf("open state: %w", err)
+	}
+	defer func() { _ = stateDB.Close() }()
+	cacheDB, err := storage.OpenCache(ctx, storage.Cache(paths.Cache))
+	if err != nil {
+		return fmt.Errorf("open cache: %w", err)
+	}
+	defer func() { _ = cacheDB.Close() }()
 	inputs := &config.Inputs{}
 	c, err := configstore.Load(
-		paths.Config, paths.State,
+		paths.Config, stateDB,
 		config.Options{Builtins: builtins, Cache: paths.Cache, Inputs: inputs},
 	)
 	configErr := err
@@ -225,7 +240,7 @@ func Serve(
 	}
 	// Holding the startup lock, no other daemon writes these directories.
 	removeAbandonedTemporaries(paths.State, time.Now())
-	state, err := loadState(paths, time.Now())
+	state, err := loadState(stateDB, paths.Config, time.Now())
 	if err != nil {
 		return fmt.Errorf("load daemon state: %w", err)
 	}
@@ -265,8 +280,10 @@ func Serve(
 		revoked:   state.Revoked,
 		port:      listener.Addr().(*net.TCPAddr).Port,
 		clients:   newClientPool(),
-		sessions:  sessionstore.NewCatalog(serverCtx, registry, paths.Cache, paths.State),
-		icons:     newMCPIcons(storage.Cache(paths.Cache)),
+		state:     stateDB,
+		cache:     cacheDB,
+		sessions:  sessionstore.NewCatalog(serverCtx, registry, cacheDB, stateDB),
+		icons:     newMCPIcons(cacheDB),
 		changed:   &notifier{},
 	}
 	s.shared = mcpruntime.NewShared(serverCtx, control.Version, s.changed.notify)
@@ -292,7 +309,7 @@ func Serve(
 	})
 	defer sweep.Stop()
 	slog.Info("daemon started", "version", control.Version, "pid", os.Getpid(), "url", discovery.URL)
-	s.manager = auth.New(discovery.URL+"/oauth/callback", secretstore.Open(paths.State))
+	s.manager = auth.New(discovery.URL+"/oauth/callback", secretstore.New(stateDB, paths.State))
 	go s.reconcileLaunches()
 	mux := http.NewServeMux()
 	s.handle(mux, discovery.Token)
@@ -543,7 +560,7 @@ func (s *Server) reload() (*config.Config, error) {
 	}
 	inputs = &config.Inputs{}
 	c, err := configstore.Load(
-		s.paths.Config, s.paths.State,
+		s.paths.Config, s.state,
 		config.Options{Builtins: s.builtins, Cache: s.paths.Cache, Inputs: inputs},
 	)
 	s.mu.Lock()

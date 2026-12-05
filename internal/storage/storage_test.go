@@ -4,7 +4,6 @@ import (
 	"context"
 	"database/sql"
 	"errors"
-	"fmt"
 	"io/fs"
 	"os"
 	"os/exec"
@@ -70,7 +69,7 @@ func TestMigrationsPreserveStateAndRollbackFailure(t *testing.T) {
 	if err := migrate(t.Context(), path, base); err != nil {
 		t.Fatal(err)
 	}
-	db, err := connect(path, "")
+	db, err := connect(path)
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -89,7 +88,7 @@ func TestMigrationsPreserveStateAndRollbackFailure(t *testing.T) {
 	if err := migrate(t.Context(), path, schema); err != nil {
 		t.Fatal(err)
 	}
-	db, err = connect(path, "")
+	db, err = connect(path)
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -110,7 +109,7 @@ func TestMigrationsPreserveStateAndRollbackFailure(t *testing.T) {
 	if err := migrate(t.Context(), path, schema); err == nil {
 		t.Fatal("broken migration succeeded")
 	}
-	db, err = connect(path, "")
+	db, err = connect(path)
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -188,14 +187,6 @@ func TestCancelledMigrationWaitKeepsState(t *testing.T) {
 }
 
 func TestOpenRestoresPrivatePermissions(t *testing.T) {
-	for _, readOnly := range []bool{false, true} {
-		t.Run(fmt.Sprint(readOnly), func(t *testing.T) {
-			testDatabasePermissions(t, readOnly)
-		})
-	}
-}
-
-func testDatabasePermissions(t *testing.T, readOnly bool) {
 	if runtime.GOOS == "windows" {
 		t.Skip("Unix permission bits")
 	}
@@ -208,11 +199,7 @@ func testDatabasePermissions(t *testing.T, readOnly bool) {
 	if err := os.Chmod(path, 0o644); err != nil {
 		t.Fatal(err)
 	}
-	if readOnly {
-		db, err = OpenExisting(t.Context(), path)
-	} else {
-		db, err = Open(t.Context(), path)
-	}
+	db, err = Open(t.Context(), path)
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -267,54 +254,5 @@ func TestReadsDoNotWaitForWriters(t *testing.T) {
 	}
 	if ciphertext != "encrypted" || time.Since(started) > time.Second {
 		t.Fatalf("read during a write = %q after %s", ciphertext, time.Since(started))
-	}
-}
-
-func TestReadExistingLeavesMissingDatabaseAbsent(t *testing.T) {
-	path := State(t.TempDir())
-	if _, err := OpenExisting(t.Context(), path); !errors.Is(err, os.ErrNotExist) {
-		t.Fatalf("absent read = %v", err)
-	}
-	if _, err := os.Stat(path); !errors.Is(err, os.ErrNotExist) {
-		t.Fatalf("read created database: %v", err)
-	}
-	initial, err := fs.ReadFile(migrations, "state/001_state.sql")
-	if err != nil {
-		t.Fatal(err)
-	}
-	schema := fstest.MapFS{"001_state.sql": &fstest.MapFile{Data: initial}}
-	if err := migrate(t.Context(), path, schema); err != nil {
-		t.Fatal(err)
-	}
-	db, err := connect(path, "")
-	if err != nil {
-		t.Fatal(err)
-	}
-	if _, err := db.ExecContext(t.Context(), "INSERT INTO secrets VALUES ('credential','encrypted')"); err != nil {
-		t.Fatal(err)
-	}
-	_ = db.Close()
-	db, err = OpenExisting(t.Context(), path)
-	if err != nil {
-		t.Fatal(err)
-	}
-	defer func() { _ = db.Close() }()
-	var ciphertext string
-	if err := db.QueryRowContext(t.Context(), "SELECT ciphertext FROM secrets WHERE key='credential'").
-		Scan(&ciphertext); err != nil {
-		t.Fatal(err)
-	}
-	if ciphertext != "encrypted" {
-		t.Fatalf("read changed credential: %q", ciphertext)
-	}
-	var count int
-	if err := db.QueryRowContext(t.Context(), "SELECT count(*) FROM configurations").Scan(&count); err != nil {
-		t.Fatal(err)
-	}
-	if count != 0 {
-		t.Fatal("read invented a local configuration")
-	}
-	if _, err := db.ExecContext(t.Context(), "DELETE FROM secrets"); err == nil {
-		t.Fatal("read connection permits writes")
 	}
 }

@@ -23,6 +23,7 @@ import (
 	"github.com/tarik02-org/agx/internal/mcpruntime"
 	"github.com/tarik02-org/agx/internal/secretstore"
 	"github.com/tarik02-org/agx/internal/storage/statedb"
+	"github.com/tarik02-org/agx/internal/storage/storagetest"
 )
 
 func sessionLaunch(t *testing.T, s *Server, dir, id string) (*launch, *mcp.ClientSession) {
@@ -205,7 +206,7 @@ func TestSessionMCP(t *testing.T) {
 	eventually(t, "session configuration cleanup", func() bool {
 		return len(savedAttachments(t, s, "first")) == 0
 	})
-	local, err := configstore.Read(t.Context(), s.paths.State, s.paths.Config)
+	local, err := configstore.Read(t.Context(), s.state, s.paths.Config)
 	if err != nil || len(local.Document) != 0 {
 		t.Fatalf("attachment changed local configuration: %v, %v", local, err)
 	}
@@ -289,7 +290,7 @@ func TestSessionRestoresInlineCredentials(t *testing.T) {
 	)
 	s.shared = mcpruntime.NewShared(t.Context(), "test", nil)
 	t.Cleanup(s.shared.Close)
-	s.manager = auth.New("", secretstore.Open(s.paths.State))
+	s.manager = auth.New("", secretstore.New(s.state, s.paths.State))
 	t.Cleanup(s.clients.closeAll)
 	l, client := sessionLaunch(t, s, dir, "inline")
 	secret := l.snapshot.Config.Secrets["pkg/private"]
@@ -346,10 +347,12 @@ func TestSessionRestoresInlineCredentials(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
+	state := storagetest.State(t, s.paths.State)
 	replacement := &Server{
 		paths:    s.paths,
 		builtins: s.builtins,
-		manager:  auth.New("", secretstore.Open(s.paths.State)),
+		state:    state,
+		manager:  auth.New("", secretstore.New(state, s.paths.State)),
 		clients:  newClientPool(),
 		changed:  &notifier{},
 		ctx:      t.Context(),
@@ -406,14 +409,10 @@ func TestSessionResourcePagination(t *testing.T) {
 
 func savedAttachments(t *testing.T, s *Server, launch string) []statedb.ListLaunchAttachmentsRow {
 	t.Helper()
-	var rows []statedb.ListLaunchAttachmentsRow
-	if err := s.attachmentsQuery(t.Context(), func(q *statedb.Queries) error {
-		var err error
-		rows, err = q.ListLaunchAttachments(t.Context(), statedb.ListLaunchAttachmentsParams{
-			Configuration: s.paths.Config, Launch: launch,
-		})
-		return err
-	}); err != nil {
+	rows, err := statedb.New(s.state).ListLaunchAttachments(t.Context(), statedb.ListLaunchAttachmentsParams{
+		Configuration: s.paths.Config, Launch: launch,
+	})
+	if err != nil {
 		t.Fatal(err)
 	}
 	return rows

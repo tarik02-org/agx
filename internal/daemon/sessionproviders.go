@@ -9,14 +9,13 @@ import (
 
 	v1 "github.com/tarik02-org/agx/gen/agx/v1"
 	"github.com/tarik02-org/agx/internal/sessionprovider"
-	"github.com/tarik02-org/agx/internal/storage"
 )
 
 func (s *Server) sessionProviders() *sessionprovider.Catalog {
 	s.mu.Lock()
 	defer s.mu.Unlock()
 	if s.providers == nil {
-		s.providers = sessionprovider.New(storage.Cache(s.paths.Cache))
+		s.providers = sessionprovider.New(s.cache)
 	}
 	return s.providers
 }

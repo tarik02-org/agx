@@ -15,7 +15,6 @@ import (
 
 	"github.com/tarik02-org/agx/internal/adapters"
 	"github.com/tarik02-org/agx/internal/sessions"
-	"github.com/tarik02-org/agx/internal/storage"
 	"github.com/tarik02-org/agx/internal/storage/cachedb"
 )
 
@@ -44,17 +43,8 @@ type indexEntry struct {
 	Malformed bool              `json:"malformed,omitempty"`
 }
 
-func OpenIndex(ctx context.Context, path, store string) (*Index, error) {
-	db, err := storage.OpenCache(ctx, path)
-	if err != nil {
-		return nil, err
-	}
-	success := false
-	defer func() {
-		if !success {
-			_ = db.Close()
-		}
-	}()
+// LoadIndex reads what the cache database db holds for store.
+func LoadIndex(ctx context.Context, db *sql.DB, store string) (*Index, error) {
 	x := &Index{
 		db:      db,
 		store:   store,
@@ -86,11 +76,8 @@ func OpenIndex(ctx context.Context, path, store string) (*Index, error) {
 	}
 
 	x.original = maps.Clone(x.entries)
-	success = true
 	return x, nil
 }
-
-func (x *Index) Close() error { return x.db.Close() }
 
 func (x *Index) Parse(path string, parse adapters.ParseFunc) (adapters.Session, bool) {
 	// A cached file is recognized by its metadata alone: opening thousands of large stores is what

@@ -19,6 +19,7 @@ import (
 	"github.com/tarik02-org/agx/internal/mcpruntime"
 	"github.com/tarik02-org/agx/internal/platform"
 	"github.com/tarik02-org/agx/internal/secretstore"
+	"github.com/tarik02-org/agx/internal/storage/storagetest"
 )
 
 // poolOpener opens real sessions to an in-process MCP server and counts opens and closes.
@@ -155,9 +156,10 @@ func TestLogoutAllResetsOrphansWithBrokenConfiguration(t *testing.T) {
 	if err := os.WriteFile(paths.Config, []byte("broken: ["), 0o600); err != nil {
 		t.Fatal(err)
 	}
+	state := t.TempDir()
 	s := &Server{
 		paths:   paths,
-		manager: auth.New("", secretstore.Open(t.TempDir())),
+		manager: auth.New("", secretstore.New(storagetest.State(t, state), state)),
 		clients: newClientPool(),
 		shared:  mcpruntime.NewShared(t.Context(), "test", nil),
 	}

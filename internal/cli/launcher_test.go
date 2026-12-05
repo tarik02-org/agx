@@ -23,7 +23,7 @@ import (
 	"github.com/tarik02-org/agx/internal/platform"
 	"github.com/tarik02-org/agx/internal/sessionprovider"
 	"github.com/tarik02-org/agx/internal/sessions"
-	"github.com/tarik02-org/agx/internal/storage"
+	"github.com/tarik02-org/agx/internal/storage/storagetest"
 )
 
 type nativeClientInvocation struct {
@@ -188,7 +188,7 @@ harnesses:
 	if err != nil {
 		t.Fatal(err)
 	}
-	catalog := sessionprovider.New(storage.Cache(paths.Cache))
+	catalog := sessionprovider.New(storagetest.Cache(t, paths.Cache))
 	publisher := &v1.SessionSource{
 		SourceId: "profile",
 		ScopeId:  "location",

@@ -3,9 +3,7 @@ package daemon
 import (
 	"context"
 	"encoding/json"
-	"errors"
 	"fmt"
-	"io/fs"
 	"log/slog"
 	"maps"
 	"slices"
@@ -16,7 +14,6 @@ import (
 	"github.com/tarik02-org/agx/internal/launchcontext"
 	"github.com/tarik02-org/agx/internal/mcpruntime"
 	"github.com/tarik02-org/agx/internal/secretstore"
-	"github.com/tarik02-org/agx/internal/storage"
 	"github.com/tarik02-org/agx/internal/storage/statedb"
 )
 
@@ -172,10 +169,8 @@ func (s *Server) detach(ctx context.Context, l *launch, id string) (any, error) 
 	if a == nil {
 		return nil, fmt.Errorf("MCP server %s is not a temporary attachment", id)
 	}
-	if err := s.attachmentsQuery(ctx, func(q *statedb.Queries) error {
-		return q.DeleteLaunchAttachment(ctx, statedb.DeleteLaunchAttachmentParams{
-			Configuration: s.paths.Config, Launch: l.view.Id, Mcp: id,
-		})
+	if err := statedb.New(s.state).DeleteLaunchAttachment(ctx, statedb.DeleteLaunchAttachmentParams{
+		Configuration: s.paths.Config, Launch: l.view.Id, Mcp: id,
 	}); err != nil {
 		return nil, err
 	}
@@ -192,15 +187,7 @@ func (s *Server) detach(ctx context.Context, l *launch, id string) (any, error) 
 
 // restoreAttachments gives launch l, being attached to this daemon, the attachments it had.
 func (s *Server) restoreAttachments(ctx context.Context, l *launch) error {
-	db, err := storage.OpenExisting(ctx, storage.State(s.paths.State))
-	if errors.Is(err, fs.ErrNotExist) {
-		return nil
-	}
-	if err != nil {
-		return err
-	}
-	defer func() { _ = db.Close() }()
-	rows, err := statedb.New(db).ListLaunchAttachments(ctx, statedb.ListLaunchAttachmentsParams{
+	rows, err := statedb.New(s.state).ListLaunchAttachments(ctx, statedb.ListLaunchAttachmentsParams{
 		Configuration: s.paths.Config, Launch: l.view.Id,
 	})
 	if err != nil || len(rows) == 0 {
@@ -232,10 +219,8 @@ func (s *Server) restoreAttachments(ctx context.Context, l *launch) error {
 // discardAttachments removes the saved attachments of a launch that finished or was revoked.
 func (s *Server) discardAttachments(launch string) {
 	ctx := context.Background()
-	if err := s.attachmentsQuery(ctx, func(q *statedb.Queries) error {
-		return q.DeleteLaunchAttachments(ctx, statedb.DeleteLaunchAttachmentsParams{
-			Configuration: s.paths.Config, Launch: launch,
-		})
+	if err := statedb.New(s.state).DeleteLaunchAttachments(ctx, statedb.DeleteLaunchAttachmentsParams{
+		Configuration: s.paths.Config, Launch: launch,
 	}); err != nil {
 		slog.Error("cannot remove launch attachments", "launch", shortID(launch), "error", err)
 	}
@@ -250,20 +235,9 @@ func (s *Server) saveAttachment(ctx context.Context, l *launch, id config.ID, a 
 	if err != nil {
 		return err
 	}
-	return s.attachmentsQuery(ctx, func(q *statedb.Queries) error {
-		return q.PutLaunchAttachment(ctx, statedb.PutLaunchAttachmentParams{
-			Configuration: s.paths.Config, Launch: l.view.Id, Mcp: string(id), Sealed: sealed,
-		})
+	return statedb.New(s.state).PutLaunchAttachment(ctx, statedb.PutLaunchAttachmentParams{
+		Configuration: s.paths.Config, Launch: l.view.Id, Mcp: string(id), Sealed: sealed,
 	})
-}
-
-func (s *Server) attachmentsQuery(ctx context.Context, run func(*statedb.Queries) error) error {
-	db, err := storage.Open(ctx, storage.State(s.paths.State))
-	if err != nil {
-		return err
-	}
-	defer func() { _ = db.Close() }()
-	return run(statedb.New(db))
 }
 
 // attachmentKey binds a sealed attachment to its configuration, launch and server, so a row

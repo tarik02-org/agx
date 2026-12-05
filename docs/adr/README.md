@@ -22,7 +22,7 @@ written.
 | [0025](0025-harness-settings.md)                             | Give harness definitions native settings                                  | accepted                                   |
 | [0026](0026-encrypted-secret-store.md)                       | Keep stored secrets encrypted under one keychain key                      | accepted; the JSON file replaced by 0028   |
 | [0027](0027-root-file-and-fragments.md)                      | Split configuration into a root file and fragments                        | accepted                                   |
-| [0028](0028-sqlite-state.md)                                 | Keep machine-managed state in SQLite                                      | accepted                                   |
+| [0028](0028-sqlite-state.md)                                 | Keep machine-managed state in SQLite                                      | accepted; connections revised by 0036      |
 | [0029](0029-local-configuration.md)                          | Local configuration with declarative overlays                             | accepted                                   |
 | [0030](0030-session-mcp.md)                                  | Manage agx from a launch's built-in MCP server                            | accepted                                   |
 | [0031](0031-portable-resource-consumption.md)                | Consume configuration independently of process launch and storage         | accepted; resource leases revised by 0033  |
@@ -30,6 +30,7 @@ written.
 | [0033](0033-launches-follow-configuration.md)                | Launches follow their directory's configuration                           | accepted                                   |
 | [0034](0034-skills-from-mcp-servers.md)                      | Deliver skills MCP servers serve to harnesses that cannot load them       | accepted; refreshing revised by 0035       |
 | [0035](0035-follow-skills-servers-changes.md)                | Follow the changes of servers serving skills                              | accepted                                   |
+| [0036](0036-daemon-keeps-databases-open.md)                  | The daemon keeps its databases open                                       | accepted                                   |
 
 ## Numbers without a record
 
