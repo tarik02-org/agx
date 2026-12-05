@@ -682,16 +682,22 @@ func TestCancelledRefreshKeepsRotatedToken(t *testing.T) {
 	p.check(t)
 }
 
-// memStore keeps credentials in memory; failSets makes that many writes fail.
+// memStore keeps credentials in memory; failSets makes that many writes fail, and failGets that
+// many reads.
 type memStore struct {
 	mu       sync.Mutex
 	values   map[string]string
 	failSets int
+	failGets int
 }
 
 func (s *memStore) Get(k string) (string, error) {
 	s.mu.Lock()
 	defer s.mu.Unlock()
+	if s.failGets > 0 {
+		s.failGets--
+		return "", errors.New("database is locked")
+	}
 	value, ok := s.values[k]
 	if !ok {
 		return "", auth.ErrNotStored
@@ -978,6 +984,52 @@ func TestRefreshedCredentialStoredLater(t *testing.T) {
 	}
 	if token := store.refreshToken(t); token != "rotated" {
 		t.Fatalf("stored refresh token after Close = %q", token)
+	}
+	p.check(t)
+}
+
+func TestStoreReadRetried(t *testing.T) {
+	keyring.MockInit()
+	p := newProvider(t)
+	store := &memStore{values: map[string]string{}}
+	manager, callback := newManagerWith(t, store)
+	secret := config.Secret{Kind: "oauth", Issuer: p.URL, ClientID: "public-fixture"}
+	login(t, manager, callback, p, secret)
+
+	store.mu.Lock()
+	store.failGets = 2
+	store.mu.Unlock()
+	value, err := manager.Value(t.Context(), "fixture", secret, nil, nil, p.URL)
+	if err != nil || value != "refreshed" {
+		t.Fatalf("value after two failed reads = %q, %v", value, err)
+	}
+	p.check(t)
+}
+
+func TestFailingStoreReadUsesLastCredential(t *testing.T) {
+	keyring.MockInit()
+	p := newProvider(t)
+	store := &memStore{values: map[string]string{}}
+	manager, callback := newManagerWith(t, store)
+	secret := config.Secret{Kind: "oauth", Issuer: p.URL, ClientID: "public-fixture"}
+	login(t, manager, callback, p, secret)
+	if _, err := manager.Value(t.Context(), "fixture", secret, nil, nil, p.URL); err != nil {
+		t.Fatal(err)
+	}
+
+	store.mu.Lock()
+	store.failGets = 1000
+	store.mu.Unlock()
+	value, err := manager.Value(t.Context(), "fixture", secret, nil, nil, p.URL)
+	if err != nil || value != "refreshed" || p.refreshes.Load() != 1 {
+		t.Fatalf("value with a failing store = %q, %v after %d refreshes", value, err, p.refreshes.Load())
+	}
+
+	// A daemon that never read the credential cannot tell a busy store from a missing login.
+	fresh, _ := newManagerWith(t, store)
+	_, err = fresh.Value(t.Context(), "fixture", secret, nil, nil, p.URL)
+	if !errors.Is(err, auth.ErrStoreUnavailable) || errors.Is(err, auth.ErrNoCredential) {
+		t.Fatalf("value without a readable store = %v, want ErrStoreUnavailable", err)
 	}
 	p.check(t)
 }

@@ -753,6 +753,8 @@ func (e *Endpoint) serveRemote(w http.ResponseWriter, r *http.Request) {
 			http.Error(w, "upstream credential unavailable; see agx secret status", http.StatusUnauthorized)
 		case errors.Is(err, auth.ErrRefreshFailed):
 			http.Error(w, "upstream credential refresh failed; see agx launch show", http.StatusServiceUnavailable)
+		case errors.Is(err, auth.ErrStoreUnavailable):
+			http.Error(w, "upstream credential store unavailable; see agx launch show", http.StatusServiceUnavailable)
 		default:
 			http.Error(w, "upstream header unavailable; see agx launch show", http.StatusBadGateway)
 		}
@@ -948,7 +950,7 @@ func (e *Endpoint) remoteCredentials(
 			credential = value
 		case secret.Implicit && errors.Is(err, auth.ErrNoCredential):
 			// On-demand OAuth sends no credential until the server asks for a login.
-		case errors.Is(err, auth.ErrRefreshFailed):
+		case errors.Is(err, auth.ErrRefreshFailed), errors.Is(err, auth.ErrStoreUnavailable):
 			return "", nil, fmt.Errorf("mcp %s auth: %w", e.id, err)
 		default:
 			return "", nil, needsAuth{fmt.Errorf("mcp %s auth: %w", e.id, err)}
