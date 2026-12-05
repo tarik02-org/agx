@@ -45,6 +45,10 @@ type Manager struct {
 	unsaved map[string]credential
 	// unsavedRetry is when a use next writes an unsaved credential again, by key.
 	unsavedRetry map[string]time.Time
+	// known holds the credential last read from or written to the store, by key. Every request
+	// through a credential reads the store, which other agx processes keep busy while harnesses
+	// start; a read that keeps failing falls back to it instead of failing the request.
+	known map[string]credential
 	// renewals counts refreshes in flight, so Close can wait until they are stored; closed
 	// refuses new ones.
 	renewals sync.WaitGroup
@@ -84,6 +88,9 @@ var (
 	// ErrRefreshFailed reports an OAuth refresh that failed for a reason a retry may outlast,
 	// such as an unreachable authorization server; every other OAuth failure needs a login.
 	ErrRefreshFailed = errors.New("refresh failed")
+	// ErrStoreUnavailable reports a stored OAuth credential that could not be read, which a
+	// retry may outlast; it does not mean the login is gone.
+	ErrStoreUnavailable = errors.New("credential store unavailable")
 )
 
 type credential struct {
@@ -117,6 +124,7 @@ func New(callback string, store Store) *Manager {
 		refused:      map[string]refusal{},
 		unsaved:      map[string]credential{},
 		unsavedRetry: map[string]time.Time{},
+		known:        map[string]credential{},
 		helpers:      map[string]helperValue{},
 		callback:     callback,
 	}
@@ -418,19 +426,46 @@ func (m *Manager) stored(k string, id config.ID) (credential, error) {
 		}
 		return pending, nil
 	}
-	var saved credential
-	data, err := m.store.Get(k)
+	var data string
+	var err error
+	for attempt := range storeReadAttempts {
+		if attempt > 0 {
+			time.Sleep(time.Duration(attempt) * 100 * time.Millisecond)
+		}
+		if data, err = m.store.Get(k); err == nil || errors.Is(err, ErrNotStored) {
+			break
+		}
+	}
 	if errors.Is(err, ErrNotStored) {
+		m.mu.Lock()
+		delete(m.known, k)
+		m.mu.Unlock()
 		return credential{}, fmt.Errorf("secret %s needs login; run agx secret login %s: %w", id, id, ErrNoCredential)
 	}
 	if err != nil {
-		return credential{}, fmt.Errorf("secret %s: %w", id, err)
+		m.mu.Lock()
+		known, ok := m.known[k]
+		m.mu.Unlock()
+		if ok {
+			slog.Warn("cannot read a stored OAuth credential; using the one read last", "secret", id, "error", err)
+			return known, nil
+		}
+		slog.Warn("cannot read a stored OAuth credential", "secret", id, "error", err)
+		return credential{}, fmt.Errorf("secret %s: %w: %w", id, ErrStoreUnavailable, err)
 	}
+	var saved credential
 	if err := json.Unmarshal([]byte(data), &saved); err != nil || saved.Token == nil {
 		return credential{}, fmt.Errorf("invalid stored OAuth credential for %s", id)
 	}
+	m.mu.Lock()
+	m.known[k] = saved
+	m.mu.Unlock()
 	return saved, nil
 }
+
+// storeReadAttempts bounds the reads of a stored OAuth credential per use, spaced like persist's
+// writes.
+const storeReadAttempts = 3
 
 // unsavedRetryInterval spaces the writes, on use, of a credential the store failed to take.
 const unsavedRetryInterval = 30 * time.Second
@@ -532,6 +567,7 @@ func (m *Manager) persist(k string, c credential, attempts int) error {
 	}
 	delete(m.unsaved, k)
 	delete(m.unsavedRetry, k)
+	m.known[k] = c
 	return nil
 }
 
@@ -657,6 +693,7 @@ func (m *Manager) Logout(id config.ID, a config.Secret) error {
 	m.mu.Lock()
 	delete(m.refused, k)
 	delete(m.unsaved, k)
+	delete(m.known, k)
 	for _, p := range m.pending {
 		if p.SecretID == id {
 			m.finishLocked(p, errors.New("logged out while authorizing"))
@@ -680,6 +717,7 @@ func (m *Manager) Reset() error {
 	}
 	clear(m.refused)
 	clear(m.unsaved)
+	clear(m.known)
 	clear(m.required)
 	return m.store.Reset()
 }
