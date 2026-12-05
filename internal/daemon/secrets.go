@@ -178,7 +178,7 @@ func (s *Server) RotateSecret(
 	}
 	expires, err := s.manager.Rotate(ctx, config.ID(req.Msg.SecretId), secret)
 	switch {
-	case errors.Is(err, auth.ErrRefreshFailed):
+	case errors.Is(err, auth.ErrRefreshFailed), errors.Is(err, auth.ErrStoreUnavailable):
 		return nil, rpcError(connect.CodeUnavailable, err.Error())
 	case err != nil:
 		// Without a login, or with a refresh token the server refused, only a new login helps.
