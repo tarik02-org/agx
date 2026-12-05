@@ -18,7 +18,9 @@ import (
 
 	v1 "github.com/tarik02-org/agx/gen/agx/v1"
 	"github.com/tarik02-org/agx/internal/adapters/builtin"
+	"github.com/tarik02-org/agx/internal/cli/daemonclient"
 	"github.com/tarik02-org/agx/internal/cli/launcher"
+	"github.com/tarik02-org/agx/internal/cli/wrapper"
 	"github.com/tarik02-org/agx/internal/config"
 	"github.com/tarik02-org/agx/internal/platform"
 	"github.com/tarik02-org/agx/internal/sessionprovider"
@@ -90,7 +92,7 @@ func TestDisabledHarnessesAreNotLaunchable(t *testing.T) {
 		t.Fatalf("launcher harnesses = %v, want %v", harnesses, want)
 	}
 	for _, name := range []string{"codex", "codex-old"} {
-		err := runHarness(t.Context(), platform.Paths{}, registry, harnessConfig{config: c}, name, nil, "")
+		err := wrapper.Run(t.Context(), platform.Paths{}, registry, wrapper.Definitions{Config: c}, name, nil, "")
 		if err == nil || !strings.Contains(err.Error(), "harness "+name+" is disabled") {
 			t.Errorf("%s: err = %v, want it refused as disabled", name, err)
 		}
@@ -154,15 +156,15 @@ harnesses:
 		t.Fatal(err)
 	}
 	registry := builtin.Registry()
-	harnesses := loadHarnesses(paths, registry.Builtins(nil), config.EmptyLocal())
-	if harnesses.err != nil {
-		t.Fatal(harnesses.err)
+	harnesses := wrapper.Load(paths, registry.Builtins(nil), config.EmptyLocal())
+	if harnesses.Err != nil {
+		t.Fatal(harnesses.Err)
 	}
 	t.Run("builtin without daemon", func(t *testing.T) {
 		t.Setenv("AGX_NO_AUTOSTART", "1")
 		output := filepath.Join(t.TempDir(), "native.json")
 		t.Setenv("AGX_TEST_HARNESS_OUTPUT", output)
-		if err := runHarness(t.Context(), paths, registry, harnesses, "opencode", nil, ""); err != nil {
+		if err := wrapper.Run(t.Context(), paths, registry, harnesses, "opencode", nil, ""); err != nil {
 			t.Fatal(err)
 		}
 		if _, err := os.Stat(output); err != nil {
@@ -174,11 +176,11 @@ harnesses:
 	})
 	ctx, cancel := context.WithTimeout(t.Context(), 15*time.Second)
 	defer cancel()
-	client, err := daemonClient(ctx, paths, autostart(harnesses.config))
+	client, err := daemonclient.Connect(ctx, paths, daemonclient.Autostart(harnesses.Config))
 	if err != nil {
 		t.Fatal(err)
 	}
-	if _, err := client.secrets.SetSecret(
+	if _, err := client.Secrets.SetSecret(
 		ctx,
 		connect.NewRequest(&v1.SetSecretRequest{SecretId: "token", Value: []byte("configured-password")}),
 	); err != nil {
@@ -247,7 +249,7 @@ harnesses:
 			if tc.name == "offline resume" {
 				err = resumeSession(t.Context(), paths, registry, harnesses, entry, entry.Harness)
 			} else {
-				err = runHarness(t.Context(), paths, registry, harnesses, "opencode-work", tc.args, "")
+				err = wrapper.Run(t.Context(), paths, registry, harnesses, "opencode-work", tc.args, "")
 			}
 			if err != nil {
 				t.Fatal(err)
@@ -285,9 +287,9 @@ harnesses:
 			if err := os.WriteFile(fragment, []byte(configuration), 0o600); err != nil {
 				t.Fatal(err)
 			}
-			changed := loadHarnesses(paths, registry.Builtins(nil), config.EmptyLocal())
-			if changed.err != nil {
-				t.Fatal(changed.err)
+			changed := wrapper.Load(paths, registry.Builtins(nil), config.EmptyLocal())
+			if changed.Err != nil {
+				t.Fatal(changed.Err)
 			}
 			listing, err := listSessions(t.Context(), paths, registry, changed, nil)
 			if err != nil {
@@ -311,7 +313,7 @@ harnesses:
 			}
 		})
 	}
-	runtime, err := client.runtime.GetRuntime(ctx, connect.NewRequest(&v1.GetRuntimeRequest{}))
+	runtime, err := client.Runtime.GetRuntime(ctx, connect.NewRequest(&v1.GetRuntimeRequest{}))
 	if err != nil {
 		t.Fatal(err)
 	}

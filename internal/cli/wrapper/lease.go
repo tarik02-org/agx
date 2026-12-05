@@ -1,4 +1,4 @@
-package cli
+package wrapper
 
 import (
 	"context"
@@ -12,19 +12,15 @@ import (
 	"google.golang.org/protobuf/proto"
 
 	v1 "github.com/tarik02-org/agx/gen/agx/v1"
+	"github.com/tarik02-org/agx/internal/cli/daemonclient"
 	"github.com/tarik02-org/agx/internal/cli/ui"
 	"github.com/tarik02-org/agx/internal/control"
 	"github.com/tarik02-org/agx/internal/platform"
 )
 
-const (
-	// restartWait bounds retrying new work while a daemon restarts: it drains for its grace
-	// period, exits, and the next one starts.
-	restartWait = 30 * time.Second
-	// discoveryPoll is how often a wrapper looks for a daemon that replaced its own, so a
-	// restarted daemon gets its launches attached promptly. Calls that fail look at once.
-	discoveryPoll = time.Second
-)
+// discoveryPoll is how often a wrapper looks for a daemon that replaced its own, so a restarted
+// daemon gets its launches attached promptly. Calls that fail look at once.
+const discoveryPoll = time.Second
 
 // attachRefusedWait bounds retrying a daemon that refuses to take a launch back because its
 // directory no longer resolves or configuration does not load: either may be fixed, but rarely
@@ -81,7 +77,7 @@ type lease struct {
 	// autostart is whether the wrapper may start a daemon, as for its other commands.
 	autostart bool
 	mu        sync.Mutex
-	client    *client
+	client    *daemonclient.Client
 	// launch is the wrapper's launch as AttachLaunch sends it, without threads; threads holds its
 	// active thread launches.
 	launch  *v1.AttachLaunchRequest
@@ -115,38 +111,23 @@ const crashRestartInterval = 10 * time.Second
 // Nothing else would start a daemon for the harness, whose MCP requests go straight to the port.
 // It reports whether a daemon answers afterwards.
 func (l *lease) replaceCrashed(ctx context.Context) bool {
-	if !l.autostart || l.current().discovery.Managed {
+	if !l.autostart || l.current().Discovery.Managed {
 		return false
 	}
-	if time.Since(l.started) < crashRestartInterval || !crashed(l.paths, l.current().discovery.InstanceID) {
+	if time.Since(l.started) < crashRestartInterval ||
+		!daemonclient.Crashed(l.paths, l.current().Discovery.InstanceID) {
 		return false
 	}
 	l.started = time.Now()
 	ui.Diagnose(ui.Warn, "the agx daemon stopped answering without shutting down; starting a new one")
-	if _, err := startDaemon(context.WithoutCancel(ctx), l.paths); err != nil {
+	if _, err := daemonclient.Start(context.WithoutCancel(ctx), l.paths); err != nil {
 		ui.Diagnose(ui.Warn, "cannot start a new agx daemon: %v", err)
 		return false
 	}
 	return l.reconnect(l.current())
 }
 
-// crashed reports whether daemon instance is gone without having stopped: no daemon holds the
-// startup lock, and discovery still names instance. A stopping daemon removes discovery before it
-// releases the lock, and a starting one takes the lock before it writes discovery, so discovery
-// read after the lock was found free names instance only when instance did not stop, and no
-// daemon replaced it.
-func crashed(paths platform.Paths, instance string) bool {
-	if held, err := lockHeld(paths); err != nil || held {
-		return false
-	}
-	d, err := control.ReadDiscovery(paths)
-	if err != nil {
-		return false
-	}
-	return d.InstanceID == instance
-}
-
-func newLease(paths platform.Paths, c *client, launch *v1.AttachLaunchRequest, autostart bool) *lease {
+func newLease(paths platform.Paths, c *daemonclient.Client, launch *v1.AttachLaunchRequest, autostart bool) *lease {
 	return &lease{
 		paths:     paths,
 		autostart: autostart,
@@ -157,7 +138,7 @@ func newLease(paths platform.Paths, c *client, launch *v1.AttachLaunchRequest, a
 	}
 }
 
-func (l *lease) current() *client {
+func (l *lease) current() *daemonclient.Client {
 	l.mu.Lock()
 	defer l.mu.Unlock()
 	return l.client
@@ -197,41 +178,41 @@ func (l *lease) attach(ctx context.Context) error {
 	if err != nil {
 		return err
 	}
-	_, err = c.launches.AttachLaunch(ctx, connect.NewRequest(msg))
+	_, err = c.Launches.AttachLaunch(ctx, connect.NewRequest(msg))
 	return err
 }
 
 // daemon is the client of the daemon discovery names, which holds the startup lock. A launch's
 // tokens, grant, and environment inputs go to no other process: after its daemon stopped,
 // another user's may listen on the port the lease last used.
-func (l *lease) daemon() (*client, error) {
-	d, err := liveDiscovery(l.paths)
+func (l *lease) daemon() (*daemonclient.Client, error) {
+	d, err := daemonclient.Discover(l.paths)
 	if err != nil {
 		// As a daemon that does not answer, which callers wait out or replace.
 		return nil, connect.NewError(connect.CodeUnavailable, err)
 	}
 	l.mu.Lock()
 	defer l.mu.Unlock()
-	if d.InstanceID != l.client.discovery.InstanceID {
-		l.client = dial(d)
+	if d.InstanceID != l.client.Discovery.InstanceID {
+		l.client = daemonclient.Dial(d)
 	}
 	return l.client, nil
 }
 
 // reconnect switches to the daemon the discovery file names when it is another instance than
 // used's, and reports whether it did. A daemon of another version serves launches all the same.
-func (l *lease) reconnect(used *client) bool {
-	d, err := liveDiscovery(l.paths)
+func (l *lease) reconnect(used *daemonclient.Client) bool {
+	d, err := daemonclient.Discover(l.paths)
 	if err != nil {
 		return false
 	}
 	l.mu.Lock()
 	defer l.mu.Unlock()
-	if d.InstanceID == l.client.discovery.InstanceID {
+	if d.InstanceID == l.client.Discovery.InstanceID {
 		// Another caller may have switched already.
 		return l.client != used
 	}
-	l.client = dial(d)
+	l.client = daemonclient.Dial(d)
 	return true
 }
 
@@ -260,7 +241,7 @@ func (l *lease) await(done <-chan struct{}, d time.Duration) bool {
 
 // call runs fn against the current daemon and, when it fails, once more against a daemon that
 // replaced it.
-func (l *lease) call(fn func(*client) error) error {
+func (l *lease) call(fn func(*daemonclient.Client) error) error {
 	used, err := l.daemon()
 	if err != nil {
 		return err
@@ -275,8 +256,8 @@ func (l *lease) call(fn func(*client) error) error {
 // renew renews a launch, attaching it first to a daemon that does not hold it or let it expire.
 func (l *lease) renew(ctx context.Context, msg *v1.RenewLaunchRequest) (*v1.RenewLaunchResponse, error) {
 	var response *v1.RenewLaunchResponse
-	renew := func(c *client) error {
-		r, err := c.launches.RenewLaunch(ctx, withToken(msg, l.lifecycle))
+	renew := func(c *daemonclient.Client) error {
+		r, err := c.Launches.RenewLaunch(ctx, daemonclient.WithToken(msg, l.lifecycle))
 		if err == nil {
 			response = r.Msg
 		}
@@ -309,23 +290,26 @@ func (l *lease) sync(ctx context.Context) error {
 
 // record persists wrapper history even when the daemon lost its lease or configuration changed.
 func (l *lease) record(ctx context.Context, record *v1.RecordLaunchRequest) error {
-	ctx, cancel := context.WithTimeout(context.WithoutCancel(ctx), restartWait+startupTimeout)
+	ctx, cancel := context.WithTimeout(context.WithoutCancel(ctx), daemonclient.RestartWait+daemonclient.StartupTimeout)
 	defer cancel()
-	deadline := time.Now().Add(restartWait)
+	deadline := time.Now().Add(daemonclient.RestartWait)
 	for attempt := 0; ; attempt++ {
 		err := l.call(
-			func(c *client) error { _, err := c.launches.RecordLaunch(ctx, connect.NewRequest(record)); return err },
+			func(c *daemonclient.Client) error {
+				_, err := c.Launches.RecordLaunch(ctx, connect.NewRequest(record))
+				return err
+			},
 		)
 		if err == nil {
 			return nil
 		}
-		if !daemonGone(err) && !stopping(err) && connect.CodeOf(err) != connect.CodeUnauthenticated {
+		if !daemonclient.Gone(err) && !stopping(err) && connect.CodeOf(err) != connect.CodeUnauthenticated {
 			return err
 		}
 		if ctx.Err() != nil {
 			return ctx.Err()
 		}
-		if (stopping(err) || connect.CodeOf(err) == connect.CodeUnauthenticated || l.current().discovery.Managed) &&
+		if (stopping(err) || connect.CodeOf(err) == connect.CodeUnauthenticated || l.current().Discovery.Managed) &&
 			time.Now().Before(deadline) {
 			if err := pause(ctx, backoff(attempt)); err != nil {
 				return err
@@ -336,7 +320,7 @@ func (l *lease) record(ctx context.Context, record *v1.RecordLaunchRequest) erro
 		if !l.autostart {
 			return err
 		}
-		if _, err := startDaemon(ctx, l.paths); err != nil {
+		if _, err := daemonclient.Start(ctx, l.paths); err != nil {
 			return err
 		}
 		l.reconnect(l.current())

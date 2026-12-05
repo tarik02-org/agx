@@ -1,4 +1,4 @@
-package cli
+package daemonclient
 
 import (
 	"bufio"
@@ -25,14 +25,15 @@ import (
 )
 
 const (
-	startupTimeout = 10 * time.Second
+	// StartupTimeout bounds how long a starting daemon may take to answer.
+	StartupTimeout = 10 * time.Second
 	// probeTimeout bounds the check whether a discovered daemon still answers.
 	probeTimeout = 2 * time.Second
 )
 
-// autostart reports whether commands may start the daemon: AGX_NO_AUTOSTART overrides
+// Autostart reports whether commands may start the daemon: AGX_NO_AUTOSTART overrides
 // daemon.autostart, which defaults to true.
-func autostart(c *config.Config) bool {
+func Autostart(c *config.Config) bool {
 	if c != nil && c.Daemon.Managed {
 		return false
 	}
@@ -76,8 +77,8 @@ func (s daemonState) action() daemonAction {
 }
 
 // probeDaemon reads discovery and asks the daemon it names how it is.
-func probeDaemon(ctx context.Context, paths platform.Paths) (control.Discovery, *client, daemonState) {
-	d, err := liveDiscovery(paths)
+func probeDaemon(ctx context.Context, paths platform.Paths) (control.Discovery, *Client, daemonState) {
+	d, err := Discover(paths)
 	state := daemonState{
 		discovery: err,
 		newer:     newerVersion(control.Version, d.Version),
@@ -85,9 +86,9 @@ func probeDaemon(ctx context.Context, paths platform.Paths) (control.Discovery, 
 	if err != nil {
 		return d, nil, state
 	}
-	c := dial(d)
+	c := Dial(d)
 	probe, cancel := context.WithTimeout(ctx, probeTimeout)
-	_, err = c.runtime.GetRuntime(probe, connect.NewRequest(&v1.GetRuntimeRequest{ProbeOnly: true}))
+	_, err = c.Runtime.GetRuntime(probe, connect.NewRequest(&v1.GetRuntimeRequest{ProbeOnly: true}))
 	cancel()
 	switch {
 	case err == nil:
@@ -100,23 +101,23 @@ func probeDaemon(ctx context.Context, paths platform.Paths) (control.Discovery, 
 
 // replaceRunning stops the daemon c reaches, which state found replaceable, and waits until it
 // exited.
-func replaceRunning(ctx context.Context, paths platform.Paths, c *client) error {
-	ui.Diagnose(ui.Info, "restarting daemon %s, which runs an older agx", c.discovery.Version)
+func replaceRunning(ctx context.Context, paths platform.Paths, c *Client) error {
+	ui.Diagnose(ui.Info, "restarting daemon %s, which runs an older agx", c.Discovery.Version)
 	// Another command replacing it at once may have stopped it already.
-	if _, err := stopDaemon(ctx, c, false, 0); err != nil && !daemonGone(err) {
-		return fmt.Errorf("cannot replace daemon %s: %w", c.discovery.Version, err)
+	if _, err := Stop(ctx, c, false, 0); err != nil && !Gone(err) {
+		return fmt.Errorf("cannot replace daemon %s: %w", c.Discovery.Version, err)
 	}
-	return awaitExit(ctx, paths, exitTimeout(0))
+	return AwaitExit(ctx, paths, exitTimeout(0))
 }
 
-// daemonClient connects to a daemon this agx can use. When none answers and enabled is true, it
+// Connect connects to a daemon this agx can use. When none answers and enabled is true, it
 // starts one in the background, as agx daemon start does, and waits until it is ready.
-func daemonClient(ctx context.Context, paths platform.Paths, enabled bool) (*client, error) {
+func Connect(ctx context.Context, paths platform.Paths, enabled bool) (*Client, error) {
 	if !enabled {
-		return newClient(paths)
+		return New(paths)
 	}
 	_, current, state := probeDaemon(ctx, paths)
-	if current != nil && current.discovery.Managed {
+	if current != nil && current.Discovery.Managed {
 		return current, nil
 	}
 	switch state.action() {
@@ -127,12 +128,12 @@ func daemonClient(ctx context.Context, paths platform.Paths, enabled bool) (*cli
 			return nil, err
 		}
 	case startNewDaemon:
-		progress("Starting the daemon")
+		ui.Progress("Starting the daemon")
 	}
-	if _, err := startDaemon(ctx, paths); err != nil {
+	if _, err := Start(ctx, paths); err != nil {
 		return nil, err
 	}
-	return newClient(paths)
+	return New(paths)
 }
 
 // newerVersion uses semantic version ordering, then the commit count of nightlies,
@@ -159,16 +160,16 @@ func newerVersion(a, b string) bool {
 // maxDaemonLog is the size past which a starting daemon moves its log aside.
 const maxDaemonLog = 1 << 20
 
-// startDaemon starts a detached daemon and waits until a daemon this agx can use answers.
+// Start starts a detached daemon and waits until a daemon this agx can use answers.
 // Concurrent starters each spawn one; the startup lock lets one serve, and the others connect to
 // it.
-func startDaemon(ctx context.Context, paths platform.Paths) (string, error) {
-	managed, err := externallyManaged(paths)
+func Start(ctx context.Context, paths platform.Paths) (string, error) {
+	managed, err := ExternallyManaged(paths)
 	if err != nil {
 		return "", err
 	}
 	if managed {
-		return "", errManagedDaemon
+		return "", ErrManaged
 	}
 	executable, err := daemonExecutable()
 	if err != nil {
@@ -218,7 +219,7 @@ func startDaemon(ctx context.Context, paths platform.Paths) (string, error) {
 		}
 		return fmt.Errorf("daemon %s; inspect %s", reason, logPath)
 	}
-	deadline := time.NewTimer(startupTimeout)
+	deadline := time.NewTimer(StartupTimeout)
 	defer deadline.Stop()
 	delay := 10 * time.Millisecond
 	timer := time.NewTimer(0)
@@ -235,10 +236,10 @@ func startDaemon(ctx context.Context, paths platform.Paths) (string, error) {
 			exited = nil
 		case <-timer.C:
 		}
-		c, err := newClient(paths)
+		c, err := New(paths)
 		if err == nil {
 			probe, cancel := context.WithTimeout(ctx, time.Second)
-			_, err = c.runtime.GetRuntime(probe, connect.NewRequest(&v1.GetRuntimeRequest{ProbeOnly: true}))
+			_, err = c.Runtime.GetRuntime(probe, connect.NewRequest(&v1.GetRuntimeRequest{ProbeOnly: true}))
 			cancel()
 			if err == nil {
 				return logPath, nil
@@ -260,15 +261,15 @@ func startDaemon(ctx context.Context, paths platform.Paths) (string, error) {
 	}
 }
 
-// stopDaemon asks the daemon to stop and returns how many active launches attach to the next
+// Stop asks the daemon to stop and returns how many active launches attach to the next
 // one; force revokes their MCP access instead. A positive grace replaces how long the
 // daemon lets requests in flight finish.
-func stopDaemon(ctx context.Context, c *client, force bool, grace time.Duration) (int, error) {
+func Stop(ctx context.Context, c *Client, force bool, grace time.Duration) (int, error) {
 	req := &v1.StopRequest{Force: force}
 	if grace > 0 {
 		req.Grace = durationpb.New(grace)
 	}
-	resp, err := c.runtime.Stop(ctx, connect.NewRequest(req))
+	resp, err := c.Runtime.Stop(ctx, connect.NewRequest(req))
 	if err != nil {
 		return 0, err
 	}
@@ -281,12 +282,12 @@ func exitTimeout(grace time.Duration) time.Duration {
 	if grace <= 0 {
 		grace = control.ShutdownGrace
 	}
-	return grace + startupTimeout
+	return grace + StartupTimeout
 }
 
-// awaitExit waits up to timeout until a stopping daemon released the startup lock, so a new one
+// AwaitExit waits up to timeout until a stopping daemon released the startup lock, so a new one
 // can take it.
-func awaitExit(ctx context.Context, paths platform.Paths, timeout time.Duration) error {
+func AwaitExit(ctx context.Context, paths platform.Paths, timeout time.Duration) error {
 	ctx, cancel := context.WithTimeout(ctx, timeout)
 	defer cancel()
 	ticker := time.NewTicker(100 * time.Millisecond)

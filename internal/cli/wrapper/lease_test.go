@@ -1,4 +1,4 @@
-package cli
+package wrapper
 
 import (
 	"errors"
@@ -8,8 +8,12 @@ import (
 	"time"
 
 	"connectrpc.com/connect"
+	"github.com/gofrs/flock"
 
+	"github.com/tarik02-org/agx/internal/cli/daemonclient"
+	"github.com/tarik02-org/agx/internal/control"
 	"github.com/tarik02-org/agx/internal/platform"
+	"github.com/tarik02-org/agx/internal/securefs"
 )
 
 func TestRefusalsExhaustAfterWait(t *testing.T) {
@@ -66,5 +70,36 @@ func TestDiscoveryChanged(t *testing.T) {
 	}
 	if !l.discoveryChanged() || l.discoveryChanged() {
 		t.Fatal("a removed file is not one change")
+	}
+}
+
+// holdStartupLock holds the lock a serving daemon holds, for a test server standing in for one.
+func holdStartupLock(t *testing.T, paths platform.Paths) {
+	t.Helper()
+	lock := flock.New(filepath.Join(paths.Runtime, "daemon.lock"))
+	if ok, err := lock.TryLock(); err != nil || !ok {
+		t.Fatalf("startup lock: %v %v", ok, err)
+	}
+	t.Cleanup(func() { _ = lock.Unlock() })
+}
+
+func TestDiscoveryNeedsTheStartupLock(t *testing.T) {
+	paths := platform.Paths{Runtime: t.TempDir()}
+	discovery := control.Discovery{URL: "http://127.0.0.1:4000", Token: "token", InstanceID: "crashed"}
+	if err := securefs.WritePrivateJSON(filepath.Join(paths.Runtime, "daemon.json"), discovery); err != nil {
+		t.Fatal(err)
+	}
+	if _, err := daemonclient.New(paths); !errors.Is(err, control.ErrStale) || !daemonclient.Gone(err) {
+		t.Fatalf("discovery a crashed daemon left = %v", err)
+	}
+	l := &lease{paths: paths, client: daemonclient.Dial(discovery)}
+	called := false
+	err := l.call(func(*daemonclient.Client) error { called = true; return nil })
+	if called || !daemonclient.Gone(err) || connect.CodeOf(err) != connect.CodeUnavailable {
+		t.Fatalf("lease called the port of a crashed daemon: %v, %v", called, err)
+	}
+	holdStartupLock(t, paths)
+	if c, err := daemonclient.New(paths); err != nil || c.Discovery.InstanceID != "crashed" {
+		t.Fatalf("discovery of the daemon holding the lock = %v, %v", c, err)
 	}
 }

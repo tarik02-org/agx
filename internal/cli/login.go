@@ -16,7 +16,9 @@ import (
 	"github.com/pkg/browser"
 
 	v1 "github.com/tarik02-org/agx/gen/agx/v1"
+	"github.com/tarik02-org/agx/internal/cli/daemonclient"
 	"github.com/tarik02-org/agx/internal/cli/ui"
+	"github.com/tarik02-org/agx/internal/cli/wrapper"
 	"github.com/tarik02-org/agx/internal/platform"
 )
 
@@ -28,7 +30,7 @@ func login(ctx context.Context, paths platform.Paths, id string, browser, autost
 	if scripting.enabled && !ui.Stdout.Terminal() {
 		browser = false
 	}
-	c, err := daemonClient(ctx, paths, autostart)
+	c, err := daemonclient.Connect(ctx, paths, autostart)
 	if err != nil {
 		return err
 	}
@@ -46,7 +48,7 @@ func login(ctx context.Context, paths platform.Paths, id string, browser, autost
 		case <-ctx.Done():
 		}
 	}()
-	stream, err := c.secrets.Login(ctx, connect.NewRequest(&v1.LoginRequest{SecretId: id}))
+	stream, err := c.Secrets.Login(ctx, connect.NewRequest(&v1.LoginRequest{SecretId: id}))
 	if err == nil {
 		defer func() { _ = stream.Close() }()
 		var wait *waiting
@@ -75,7 +77,7 @@ func login(ctx context.Context, paths platform.Paths, id string, browser, autost
 						return err
 					}
 					if event.Finished.Outcome != v1.LoginFinished_OUTCOME_SUCCEEDED {
-						return &ExitError{Code: 1}
+						return &wrapper.ExitError{Code: 1}
 					}
 					return nil
 				}
@@ -92,7 +94,7 @@ func login(ctx context.Context, paths platform.Paths, id string, browser, autost
 		if number, ok := sig.(syscall.Signal); ok {
 			code = 128 + int(number)
 		}
-		return &ExitError{Code: code}
+		return &wrapper.ExitError{Code: code}
 	default:
 	}
 	switch {

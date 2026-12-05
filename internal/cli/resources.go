@@ -62,7 +62,7 @@ func instructionsCommand(a *app) *cobra.Command {
 					return err
 				}
 				if info, err := os.Stat(abs); err != nil {
-					return statError("instructions file", path, err)
+					return ui.StatError("instructions file", path, err)
 				} else if info.IsDir() {
 					return fmt.Errorf("%s is a directory; instructions are a file", path)
 				}
