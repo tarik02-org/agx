@@ -39,9 +39,12 @@ func poolOpener(t *testing.T, opened, closed *atomic.Int32) mcpclient.Opener {
 	}
 }
 
+// eventually waits for check to hold. Its budget only bounds a hang: under parallel load a
+// stream reopening and a fetch settling can take well over the few hundred milliseconds they
+// take alone.
 func eventually(t *testing.T, what string, check func() bool) {
 	t.Helper()
-	deadline := time.Now().Add(5 * time.Second)
+	deadline := time.Now().Add(30 * time.Second)
 	for !check() {
 		if time.Now().After(deadline) {
 			t.Fatalf("timed out waiting for %s", what)

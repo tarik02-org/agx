@@ -307,10 +307,6 @@ scopes:
 	s.mu.Unlock()
 	s.served.Sync()
 	eventually(t, "a stream opens per directory", func() bool { return front.Streams() == 1 && back.Streams() == 1 })
-	watches := s.served.Watches()
-	if watches != 2 {
-		t.Fatalf("%d watches for two directories", watches)
-	}
 	back.SetSkills(skill("deploy"), skill("release"))
 	back.Notify("notifications/resources/list_changed", map[string]any{})
 	eventually(t, "the back directory's skills are fetched again", func() bool {

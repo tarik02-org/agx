@@ -91,11 +91,7 @@ func TestCrashed(t *testing.T) {
 		t.Fatal("crashed although another daemon replaced the one in use")
 	}
 	discovery("used")
-	lock := flock.New(filepath.Join(paths.Runtime, "daemon.lock"))
-	if ok, err := lock.TryLock(); err != nil || !ok {
-		t.Fatalf("lock: %v %v", ok, err)
-	}
-	defer func() { _ = lock.Unlock() }()
+	holdStartupLock(t, paths)
 	if Crashed(paths, "used") {
 		t.Fatal("crashed although a daemon holds the startup lock, as while it shuts down")
 	}
@@ -123,4 +119,14 @@ func TestAutostart(t *testing.T) {
 			}
 		})
 	}
+}
+
+// holdStartupLock holds the lock a serving daemon holds, for a test server standing in for one.
+func holdStartupLock(t *testing.T, paths platform.Paths) {
+	t.Helper()
+	lock := flock.New(filepath.Join(paths.Runtime, "daemon.lock"))
+	if ok, err := lock.TryLock(); err != nil || !ok {
+		t.Fatalf("startup lock: %v %v", ok, err)
+	}
+	t.Cleanup(func() { _ = lock.Unlock() })
 }

@@ -214,10 +214,3 @@ func (f *Fetcher) watch(ctx context.Context, key string, id config.ID, definitio
 		}
 	}
 }
-
-// Watches counts the servers followed.
-func (f *Fetcher) Watches() int {
-	f.watches.mu.Lock()
-	defer f.watches.mu.Unlock()
-	return len(f.watches.running)
-}

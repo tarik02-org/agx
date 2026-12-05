@@ -155,6 +155,8 @@ func TestLocalWriteFailureRollsBackDefinitionsAndRevision(t *testing.T) {
 }
 
 func TestLocalEmptyRequiredFields(t *testing.T) {
+	// Local configuration is kept per root, so the cases share one database.
+	state := storagetest.State(t, t.TempDir())
 	for name, document := range map[string]string{
 		"description": `{"skills":{"guide":{"content":"Follow this guide.","description":""}}}`,
 		"content":     `{"skills":{"guide":{"content":"","description":""}}}`,
@@ -164,8 +166,7 @@ func TestLocalEmptyRequiredFields(t *testing.T) {
 		"sops file":   `{"secrets":{"token":{"kind":"sops","file":""}}}`,
 	} {
 		t.Run(name, func(t *testing.T) {
-			dir := t.TempDir()
-			root, state := filepath.Join(dir, "agx.yaml"), storagetest.State(t, filepath.Join(dir, "state"))
+			root := filepath.Join(t.TempDir(), "agx.yaml")
 			local := config.EmptyLocal()
 			if err := json.Unmarshal([]byte(document), &local.Document); err != nil {
 				t.Fatal(err)

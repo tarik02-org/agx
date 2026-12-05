@@ -1,7 +1,6 @@
 package cli
 
 import (
-	"context"
 	"encoding/json"
 	"fmt"
 	"io"
@@ -10,7 +9,6 @@ import (
 	"slices"
 	"strings"
 	"testing"
-	"time"
 
 	"connectrpc.com/connect"
 
@@ -36,40 +34,17 @@ type nativeClientInvocation struct {
 	Defined   string
 }
 
-func TestLauncherHarnessesSkipHiddenAndProtocolServers(t *testing.T) {
+// The launcher offers the harnesses that are neither hidden nor disabled, and a disabled one
+// refuses to run.
+func TestLauncherHarnesses(t *testing.T) {
 	root, fragment := writeConfig(t, t.TempDir(), "")
 	if err := os.WriteFile(fragment, []byte(`harnesses:
   claude: {hidden: true}
-  codex: {hidden: true}
-  codex-cpa: {base: codex}
-  claude-cpa: {base: claude}
-  claude-old: {base: claude, hidden: true}
-`), 0o600); err != nil {
-		t.Fatal(err)
-	}
-	c, err := config.Load(root, config.Options{Builtins: builtin.Registry().Builtins(nil)})
-	if err != nil {
-		t.Fatal(err)
-	}
-	harnesses, err := launcherHarnesses(c, builtin.Registry())
-	if err != nil {
-		t.Fatal(err)
-	}
-	names := []string{}
-	for _, h := range harnesses {
-		names = append(names, h.Name)
-	}
-	if want := []string{"opencode", "pi", "claude-cpa", "codex-cpa"}; !slices.Equal(names, want) {
-		t.Fatalf("launcher harnesses = %v, want %v", names, want)
-	}
-}
-
-func TestDisabledHarnessesAreNotLaunchable(t *testing.T) {
-	root, fragment := writeConfig(t, t.TempDir(), "")
-	if err := os.WriteFile(fragment, []byte(`harnesses:
   codex: {enabled: false}
   codex-cpa: {base: codex, display_name: Codex CPA}
   codex-old: {base: codex, enabled: false}
+  claude-cpa: {base: claude}
+  claude-old: {base: claude, hidden: true}
 `), 0o600); err != nil {
 		t.Fatal(err)
 	}
@@ -83,9 +58,9 @@ func TestDisabledHarnessesAreNotLaunchable(t *testing.T) {
 		t.Fatal(err)
 	}
 	want := []launcher.Harness{
-		{Name: "claude", Builtin: "claude", DisplayName: "claude"},
 		{Name: "opencode", Builtin: "opencode", DisplayName: "opencode"},
 		{Name: "pi", Builtin: "pi", DisplayName: "pi"},
+		{Name: "claude-cpa", Builtin: "claude", DisplayName: "claude-cpa"},
 		{Name: "codex-cpa", Builtin: "codex", DisplayName: "Codex CPA"},
 	}
 	if !slices.Equal(harnesses, want) {
@@ -174,8 +149,8 @@ harnesses:
 			t.Fatalf("plain native client needed a daemon: %v", err)
 		}
 	})
-	ctx, cancel := context.WithTimeout(t.Context(), 15*time.Second)
-	defer cancel()
+	// No deadline of its own: under parallel load the daemon's start alone can outlast a fixed one.
+	ctx := t.Context()
 	client, err := daemonclient.Connect(ctx, paths, daemonclient.Autostart(harnesses.Config))
 	if err != nil {
 		t.Fatal(err)
