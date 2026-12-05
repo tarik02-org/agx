@@ -1,7 +1,6 @@
 package daemon
 
 import (
-	"encoding/base64"
 	"fmt"
 	"os"
 	"os/exec"
@@ -16,6 +15,7 @@ import (
 	v1 "github.com/tarik02-org/agx/gen/agx/v1"
 	"github.com/tarik02-org/agx/internal/auth"
 	"github.com/tarik02-org/agx/internal/config"
+	"github.com/tarik02-org/agx/internal/daemon/mcpserved"
 	"github.com/tarik02-org/agx/internal/packages"
 	"github.com/tarik02-org/agx/internal/platform"
 	"github.com/tarik02-org/agx/internal/storage/storagetest"
@@ -63,13 +63,15 @@ func editorServer(t *testing.T, configuration string) (*Server, string) {
 		Cache:  filepath.Join(dir, "cache"),
 		State:  filepath.Join(dir, "state"),
 	}
-	return &Server{
+	s := &Server{
 		paths:    paths,
 		builtins: config.Builtins{},
 		manager:  auth.New("", nil),
 		state:    storagetest.State(t, paths.State),
 		cache:    storagetest.Cache(t, paths.Cache),
-	}, dir
+	}
+	s.served = mcpserved.New(t.Context(), paths.Cache, s.edited.notify, s.servedUses)
+	return s, dir
 }
 
 func writeFile(t *testing.T, path, content string) {
@@ -423,45 +425,6 @@ func TestPreviewSource(t *testing.T) {
 	}
 	if _, ok := c.Skills["kit/alpha"]; !ok {
 		t.Fatalf("the added package's skills are not loaded: %v", c.Missing)
-	}
-}
-
-func TestSkillInterface(t *testing.T) {
-	png := []byte("\x89PNG\r\n\x1a\nicon")
-	for _, tc := range []struct {
-		name, metadata      string
-		wantColor, wantIcon string
-		outside             bool
-	}{
-		{
-			name:      "declared",
-			metadata:  "interface:\n  brand_color: \"#3B82F6\"\n  icon_small: ./assets/small.png\n",
-			wantColor: "#3B82F6",
-			wantIcon:  "data:image/png;base64," + base64.StdEncoding.EncodeToString(png),
-		},
-		{name: "not a color", metadata: "interface:\n  brand_color: blue\n"},
-		{name: "not an image", metadata: "interface:\n  icon_small: ./assets/small.txt\n"},
-		{name: "outside the skill", metadata: "interface:\n  icon_small: ../outside.png\n", outside: true},
-		{name: "no interface", metadata: "policy: {}\n"},
-		{name: "not YAML", metadata: "interface: [\n"},
-		{name: "no file"},
-	} {
-		t.Run(tc.name, func(t *testing.T) {
-			parent := t.TempDir()
-			dir := filepath.Join(parent, "skill")
-			writeFile(t, filepath.Join(dir, "assets", "small.png"), string(png))
-			writeFile(t, filepath.Join(dir, "assets", "small.txt"), "text")
-			if tc.outside {
-				writeFile(t, filepath.Join(parent, "outside.png"), string(png))
-			}
-			if tc.metadata != "" {
-				writeFile(t, filepath.Join(dir, "agents", "openai.yaml"), tc.metadata)
-			}
-			color, icon := skillInterface(dir)
-			if color != tc.wantColor || icon != tc.wantIcon {
-				t.Fatalf("skillInterface = %q, %q; want %q, %q", color, icon, tc.wantColor, tc.wantIcon)
-			}
-		})
 	}
 }
 

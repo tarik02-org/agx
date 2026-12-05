@@ -1,4 +1,4 @@
-package daemon
+package icons
 
 import (
 	"encoding/base64"
@@ -30,12 +30,12 @@ func TestMCPIcons(t *testing.T) {
 	}))
 	defer server.Close()
 	dir := t.TempDir()
-	icons := &mcpIcons{db: storagetest.Cache(t, dir), client: server.Client()}
+	icons := &Store{db: storagetest.Cache(t, dir), client: server.Client()}
 	inline := "data:image/png;base64," + base64.StdEncoding.EncodeToString([]byte("png"))
 	wantSVG := "data:image/svg+xml;base64," + base64.StdEncoding.EncodeToString(svg)
 
 	// A dark-theme icon wins over a light one, and a URL is fetched and inlined.
-	got := icons.update(t.Context(), "docs", []mcp.Icon{
+	got := icons.Update(t.Context(), "docs", []mcp.Icon{
 		{Source: inline, Theme: "light"},
 		{Source: server.URL + "/icon.svg", Theme: "dark"},
 	})
@@ -43,11 +43,11 @@ func TestMCPIcons(t *testing.T) {
 		t.Fatalf("update = %q after %d fetches, want the dark SVG after 1", got, fetched.Load())
 	}
 	// The same URL is not fetched again, and the icon survives a restart.
-	icons.update(t.Context(), "docs", []mcp.Icon{{Source: server.URL + "/icon.svg", Theme: "dark"}})
+	icons.Update(t.Context(), "docs", []mcp.Icon{{Source: server.URL + "/icon.svg", Theme: "dark"}})
 	if fetched.Load() != 1 {
 		t.Fatalf("fetched an unchanged icon again")
 	}
-	if got := (&mcpIcons{db: storagetest.Cache(t, dir)}).get("docs"); got != wantSVG {
+	if got := (&Store{db: storagetest.Cache(t, dir)}).Get("docs"); got != wantSVG {
 		t.Fatalf("remembered icon = %q, want %q", got, wantSVG)
 	}
 	// What is not an image, or not HTTPS, is not drawn; a server declaring none forgets its icon.
@@ -58,19 +58,19 @@ func TestMCPIcons(t *testing.T) {
 		{{Source: "data:text/html;base64,PGh0bWw+"}},
 		nil,
 	} {
-		if got := icons.update(t.Context(), "docs", declared); got != "" {
+		if got := icons.Update(t.Context(), "docs", declared); got != "" {
 			t.Fatalf("update(%v) = %q, want none", declared, got)
 		}
 	}
-	if got := icons.get("docs"); got != "" {
+	if got := icons.Get("docs"); got != "" {
 		t.Fatalf("icon kept after the server declared none: %q", got)
 	}
 	// A data URI is taken as it is.
-	if got := icons.update(t.Context(), "search", []mcp.Icon{{Source: inline}}); got != inline {
+	if got := icons.Update(t.Context(), "search", []mcp.Icon{{Source: inline}}); got != inline {
 		t.Fatalf("update = %q, want %q", got, inline)
 	}
-	var none *mcpIcons
-	if none.get("docs") != "" || none.update(t.Context(), "docs", []mcp.Icon{{Source: inline}}) != "" {
+	var none *Store
+	if none.Get("docs") != "" || none.Update(t.Context(), "docs", []mcp.Icon{{Source: inline}}) != "" {
 		t.Fatal("a nil cache remembered an icon")
 	}
 }

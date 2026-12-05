@@ -91,7 +91,7 @@ func (s *Server) ResolveThread(
 		p.adapter,
 		p.threads,
 		adapters.Launch{
-			Snapshot: s.withMCPServed(ctx, ctx, snapshot, nil, false),
+			Snapshot: s.served.With(ctx, ctx, snapshot, nil, false),
 			Cache:    s.paths.Cache,
 			Target:   p.target,
 		},
@@ -136,7 +136,7 @@ func (s *Server) PrepareThreadLaunch(
 	s.mu.Unlock()
 	launchCtx, cancel := context.WithCancel(parentCtx)
 	endpoints, nativeEndpoints := s.endpoints(launchCtx, id, snapshot, inputs, snapshot.Directory)
-	snapshot = s.withMCPServed(ctx, launchCtx, snapshot, endpoints, true)
+	snapshot = s.served.With(ctx, launchCtx, snapshot, endpoints, true)
 	discard := func() {
 		cancel()
 		s.release(id, endpoints)

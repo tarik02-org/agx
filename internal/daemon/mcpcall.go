@@ -13,11 +13,11 @@ import (
 	"time"
 
 	"connectrpc.com/connect"
-	"github.com/modelcontextprotocol/go-sdk/jsonrpc"
 	"github.com/modelcontextprotocol/go-sdk/mcp"
 
 	v1 "github.com/tarik02-org/agx/gen/agx/v1"
 	"github.com/tarik02-org/agx/internal/config"
+	"github.com/tarik02-org/agx/internal/daemon/mcpclient"
 	"github.com/tarik02-org/agx/internal/launchcontext"
 	"github.com/tarik02-org/agx/internal/mcpruntime"
 	"github.com/tarik02-org/agx/internal/mcptools"
@@ -165,13 +165,13 @@ func (scope *callScope) ids() []string {
 }
 
 // client returns the pooled client session of server id in scope.
-func (s *Server) client(ctx context.Context, scope *callScope, id config.ID) (*pooledClient, error) {
+func (s *Server) client(ctx context.Context, scope *callScope, id config.ID) (*mcpclient.Client, error) {
 	if scope.launch != nil {
 		endpoint := scope.endpoints[id]
 		launchID := scope.launch.view.Id
-		return s.clients.acquire(ctx, scope.launch.ctx, "launch\x00"+launchID+"\x00"+string(id), launchID,
+		return s.clients.Acquire(ctx, scope.launch.ctx, launchClientKey(launchID, id), launchID,
 			func(ctx context.Context) (*mcp.ClientSession, *mcpruntime.Endpoint, func(), error) {
-				session, closer, err := connectHandler(ctx, endpoint)
+				session, closer, err := mcpclient.Connect(ctx, endpoint)
 				return session, endpoint, closer, err
 			})
 	}
@@ -186,12 +186,12 @@ func (s *Server) client(ctx context.Context, scope *callScope, id config.ID) (*p
 	// the old one expires.
 	key := "cli\x00" + string(id) + "\x00" + config.Digest([]any{definition, scope.config.Secrets, inputs})
 	secrets := scope.config.Secrets
-	return s.clients.acquire(ctx, s.ctx, key, "",
+	return s.clients.Acquire(ctx, s.ctx, key, "",
 		func(ctx context.Context) (*mcp.ClientSession, *mcpruntime.Endpoint, func(), error) {
 			endpoint := mcpruntime.New(s.ctx, id, definition, secrets, inputs, s.manager, s.shared, root)
-			session, closer, err := connectHandler(ctx, endpoint)
+			session, closer, err := mcpclient.Connect(ctx, endpoint)
 			if err != nil {
-				err = mcpFailure(ctx, id, definition, endpoint, err)
+				err = mcpclient.Failure(ctx, id, definition, endpoint, err)
 				endpoint.Close()
 				return nil, nil, nil, err
 			}
@@ -200,6 +200,11 @@ func (s *Server) client(ctx context.Context, scope *callScope, id config.ID) (*p
 				endpoint.Close()
 			}, nil
 		})
+}
+
+// launchClientKey is the pool key of the client session to server id of a launch.
+func launchClientKey(launchID string, id config.ID) string {
+	return "launch\x00" + launchID + "\x00" + string(id)
 }
 
 // withSession runs use with a pooled session of server id, opening a new one once when the
@@ -213,29 +218,32 @@ func (s *Server) withSession(
 	definition := scope.servers[id]
 	for attempt := 0; ; attempt++ {
 		c, err := s.client(ctx, scope, id)
+		if errors.Is(err, mcpclient.ErrClosed) {
+			return refusal()
+		}
 		if err != nil {
 			var rpc *connect.Error
 			if errors.As(err, &rpc) {
 				return err
 			}
-			return mcpFailure(ctx, id, definition, scope.endpoints[id], err)
+			return mcpclient.Failure(ctx, id, definition, scope.endpoints[id], err)
 		}
-		err = use(c.session)
-		s.clients.release(c)
+		err = use(c.Session())
+		s.clients.Release(c)
 		var unknown unknownTool
 		switch {
 		case err == nil:
 			return nil
 		case errors.As(err, &unknown):
 			return err
-		case serverAnswered(err):
+		case mcpclient.Answered(err):
 			// The session works.
-			return mcpFailure(ctx, id, definition, c.endpoint, err)
+			return mcpclient.Failure(ctx, id, definition, c.Endpoint(), err)
 		}
-		s.clients.discard(c)
+		s.clients.Discard(c)
 		var sent requestSent
 		if ctx.Err() != nil || attempt > 0 || errors.As(err, &sent) {
-			return mcpFailure(ctx, id, definition, c.endpoint, err)
+			return mcpclient.Failure(ctx, id, definition, c.Endpoint(), err)
 		}
 	}
 }
@@ -245,57 +253,6 @@ func (s *Server) withSession(
 type requestSent struct{ error }
 
 func (e requestSent) Unwrap() error { return e.error }
-
-// mcpFailure classifies a failed exchange with server id, preferring the endpoint's own
-// diagnosis, which names the cause without values.
-func mcpFailure(
-	ctx context.Context,
-	id config.ID,
-	definition config.MCPServer,
-	endpoint *mcpruntime.Endpoint,
-	err error,
-) error {
-	var state, problem string
-	if endpoint != nil {
-		state, problem = endpoint.State()
-	}
-	var wire *jsonrpc.Error
-	answered := serverAnswered(err)
-	switch {
-	case state == "needs_auth":
-		message := fmt.Sprintf("MCP server %s needs a login: %s", id, problem)
-		if definition.Auth.Secret != "" {
-			message += "; run agx secret login " + string(definition.Auth.Secret)
-		}
-		return rpcError(connect.CodeUnauthenticated, message)
-	case errors.Is(ctx.Err(), context.DeadlineExceeded):
-		return rpcError(connect.CodeDeadlineExceeded, fmt.Sprintf("MCP server %s did not answer in time", id))
-	case errors.Is(ctx.Err(), context.Canceled):
-		return connect.NewError(connect.CodeCanceled, ctx.Err())
-	case answered && errors.As(err, &wire) && wire.Code == jsonrpc.CodeInvalidParams:
-		return rpcError(connect.CodeInvalidArgument, fmt.Sprintf("MCP server %s: %s", id, wire.Message))
-	case answered && errors.As(err, &wire):
-		return rpcError(connect.CodeFailedPrecondition, fmt.Sprintf("MCP server %s: %s", id, wire.Message))
-	case problem != "":
-		return rpcError(connect.CodeFailedPrecondition, fmt.Sprintf("MCP server %s: %s", id, problem))
-	}
-	return rpcError(connect.CodeFailedPrecondition, fmt.Sprintf("MCP server %s: %v", id, err))
-}
-
-// serverAnswered reports whether err is a JSON-RPC error the server sent, rather than one the
-// client's transport reports for a failed exchange.
-func serverAnswered(err error) bool {
-	var wire *jsonrpc.Error
-	if !errors.As(err, &wire) {
-		return false
-	}
-	switch wire.Code {
-	// The SDK's own codes: unknown error, client or server closing, and rejected by transport.
-	case -32001, -32003, -32004, -32005:
-		return false
-	}
-	return true
-}
 
 func withDefaultTimeout(ctx context.Context, timeout time.Duration) (context.Context, context.CancelFunc) {
 	if _, ok := ctx.Deadline(); ok {
@@ -355,7 +312,7 @@ func (s *Server) listTools(ctx context.Context, scope *callScope, id config.ID) 
 		out.Tools = out.Tools[:0]
 		if info := session.InitializeResult().ServerInfo; info != nil {
 			out.ServerName, out.ServerVersion = info.Name, info.Version
-			out.Icon = s.icons.update(ctx, string(id), info.Icons)
+			out.Icon = s.icons.Update(ctx, string(id), info.Icons)
 		}
 		for tool, err := range session.Tools(ctx, nil) {
 			if err != nil {
@@ -472,7 +429,7 @@ func (s *Server) callTool(
 		}
 		var err error
 		result, err = session.CallTool(ctx, &mcp.CallToolParams{Name: tool, Arguments: arguments})
-		if err != nil && !serverAnswered(err) {
+		if err != nil && !mcpclient.Answered(err) {
 			return requestSent{err}
 		}
 		return err

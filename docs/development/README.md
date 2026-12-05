@@ -61,6 +61,19 @@ persistence. Configuration editing and package installation take local data
 explicitly and return changes for the daemon to persist. This prepares reuse by a
 future daemonless runtime; no daemonless launch mode is implemented yet.
 
+`internal/daemon` holds the RPC server: launches and their leases, the agx MCP
+server of each launch, configuration, package and secret RPCs, and shutdown.
+What has its own state behind a small type lives in its subpackages, which do not
+import the server:
+
+- `daemonstate`: what a daemon saves for the next one: its port, revoked
+  launches, and MCP servers attached to single launches, sealed under their grants.
+- `mcpclient`: the daemon's own pooled MCP client sessions to endpoints, over
+  in-memory connections, and how failed exchanges with servers are reported.
+- `mcpserved`: skills and instructions MCP servers serve agx, fetched into the
+  cache and followed while running launches use the servers.
+- `icons`: icons of skills and MCP servers, as data URIs for the web UI.
+
 Go messages and Connect handlers live in `gen/agx/v1`; TypeScript Protobuf
 messages and service descriptors live in `packages/client/gen`. Regenerate them with
 `buf generate`; TypeScript consumers need `@bufbuild/protobuf` and can build

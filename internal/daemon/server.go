@@ -34,6 +34,10 @@ import (
 	"github.com/tarik02-org/agx/internal/config"
 	"github.com/tarik02-org/agx/internal/configstore"
 	"github.com/tarik02-org/agx/internal/control"
+	"github.com/tarik02-org/agx/internal/daemon/daemonstate"
+	"github.com/tarik02-org/agx/internal/daemon/icons"
+	"github.com/tarik02-org/agx/internal/daemon/mcpclient"
+	"github.com/tarik02-org/agx/internal/daemon/mcpserved"
 	"github.com/tarik02-org/agx/internal/mcpinstructions"
 	"github.com/tarik02-org/agx/internal/mcpruntime"
 	"github.com/tarik02-org/agx/internal/mcpskills"
@@ -115,8 +119,8 @@ type Server struct {
 	forced bool
 	// restart requests the service manager's on-failure restart exit status.
 	restart bool
-	// revoked maps launches revoked within revokedRetention, by this daemon or one before it, to
-	// when; their wrappers cannot attach them again.
+	// revoked maps launches revoked within daemonstate.RevokedRetention, by this daemon or one
+	// before it, to when; their wrappers cannot attach them again.
 	revoked map[string]time.Time
 	// attachMu serializes AttachLaunch.
 	attachMu sync.Mutex
@@ -134,14 +138,13 @@ type Server struct {
 	// reconcileMu serializes bringing launches to their directories' configuration.
 	reconcileMu sync.Mutex
 	// edited wakes the reconciler when an edit is committed through this daemon.
-	edited             notifier
-	skillFetches       fetches
-	instructionFetches fetches
-	skillWatches       skillWatches
+	edited notifier
+	// served gives launches what their MCP servers serve agx.
+	served *mcpserved.Fetcher
 	// changed wakes runtime watchers when launches or their MCP servers change.
 	changed *notifier
 	// clients pools the daemon's own MCP client sessions for ListTools and CallTool.
-	clients *clientPool
+	clients *mcpclient.Pool
 	// state and cache are the databases, open for the daemon's lifetime.
 	state, cache *sql.DB
 	sessions     *sessionstore.Catalog
@@ -154,7 +157,7 @@ type Server struct {
 	// previews holds the Git sources PreviewSource fetched.
 	previews previews
 	// icons remembers the icons MCP servers declared, for the web UI.
-	icons *mcpIcons
+	icons *icons.Store
 	// resolved keeps the snapshots resolve requests returned, for preparing the launch that
 	// follows each without resolving, and hashing local skills, again; s.mu guards it.
 	resolved map[resolveKey]resolvedSnapshot
@@ -240,7 +243,7 @@ func Serve(
 	}
 	// Holding the startup lock, no other daemon writes these directories.
 	removeAbandonedTemporaries(paths.State, time.Now())
-	state, err := loadState(stateDB, paths.Config, time.Now())
+	state, err := daemonstate.New(stateDB, paths.Config).Load(time.Now())
 	if err != nil {
 		return fmt.Errorf("load daemon state: %w", err)
 	}
@@ -279,14 +282,15 @@ func Serve(
 		launches:  map[string]*launch{},
 		revoked:   state.Revoked,
 		port:      listener.Addr().(*net.TCPAddr).Port,
-		clients:   newClientPool(),
+		clients:   mcpclient.NewPool(),
 		state:     stateDB,
 		cache:     cacheDB,
 		sessions:  sessionstore.NewCatalog(serverCtx, registry, cacheDB, stateDB),
-		icons:     newMCPIcons(cacheDB),
+		icons:     icons.NewStore(cacheDB),
 		changed:   &notifier{},
 	}
 	s.shared = mcpruntime.NewShared(serverCtx, control.Version, s.changed.notify)
+	s.served = mcpserved.New(serverCtx, paths.Cache, s.edited.notify, s.servedUses)
 	if port != 0 && port != s.port {
 		fmt.Fprintf(
 			os.Stderr,
@@ -361,7 +365,7 @@ loop:
 			break loop
 		case <-ticker.C:
 			s.expire()
-			s.clients.expire(time.Now())
+			s.clients.Expire(time.Now())
 		case now := <-cleaning.C:
 			go s.cleanCache(now)
 		}
@@ -371,7 +375,7 @@ loop:
 		s.settle(ctx)
 	}
 	launches := s.stopLaunches()
-	s.clients.closeAll()
+	s.clients.CloseAll()
 	// Shutdown closes the listener at once; requests that outlasted the grace period end as
 	// their MCP sessions close.
 	shutdownCtx, stopShutdown := context.WithCancel(ctx)
@@ -621,7 +625,7 @@ func (s *Server) end(l *launch, state v1.Launch_State) {
 		}
 		slog.Info("launch ended", attrs...)
 	}
-	s.clients.closeLaunch(l.view.Id)
+	s.clients.CloseLaunch(l.view.Id)
 	if (state == v1.Launch_STATE_FINISHED || state == v1.Launch_STATE_REVOKED) && len(l.attachments) > 0 {
 		go s.discardAttachments(l.view.Id)
 	}
@@ -1208,4 +1212,22 @@ func removeAbandonedTemporaries(dir string, now time.Time) {
 			slog.Info("removed a file an interrupted write left", "file", filepath.Join(dir, entry.Name()))
 		}
 	}
+}
+
+// store is where the daemon keeps what the daemon after it needs.
+func (s *Server) store() daemonstate.Store { return daemonstate.New(s.state, s.paths.Config) }
+
+// saveState keeps the port and revocations together; s.mu must be held.
+func (s *Server) saveState() {
+	if err := s.store().Save(daemonstate.State{Port: s.port, Revoked: s.revoked}); err != nil {
+		fmt.Fprintf(os.Stderr, "agx daemon: cannot save daemon state: %v\n", err)
+	}
+}
+
+// shortID abbreviates a launch ID for the log, as git does commits.
+func shortID(id string) string {
+	if len(id) > 12 {
+		return id[:12]
+	}
+	return id
 }

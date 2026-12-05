@@ -15,6 +15,8 @@ import (
 	"github.com/tarik02-org/agx/internal/adapters"
 	"github.com/tarik02-org/agx/internal/config"
 	"github.com/tarik02-org/agx/internal/control"
+	"github.com/tarik02-org/agx/internal/daemon/daemonstate"
+	"github.com/tarik02-org/agx/internal/daemon/mcpclient"
 	"github.com/tarik02-org/agx/internal/platform"
 	"github.com/tarik02-org/agx/internal/storage"
 	"github.com/tarik02-org/agx/internal/storage/storagetest"
@@ -40,10 +42,10 @@ func stateServer(t *testing.T) *Server {
 func TestStateKeepsRecentRevocations(t *testing.T) {
 	s := stateServer(t)
 	now := time.Now()
-	s.revoked["old"] = now.Add(-revokedRetention - time.Minute)
+	s.revoked["old"] = now.Add(-daemonstate.RevokedRetention - time.Minute)
 	s.revoked["new"] = now.Add(-time.Minute)
 	s.saveState()
-	state, err := loadState(s.state, s.paths.Config, now)
+	state, err := daemonstate.New(s.state, s.paths.Config).Load(now)
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -114,7 +116,7 @@ func TestRevokingExpiredLaunchRefusesAttaching(t *testing.T) {
 	if _, ok := s.revoked["thread"]; !ok || s.launches["thread"].view.State != v1.Launch_STATE_REVOKED {
 		t.Errorf("thread launch = %v, revoked %v", s.launches["thread"].view.State, ok)
 	}
-	state, err := loadState(s.state, s.paths.Config, time.Now())
+	state, err := daemonstate.New(s.state, s.paths.Config).Load(time.Now())
 	if _, ok := state.Revoked["process"]; err != nil || !ok {
 		t.Errorf("saved state = %+v, %v", state, err)
 	}
@@ -122,7 +124,7 @@ func TestRevokingExpiredLaunchRefusesAttaching(t *testing.T) {
 
 func TestExpiredLaunchKeepsItsFilesUntilRevoked(t *testing.T) {
 	s := stateServer(t)
-	s.clients = newClientPool()
+	s.clients = mcpclient.NewPool()
 	dir := filepath.Join(s.paths.Cache, "launches", "held")
 	if err := os.MkdirAll(dir, 0o700); err != nil {
 		t.Fatal(err)
