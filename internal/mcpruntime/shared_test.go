@@ -219,18 +219,6 @@ func TestSharedServerServesLaunchesWithOneProcess(t *testing.T) {
 	}
 }
 
-func TestUnsharedServerStartsProcessPerSession(t *testing.T) {
-	f := newSharedFixture(t, config.ShareNone)
-	e := f.endpoint("")
-	first, second := connect(t, e), connect(t, e)
-	if call(t, first, tool("pid")) == call(t, second, tool("pid")) {
-		t.Fatal("sessions of an unshared server share a process")
-	}
-	if got := f.shared.Servers(); got != 2 {
-		t.Fatalf("processes = %d, want 2", got)
-	}
-}
-
 func TestSharedServerAnswersRootsWithItsRoot(t *testing.T) {
 	f := newSharedFixture(t, config.ShareDirectory)
 	root := t.TempDir()

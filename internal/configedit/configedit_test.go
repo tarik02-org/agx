@@ -217,27 +217,6 @@ func TestTaggedValuesAndRevisionInputs(t *testing.T) {
 	}
 }
 
-func TestResourceWriteRestrictions(t *testing.T) {
-	paths, load := workspace(t)
-	file := filepath.Join(filepath.Dir(paths.Config), "AGENTS.md")
-	if err := os.WriteFile(file, []byte("Before."), 0o600); err != nil {
-		t.Fatal(err)
-	}
-	s := load()
-	define(t, s, config.KindInstructions, "agents", map[string]any{"path": file})
-	save(t, s)
-	if err := configedit.WriteFile(load().Config, paths, file, []byte("After.")); err != nil {
-		t.Fatal(err)
-	}
-	data, err := os.ReadFile(file)
-	if err != nil || string(data) != "After." {
-		t.Fatalf("file: %s %v", data, err)
-	}
-	if err := configedit.WriteFile(load().Config, paths, paths.Config, []byte("{}")); err == nil {
-		t.Fatal("wrote configuration file")
-	}
-}
-
 func TestCancelledCommit(t *testing.T) {
 	_, load := workspace(t)
 	s := load()
@@ -359,17 +338,24 @@ func TestResourceFilesStayWithinDeclaredContent(t *testing.T) {
 	if err := os.WriteFile(cached, []byte("cached"), 0o600); err != nil {
 		t.Fatal(err)
 	}
+	agents := filepath.Join(root, "AGENTS.md")
+	if err := os.WriteFile(agents, []byte("Before."), 0o600); err != nil {
+		t.Fatal(err)
+	}
 	s := load()
 	define(t, s, config.KindSkills, "skill", map[string]any{"path": skill})
 	define(t, s, config.KindInstructions, "cached", map[string]any{"path": cached})
+	define(t, s, config.KindInstructions, "agents", map[string]any{"path": agents})
 	save(t, s)
 	c := load().Config
 	created := filepath.Join(skill, "new.md")
-	if err := configedit.WriteFile(c, paths, created, []byte("New.")); err != nil {
-		t.Fatal(err)
-	}
-	if data, err := os.ReadFile(created); err != nil || string(data) != "New." {
-		t.Fatalf("new content: %s %v", data, err)
+	for path, content := range map[string]string{created: "New.", agents: "After."} {
+		if err := configedit.WriteFile(c, paths, path, []byte(content)); err != nil {
+			t.Fatal(err)
+		}
+		if data, err := os.ReadFile(path); err != nil || string(data) != content {
+			t.Fatalf("%s: %s %v", path, data, err)
+		}
 	}
 	for _, path := range []string{cached, storage.State(paths.State), paths.Config} {
 		if err := configedit.WriteFile(c, paths, path, []byte("Do not write.")); err == nil {

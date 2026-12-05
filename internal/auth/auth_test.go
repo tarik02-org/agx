@@ -34,6 +34,8 @@ type provider struct {
 	refreshes atomic.Int32
 	// refuse makes refreshes fail like a revoked refresh token.
 	refuse atomic.Bool
+	// slow makes successful refreshes take 50 ms.
+	slow atomic.Bool
 	// answer, when set, handles a refresh of the given refresh token instead, if it returns true.
 	answer   atomic.Pointer[func(w http.ResponseWriter, token string) bool]
 	failures chan string
@@ -85,7 +87,9 @@ func newProvider(t *testing.T) *provider {
 				_ = json.NewEncoder(w).Encode(map[string]any{"error": "invalid_grant", "error_description": "revoked"})
 				return
 			}
-			time.Sleep(50 * time.Millisecond)
+			if p.slow.Load() {
+				time.Sleep(50 * time.Millisecond)
+			}
 			_ = json.NewEncoder(w).Encode(map[string]any{
 				"access_token": "refreshed", "refresh_token": "rotated", "token_type": "Bearer", "expires_in": 3600,
 			})
@@ -152,6 +156,8 @@ func query(t *testing.T, a *auth.Attempt) url.Values {
 func TestLoginAndRefresh(t *testing.T) {
 	keyring.MockInit()
 	p := newProvider(t)
+	// The refresh stays in flight while the concurrent requests below arrive.
+	p.slow.Store(true)
 	manager, callback := newManager(t)
 	ctx := context.Background()
 	secret := config.Secret{Kind: "oauth", Issuer: p.URL, ClientID: "public-fixture", Scopes: []string{"read"}}
@@ -670,6 +676,7 @@ func TestCancelledRefreshKeepsRotatedToken(t *testing.T) {
 	login(t, manager, callback, p, secret)
 
 	// The provider takes 50 ms to answer a refresh; the caller gives up after 10.
+	p.slow.Store(true)
 	ctx, cancel := context.WithTimeout(t.Context(), 10*time.Millisecond)
 	defer cancel()
 	_, _ = manager.Value(ctx, "fixture", secret, nil, nil, p.URL)

@@ -2,11 +2,13 @@ package auth_test
 
 import (
 	"context"
+	"fmt"
 	"os"
 	"os/exec"
 	"path/filepath"
 	"runtime"
 	"strings"
+	"sync"
 	"testing"
 	"time"
 
@@ -16,18 +18,45 @@ import (
 	"github.com/tarik02-org/agx/internal/config"
 )
 
-// fakeSops builds testdata/fakesops as the only sops on PATH and returns the file its runs are
+// fakeSopsDir holds testdata/fakesops, built once for every test that needs it; builtSops is
+// the directory to remove after the tests.
+var (
+	builtSops   string
+	fakeSopsDir = sync.OnceValues(func() (string, error) {
+		dir, err := os.MkdirTemp("", "agx-fakesops-")
+		if err != nil {
+			return "", err
+		}
+		builtSops = dir
+		name := "sops"
+		if runtime.GOOS == "windows" {
+			name += ".exe"
+		}
+		build := exec.CommandContext(
+			context.Background(), "go", "build", "-o", filepath.Join(dir, name), "./testdata/fakesops",
+		)
+		if out, err := build.CombinedOutput(); err != nil {
+			return "", fmt.Errorf("building fake sops: %w\n%s", err, out)
+		}
+		return dir, nil
+	})
+)
+
+func TestMain(m *testing.M) {
+	code := m.Run()
+	if builtSops != "" {
+		_ = os.RemoveAll(builtSops)
+	}
+	os.Exit(code)
+}
+
+// fakeSops puts testdata/fakesops on PATH as the only sops and returns the file its runs are
 // logged to.
 func fakeSops(t *testing.T) string {
 	t.Helper()
-	dir := t.TempDir()
-	name := "sops"
-	if runtime.GOOS == "windows" {
-		name += ".exe"
-	}
-	build := exec.CommandContext(t.Context(), "go", "build", "-o", filepath.Join(dir, name), "./testdata/fakesops")
-	if out, err := build.CombinedOutput(); err != nil {
-		t.Fatalf("building fake sops: %v\n%s", err, out)
+	dir, err := fakeSopsDir()
+	if err != nil {
+		t.Fatal(err)
 	}
 	t.Setenv("PATH", dir)
 	log := filepath.Join(t.TempDir(), "sops.log")
