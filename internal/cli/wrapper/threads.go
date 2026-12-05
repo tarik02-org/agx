@@ -1,4 +1,4 @@
-package cli
+package wrapper
 
 import (
 	"context"
@@ -14,6 +14,7 @@ import (
 
 	v1 "github.com/tarik02-org/agx/gen/agx/v1"
 	"github.com/tarik02-org/agx/internal/adapters"
+	"github.com/tarik02-org/agx/internal/cli/daemonclient"
 	"github.com/tarik02-org/agx/internal/cli/ui"
 )
 
@@ -33,7 +34,7 @@ func (h *threadHost) Prepare(ctx context.Context, directory string) (adapters.Th
 	// A configuration change between resolving and preparing invalidates the snapshot once; a
 	// daemon that does not hold the process's launch needs it attached first. A restarting
 	// daemon refuses new thread launches until the next one serves them.
-	deadline := time.Now().Add(restartWait)
+	deadline := time.Now().Add(daemonclient.RestartWait)
 	recovered := false
 	for attempt := 0; ; attempt++ {
 		c := h.lease.current()
@@ -67,10 +68,14 @@ func (h *threadHost) recover(ctx context.Context, err error) bool {
 	}
 }
 
-func (h *threadHost) prepare(ctx context.Context, c *client, directory string) (adapters.ThreadLaunch, error) {
-	resolveCtx, cancel := context.WithTimeout(ctx, launchTimeout)
+func (h *threadHost) prepare(
+	ctx context.Context,
+	c *daemonclient.Client,
+	directory string,
+) (adapters.ThreadLaunch, error) {
+	resolveCtx, cancel := context.WithTimeout(ctx, daemonclient.LaunchTimeout)
 	defer cancel()
-	resolved, err := c.launches.ResolveThread(
+	resolved, err := c.Launches.ResolveThread(
 		resolveCtx,
 		connect.NewRequest(
 			&v1.ResolveThreadRequest{ParentLaunchId: h.parent, Directory: directory, SnapshotOnly: true},
@@ -85,7 +90,7 @@ func (h *threadHost) prepare(ctx context.Context, c *client, directory string) (
 			inputs[name] = value
 		}
 	}
-	prepared, err := c.launches.PrepareThreadLaunch(
+	prepared, err := c.Launches.PrepareThreadLaunch(
 		resolveCtx,
 		connect.NewRequest(
 			&v1.PrepareThreadLaunchRequest{
@@ -114,11 +119,11 @@ func (h *threadHost) prepare(ctx context.Context, c *client, directory string) (
 }
 
 func (h *threadHost) DisabledPlugins(ctx context.Context, directory string) ([]string, error) {
-	ctx, cancel := context.WithTimeout(ctx, launchTimeout)
+	ctx, cancel := context.WithTimeout(ctx, daemonclient.LaunchTimeout)
 	defer cancel()
 	for attempt := 0; ; attempt++ {
 		c := h.lease.current()
-		resolved, err := c.launches.ResolveThread(
+		resolved, err := c.Launches.ResolveThread(
 			ctx,
 			connect.NewRequest(&v1.ResolveThreadRequest{ParentLaunchId: h.parent, Directory: directory}),
 		)
@@ -171,10 +176,10 @@ func (h *threadHost) Finish(ctx context.Context, launch adapters.ThreadLaunch) e
 		recordErr = h.lease.record(ctx, record)
 	}
 	h.lease.forget(launch.ID)
-	err := h.lease.call(func(c *client) error {
-		_, err := c.launches.FinishLaunch(
+	err := h.lease.call(func(c *daemonclient.Client) error {
+		_, err := c.Launches.FinishLaunch(
 			ctx,
-			withToken(
+			daemonclient.WithToken(
 				&v1.FinishLaunchRequest{
 					LaunchId: launch.ID,
 					Outcome:  &v1.FinishLaunchRequest_ThreadClosed{ThreadClosed: true},

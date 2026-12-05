@@ -51,8 +51,11 @@ numbers and executable-content fingerprints are unnecessary before the first rel
 
 `cmd/agx` links the CLI and RPC client; it must not link the daemon, database/sql,
 SQLite or Goose. Its dependency test enforces that boundary. `cmd/agxd` owns
-serving and signal handling. Pure configuration, authentication and session models
-live separately from `configstore`, `secretstore` and `sessionstore`, which own
+serving and signal handling. In the client, `internal/cli` holds the command
+tree, `internal/cli/daemonclient` finds, starts and calls the daemon, and
+`internal/cli/wrapper` launches harnesses and keeps their launches attached to
+the daemon. Pure configuration, authentication and session models live
+separately from `configstore`, `secretstore` and `sessionstore`, which own
 persistence. Configuration editing and package installation take local data
 explicitly and return changes for the daemon to persist. This prepares reuse by a
 future daemonless runtime; no daemonless launch mode is implemented yet.

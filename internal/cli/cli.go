@@ -10,7 +10,6 @@ import (
 	"path/filepath"
 	"slices"
 	"strings"
-	"time"
 
 	"connectrpc.com/connect"
 	"github.com/charmbracelet/x/term"
@@ -19,7 +18,9 @@ import (
 
 	v1 "github.com/tarik02-org/agx/gen/agx/v1"
 	"github.com/tarik02-org/agx/internal/adapters/builtin"
+	"github.com/tarik02-org/agx/internal/cli/daemonclient"
 	"github.com/tarik02-org/agx/internal/cli/ui"
+	"github.com/tarik02-org/agx/internal/cli/wrapper"
 	"github.com/tarik02-org/agx/internal/config"
 	"github.com/tarik02-org/agx/internal/control"
 	"github.com/tarik02-org/agx/internal/packages"
@@ -82,7 +83,7 @@ func run(osArgs []string, stdout io.Writer) int {
 			DisableFlagParsing: true,
 			RunE: func(cmd *cobra.Command, args []string) error {
 				if len(args) == 0 {
-					return fmt.Errorf("harness required: %s", strings.Join(a.harnesses.config.HarnessNames(), ", "))
+					return fmt.Errorf("harness required: %s", strings.Join(a.harnesses.Config.HarnessNames(), ", "))
 				}
 				// Flags are the harness's, but before its name there is none to pass them to.
 				if args[0] == "-h" || args[0] == "--help" {
@@ -93,7 +94,7 @@ func run(osArgs []string, stdout io.Writer) int {
 				if len(args) > 0 && args[0] == "--" {
 					args = args[1:]
 				}
-				return runHarness(cmd.Context(), a.paths, a.registry, a.harnesses, name, args, "")
+				return wrapper.Run(cmd.Context(), a.paths, a.registry, a.harnesses, name, args, "")
 			},
 		},
 	)
@@ -186,7 +187,7 @@ func run(osArgs []string, stdout io.Writer) int {
 				return fmt.Errorf("unknown harness %s", harness)
 			}
 			if info, err := os.Stat(directory); err != nil {
-				return statError("directory", directory, err)
+				return ui.StatError("directory", directory, err)
 			} else if !info.IsDir() {
 				return fmt.Errorf("not a directory: %s", directory)
 			}
@@ -288,17 +289,17 @@ func run(osArgs []string, stdout io.Writer) int {
 		}
 		if self, err := os.Executable(); err == nil {
 			if current, ok := shims.Origin(self); ok {
-				return handOff(current, name, osArgs[1:])
+				return exitCode(wrapper.HandOff(current, name, osArgs[1:]))
 			}
 		}
 		a.harnesses = a.fragments()
-		if slices.Contains(a.harnesses.config.HarnessNames(), name) {
-			return exitCode(runHarness(context.Background(), a.paths, a.registry, a.harnesses, name, osArgs[1:], ""))
+		if slices.Contains(a.harnesses.Config.HarnessNames(), name) {
+			return exitCode(wrapper.Run(context.Background(), a.paths, a.registry, a.harnesses, name, osArgs[1:], ""))
 		}
 		// A link named after a definition must not run the agx CLI with the harness's arguments
 		// just because the definition did not load. Renamed agx binaries keep the agx prefix.
-		if a.harnesses.err != nil && !strings.HasPrefix(name, root.Name()) {
-			ui.Diagnose(ui.Error, "%s: configuration failed to load: %v", name, a.harnesses.err)
+		if a.harnesses.Err != nil && !strings.HasPrefix(name, root.Name()) {
+			ui.Diagnose(ui.Error, "%s: configuration failed to load: %v", name, a.harnesses.Err)
 			return 1
 		}
 	}
@@ -358,14 +359,14 @@ func run(osArgs []string, stdout io.Writer) int {
 	}
 	versionOnly := len(args) == 1 && (args[0] == "--version" || args[0] == "-v")
 	if !completing && (versionOnly || len(args) == 0 || len(args) > 0 && args[0] == "daemon") {
-		a.harnesses = harnessConfig{path: a.paths.Config, config: config.Bare(a.builtins), bare: true}
+		a.harnesses = wrapper.Definitions{Path: a.paths.Config, Config: config.Bare(a.builtins), Bare: true}
 	} else {
 		a.harnesses = a.fragments()
 	}
-	for _, name := range a.registry.Launchable(a.harnesses.config) {
+	for _, name := range a.registry.Launchable(a.harnesses.Config) {
 		short := "Launch " + name + " with directory-scoped resources"
 		if _, builtin := a.registry.Adapter(name); !builtin {
-			h, _ := a.harnesses.config.Harness(name)
+			h, _ := a.harnesses.Config.Harness(name)
 			short = "Launch " + h.DisplayName + " (" + h.Builtin + ")"
 		}
 		root.AddCommand(
@@ -377,14 +378,14 @@ func run(osArgs []string, stdout io.Writer) int {
 				// Native arguments are the harness's own; the shell completes them as files.
 				ValidArgsFunction: files,
 				RunE: func(cmd *cobra.Command, args []string) error {
-					return runHarness(cmd.Context(), a.paths, a.registry, a.harnesses, name, args, "")
+					return wrapper.Run(cmd.Context(), a.paths, a.registry, a.harnesses, name, args, "")
 				},
 			},
 		)
 	}
 	// A disabled harness keeps a command off the help, so running it says why it does not launch.
-	for _, name := range a.harnesses.config.HarnessNames() {
-		if h, err := a.harnesses.config.Harness(name); err != nil || h.Enabled {
+	for _, name := range a.harnesses.Config.HarnessNames() {
+		if h, err := a.harnesses.Config.Harness(name); err != nil || h.Enabled {
 			continue
 		}
 		root.AddCommand(
@@ -393,7 +394,7 @@ func run(osArgs []string, stdout io.Writer) int {
 				Hidden:             true,
 				DisableFlagParsing: true,
 				RunE: func(cmd *cobra.Command, args []string) error {
-					return runHarness(cmd.Context(), a.paths, a.registry, a.harnesses, name, args, "")
+					return wrapper.Run(cmd.Context(), a.paths, a.registry, a.harnesses, name, args, "")
 				},
 			},
 		)
@@ -411,8 +412,8 @@ func run(osArgs []string, stdout io.Writer) int {
 	}
 	// Cobra adds its completion commands only during Execute, so Find cannot know them yet.
 	if err != nil && !completing {
-		if a.harnesses.err != nil {
-			err = fmt.Errorf("%w (harness definitions unavailable: %w)", err, a.harnesses.err)
+		if a.harnesses.Err != nil {
+			err = fmt.Errorf("%w (harness definitions unavailable: %w)", err, a.harnesses.Err)
 		}
 		return exitCode(&usageError{err})
 	}
@@ -447,7 +448,7 @@ func exitCode(err error) int {
 	if err == nil {
 		return 0
 	}
-	var exit *ExitError
+	var exit *wrapper.ExitError
 	if errors.As(err, &exit) {
 		// Status 1 follows output that already reported the failure; higher ones are signals.
 		if scripting.enabled && exit.Code > 1 {
@@ -509,18 +510,6 @@ func checkExplicitConfig(root, cmd *cobra.Command, a *app) error {
 	return nil
 }
 
-// statError describes a failure to stat a path the user named, without Go's "stat" framing.
-func statError(what, path string, err error) error {
-	var pathErr *fs.PathError
-	if errors.As(err, &pathErr) {
-		err = pathErr.Err
-	}
-	if errors.Is(err, fs.ErrNotExist) {
-		return fmt.Errorf("%s %s does not exist", what, path)
-	}
-	return fmt.Errorf("cannot read %s %s: %w", what, path, err)
-}
-
 func (a *app) installPackages(
 	ctx context.Context,
 	frozen bool,
@@ -529,9 +518,9 @@ func (a *app) installPackages(
 ) error {
 	update := len(ids) > 0 || all
 	if update {
-		progress("Updating packages")
+		ui.Progress("Updating packages")
 	} else {
-		progress("Installing packages")
+		ui.Progress("Installing packages")
 	}
 	client, err := a.client(ctx)
 	if err != nil {
@@ -541,7 +530,7 @@ func (a *app) installPackages(
 	for i, id := range ids {
 		updates[i] = string(id)
 	}
-	stream, err := client.packages.Install(
+	stream, err := client.Packages.Install(
 		ctx,
 		connect.NewRequest(&v1.InstallRequest{Frozen: frozen, Updates: updates, UpdateAll: all, PackagesOnly: true}),
 	)
@@ -578,7 +567,7 @@ func (a *app) installPackages(
 		if err != nil {
 			return err
 		}
-		progress("Installing native harness plugins")
+		ui.Progress("Installing native harness plugins")
 		warnings, err := a.registry.Install(ctx, c, a.paths.Cache, os.LookupEnv)
 		for _, warning := range warnings {
 			ui.Diagnose(ui.Warn, "%s", warning)
@@ -591,185 +580,6 @@ func (a *app) installPackages(
 	return emit(result, func() error { return printInstalled(result, update) })
 }
 
-func daemonCommand(a *app) *cobra.Command {
-	command := &cobra.Command{Use: "daemon", Short: "Manage the background daemon", GroupID: "runtime"}
-	start := &cobra.Command{
-		Use:   "start",
-		Short: "Start the daemon in the background",
-		Args:  cobra.NoArgs,
-		RunE: func(cmd *cobra.Command, args []string) error {
-			managed, err := externallyManaged(a.paths)
-			if err != nil {
-				return err
-			}
-			if managed {
-				_, current, state := probeDaemon(cmd.Context(), a.paths)
-				if !state.reachable {
-					return errManagedDaemon
-				}
-				return printDaemonStarted(
-					false,
-					filepath.Join(a.paths.Runtime, "daemon.log"),
-					current.discovery.Version,
-				)
-			}
-			_, c, state := probeDaemon(cmd.Context(), a.paths)
-			switch state.action() {
-			case useDaemon:
-				return printDaemonStarted(false, filepath.Join(a.paths.Runtime, "daemon.log"), c.discovery.Version)
-			case replaceDaemon:
-				if err := replaceRunning(cmd.Context(), a.paths, c); err != nil {
-					return err
-				}
-			case startNewDaemon:
-			}
-			logPath, err := startDaemon(cmd.Context(), a.paths)
-			if err != nil {
-				return err
-			}
-			return printDaemonStarted(true, logPath, control.Version)
-		},
-	}
-	command.AddCommand(start)
-	recoverInstance := ""
-	connectCommand := &cobra.Command{
-		Use:   "connect",
-		Short: "Locate the authenticated daemon for a configuration consumer",
-		Args:  cobra.NoArgs,
-		RunE: func(cmd *cobra.Command, args []string) error {
-			if recoverInstance == "" {
-				if _, err := a.client(cmd.Context()); err != nil {
-					return err
-				}
-			} else {
-				if crashed(a.paths, recoverInstance) {
-					managed, err := externallyManaged(a.paths)
-					if err != nil {
-						return err
-					}
-					if managed {
-						_, err = awaitManaged(cmd.Context(), a.paths, recoverInstance, restartWait)
-					} else {
-						_, err = startDaemon(cmd.Context(), a.paths)
-					}
-					if err != nil {
-						return err
-					}
-				}
-				if _, err := control.ReadDiscovery(a.paths); err != nil {
-					return err
-				}
-			}
-			path, err := filepath.Abs(filepath.Join(a.paths.Runtime, "daemon.json"))
-			if err != nil {
-				return err
-			}
-			document := struct {
-				Discovery string `json:"discovery"`
-			}{path}
-			return emit(document, func() error { _, err := fmt.Fprintln(ui.Stdout, path); return err })
-		},
-	}
-	connectCommand.Flags().
-		StringVar(&recoverInstance, "recover-instance", "", "Replace this daemon instance only if it crashed")
-	command.AddCommand(connectCommand)
-	status := &cobra.Command{
-		Use:   "status",
-		Short: "Show daemon version and launch count",
-		Args:  cobra.NoArgs,
-		RunE: func(cmd *cobra.Command, args []string) error {
-			// A daemon of another build, such as one started before agx was upgraded, still reports.
-			c, err := newClient(a.paths)
-			var view *connect.Response[v1.GetRuntimeResponse]
-			if err == nil {
-				view, err = c.runtime.GetRuntime(cmd.Context(), connect.NewRequest(&v1.GetRuntimeRequest{}))
-			}
-			// Without a daemon, the document's data is null.
-			if daemonGone(err) {
-				return emit(nil, done("Daemon is not running."))
-			}
-			if err != nil {
-				return err
-			}
-			return emit(view.Msg.Runtime, func() error { return printDaemonStatus(view.Msg.Runtime) })
-		},
-	}
-	command.AddCommand(status)
-	force := false
-	var grace time.Duration
-	stop := &cobra.Command{
-		Use:   "stop",
-		Short: "Stop the daemon",
-		Args:  cobra.NoArgs,
-		RunE: func(cmd *cobra.Command, args []string) error {
-			c, err := newClient(a.paths)
-			kept := 0
-			if err == nil {
-				kept, err = stopDaemon(cmd.Context(), c, force, grace)
-			}
-			type stopped struct {
-				Running      bool `json:"running"`
-				KeptLaunches int  `json:"kept_launches"`
-			}
-			// Stopping a daemon that is not there leaves the state asked for.
-			if daemonGone(err) {
-				return emit(stopped{}, done("Daemon is not running."))
-			}
-			if err != nil {
-				return err
-			}
-			message := "Daemon stopping."
-			switch {
-			case kept == 1:
-				message = "Daemon stopping; its active launch attaches to the next daemon."
-			case kept > 1:
-				message = fmt.Sprintf("Daemon stopping; its %d active launches attach to the next daemon.", kept)
-			}
-			return emit(stopped{Running: true, KeptLaunches: kept}, done(message))
-		},
-	}
-	restart := &cobra.Command{
-		Use:   "restart",
-		Short: "Restart the daemon, through its service manager when externally managed",
-		Args:  cobra.NoArgs,
-		RunE: func(cmd *cobra.Command, args []string) error {
-			result, err := restartDaemon(cmd.Context(), a.paths, force, grace)
-			if err != nil {
-				return err
-			}
-			message := "Daemon started"
-			if result.Stopped {
-				message = "Daemon restarted"
-			}
-			switch {
-			case result.KeptLaunches == 1:
-				message += "; 1 active launch attaches to it."
-			case result.KeptLaunches > 1:
-				message += fmt.Sprintf("; %d active launches attach to it.", result.KeptLaunches)
-			default:
-				message += "."
-			}
-			return emit(result, done(message))
-		},
-	}
-	for _, sub := range []*cobra.Command{stop, restart} {
-		sub.Flags().BoolVar(
-			&force,
-			"force",
-			false,
-			"revoke the MCP access of active launches instead of keeping them for the next daemon",
-		)
-		sub.Flags().DurationVar(
-			&grace,
-			"timeout",
-			0,
-			"how long requests in flight may finish (default 10s)",
-		)
-		command.AddCommand(sub)
-	}
-	return command
-}
-
 func launchCommand(a *app) *cobra.Command {
 	command := &cobra.Command{Use: "launch", Short: "Inspect and revoke harness launches", GroupID: "runtime"}
 	list := &cobra.Command{
@@ -779,7 +589,7 @@ func launchCommand(a *app) *cobra.Command {
 			if err != nil {
 				return err
 			}
-			response, err := c.runtime.GetRuntime(cmd.Context(), connect.NewRequest(&v1.GetRuntimeRequest{}))
+			response, err := c.Runtime.GetRuntime(cmd.Context(), connect.NewRequest(&v1.GetRuntimeRequest{}))
 			if err != nil {
 				return err
 			}
@@ -794,7 +604,7 @@ func launchCommand(a *app) *cobra.Command {
 			if err != nil {
 				return err
 			}
-			response, err := c.runtime.GetRuntime(cmd.Context(), connect.NewRequest(&v1.GetRuntimeRequest{}))
+			response, err := c.Runtime.GetRuntime(cmd.Context(), connect.NewRequest(&v1.GetRuntimeRequest{}))
 			if err != nil {
 				return err
 			}
@@ -817,7 +627,7 @@ func launchCommand(a *app) *cobra.Command {
 			if err != nil {
 				return err
 			}
-			response, err := c.launches.RevokeLaunch(
+			response, err := c.Launches.RevokeLaunch(
 				cmd.Context(),
 				connect.NewRequest(&v1.RevokeLaunchRequest{LaunchId: args[0]}),
 			)
@@ -843,7 +653,7 @@ func explainSecretTimeout(err error) error {
 	return fmt.Errorf(
 		"the daemon did not answer within %s, most likely while waiting for the OS keychain; "+
 			"unlock it or answer its access prompt, then retry: %w",
-		callTimeout,
+		daemonclient.CallTimeout,
 		err,
 	)
 }
@@ -887,7 +697,7 @@ func secretCommand(a *app) *cobra.Command {
 			if len(args) > 0 {
 				id = args[0]
 			}
-			response, err := c.secrets.GetSecretStatus(
+			response, err := c.Secrets.GetSecretStatus(
 				cmd.Context(),
 				connect.NewRequest(&v1.GetSecretStatusRequest{SecretId: id}),
 			)
@@ -911,7 +721,7 @@ func secretCommand(a *app) *cobra.Command {
 			if err != nil {
 				return err
 			}
-			response, err := c.secrets.SetSecret(
+			response, err := c.Secrets.SetSecret(
 				cmd.Context(),
 				connect.NewRequest(&v1.SetSecretRequest{SecretId: args[0], Value: data}),
 			)
@@ -941,7 +751,7 @@ func secretCommand(a *app) *cobra.Command {
 			if len(args) > 0 {
 				request.SecretId = args[0]
 			}
-			response, err := c.secrets.Logout(cmd.Context(), connect.NewRequest(request))
+			response, err := c.Secrets.Logout(cmd.Context(), connect.NewRequest(request))
 			if err != nil {
 				return explainSecretTimeout(err)
 			}
@@ -959,7 +769,7 @@ func secretCommand(a *app) *cobra.Command {
 			if err != nil {
 				return err
 			}
-			response, err := c.secrets.RotateSecret(
+			response, err := c.Secrets.RotateSecret(
 				cmd.Context(),
 				connect.NewRequest(&v1.RotateSecretRequest{SecretId: args[0]}),
 			)

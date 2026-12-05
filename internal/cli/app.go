@@ -9,6 +9,8 @@ import (
 	v1 "github.com/tarik02-org/agx/gen/agx/v1"
 
 	"github.com/tarik02-org/agx/internal/adapters"
+	"github.com/tarik02-org/agx/internal/cli/daemonclient"
+	"github.com/tarik02-org/agx/internal/cli/wrapper"
 	"github.com/tarik02-org/agx/internal/config"
 	"github.com/tarik02-org/agx/internal/platform"
 )
@@ -22,12 +24,12 @@ type app struct {
 	paths         platform.Paths
 	builtins      config.Builtins
 	registry      adapters.Registry
-	harnesses     harnessConfig
+	harnesses     wrapper.Definitions
 	configLoaded  bool
 	configuration *config.Config
 	configErr     error
 	clientLoaded  bool
-	daemon        *client
+	daemon        *daemonclient.Client
 	clientErr     error
 }
 
@@ -54,17 +56,17 @@ func (a *app) config() (*config.Config, error) {
 	return a.configuration, a.configErr
 }
 
-func (a *app) fragments() harnessConfig {
-	if a.harnesses.path != a.paths.Config {
+func (a *app) fragments() wrapper.Definitions {
+	if a.harnesses.Path != a.paths.Config {
 		local, err := a.localConfig()
 		if err != nil {
-			a.harnesses = harnessConfig{
-				path:   a.paths.Config,
-				config: config.Bare(a.builtins),
-				err:    &localConfigError{err},
+			a.harnesses = wrapper.Definitions{
+				Path:   a.paths.Config,
+				Config: config.Bare(a.builtins),
+				Err:    &wrapper.LocalConfigError{Err: err},
 			}
 		} else {
-			a.harnesses = loadHarnesses(a.paths, a.builtins, local)
+			a.harnesses = wrapper.Load(a.paths, a.builtins, local)
 		}
 	}
 	return a.harnesses
@@ -72,19 +74,19 @@ func (a *app) fragments() harnessConfig {
 
 func (a *app) fragmentConfig() (*config.Config, error) {
 	fragments := a.fragments()
-	return fragments.config, fragments.err
+	return fragments.Config, fragments.Err
 }
 
 func (a *app) autostart() bool {
-	if a.harnesses.path == a.paths.Config && a.harnesses.config != nil && a.harnesses.err == nil &&
-		!a.harnesses.bare {
-		return autostart(a.harnesses.config)
+	if a.harnesses.Path == a.paths.Config && a.harnesses.Config != nil && a.harnesses.Err == nil &&
+		!a.harnesses.Bare {
+		return daemonclient.Autostart(a.harnesses.Config)
 	}
 	root, err := config.ReadRoot(a.paths.Config, a.builtins)
 	if err != nil {
-		return autostart(nil)
+		return daemonclient.Autostart(nil)
 	}
-	return autostart(&config.Config{Daemon: root.Daemon})
+	return daemonclient.Autostart(&config.Config{Daemon: root.Daemon})
 }
 
 func (a *app) localConfig() (*config.Local, error) { return a.localConfigContext(context.Background()) }
@@ -95,19 +97,19 @@ func (a *app) localConfigContext(ctx context.Context) (*config.Local, error) {
 	}
 	if !a.localLoaded {
 		a.localLoaded = true
-		var c *client
+		var c *daemonclient.Client
 		var err error
 		if a.completing {
 			var cancel context.CancelFunc
 			ctx, cancel = context.WithTimeout(ctx, completionDaemonTimeout)
 			defer cancel()
-			c, err = newClient(a.paths)
+			c, err = daemonclient.New(a.paths)
 		} else {
 			c, err = a.client(ctx)
 		}
 		if err == nil {
 			var response *connect.Response[v1.GetLocalConfigurationResponse]
-			response, err = c.config.GetLocalConfiguration(ctx, connect.NewRequest(&v1.GetLocalConfigurationRequest{}))
+			response, err = c.Config.GetLocalConfiguration(ctx, connect.NewRequest(&v1.GetLocalConfigurationRequest{}))
 			if err == nil {
 				m := response.Msg
 				local := config.EmptyLocal()
@@ -141,9 +143,9 @@ func (a *app) localConfigContext(ctx context.Context) (*config.Local, error) {
 	return a.local, a.localErr
 }
 
-func (a *app) client(ctx context.Context) (*client, error) {
+func (a *app) client(ctx context.Context) (*daemonclient.Client, error) {
 	if !a.clientLoaded {
-		a.daemon, a.clientErr = daemonClient(ctx, a.paths, a.autostart())
+		a.daemon, a.clientErr = daemonclient.Connect(ctx, a.paths, a.autostart())
 		a.clientLoaded = true
 	}
 	return a.daemon, a.clientErr

@@ -12,6 +12,7 @@ import (
 	"github.com/spf13/cobra"
 
 	v1 "github.com/tarik02-org/agx/gen/agx/v1"
+	"github.com/tarik02-org/agx/internal/cli/daemonclient"
 	"github.com/tarik02-org/agx/internal/cli/ui"
 	"github.com/tarik02-org/agx/internal/config"
 )
@@ -283,13 +284,13 @@ func (k *completer) launches() []candidate {
 	if err := paths.Derive(); err != nil {
 		return nil
 	}
-	c, err := newClient(paths)
+	c, err := daemonclient.New(paths)
 	if err != nil {
 		return nil
 	}
 	ctx, cancel := context.WithTimeout(context.Background(), completionDaemonTimeout)
 	defer cancel()
-	response, err := c.runtime.GetRuntime(ctx, connect.NewRequest(&v1.GetRuntimeRequest{}))
+	response, err := c.Runtime.GetRuntime(ctx, connect.NewRequest(&v1.GetRuntimeRequest{}))
 	if err != nil {
 		return nil
 	}

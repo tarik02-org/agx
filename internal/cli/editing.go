@@ -20,8 +20,10 @@ import (
 	"github.com/charmbracelet/x/term"
 	"github.com/spf13/cobra"
 
+	"github.com/tarik02-org/agx/internal/cli/daemonclient"
 	"github.com/tarik02-org/agx/internal/cli/prompt"
 	"github.com/tarik02-org/agx/internal/cli/ui"
+	"github.com/tarik02-org/agx/internal/cli/wrapper"
 	"github.com/tarik02-org/agx/internal/config"
 	"github.com/tarik02-org/agx/internal/configedit"
 	"github.com/tarik02-org/agx/internal/platform"
@@ -84,7 +86,7 @@ func (f *editFlags) enableTarget() (scope, error) {
 		return target, err
 	}
 	if info, err := os.Stat(target.Directory); err != nil {
-		return scope{}, statError("scope directory", target.Directory, err)
+		return scope{}, ui.StatError("scope directory", target.Directory, err)
 	} else if !info.IsDir() {
 		return scope{}, fmt.Errorf("scope is not a directory: %s", target.Directory)
 	}
@@ -95,7 +97,7 @@ func (f *editFlags) enableTarget() (scope, error) {
 type session struct {
 	*configedit.Session
 	ctx         context.Context
-	client      *client
+	client      *daemonclient.Client
 	changes     []*v1.ConfigChange
 	interactive bool
 	// result records what the command did, for its JSON document.
@@ -199,7 +201,7 @@ func (s *session) commit() (bool, error) {
 		hint("Nothing to change.")
 		return false, nil
 	}
-	response, err := s.client.config.UpdateConfiguration(
+	response, err := s.client.Config.UpdateConfiguration(
 		s.ctx,
 		connect.NewRequest(&v1.UpdateConfigurationRequest{ExpectedRevision: s.Local.Revision, Changes: s.changes}),
 	)
@@ -221,7 +223,7 @@ func (s *session) commit() (bool, error) {
 func promptError(err error) error {
 	switch {
 	case errors.Is(err, prompt.ErrInterrupted), errors.Is(err, context.Canceled):
-		return &ExitError{Code: 130}
+		return &wrapper.ExitError{Code: 130}
 	}
 	return err
 }

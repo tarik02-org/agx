@@ -10,6 +10,7 @@ import (
 
 	"github.com/zalando/go-keyring"
 
+	"github.com/tarik02-org/agx/internal/cli/daemonclient"
 	"github.com/tarik02-org/agx/internal/control"
 	"github.com/tarik02-org/agx/internal/daemoncmd"
 	"github.com/tarik02-org/agx/internal/platform"
@@ -65,10 +66,11 @@ func stopTestDaemons(t *testing.T, cache string) {
 			continue
 		}
 		ctx, cancel := context.WithTimeout(context.Background(), 10*time.Second)
-		if _, err := stopDaemon(ctx, dial(discovery), true, 0); err != nil && !daemonGone(err) {
+		daemon := daemonclient.Dial(discovery)
+		if _, err := daemonclient.Stop(ctx, daemon, true, 0); err != nil && !daemonclient.Gone(err) {
 			t.Error(err)
 		}
-		if err := awaitExit(ctx, platform.Paths{Runtime: filepath.Dir(path)}, 10*time.Second); err != nil {
+		if err := daemonclient.AwaitExit(ctx, platform.Paths{Runtime: filepath.Dir(path)}, 10*time.Second); err != nil {
 			t.Error(err)
 		}
 		cancel()

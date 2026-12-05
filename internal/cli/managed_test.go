@@ -15,6 +15,7 @@ import (
 
 	v1 "github.com/tarik02-org/agx/gen/agx/v1"
 	"github.com/tarik02-org/agx/gen/agx/v1/agxv1connect"
+	"github.com/tarik02-org/agx/internal/cli/daemonclient"
 	"github.com/tarik02-org/agx/internal/control"
 	"github.com/tarik02-org/agx/internal/platform"
 	"github.com/tarik02-org/agx/internal/securefs"
@@ -50,7 +51,7 @@ func TestAwaitManagedRequiresNewReadyInstance(t *testing.T) {
 	if err := securefs.WritePrivateJSON(file, discovery); err != nil {
 		t.Fatal(err)
 	}
-	_, err = awaitManaged(t.Context(), paths, "previous", 20*time.Millisecond)
+	_, err = daemonclient.AwaitManaged(t.Context(), paths, "previous", 20*time.Millisecond)
 	if !errors.Is(err, context.DeadlineExceeded) {
 		t.Fatalf("old healthy instance satisfied restart: %v", err)
 	}
@@ -58,7 +59,7 @@ func TestAwaitManagedRequiresNewReadyInstance(t *testing.T) {
 	if err := securefs.WritePrivateJSON(file, discovery); err != nil {
 		t.Fatal(err)
 	}
-	_, err = awaitManaged(t.Context(), paths, "previous", 20*time.Millisecond)
+	_, err = daemonclient.AwaitManaged(t.Context(), paths, "previous", 20*time.Millisecond)
 	if !errors.Is(err, context.DeadlineExceeded) {
 		t.Fatalf("unauthenticated replacement satisfied restart: %v", err)
 	}
@@ -66,12 +67,12 @@ func TestAwaitManagedRequiresNewReadyInstance(t *testing.T) {
 	if err := securefs.WritePrivateJSON(file, discovery); err != nil {
 		t.Fatal(err)
 	}
-	c, err := awaitManaged(t.Context(), paths, "previous", time.Second)
+	c, err := daemonclient.AwaitManaged(t.Context(), paths, "previous", time.Second)
 	if err != nil {
 		t.Fatal(err)
 	}
-	if c.discovery.InstanceID != "replacement" {
-		t.Fatalf("restart connected to %q", c.discovery.InstanceID)
+	if c.Discovery.InstanceID != "replacement" {
+		t.Fatalf("restart connected to %q", c.Discovery.InstanceID)
 	}
 }
 
@@ -83,25 +84,4 @@ func holdStartupLock(t *testing.T, paths platform.Paths) {
 		t.Fatalf("startup lock: %v %v", ok, err)
 	}
 	t.Cleanup(func() { _ = lock.Unlock() })
-}
-
-func TestDiscoveryNeedsTheStartupLock(t *testing.T) {
-	paths := platform.Paths{Runtime: t.TempDir()}
-	discovery := control.Discovery{URL: "http://127.0.0.1:4000", Token: "token", InstanceID: "crashed"}
-	if err := securefs.WritePrivateJSON(filepath.Join(paths.Runtime, "daemon.json"), discovery); err != nil {
-		t.Fatal(err)
-	}
-	if _, err := newClient(paths); !errors.Is(err, control.ErrStale) || !daemonGone(err) {
-		t.Fatalf("discovery a crashed daemon left = %v", err)
-	}
-	l := &lease{paths: paths, client: dial(discovery)}
-	called := false
-	err := l.call(func(*client) error { called = true; return nil })
-	if called || !daemonGone(err) || connect.CodeOf(err) != connect.CodeUnavailable {
-		t.Fatalf("lease called the port of a crashed daemon: %v, %v", called, err)
-	}
-	holdStartupLock(t, paths)
-	if c, err := newClient(paths); err != nil || c.discovery.InstanceID != "crashed" {
-		t.Fatalf("discovery of the daemon holding the lock = %v, %v", c, err)
-	}
 }

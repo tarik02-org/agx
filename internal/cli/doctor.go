@@ -26,7 +26,9 @@ import (
 
 	v1 "github.com/tarik02-org/agx/gen/agx/v1"
 	"github.com/tarik02-org/agx/internal/adapters"
+	"github.com/tarik02-org/agx/internal/cli/daemonclient"
 	"github.com/tarik02-org/agx/internal/cli/ui"
+	"github.com/tarik02-org/agx/internal/cli/wrapper"
 	"github.com/tarik02-org/agx/internal/config"
 	"github.com/tarik02-org/agx/internal/control"
 	"github.com/tarik02-org/agx/internal/platform"
@@ -92,7 +94,7 @@ func doctorCommand(a *app) *cobra.Command {
 				directory = args[0]
 			}
 			if info, err := os.Stat(directory); err != nil {
-				return statError("directory", directory, err)
+				return ui.StatError("directory", directory, err)
 			} else if !info.IsDir() {
 				return fmt.Errorf("not a directory: %s", directory)
 			}
@@ -112,7 +114,7 @@ func doctorCommand(a *app) *cobra.Command {
 				return err
 			}
 			if report.Summary.Fail > 0 {
-				return &ExitError{Code: 1}
+				return &wrapper.ExitError{Code: 1}
 			}
 			return nil
 		},
@@ -448,11 +450,11 @@ func definitionChecks(ctx context.Context, c *config.Config, registry adapters.R
 
 // connectDaemon reaches a daemon this agx can use, starting it as other commands do, and reports
 // what it found.
-func connectDaemon(ctx context.Context, paths platform.Paths, enabled bool) (*client, check) {
+func connectDaemon(ctx context.Context, paths platform.Paths, enabled bool) (*daemonclient.Client, check) {
 	row := check{Group: "daemon", Name: "daemon"}
 	before, _ := control.ReadDiscovery(paths)
 	if !enabled {
-		client, err := newClient(paths)
+		client, err := daemonclient.New(paths)
 		if err != nil {
 			row.Status, row.Detail = checkWarn, "not running; automatic startup is off"
 			row.Hint = "run agx daemon start to test MCP servers and secrets"
@@ -460,7 +462,7 @@ func connectDaemon(ctx context.Context, paths platform.Paths, enabled bool) (*cl
 		}
 		return daemonClientCheck(ctx, paths, client, before, false)
 	}
-	client, err := daemonClient(ctx, paths, true)
+	client, err := daemonclient.Connect(ctx, paths, true)
 	if err != nil {
 		row.Status, row.Detail = checkFail, errorMessage(err)
 		row.Hint = "inspect " + shownPath(filepath.Join(paths.Runtime, "daemon.log"))
@@ -472,20 +474,20 @@ func connectDaemon(ctx context.Context, paths platform.Paths, enabled bool) (*cl
 func daemonClientCheck(
 	ctx context.Context,
 	paths platform.Paths,
-	c *client,
+	c *daemonclient.Client,
 	before control.Discovery,
 	started bool,
-) (*client, check) {
+) (*daemonclient.Client, check) {
 	row := check{Group: "daemon", Name: "daemon"}
-	view, err := c.runtime.GetRuntime(ctx, connect.NewRequest(&v1.GetRuntimeRequest{}))
+	view, err := c.Runtime.GetRuntime(ctx, connect.NewRequest(&v1.GetRuntimeRequest{}))
 	if err != nil {
 		row.Status, row.Detail = checkFail, "not answering: "+errorMessage(err)
 		row.Hint = "inspect " + shownPath(filepath.Join(paths.Runtime, "daemon.log"))
 		return nil, row
 	}
 	return c, daemonCheck(daemonFacts{
-		version:        c.discovery.Version,
-		instance:       c.discovery.InstanceID,
+		version:        c.Discovery.Version,
+		instance:       c.Discovery.InstanceID,
 		previous:       before.InstanceID,
 		mayHaveStarted: started,
 		launches:       len(view.Msg.GetRuntime().GetLaunches()),
@@ -517,7 +519,7 @@ func daemonCheck(f daemonFacts) check {
 }
 
 // mcpChecks tests the MCP servers selected for directory, or every server with all, in parallel.
-func mcpChecks(ctx context.Context, c *client, cfg *config.Config, directory string, all bool) []check {
+func mcpChecks(ctx context.Context, c *daemonclient.Client, cfg *config.Config, directory string, all bool) []check {
 	ids := []config.ID{}
 	if all {
 		ids = slices.Sorted(maps.Keys(cfg.MCP))
@@ -546,7 +548,7 @@ func mcpChecks(ctx context.Context, c *client, cfg *config.Config, directory str
 		wg.Go(func() {
 			call, cancel := context.WithTimeout(ctx, doctorMCPTimeout)
 			defer cancel()
-			response, err := c.runtime.ListTools(call, connect.NewRequest(&v1.ListToolsRequest{
+			response, err := c.Runtime.ListTools(call, connect.NewRequest(&v1.ListToolsRequest{
 				McpId: string(id),
 				Scope: &v1.McpCallScope{Directory: directory, All: true, EnvironmentInputs: inputs},
 			}))
@@ -628,8 +630,8 @@ func mcpCheck(id config.ID, server config.MCPServer, response *v1.McpTools, err 
 	return row
 }
 
-func secretChecks(ctx context.Context, c *client) []check {
-	response, err := c.secrets.GetSecretStatus(ctx, connect.NewRequest(&v1.GetSecretStatusRequest{}))
+func secretChecks(ctx context.Context, c *daemonclient.Client) []check {
+	response, err := c.Secrets.GetSecretStatus(ctx, connect.NewRequest(&v1.GetSecretStatusRequest{}))
 	if err != nil {
 		return []check{{
 			Group:  "secret",

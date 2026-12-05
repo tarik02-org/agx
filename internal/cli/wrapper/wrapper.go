@@ -1,4 +1,6 @@
-package cli
+// Package wrapper runs harnesses: it prepares a launch with the daemon, supervises the native
+// process, and keeps the launch attached to whichever daemon serves it until the process exits.
+package wrapper
 
 import (
 	"context"
@@ -24,6 +26,7 @@ import (
 	v1 "github.com/tarik02-org/agx/gen/agx/v1"
 	"github.com/tarik02-org/agx/internal/adapters"
 	"github.com/tarik02-org/agx/internal/adapters/claude"
+	"github.com/tarik02-org/agx/internal/cli/daemonclient"
 	"github.com/tarik02-org/agx/internal/cli/ui"
 	"github.com/tarik02-org/agx/internal/config"
 	"github.com/tarik02-org/agx/internal/platform"
@@ -77,40 +80,45 @@ func environ(overrides map[string]string, unset []string) []string {
 	return guardEnviron(out)
 }
 
+// ExitError makes agx exit with Code, such as the status of a native process that failed.
 type ExitError struct{ Code int }
 
 func (e *ExitError) Error() string { return fmt.Sprintf("native process exited with %d", e.Code) }
 
-// harnessConfig holds the definitions harness commands launch from. When configuration fails to
-// load, err records why and only the built-ins remain, so other commands keep working.
-type harnessConfig struct {
-	// path is the root configuration they were loaded from.
-	path   string
-	config *config.Config
-	err    error
-	// bare says no configuration was read: config holds the built-ins only.
-	bare bool
+// Definitions holds the definitions harness commands launch from. When configuration fails to
+// load, Err records why and only the built-ins remain, so other commands keep working.
+type Definitions struct {
+	// Path is the root configuration they were loaded from.
+	Path   string
+	Config *config.Config
+	Err    error
+	// Bare says no configuration was read: Config holds the built-ins only.
+	Bare bool
 }
 
-type localConfigError struct{ error }
+// LocalConfigError is why local configuration, which only the daemon reads, did not load.
+type LocalConfigError struct{ Err error }
 
-func loadHarnesses(paths platform.Paths, builtins config.Builtins, local *config.Local) harnessConfig {
+func (e *LocalConfigError) Error() string { return e.Err.Error() }
+
+// Load reads the harness definitions of the configuration fragments under paths with local.
+func Load(paths platform.Paths, builtins config.Builtins, local *config.Local) Definitions {
 	// Harnesses come only from configuration fragments, so packages need not be installed.
 	path := paths.Config
 	c, err := config.Load(path, config.Options{Builtins: builtins, Local: local})
 	if err != nil {
-		return harnessConfig{path: path, config: config.Bare(builtins), err: err}
+		return Definitions{Path: path, Config: config.Bare(builtins), Err: err}
 	}
-	return harnessConfig{path: path, config: c}
+	return Definitions{Path: path, Config: c}
 }
 
-// runHarness launches harness name with native args. resumed is the ID of the session the launch
+// Run launches harness name with native args. resumed is the ID of the session the launch
 // resumes, when the launcher knows it, so its record names that session.
-func runHarness(
+func Run(
 	ctx context.Context,
 	paths platform.Paths,
 	registry adapters.Registry,
-	harnesses harnessConfig,
+	harnesses Definitions,
 	name string,
 	args []string,
 	resumed string,
@@ -124,17 +132,17 @@ func runHarness(
 			name,
 		)
 	}
-	if harnesses.err != nil {
-		var localErr *localConfigError
-		if errors.As(harnesses.err, &localErr) {
-			return harnesses.err
+	if harnesses.Err != nil {
+		var localErr *LocalConfigError
+		if errors.As(harnesses.Err, &localErr) {
+			return harnesses.Err
 		}
 		if _, builtin := registry.Adapter(name); !builtin {
-			return fmt.Errorf("unknown harness %s (harness definitions unavailable: %w)", name, harnesses.err)
+			return fmt.Errorf("unknown harness %s (harness definitions unavailable: %w)", name, harnesses.Err)
 		}
-		ui.Diagnose(ui.Warn, "using built-in %s settings; configuration did not load: %v", name, harnesses.err)
+		ui.Diagnose(ui.Warn, "using built-in %s settings; configuration did not load: %v", name, harnesses.Err)
 	}
-	h, err := harnesses.config.Harness(name)
+	h, err := harnesses.Config.Harness(name)
 	if err != nil {
 		return err
 	}
@@ -159,25 +167,25 @@ func runHarness(
 		return err
 	}
 	mode := adapter.Classify(h, args)
-	if mode == config.ModePassthrough && harnesses.err != nil {
+	if mode == config.ModePassthrough && harnesses.Err != nil {
 		cmd := exec.CommandContext(ctx, executable, args...)
 		cmd.Env = guardEnviron(os.Environ())
 		return passthrough(cmd)
 	}
 	if mode == config.ModePassthrough {
-		client, err := daemonClient(ctx, paths, autostart(harnesses.config))
+		client, err := daemonclient.Connect(ctx, paths, daemonclient.Autostart(harnesses.Config))
 		if err != nil {
 			return err
 		}
 		inputs := map[string]string{}
 		for _, injection := range h.Injections() {
-			if name := harnesses.config.Variable(injection.Value); name != "" {
+			if name := harnesses.Config.Variable(injection.Value); name != "" {
 				if value, ok := os.LookupEnv(name); ok {
 					inputs[name] = value
 				}
 			}
 		}
-		resolved, err := client.config.ResolvePassthrough(
+		resolved, err := client.Config.ResolvePassthrough(
 			ctx,
 			connect.NewRequest(
 				&v1.ResolvePassthroughRequest{Harness: name, NativeArguments: args, EnvironmentInputs: inputs},
@@ -208,15 +216,15 @@ func runHarness(
 	}
 	// The daemon cannot tell a directory missing here from one it cannot resolve.
 	if info, err := os.Stat(directory); err != nil {
-		return statError("directory", directory, err)
+		return ui.StatError("directory", directory, err)
 	} else if !info.IsDir() {
 		return fmt.Errorf("not a directory: %s", directory)
 	}
-	c, err := daemonClient(ctx, paths, autostart(harnesses.config))
+	c, err := daemonclient.Connect(ctx, paths, daemonclient.Autostart(harnesses.Config))
 	if err != nil {
 		return err
 	}
-	resolved, err := c.config.Resolve(
+	resolved, err := c.Config.Resolve(
 		ctx,
 		connect.NewRequest(&v1.ResolveRequest{Directory: directory, Harness: name}),
 	)
@@ -245,19 +253,19 @@ func runHarness(
 		Executable:        executable,
 	}
 	prepareLaunch := func() (*connect.Response[v1.PrepareLaunchResponse], error) {
-		ctx, cancel := context.WithTimeout(ctx, launchTimeout)
+		ctx, cancel := context.WithTimeout(ctx, daemonclient.LaunchTimeout)
 		defer cancel()
-		return c.launches.PrepareLaunch(ctx, connect.NewRequest(prepare))
+		return c.Launches.PrepareLaunch(ctx, connect.NewRequest(prepare))
 	}
 	prepared, err := prepareLaunch()
 	// A restarting daemon refuses new launches; the next one, which whoever stopped it starts,
 	// takes the same request. Starting or replacing one here could race that start.
-	deadline := time.Now().Add(restartWait)
+	deadline := time.Now().Add(daemonclient.RestartWait)
 	for attempt := 0; stopping(err) && time.Now().Before(deadline); attempt++ {
 		if err := pause(ctx, backoff(attempt)); err != nil {
 			return err
 		}
-		next, dialErr := newClient(paths)
+		next, dialErr := daemonclient.New(paths)
 		if dialErr != nil {
 			continue
 		}
@@ -300,7 +308,7 @@ func runHarness(
 		EnvironmentInputs: inputs,
 		NativeArguments:   nativeArgs,
 		Executable:        executable,
-	}, autostart(harnesses.config))
+	}, daemonclient.Autostart(harnesses.Config))
 	record := &v1.RecordLaunchRequest{
 		Id:        p.Launch.Id,
 		Harness:   name,
@@ -487,8 +495,8 @@ func runHarness(
 			ui.Diagnose(ui.Warn, "cannot record the launch for resumption: %v", err)
 		}
 	}
-	if err := link.call(func(c *client) error {
-		_, err := c.launches.FinishLaunch(context.Background(), withToken(finish, p.LifecycleToken))
+	if err := link.call(func(c *daemonclient.Client) error {
+		_, err := c.Launches.FinishLaunch(context.Background(), daemonclient.WithToken(finish, p.LifecycleToken))
 		return err
 	}); err != nil {
 		ui.Diagnose(ui.Warn, "launch cleanup unavailable; lease expiry will release MCP resources")
@@ -589,4 +597,12 @@ func newUUID() string {
 	b[6] = b[6]&0x0f | 0x40
 	b[8] = b[8]&0x3f | 0x80
 	return fmt.Sprintf("%x-%x-%x-%x-%x", b[0:4], b[4:6], b[6:8], b[8:10], b[10:])
+}
+
+// HandOff runs a harness definition through the agx a Windows shim records rather than the
+// shim's own copy.
+func HandOff(current, name string, args []string) error {
+	cmd := exec.CommandContext(context.Background(), current, append([]string{name}, args...)...)
+	cmd.Stdin, cmd.Stdout, cmd.Stderr, cmd.Env = os.Stdin, os.Stdout, os.Stderr, os.Environ()
+	return passthrough(cmd)
 }
