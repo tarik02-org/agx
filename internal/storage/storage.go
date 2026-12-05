@@ -85,6 +85,9 @@ func open(ctx context.Context, path, kind, mode string) (*sql.DB, error) {
 		return nil, err
 	}
 	if version == latest {
+		if mode == "" {
+			useWAL(ctx, db)
+		}
 		return db, nil
 	}
 	_ = db.Close()
@@ -102,7 +105,23 @@ func open(ctx context.Context, path, kind, mode string) (*sql.DB, error) {
 		_ = db.Close()
 		return nil, err
 	}
+	if mode == "" {
+		useWAL(ctx, db)
+	}
 	return db, nil
+}
+
+// useWAL switches the database to write-ahead logging. Every operation opens its own connection,
+// so in the rollback journal readers wait on any writer, and a reader past busy_timeout fails as
+// if its data were missing; WAL readers never wait on writers. The mode is stored in the database,
+// so read-only opens use it too. SQLite switches only while no other connection uses the
+// database and answers SQLITE_BUSY at once otherwise, so a busy switch is left to a later open.
+func useWAL(ctx context.Context, db *sql.DB) {
+	var journal string
+	if err := db.QueryRowContext(ctx, "PRAGMA journal_mode").Scan(&journal); err != nil || journal == "wal" {
+		return
+	}
+	_, _ = db.ExecContext(ctx, "PRAGMA journal_mode=WAL")
 }
 
 func migrate(ctx context.Context, path string, schema fs.FS) error {

@@ -2,6 +2,7 @@ package storage
 
 import (
 	"context"
+	"database/sql"
 	"errors"
 	"fmt"
 	"io/fs"
@@ -222,6 +223,50 @@ func testDatabasePermissions(t *testing.T, readOnly bool) {
 	}
 	if info.Mode().Perm() != 0o600 {
 		t.Fatalf("database permissions = %v", info.Mode())
+	}
+}
+
+func TestReadsDoNotWaitForWriters(t *testing.T) {
+	path := State(t.TempDir())
+	writer, err := Open(t.Context(), path)
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer func() { _ = writer.Close() }()
+	if _, err := writer.ExecContext(t.Context(), "INSERT INTO secrets VALUES ('credential','encrypted')"); err != nil {
+		t.Fatal(err)
+	}
+	conn, err := writer.Conn(t.Context())
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer func() { _ = conn.Close() }()
+	if _, err := conn.ExecContext(t.Context(), "BEGIN EXCLUSIVE"); err != nil {
+		t.Fatal(err)
+	}
+	defer func() { _, _ = conn.ExecContext(context.Background(), "ROLLBACK") }()
+	if _, err := conn.ExecContext(t.Context(), "UPDATE secrets SET ciphertext='pending'"); err != nil {
+		t.Fatal(err)
+	}
+
+	reader, err := Open(t.Context(), path)
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer func() { _ = reader.Close() }()
+	started := time.Now()
+	tx, err := reader.BeginTx(t.Context(), &sql.TxOptions{ReadOnly: true})
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer func() { _ = tx.Rollback() }()
+	var ciphertext string
+	if err := tx.QueryRowContext(t.Context(), "SELECT ciphertext FROM secrets WHERE key='credential'").
+		Scan(&ciphertext); err != nil {
+		t.Fatalf("read during a write = %v after %s", err, time.Since(started))
+	}
+	if ciphertext != "encrypted" || time.Since(started) > time.Second {
+		t.Fatalf("read during a write = %q after %s", ciphertext, time.Since(started))
 	}
 }
 

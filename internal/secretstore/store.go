@@ -37,7 +37,7 @@ func Open(dir string) *Store { return &Store{path: storage.State(dir)} }
 
 func (s *Store) Get(k string) (string, error) {
 	var value string
-	err := s.locked(func(tx *sql.Tx) error {
+	err := s.locked(true, func(tx *sql.Tx) error {
 		sealed, err := statedb.New(tx).GetSecret(context.Background(), k)
 		if err != nil {
 			if errors.Is(err, sql.ErrNoRows) {
@@ -56,7 +56,7 @@ func (s *Store) Get(k string) (string, error) {
 }
 
 func (s *Store) Set(k, value string) error {
-	return s.locked(func(tx *sql.Tx) error {
+	return s.locked(false, func(tx *sql.Tx) error {
 		key, err := s.masterKey(tx)
 		if err != nil {
 			return err
@@ -71,7 +71,7 @@ func (s *Store) Set(k, value string) error {
 }
 
 func (s *Store) Delete(k string) error {
-	return s.locked(func(tx *sql.Tx) error {
+	return s.locked(false, func(tx *sql.Tx) error {
 		return statedb.New(tx).DeleteSecret(context.Background(), k)
 	})
 }
@@ -89,7 +89,7 @@ func (s *Store) Lock(k string) (func(), error) {
 
 // Reset removes credentials without touching configuration or other durable state.
 func (s *Store) Reset() error {
-	return s.locked(func(tx *sql.Tx) error {
+	return s.locked(false, func(tx *sql.Tx) error {
 		err := statedb.New(tx).ResetSecrets(context.Background())
 		if err == nil {
 			s.key = nil
@@ -98,7 +98,8 @@ func (s *Store) Reset() error {
 	})
 }
 
-func (s *Store) locked(op func(*sql.Tx) error) error {
+// locked runs op in a transaction; a read-only one waits for no writer.
+func (s *Store) locked(readOnly bool, op func(*sql.Tx) error) error {
 	s.mu.Lock()
 	defer s.mu.Unlock()
 	db, err := storage.Open(context.Background(), s.path)
@@ -106,7 +107,7 @@ func (s *Store) locked(op func(*sql.Tx) error) error {
 		return err
 	}
 	defer func() { _ = db.Close() }()
-	tx, err := db.BeginTx(context.Background(), nil)
+	tx, err := db.BeginTx(context.Background(), &sql.TxOptions{ReadOnly: readOnly})
 	if err != nil {
 		return err
 	}
