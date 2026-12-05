@@ -56,7 +56,7 @@ func (s *Server) secret(id string) (config.Secret, error) {
 // the current credential.
 func (s *Server) resetUsers(id config.ID) {
 	if id == "" {
-		s.clients.reset()
+		s.clients.Reset()
 	}
 	s.shared.Reset(id)
 	s.mu.Lock()

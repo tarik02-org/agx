@@ -330,7 +330,7 @@ func (s *Server) sessionResource(ctx context.Context, l *launch, in resourceInpu
 		s.mu.Unlock()
 		if found {
 			return map[string]any{
-				"id": id, "temporary": true, "definition": redactValues(mcpDocument(a.definition())),
+				"id": id, "temporary": true, "definition": redactValues(mcpDocument(a.Definition())),
 			}, nil
 		}
 	}

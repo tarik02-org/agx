@@ -8,7 +8,6 @@ import (
 
 	"github.com/tarik02-org/agx/internal/platform"
 	"github.com/tarik02-org/agx/internal/sessions"
-	"github.com/tarik02-org/agx/internal/storage"
 	"github.com/tarik02-org/agx/internal/storage/statedb"
 )
 
@@ -35,9 +34,10 @@ const (
 	maxLaunch = 24 * time.Hour
 )
 
-type Records struct{ path string }
+type Records struct{ db *sql.DB }
 
-func NewRecords(state string) Records { return Records{path: storage.State(state)} }
+// NewRecords keeps launch records in the state database db.
+func NewRecords(db *sql.DB) Records { return Records{db: db} }
 
 func (r Records) Start(record Record) error {
 	for _, path := range []*string{&record.Store, &record.Directory} {
@@ -93,12 +93,7 @@ func (r Records) Finish(launch string, at time.Time) error {
 }
 
 func (r Records) transaction(ctx context.Context, change func(*statedb.Queries) error) error {
-	db, err := storage.Open(ctx, r.path)
-	if err != nil {
-		return err
-	}
-	defer func() { _ = db.Close() }()
-	tx, err := db.BeginTx(ctx, nil)
+	tx, err := r.db.BeginTx(ctx, nil)
 	if err != nil {
 		return err
 	}

@@ -37,6 +37,10 @@ migrations are the schema source for sqlc; `go generate ./internal/storage` uses
 the pinned generator. Generated query code is checked in. Add forward migrations
 with the next version and update `PRAGMA user_version` in the same migration.
 Durable state and disposable cache have independent migration histories.
+`agxd` opens both databases once at startup and passes the handles to the stores
+([ADR 0036](../adr/0036-daemon-keeps-databases-open.md)). Transactions begin
+immediate; read-only ones (`sql.TxOptions{ReadOnly: true}`) begin deferred and do
+not wait for writers.
 
 Release builds set the same version on both binaries, reported by `agx --version`
 and `agxd --version`. Commands compare it to decide whether they replace an older
@@ -51,11 +55,27 @@ numbers and executable-content fingerprints are unnecessary before the first rel
 
 `cmd/agx` links the CLI and RPC client; it must not link the daemon, database/sql,
 SQLite or Goose. Its dependency test enforces that boundary. `cmd/agxd` owns
-serving and signal handling. Pure configuration, authentication and session models
-live separately from `configstore`, `secretstore` and `sessionstore`, which own
+serving and signal handling. In the client, `internal/cli` holds the command
+tree, `internal/cli/daemonclient` finds, starts and calls the daemon, and
+`internal/cli/wrapper` launches harnesses and keeps their launches attached to
+the daemon. Pure configuration, authentication and session models live
+separately from `configstore`, `secretstore` and `sessionstore`, which own
 persistence. Configuration editing and package installation take local data
 explicitly and return changes for the daemon to persist. This prepares reuse by a
 future daemonless runtime; no daemonless launch mode is implemented yet.
+
+`internal/daemon` holds the RPC server: launches and their leases, the agx MCP
+server of each launch, configuration, package and secret RPCs, and shutdown.
+What has its own state behind a small type lives in its subpackages, which do not
+import the server:
+
+- `daemonstate`: what a daemon saves for the next one: its port, revoked
+  launches, and MCP servers attached to single launches, sealed under their grants.
+- `mcpclient`: the daemon's own pooled MCP client sessions to endpoints, over
+  in-memory connections, and how failed exchanges with servers are reported.
+- `mcpserved`: skills and instructions MCP servers serve agx, fetched into the
+  cache and followed while running launches use the servers.
+- `icons`: icons of skills and MCP servers, as data URIs for the web UI.
 
 Go messages and Connect handlers live in `gen/agx/v1`; TypeScript Protobuf
 messages and service descriptors live in `packages/client/gen`. Regenerate them with

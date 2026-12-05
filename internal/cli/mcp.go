@@ -15,6 +15,7 @@ import (
 
 	v1 "github.com/tarik02-org/agx/gen/agx/v1"
 	"github.com/tarik02-org/agx/internal/auth"
+	"github.com/tarik02-org/agx/internal/cli/daemonclient"
 	"github.com/tarik02-org/agx/internal/cli/prompt"
 	"github.com/tarik02-org/agx/internal/cli/ui"
 	"github.com/tarik02-org/agx/internal/config"
@@ -257,7 +258,7 @@ func offerLogin(ctx context.Context, s *session, id, url string, browser bool) (
 		hint(id + " asks for an OAuth login; run " + later + " to log in.")
 		return true, nil
 	}
-	if !autostart(s.Config) && !daemonReachable(s.Paths) {
+	if !daemonclient.Autostart(s.Config) && !daemonReachable(s.Paths) {
 		ui.Note(id + " asks for an OAuth login. Start the daemon with agx daemon start, then run " + later + ".")
 		return true, nil
 	}
@@ -269,16 +270,16 @@ func offerLogin(ctx context.Context, s *session, id, url string, browser bool) (
 		ui.Note("Run " + later + " to log in later.")
 		return true, nil
 	}
-	return true, login(ctx, s.Paths, id, browser, autostart(s.Config))
+	return true, login(ctx, s.Paths, id, browser, daemonclient.Autostart(s.Config))
 }
 
 // daemonReachable reports whether a daemon of this version answers, so a login can run now.
 func daemonReachable(paths platform.Paths) bool {
-	c, err := newClient(paths)
+	c, err := daemonclient.New(paths)
 	if err != nil {
 		return false
 	}
-	_, err = c.runtime.GetRuntime(context.Background(), connect.NewRequest(&v1.GetRuntimeRequest{ProbeOnly: true}))
+	_, err = c.Runtime.GetRuntime(context.Background(), connect.NewRequest(&v1.GetRuntimeRequest{ProbeOnly: true}))
 	return err == nil
 }
 

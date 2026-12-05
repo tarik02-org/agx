@@ -22,6 +22,7 @@ import (
 	"github.com/tarik02-org/agx/internal/sessions"
 	"github.com/tarik02-org/agx/internal/sessionstore"
 	"github.com/tarik02-org/agx/internal/storage/statedb"
+	"github.com/tarik02-org/agx/internal/storage/storagetest"
 )
 
 func TestResolvePassthroughUsesDaemonCredentialsAndCallerEnvironment(t *testing.T) {
@@ -32,7 +33,7 @@ func TestResolvePassthroughUsesDaemonCredentialsAndCallerEnvironment(t *testing.
 	)
 	s.adapters = builtin.Registry()
 	s.builtins = s.adapters.Builtins(nil)
-	s.manager = auth.New("", secretstore.Open(s.paths.State))
+	s.manager = auth.New("", secretstore.New(s.state, s.paths.State))
 	if err := s.manager.Set("token", config.Secret{Kind: "keychain"}, []byte("stored-token")); err != nil {
 		t.Fatal(err)
 	}
@@ -87,7 +88,7 @@ harnesses:
 `)
 	s.adapters = builtin.Registry()
 	s.builtins = s.adapters.Builtins(nil)
-	s.manager = auth.New("", secretstore.Open(s.paths.State))
+	s.manager = auth.New("", secretstore.New(s.state, s.paths.State))
 	if err := s.manager.Set("token", config.Secret{Kind: "keychain"}, []byte("stored-token")); err != nil {
 		t.Fatal(err)
 	}
@@ -164,14 +165,12 @@ func TestLaunchHistoryReportSurvivesDaemonReplacement(t *testing.T) {
 	if _, err := s.RecordLaunch(t.Context(), connect.NewRequest(request)); err != nil {
 		t.Fatal(err)
 	}
-	if err := s.attachmentsQuery(t.Context(), func(q *statedb.Queries) error {
-		return q.PutLaunchAttachment(t.Context(), statedb.PutLaunchAttachmentParams{
-			Configuration: s.paths.Config, Launch: "launch", Mcp: "temporary", Sealed: "sealed",
-		})
+	if err := statedb.New(s.state).PutLaunchAttachment(t.Context(), statedb.PutLaunchAttachmentParams{
+		Configuration: s.paths.Config, Launch: "launch", Mcp: "temporary", Sealed: "sealed",
 	}); err != nil {
 		t.Fatal(err)
 	}
-	replacement := &Server{paths: s.paths, adapters: builtin.Registry()}
+	replacement := &Server{paths: s.paths, adapters: builtin.Registry(), state: storagetest.State(t, s.paths.State)}
 	request.FinishedAt = timestamppb.New(now.Add(-time.Minute))
 	if _, err := replacement.RecordLaunch(t.Context(), connect.NewRequest(request)); err != nil {
 		t.Fatal(err)
@@ -195,7 +194,7 @@ func TestLaunchHistoryReportSurvivesDaemonReplacement(t *testing.T) {
 			Store:   request.Store,
 		},
 	}
-	if err := sessionstore.NewRecords(s.paths.State).
+	if err := sessionstore.NewRecords(s.state).
 		Match(t.Context(), entries, nil, now, map[string]string{"claude": request.Store}); err != nil {
 		t.Fatal(err)
 	}
@@ -219,7 +218,7 @@ func TestGetLocalConfigurationPreservesDefinitionsAndLocks(t *testing.T) {
 		Hash:         "content-hash",
 		Dependencies: []config.ID{"kit/dependency"},
 	}
-	if _, err := configstore.Write(t.Context(), s.paths.State, s.paths.Config, local); err != nil {
+	if _, err := configstore.Write(t.Context(), s.state, s.paths.Config, local); err != nil {
 		t.Fatal(err)
 	}
 	response, err := s.GetLocalConfiguration(t.Context(), connect.NewRequest(&v1.GetLocalConfigurationRequest{}))

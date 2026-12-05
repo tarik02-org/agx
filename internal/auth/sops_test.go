@@ -2,11 +2,13 @@ package auth_test
 
 import (
 	"context"
+	"fmt"
 	"os"
 	"os/exec"
 	"path/filepath"
 	"runtime"
 	"strings"
+	"sync"
 	"testing"
 	"time"
 
@@ -14,21 +16,47 @@ import (
 
 	"github.com/tarik02-org/agx/internal/auth"
 	"github.com/tarik02-org/agx/internal/config"
-	"github.com/tarik02-org/agx/internal/secretstore"
 )
 
-// fakeSops builds testdata/fakesops as the only sops on PATH and returns the file its runs are
+// fakeSopsDir holds testdata/fakesops, built once for every test that needs it; builtSops is
+// the directory to remove after the tests.
+var (
+	builtSops   string
+	fakeSopsDir = sync.OnceValues(func() (string, error) {
+		dir, err := os.MkdirTemp("", "agx-fakesops-")
+		if err != nil {
+			return "", err
+		}
+		builtSops = dir
+		name := "sops"
+		if runtime.GOOS == "windows" {
+			name += ".exe"
+		}
+		build := exec.CommandContext(
+			context.Background(), "go", "build", "-o", filepath.Join(dir, name), "./testdata/fakesops",
+		)
+		if out, err := build.CombinedOutput(); err != nil {
+			return "", fmt.Errorf("building fake sops: %w\n%s", err, out)
+		}
+		return dir, nil
+	})
+)
+
+func TestMain(m *testing.M) {
+	code := m.Run()
+	if builtSops != "" {
+		_ = os.RemoveAll(builtSops)
+	}
+	os.Exit(code)
+}
+
+// fakeSops puts testdata/fakesops on PATH as the only sops and returns the file its runs are
 // logged to.
 func fakeSops(t *testing.T) string {
 	t.Helper()
-	dir := t.TempDir()
-	name := "sops"
-	if runtime.GOOS == "windows" {
-		name += ".exe"
-	}
-	build := exec.CommandContext(t.Context(), "go", "build", "-o", filepath.Join(dir, name), "./testdata/fakesops")
-	if out, err := build.CombinedOutput(); err != nil {
-		t.Fatalf("building fake sops: %v\n%s", err, out)
+	dir, err := fakeSopsDir()
+	if err != nil {
+		t.Fatal(err)
 	}
 	t.Setenv("PATH", dir)
 	log := filepath.Join(t.TempDir(), "sops.log")
@@ -71,7 +99,7 @@ func TestSopsExtract(t *testing.T) {
 		{config.SecretKey{"a.b", "c"}, "dotted", `["a.b"]["c"]`},
 	} {
 		secret := config.Secret{Kind: "sops", File: file, Key: tc.key}
-		got, err := auth.LocalValue(t.Context(), secretstore.Open(t.TempDir()), "gh", secret, nil, noEnv)
+		got, err := auth.LocalValue(t.Context(), secretStore(t, t.TempDir()), "gh", secret, nil, noEnv)
 		if err != nil {
 			t.Fatal(err)
 		}
@@ -92,7 +120,7 @@ func TestSopsWholeFile(t *testing.T) {
 
 	got, err := auth.LocalValue(
 		t.Context(),
-		secretstore.Open(t.TempDir()),
+		secretStore(t, t.TempDir()),
 		"env",
 		config.Secret{Kind: "sops", File: file},
 		nil,
@@ -111,7 +139,7 @@ func TestSopsCache(t *testing.T) {
 	file := filepath.Join(t.TempDir(), "secrets.json")
 	writeFile(t, file, `{"token": "one"}`)
 	secret := config.Secret{Kind: "sops", File: file, Key: config.SecretKey{"token"}}
-	manager := auth.New("http://127.0.0.1:1/callback", secretstore.Open(t.TempDir()))
+	manager := auth.New("http://127.0.0.1:1/callback", secretStore(t, t.TempDir()))
 	value := func() string {
 		t.Helper()
 		got, err := manager.Value(t.Context(), "token", secret, nil, nil, "")
@@ -157,7 +185,7 @@ func TestSopsEnvironment(t *testing.T) {
 	t.Setenv("SOPS_FAKE_FORBIDDEN", "UNRELATED_TOKEN")
 
 	secret := config.Secret{Kind: "sops", File: file, Key: config.SecretKey{"token"}}
-	if _, err := auth.LocalValue(t.Context(), secretstore.Open(t.TempDir()), "token", secret, nil, noEnv); err != nil {
+	if _, err := auth.LocalValue(t.Context(), secretStore(t, t.TempDir()), "token", secret, nil, noEnv); err != nil {
 		t.Fatalf("SOPS_ variables pass and others stay out: %v", err)
 	}
 }
@@ -171,7 +199,7 @@ func TestSopsFailures(t *testing.T) {
 	t.Run("missing executable", func(t *testing.T) {
 		t.Setenv("PATH", t.TempDir())
 		secret := config.Secret{Kind: "sops", File: file, Key: config.SecretKey{"token"}}
-		_, err := auth.LocalValue(t.Context(), secretstore.Open(t.TempDir()), "token", secret, nil, noEnv)
+		_, err := auth.LocalValue(t.Context(), secretStore(t, t.TempDir()), "token", secret, nil, noEnv)
 		if err == nil || !strings.Contains(err.Error(), "sops executable not found") {
 			t.Fatalf("err = %v", err)
 		}
@@ -195,12 +223,12 @@ func TestSopsFailures(t *testing.T) {
 		},
 	} {
 		t.Run(tc.name, func(t *testing.T) {
-			_, err := auth.LocalValue(t.Context(), secretstore.Open(t.TempDir()), "token", tc.secret, nil, noEnv)
+			_, err := auth.LocalValue(t.Context(), secretStore(t, t.TempDir()), "token", tc.secret, nil, noEnv)
 			want := "secret token: sops cannot decrypt " + tc.secret.File + ": " + tc.reason
 			if err == nil || err.Error() != want {
 				t.Fatalf("err = %v, want %s", err, want)
 			}
-			status := auth.New("http://127.0.0.1:1/callback", secretstore.Open(t.TempDir())).
+			status := auth.New("http://127.0.0.1:1/callback", secretStore(t, t.TempDir())).
 				Status("token", tc.secret, nil)
 			if status.State != "unavailable" || status.Problem != want {
 				t.Fatalf("status = %+v", status)
@@ -211,7 +239,7 @@ func TestSopsFailures(t *testing.T) {
 
 func TestSopsCannotBeSet(t *testing.T) {
 	secret := config.Secret{Kind: "sops", File: "/config/secrets.yaml"}
-	err := auth.New("http://127.0.0.1:1/callback", secretstore.Open(t.TempDir())).Set("token", secret, []byte("value"))
+	err := auth.New("http://127.0.0.1:1/callback", secretStore(t, t.TempDir())).Set("token", secret, []byte("value"))
 	if err == nil || !strings.Contains(err.Error(), "edit it with sops /config/secrets.yaml") {
 		t.Fatalf("err = %v", err)
 	}
@@ -253,7 +281,7 @@ func TestSopsAge(t *testing.T) {
 	ctx, cancel := context.WithTimeout(t.Context(), time.Minute)
 	defer cancel()
 	secret := config.Secret{Kind: "sops", File: file, Key: config.SecretKey{"github", "token"}}
-	got, err := auth.LocalValue(ctx, secretstore.Open(t.TempDir()), "github", secret, nil, noEnv)
+	got, err := auth.LocalValue(ctx, secretStore(t, t.TempDir()), "github", secret, nil, noEnv)
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -269,7 +297,7 @@ func TestSopsAge(t *testing.T) {
 	}
 	keyring.MockInit()
 	age := config.Secret{Kind: "keychain"}
-	manager := auth.New("http://127.0.0.1:1/callback", secretstore.Open(t.TempDir()))
+	manager := auth.New("http://127.0.0.1:1/callback", secretStore(t, t.TempDir()))
 	if err := manager.Set("age", age, identity); err != nil {
 		t.Fatal(err)
 	}
@@ -314,7 +342,7 @@ func TestSopsAgeKey(t *testing.T) {
 				}
 				return "", false
 			}
-			if got, err := auth.LocalValue(t.Context(), secretstore.Open(t.TempDir()),
+			if got, err := auth.LocalValue(t.Context(), secretStore(t, t.TempDir()),
 				"token",
 				secret,
 				tc.secrets,
@@ -324,7 +352,7 @@ func TestSopsAgeKey(t *testing.T) {
 				t.Fatalf("local value = %q, %v", got, err)
 			}
 			inputs := map[string]string{"AGE_IDENTITY": "AGE-SECRET-KEY-ENV"}
-			manager := auth.New("http://127.0.0.1:1/callback", secretstore.Open(t.TempDir()))
+			manager := auth.New("http://127.0.0.1:1/callback", secretStore(t, t.TempDir()))
 			if got, err := manager.Value(
 				t.Context(),
 				"token",
@@ -349,7 +377,7 @@ func TestSopsAgeKey(t *testing.T) {
 			Key:    config.SecretKey{"token"},
 			AgeKey: config.Value{Secret: "age"},
 		}
-		manager := auth.New("http://127.0.0.1:1/callback", secretstore.Open(t.TempDir()))
+		manager := auth.New("http://127.0.0.1:1/callback", secretStore(t, t.TempDir()))
 
 		status := manager.Status("token", secret, secrets)
 		if status.State != "unavailable" || !strings.Contains(status.Problem, "keychain secret age is not stored") {
@@ -365,7 +393,7 @@ func TestSopsAgeKey(t *testing.T) {
 
 	t.Run("caller environment", func(t *testing.T) {
 		secret := config.Secret{Kind: "sops", File: file, AgeKey: config.Value{Env: "AGE_IDENTITY"}}
-		status := auth.New("http://127.0.0.1:1/callback", secretstore.Open(t.TempDir())).Status("token", secret, nil)
+		status := auth.New("http://127.0.0.1:1/callback", secretStore(t, t.TempDir())).Status("token", secret, nil)
 		if status.State != "unconfigured" {
 			t.Fatalf("an age key from the caller's environment resolves at launch: %+v", status)
 		}
@@ -377,7 +405,7 @@ func TestSopsAgeKey(t *testing.T) {
 		secret := config.Secret{Kind: "sops", File: cached, AgeKey: config.Value{Env: "AGE_IDENTITY"}}
 		decrypt := func(key string) error {
 			env := func(string) (string, bool) { return key, true }
-			_, err := auth.LocalValue(t.Context(), secretstore.Open(t.TempDir()), "token", secret, nil, env)
+			_, err := auth.LocalValue(t.Context(), secretStore(t, t.TempDir()), "token", secret, nil, env)
 			return err
 		}
 		before := len(runs(t, log))

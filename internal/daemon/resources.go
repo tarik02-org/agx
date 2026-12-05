@@ -85,7 +85,7 @@ func (s *Server) PrepareResources(
 	}, launchBasis{config: snapshot.Config, snapshot: snapshot}, grant, lifecycle, nil)
 	l.inputs, l.mcpDirectory = inputs, directory
 	l.endpoints, _ = s.endpoints(l.ctx, id, snapshot, inputs, directory)
-	snapshot = s.withMCPServed(ctx, l.ctx, snapshot, l.endpoints, true)
+	snapshot = s.served.With(ctx, l.ctx, snapshot, l.endpoints, true)
 	content, err := snapshot.Content()
 	if err != nil {
 		l.cancel()
@@ -277,7 +277,7 @@ func (s *Server) attachResources(ctx context.Context, msg *v1.AttachLaunchReques
 		return nil, err
 	}
 	l.endpoints, _ = s.endpoints(l.ctx, view.Id, snapshot, l.inputs, l.mcpDirectory)
-	snapshot = s.withMCPServed(ctx, l.ctx, snapshot, l.endpoints, false)
+	snapshot = s.served.With(ctx, l.ctx, snapshot, l.endpoints, false)
 	content, err := snapshot.Content()
 	if err != nil {
 		l.cancel()

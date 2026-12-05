@@ -11,7 +11,8 @@ The `agx` client starts `agxd`, a background daemon running as you. It:
 You rarely need to think about it. Any command that needs it (launching a
 harness, reading or editing managed configuration, browsing sessions, or
 using `agx secret …`) starts it in the background if it is not running.
-Only daemon processes open SQLite and run migrations. Each configuration has
+Only daemon processes open SQLite and run migrations. A daemon opens its
+databases when it starts and keeps them open until it exits. Each configuration has
 its own daemon; those daemons can share the database and coordinate through SQLite.
 `agx --help`, `--version`, schema output and completion-script generation stay
 local. Shell completion asks an existing daemon briefly and never starts one.

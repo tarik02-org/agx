@@ -20,8 +20,10 @@ import (
 
 	v1 "github.com/tarik02-org/agx/gen/agx/v1"
 	"github.com/tarik02-org/agx/internal/adapters"
+	"github.com/tarik02-org/agx/internal/cli/daemonclient"
 	"github.com/tarik02-org/agx/internal/cli/launcher"
 	"github.com/tarik02-org/agx/internal/cli/ui"
+	"github.com/tarik02-org/agx/internal/cli/wrapper"
 	"github.com/tarik02-org/agx/internal/config"
 	"github.com/tarik02-org/agx/internal/platform"
 	"github.com/tarik02-org/agx/internal/sessions"
@@ -82,12 +84,12 @@ func listSessions(
 	ctx context.Context,
 	paths platform.Paths,
 	registry adapters.Registry,
-	harnesses harnessConfig,
+	harnesses wrapper.Definitions,
 	publish func(sessions.Listing, bool) error,
 ) (sessions.Listing, error) {
-	var localErr *localConfigError
-	if errors.As(harnesses.err, &localErr) {
-		return sessions.Listing{}, harnesses.err
+	var localErr *wrapper.LocalConfigError
+	if errors.As(harnesses.Err, &localErr) {
+		return sessions.Listing{}, harnesses.Err
 	}
 	directory, err := os.Getwd()
 	if err != nil {
@@ -105,7 +107,7 @@ func listSessions(
 			if entry.SourceID != "" {
 				continue
 			}
-			if h, err := harnesses.config.Harness(entry.Harness); err != nil || h.Builtin != entry.Builtin {
+			if h, err := harnesses.Config.Harness(entry.Harness); err != nil || h.Builtin != entry.Builtin {
 				entry.Harness = entry.Builtin
 			}
 		}
@@ -115,11 +117,11 @@ func listSessions(
 		}
 		return nil
 	}
-	client, err := daemonClient(ctx, paths, autostart(harnesses.config))
+	client, err := daemonclient.Connect(ctx, paths, daemonclient.Autostart(harnesses.Config))
 	if err != nil {
 		return sessions.Listing{}, err
 	}
-	stream, err := client.runtime.ListSessions(
+	stream, err := client.Runtime.ListSessions(
 		ctx,
 		connect.NewRequest(&v1.ListSessionsRequest{Stores: stores, FreshOnly: publish == nil}),
 	)
@@ -256,7 +258,7 @@ func runLauncher(ctx context.Context, a *app) error {
 	if err != nil {
 		return err
 	}
-	loaded := make(chan harnessConfig, 1)
+	loaded := make(chan wrapper.Definitions, 1)
 	opts := launcher.Options{
 		Directory: directory, Profile: ui.Stdout.Profile(),
 		LoadSessions: func(ctx context.Context, publish func(launcher.SessionUpdate) error) error {
@@ -265,10 +267,10 @@ func runLauncher(ctx context.Context, a *app) error {
 			harnesses := loader.fragments()
 			loaded <- harnesses
 			notes := []string{}
-			if harnesses.err != nil {
-				notes = append(notes, fmt.Sprintf("Only built-ins: configuration did not load: %v", harnesses.err))
+			if harnesses.Err != nil {
+				notes = append(notes, fmt.Sprintf("Only built-ins: configuration did not load: %v", harnesses.Err))
 			}
-			names, err := launcherHarnesses(harnesses.config, a.registry)
+			names, err := launcherHarnesses(harnesses.Config, a.registry)
 			if err != nil {
 				return err
 			}
@@ -301,9 +303,9 @@ func runLauncher(ctx context.Context, a *app) error {
 	case launcher.Quit:
 		return nil
 	case launcher.Interrupt:
-		return &ExitError{Code: 130}
+		return &wrapper.ExitError{Code: 130}
 	case launcher.Start:
-		return runHarness(ctx, a.paths, a.registry, <-loaded, choice.Harness, nil, "")
+		return wrapper.Run(ctx, a.paths, a.registry, <-loaded, choice.Harness, nil, "")
 	case launcher.Resume:
 		return resumeSession(ctx, a.paths, a.registry, <-loaded, choice.Session, choice.Harness)
 	}
@@ -341,12 +343,12 @@ func resumeSession(
 	ctx context.Context,
 	paths platform.Paths,
 	registry adapters.Registry,
-	harnesses harnessConfig,
+	harnesses wrapper.Definitions,
 	session sessions.Entry,
 	name string,
 ) error {
 	if session.SourceID != "" {
-		h, err := harnesses.config.Harness(name)
+		h, err := harnesses.Config.Harness(name)
 		if err != nil {
 			return fmt.Errorf("cannot resume session with harness %s: %w", name, err)
 		}
@@ -375,5 +377,5 @@ func resumeSession(
 	if err := os.Chdir(session.Directory); err != nil {
 		return err
 	}
-	return runHarness(ctx, paths, registry, harnesses, name, resumer.Resume(session.Session), session.ID)
+	return wrapper.Run(ctx, paths, registry, harnesses, name, resumer.Resume(session.Session), session.ID)
 }

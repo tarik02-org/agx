@@ -15,8 +15,11 @@ import (
 	"github.com/tarik02-org/agx/internal/adapters"
 	"github.com/tarik02-org/agx/internal/config"
 	"github.com/tarik02-org/agx/internal/control"
+	"github.com/tarik02-org/agx/internal/daemon/daemonstate"
+	"github.com/tarik02-org/agx/internal/daemon/mcpclient"
 	"github.com/tarik02-org/agx/internal/platform"
 	"github.com/tarik02-org/agx/internal/storage"
+	"github.com/tarik02-org/agx/internal/storage/storagetest"
 )
 
 func stateServer(t *testing.T) *Server {
@@ -28,6 +31,7 @@ func stateServer(t *testing.T) *Server {
 			Cache:   dir,
 			State:   filepath.Join(dir, "state"),
 		},
+		state:    storagetest.State(t, filepath.Join(dir, "state")),
 		launches: map[string]*launch{},
 		revoked:  map[string]time.Time{},
 		port:     4242,
@@ -38,21 +42,15 @@ func stateServer(t *testing.T) *Server {
 func TestStateKeepsRecentRevocations(t *testing.T) {
 	s := stateServer(t)
 	now := time.Now()
-	s.revoked["old"] = now.Add(-revokedRetention - time.Minute)
+	s.revoked["old"] = now.Add(-daemonstate.RevokedRetention - time.Minute)
 	s.revoked["new"] = now.Add(-time.Minute)
 	s.saveState()
-	state, err := loadState(s.paths, now)
+	state, err := daemonstate.New(s.state, s.paths.Config).Load(now)
 	if err != nil {
 		t.Fatal(err)
 	}
 	if _, ok := state.Revoked["new"]; state.Port != 4242 || len(state.Revoked) != 1 || !ok {
 		t.Fatalf("state = %+v", state)
-	}
-	if err := os.WriteFile(storage.State(s.paths.State), bytes.Repeat([]byte("invalid"), 1024), 0o600); err != nil {
-		t.Fatal(err)
-	}
-	if state, err := loadState(s.paths, now); err == nil || state.Revoked == nil {
-		t.Fatalf("invalid state = %+v, %v", state, err)
 	}
 }
 
@@ -118,7 +116,7 @@ func TestRevokingExpiredLaunchRefusesAttaching(t *testing.T) {
 	if _, ok := s.revoked["thread"]; !ok || s.launches["thread"].view.State != v1.Launch_STATE_REVOKED {
 		t.Errorf("thread launch = %v, revoked %v", s.launches["thread"].view.State, ok)
 	}
-	state, err := loadState(s.paths, time.Now())
+	state, err := daemonstate.New(s.state, s.paths.Config).Load(time.Now())
 	if _, ok := state.Revoked["process"]; err != nil || !ok {
 		t.Errorf("saved state = %+v, %v", state, err)
 	}
@@ -126,7 +124,7 @@ func TestRevokingExpiredLaunchRefusesAttaching(t *testing.T) {
 
 func TestExpiredLaunchKeepsItsFilesUntilRevoked(t *testing.T) {
 	s := stateServer(t)
-	s.clients = newClientPool()
+	s.clients = mcpclient.NewPool()
 	dir := filepath.Join(s.paths.Cache, "launches", "held")
 	if err := os.MkdirAll(dir, 0o700); err != nil {
 		t.Fatal(err)
@@ -208,17 +206,22 @@ func TestRemoveAbandonedTemporaries(t *testing.T) {
 }
 
 func TestServeRejectsCorruptState(t *testing.T) {
-	s := stateServer(t)
-	s.paths.Config = filepath.Join(t.TempDir(), "agx.yaml")
-	if err := os.MkdirAll(s.paths.State, 0o700); err != nil {
+	dir := t.TempDir()
+	paths := platform.Paths{
+		Config:  filepath.Join(dir, "agx.yaml"),
+		Runtime: filepath.Join(dir, "runtime"),
+		Cache:   dir,
+		State:   filepath.Join(dir, "state"),
+	}
+	if err := os.MkdirAll(paths.State, 0o700); err != nil {
 		t.Fatal(err)
 	}
-	if err := os.WriteFile(storage.State(s.paths.State), bytes.Repeat([]byte("invalid"), 1024), 0o600); err != nil {
+	if err := os.WriteFile(storage.State(paths.State), bytes.Repeat([]byte("invalid"), 1024), 0o600); err != nil {
 		t.Fatal(err)
 	}
 	stop := make(chan struct{})
 	close(stop)
-	err := Serve(t.Context(), stop, s.paths, adapters.NewRegistry(), config.Builtins{})
+	err := Serve(t.Context(), stop, paths, adapters.NewRegistry(), config.Builtins{})
 	if err == nil {
 		t.Fatalf("corrupt state was accepted: %v", err)
 	}

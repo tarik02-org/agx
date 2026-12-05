@@ -9,26 +9,21 @@ import (
 	"time"
 
 	"github.com/tarik02-org/agx/internal/adapters/builtin"
+	"github.com/tarik02-org/agx/internal/cli/daemonclient"
+	"github.com/tarik02-org/agx/internal/cli/wrapper"
 	"github.com/tarik02-org/agx/internal/platform"
 )
 
-func TestSessionsRespectConfiguredAutostart(t *testing.T) {
-	isolate(t, "")
-	t.Setenv("AGX_NO_AUTOSTART", "0")
-	if err := os.WriteFile(os.Getenv("AGX_CONFIG"), []byte("daemon:\n  autostart: false\n"), 0o600); err != nil {
-		t.Fatal(err)
-	}
-	failJSON(t, 1, "--json", "sessions")
-	if files, err := filepath.Glob(
-		filepath.Join(os.Getenv("AGX_CACHE"), "runtime", "*", "daemon.json"),
-	); err != nil ||
-		len(files) != 0 {
-		t.Fatalf("session listing started a daemon: %v, %v", files, err)
-	}
-}
-
 func TestCommandsRespectConfiguredAutostart(t *testing.T) {
-	for _, args := range [][]string{{"doctor"}, {"launch", "list"}, {"install"}, {"secret", "status"}, {"secret", "login", "token"}, {"daemon", "connect"}} {
+	for _, args := range [][]string{
+		{"sessions"},
+		{"doctor"},
+		{"launch", "list"},
+		{"install"},
+		{"secret", "status"},
+		{"secret", "login", "token"},
+		{"daemon", "connect"},
+	} {
 		t.Run(args[0], func(t *testing.T) {
 			isolate(t, "")
 			t.Setenv("AGX_NO_AUTOSTART", "0")
@@ -91,22 +86,22 @@ func TestHarnessConfigurationSurvivesDaemonRestart(t *testing.T) {
 	registry := builtin.Registry()
 	a := &app{paths: paths, registry: registry, builtins: registry.Builtins(nil)}
 	harnesses := a.fragments()
-	if harnesses.err != nil {
-		t.Fatal(harnesses.err)
+	if harnesses.Err != nil {
+		t.Fatal(harnesses.Err)
 	}
 	for _, action := range []string{"sessions", "passthrough", "managed"} {
 		t.Run(action, func(t *testing.T) {
-			current, err := newClient(paths)
+			current, err := daemonclient.New(paths)
 			if err != nil {
 				t.Fatal(err)
 			}
-			if _, err := stopDaemon(t.Context(), current, false, 0); err != nil {
+			if _, err := daemonclient.Stop(t.Context(), current, false, 0); err != nil {
 				t.Fatal(err)
 			}
-			if err := awaitExit(t.Context(), paths, 10*time.Second); err != nil {
+			if err := daemonclient.AwaitExit(t.Context(), paths, 10*time.Second); err != nil {
 				t.Fatal(err)
 			}
-			if _, err := startDaemon(t.Context(), paths); err != nil {
+			if _, err := daemonclient.Start(t.Context(), paths); err != nil {
 				t.Fatal(err)
 			}
 			if action == "sessions" {
@@ -121,7 +116,7 @@ func TestHarnessConfigurationSurvivesDaemonRestart(t *testing.T) {
 			if action == "passthrough" {
 				args = []string{"--help"}
 			}
-			if err := runHarness(t.Context(), paths, registry, harnesses, "pi", args, ""); err != nil {
+			if err := wrapper.Run(t.Context(), paths, registry, harnesses, "pi", args, ""); err != nil {
 				t.Fatal(err)
 			}
 			data, err := os.ReadFile(output)

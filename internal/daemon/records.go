@@ -43,7 +43,7 @@ func (s *Server) RecordLaunch(
 		end := m.FinishedAt.AsTime()
 		record.Finished = &end
 	}
-	if err := sessionstore.NewRecords(s.paths.State).Start(record); err != nil {
+	if err := sessionstore.NewRecords(s.state).Start(record); err != nil {
 		return nil, rpcError(connect.CodeInternal, err.Error())
 	}
 	return connect.NewResponse(&v1.RecordLaunchResponse{}), nil

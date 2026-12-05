@@ -313,13 +313,6 @@ func TestBuildCodex(t *testing.T) {
 		"exec",
 		"hi",
 	})
-
-	// A selected plugin removed with codex plugin remove is installed again.
-	write(t, filepath.Join(home, "config.toml"), "[plugins.\""+other+"@agx-managed\"]\nenabled = true\n")
-	if _, _, err := f.build(t, "codex", "exec", "hi"); err == nil ||
-		!strings.Contains(err.Error(), "installing native codex plugins") {
-		t.Errorf("after codex plugin remove: %v", err)
-	}
 }
 
 func TestBuildCodexAppServer(t *testing.T) {

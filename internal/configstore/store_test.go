@@ -10,11 +10,12 @@ import (
 	"github.com/tarik02-org/agx/internal/adapters/builtin"
 	"github.com/tarik02-org/agx/internal/config"
 	"github.com/tarik02-org/agx/internal/configstore"
+	"github.com/tarik02-org/agx/internal/storage/storagetest"
 )
 
 func TestLocalRelationalRoundTrip(t *testing.T) {
 	dir := t.TempDir()
-	root, state := filepath.Join(dir, "agx.yaml"), filepath.Join(dir, "state")
+	root, state := filepath.Join(dir, "agx.yaml"), storagetest.State(t, filepath.Join(dir, "state"))
 	local := config.EmptyLocal()
 	const document = `{
   "skills":{"guide":{"name":"guide","description":"A guide","content":"Follow this guide.","frontmatter":{"allowed-tools":["Read"],"custom":{"$file":"literal-frontmatter"},"environment":{"$env":"literal-env"}},"files":{"empty.txt":{"content":""},"run.sh":{"content":"echo done","executable":true},"copy.txt":{"path":"source.txt"}}}},
@@ -121,7 +122,7 @@ func TestLocalRelationalRoundTrip(t *testing.T) {
 
 func TestLocalWriteFailureRollsBackDefinitionsAndRevision(t *testing.T) {
 	dir := t.TempDir()
-	root, state := filepath.Join(dir, "agx.yaml"), filepath.Join(dir, "state")
+	root, state := filepath.Join(dir, "agx.yaml"), storagetest.State(t, filepath.Join(dir, "state"))
 	local := config.EmptyLocal()
 	local.Document["mcp"] = map[string]any{"server": map[string]any{"command": []string{"server"}}}
 	if _, err := configstore.Write(t.Context(), state, root, local); err != nil {
@@ -154,6 +155,8 @@ func TestLocalWriteFailureRollsBackDefinitionsAndRevision(t *testing.T) {
 }
 
 func TestLocalEmptyRequiredFields(t *testing.T) {
+	// Local configuration is kept per root, so the cases share one database.
+	state := storagetest.State(t, t.TempDir())
 	for name, document := range map[string]string{
 		"description": `{"skills":{"guide":{"content":"Follow this guide.","description":""}}}`,
 		"content":     `{"skills":{"guide":{"content":"","description":""}}}`,
@@ -163,8 +166,7 @@ func TestLocalEmptyRequiredFields(t *testing.T) {
 		"sops file":   `{"secrets":{"token":{"kind":"sops","file":""}}}`,
 	} {
 		t.Run(name, func(t *testing.T) {
-			dir := t.TempDir()
-			root, state := filepath.Join(dir, "agx.yaml"), filepath.Join(dir, "state")
+			root := filepath.Join(t.TempDir(), "agx.yaml")
 			local := config.EmptyLocal()
 			if err := json.Unmarshal([]byte(document), &local.Document); err != nil {
 				t.Fatal(err)
@@ -189,7 +191,7 @@ func TestLocalEmptyRequiredFields(t *testing.T) {
 
 func TestLocalSettingErrorSource(t *testing.T) {
 	dir := t.TempDir()
-	root, state := filepath.Join(dir, "agx.yaml"), filepath.Join(dir, "state")
+	root, state := filepath.Join(dir, "agx.yaml"), storagetest.State(t, filepath.Join(dir, "state"))
 	local := config.EmptyLocal()
 	local.Document["harnesses"] = map[string]any{"codex": map[string]any{
 		"settings": map[string]any{"model": map[string]any{"$file": filepath.Join(dir, "missing")}},

@@ -21,6 +21,7 @@ import (
 	"github.com/tarik02-org/agx/internal/config"
 	"github.com/tarik02-org/agx/internal/configedit"
 	"github.com/tarik02-org/agx/internal/configstore"
+	"github.com/tarik02-org/agx/internal/daemon/icons"
 	"github.com/tarik02-org/agx/internal/packages"
 	"github.com/tarik02-org/agx/internal/platform"
 	"github.com/tarik02-org/agx/internal/securefs"
@@ -90,10 +91,10 @@ func names[V any](m map[config.ID]V) []string {
 // describer builds definitions, opening each fragment once.
 type describer struct {
 	c     *config.Config
-	icons *mcpIcons
+	icons *icons.Store
 }
 
-func newDescriber(c *config.Config, icons *mcpIcons) *describer {
+func newDescriber(c *config.Config, icons *icons.Store) *describer {
 	return &describer{
 		c:     c,
 		icons: icons,
@@ -130,12 +131,12 @@ func (d *describer) definition(kind config.Kind, id string) *v1.Definition {
 		if document, err := os.ReadFile(filepath.Join(skill.Path, "SKILL.md")); err == nil {
 			_, out.Description = config.FrontMatter(document)
 		}
-		out.Color, out.Icon = skillInterface(skill.Path)
+		out.Color, out.Icon = icons.Skill(skill.Path)
 	case config.KindInstructions:
 		out.Path = d.c.Instructions[config.ID(id)].Path
 	case config.KindMCPServers:
 		out.Description = d.c.MCP[config.ID(id)].Description
-		out.Icon = d.icons.get(id)
+		out.Icon = d.icons.Get(id)
 	default:
 	}
 	return out
@@ -265,7 +266,7 @@ func (s *Server) UpdateConfiguration(
 		// Only an edit repairs local definitions, which no file holds. The fragments and local
 		// configuration alone carry it; committing decides whether what results is saved.
 		invalid := err
-		if c, err = configstore.Load(s.paths.Config, s.paths.State, config.Options{Builtins: s.builtins}); err != nil {
+		if c, err = configstore.Load(s.paths.Config, s.state, config.Options{Builtins: s.builtins}); err != nil {
 			return nil, configError(invalid)
 		}
 	}
@@ -282,7 +283,7 @@ func (s *Server) UpdateConfiguration(
 		}
 	}
 	if _, err := session.Commit(ctx, func(ctx context.Context, root string, local *config.Local) (int64, error) {
-		return configstore.Write(ctx, s.paths.State, root, local)
+		return configstore.Write(ctx, s.state, root, local)
 	}); err != nil {
 		return nil, editError(err)
 	}

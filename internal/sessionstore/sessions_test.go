@@ -17,8 +17,8 @@ import (
 	"github.com/tarik02-org/agx/internal/adapters"
 	"github.com/tarik02-org/agx/internal/platform"
 	"github.com/tarik02-org/agx/internal/sessions"
-	"github.com/tarik02-org/agx/internal/storage"
 	"github.com/tarik02-org/agx/internal/storage/statedb"
+	"github.com/tarik02-org/agx/internal/storage/storagetest"
 )
 
 var start = time.Date(2026, 10, 1, 12, 0, 0, 0, time.UTC)
@@ -171,64 +171,9 @@ func TestMatchPrunesRecords(t *testing.T) {
 	}
 }
 
-func TestSearch(t *testing.T) {
-	entries := []sessions.Entry{
-		{
-			Session: adapters.Session{ID: "1", Title: "Fix flaky login test", Directory: "/work/app"},
-			Builtin: "codex",
-			Harness: "codex",
-		},
-		{
-			Session: adapters.Session{ID: "2", Message: "Write release notes", Directory: "/work/lib"},
-			Builtin: "pi",
-			Harness: "pi",
-		},
-		{
-			Session: adapters.Session{ID: "3", Title: "login page", Directory: "/work/flaky"},
-			Builtin: "claude",
-			Harness: "claude-x",
-		},
-	}
-	for _, tt := range []struct {
-		query string
-		want  []string
-	}{
-		{"", []string{"1", "2", "3"}},
-		{"flaky login", []string{"1", "3"}},
-		{"release", []string{"2"}},
-		{"claude-x", []string{"3"}},
-		{"zzzqqq", []string{}},
-	} {
-		got := []string{}
-		for _, e := range sessions.Search(entries, tt.query) {
-			got = append(got, e.ID)
-		}
-		slices.Sort(got)
-		if !slices.Equal(got, tt.want) {
-			t.Errorf("sessions.Search(%q) = %v, want %v", tt.query, got, tt.want)
-		}
-	}
-}
-
-func TestWithin(t *testing.T) {
-	root := filepath.Join(t.TempDir(), "work")
-	entries := []sessions.Entry{
-		{Session: adapters.Session{ID: "here", Directory: root}},
-		{Session: adapters.Session{ID: "below", Directory: filepath.Join(root, "sub")}},
-		{Session: adapters.Session{ID: "sibling", Directory: root + "-other"}},
-	}
-	got := []string{}
-	for _, e := range sessions.Within(entries, root) {
-		got = append(got, e.ID)
-	}
-	if !slices.Equal(got, []string{"here", "below"}) {
-		t.Fatalf("Within = %v", got)
-	}
-}
-
 func TestRecordsFile(t *testing.T) {
 	state := t.TempDir()
-	records := NewRecords(state)
+	records := NewRecords(storagetest.State(t, state))
 	if err := records.Start(Record{Launch: "l", Harness: "codex", Builtin: "codex", Started: at(0)}); err != nil {
 		t.Fatal(err)
 	}
@@ -252,7 +197,7 @@ func TestRecordsFile(t *testing.T) {
 }
 
 func TestRecordsKeepConcurrentLaunches(t *testing.T) {
-	records := NewRecords(t.TempDir())
+	records := NewRecords(storagetest.State(t, t.TempDir()))
 	var wg sync.WaitGroup
 	for i := range 32 {
 		wg.Go(func() {
@@ -299,14 +244,13 @@ func TestIndexReusesUnchangedFiles(t *testing.T) {
 		parses++
 		return adapters.Session{ID: "s", Updated: info.ModTime()}, true, nil
 	}
-	path := filepath.Join(dir, "cache", "cache.db")
+	db := storagetest.Cache(t, filepath.Join(dir, "cache"))
 	open := func() *Index {
 		t.Helper()
-		index, err := OpenIndex(t.Context(), path, "claude")
+		index, err := LoadIndex(t.Context(), db, "claude")
 		if err != nil {
 			t.Fatal(err)
 		}
-		t.Cleanup(func() { _ = index.Close() })
 		return index
 	}
 	index := open()
@@ -386,7 +330,7 @@ func TestList(t *testing.T) {
 		}},
 	)
 	state := filepath.Join(dir, "state")
-	if err := NewRecords(state).Start(Record{
+	if err := NewRecords(storagetest.State(t, state)).Start(Record{
 		Launch: "l", Harness: "codex-cpa", Builtin: "codex", Store: dir, Directory: canonicalWork,
 		Started: now.Add(-2 * time.Hour), Finished: finished(now.Add(-30 * time.Minute)),
 	}); err != nil {
@@ -395,8 +339,8 @@ func TestList(t *testing.T) {
 	listing, err := NewCatalog(
 		t.Context(),
 		registry,
-		filepath.Join(dir, "cache"),
-		state,
+		storagetest.Cache(t, filepath.Join(dir, "cache")),
+		storagetest.State(t, state),
 	).Refresh(t.Context(), map[string]string{"codex": dir})
 	if err != nil {
 		t.Fatal(err)
@@ -412,7 +356,7 @@ func TestList(t *testing.T) {
 	if other.ID != "b" || other.Harness != "codex" || other.Recorded {
 		t.Errorf("other = %+v", other)
 	}
-	records, err := NewRecords(state).load()
+	records, err := NewRecords(storagetest.State(t, state)).load()
 	if err != nil || len(records) != 1 || !slices.Equal(records[0].Sessions, []string{"a"}) {
 		t.Fatalf("records = %+v, %v", records, err)
 	}
@@ -420,7 +364,7 @@ func TestList(t *testing.T) {
 
 func TestIndexDoesNotResurrectConcurrentlyPrunedFiles(t *testing.T) {
 	dir := t.TempDir()
-	file, database := filepath.Join(dir, "session"), filepath.Join(dir, "cache.db")
+	file, db := filepath.Join(dir, "session"), storagetest.Cache(t, dir)
 	write := func(text string) {
 		t.Helper()
 		if err := os.WriteFile(file, []byte(text), 0o600); err != nil {
@@ -429,11 +373,10 @@ func TestIndexDoesNotResurrectConcurrentlyPrunedFiles(t *testing.T) {
 	}
 	open := func() *Index {
 		t.Helper()
-		x, err := OpenIndex(t.Context(), database, "store")
+		x, err := LoadIndex(t.Context(), db, "store")
 		if err != nil {
 			t.Fatal(err)
 		}
-		t.Cleanup(func() { _ = x.Close() })
 		return x
 	}
 	parse := func(f *os.File, _ fs.FileInfo) (adapters.Session, bool, error) {
@@ -472,7 +415,7 @@ func TestIndexDoesNotResurrectConcurrentlyPrunedFiles(t *testing.T) {
 }
 
 func TestCancelledRecordUpdateKeepsAssociations(t *testing.T) {
-	records := NewRecords(t.TempDir())
+	records := NewRecords(storagetest.State(t, t.TempDir()))
 	if err := records.Start(Record{Launch: "kept", Started: at(0)}); err != nil {
 		t.Fatal(err)
 	}
@@ -491,7 +434,7 @@ func TestCancelledRecordUpdateKeepsAssociations(t *testing.T) {
 
 func seedRecords(t *testing.T, records []Record) Records {
 	t.Helper()
-	saved := NewRecords(t.TempDir())
+	saved := NewRecords(storagetest.State(t, t.TempDir()))
 	for _, record := range records {
 		if err := saved.Start(record); err != nil {
 			t.Fatal(err)
@@ -513,12 +456,7 @@ func canonicalEntries(t *testing.T, entries []sessions.Entry) {
 
 func (r Records) load() ([]Record, error) {
 	ctx := context.Background()
-	db, err := storage.Open(ctx, r.path)
-	if err != nil {
-		return nil, err
-	}
-	defer func() { _ = db.Close() }()
-	q := statedb.New(db)
+	q := statedb.New(r.db)
 	rows, err := q.ListLaunches(ctx)
 	if err != nil {
 		return nil, err
@@ -553,7 +491,7 @@ func (r Records) load() ([]Record, error) {
 }
 
 func TestResumedSessionUsesLatestLaunchInItsStore(t *testing.T) {
-	records := NewRecords(t.TempDir())
+	records := NewRecords(storagetest.State(t, t.TempDir()))
 	for _, record := range []Record{
 		{Launch: "old", Harness: "codex-old", Builtin: "codex", Started: at(0), Exact: true, Sessions: []string{"same"}},
 		{Launch: "new", Harness: "codex-new", Builtin: "codex", Started: at(1), Exact: true, Sessions: []string{"same"}},
@@ -588,12 +526,11 @@ func TestResumedSessionUsesLatestLaunchInItsStore(t *testing.T) {
 
 func TestIndexPersistsRepeatedChanges(t *testing.T) {
 	dir := t.TempDir()
-	file, path := filepath.Join(dir, "session"), filepath.Join(dir, "cache.db")
-	index, err := OpenIndex(t.Context(), path, "store")
+	file, db := filepath.Join(dir, "session"), storagetest.Cache(t, dir)
+	index, err := LoadIndex(t.Context(), db, "store")
 	if err != nil {
 		t.Fatal(err)
 	}
-	defer func() { _ = index.Close() }()
 	parse := func(f *os.File, _ fs.FileInfo) (adapters.Session, bool, error) {
 		data, err := io.ReadAll(f)
 		return adapters.Session{ID: string(data)}, true, err
@@ -607,11 +544,10 @@ func TestIndexPersistsRepeatedChanges(t *testing.T) {
 			t.Fatal(err)
 		}
 	}
-	reread, err := OpenIndex(t.Context(), path, "store")
+	reread, err := LoadIndex(t.Context(), db, "store")
 	if err != nil {
 		t.Fatal(err)
 	}
-	defer func() { _ = reread.Close() }()
 	if got, ok := reread.Parse(file, parse); !ok || got.ID != "third" || reread.Stats().Parsed != 0 {
 		t.Fatalf("latest cached session = %+v, %v, %+v", got, ok, reread.Stats())
 	}

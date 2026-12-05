@@ -47,7 +47,7 @@ func (s *Server) Install(
 func (s *Server) install(request *v1.InstallRequest) *v1.InstallResponse {
 	s.editMu.Lock()
 	defer s.editMu.Unlock()
-	local, err := configstore.Read(s.ctx, s.paths.State, s.paths.Config)
+	local, err := configstore.Read(s.ctx, s.state, s.paths.Config)
 	if err != nil {
 		return &v1.InstallResponse{
 			State: &v1.InstallResponse_Failure{Failure: diagnostic("install_failed", installFailure(err))},
@@ -67,14 +67,14 @@ func (s *Server) install(request *v1.InstallRequest) *v1.InstallResponse {
 	)
 	if err == nil && result.LocalLock != nil {
 		local.Lock = *result.LocalLock
-		_, err = configstore.Write(s.ctx, s.paths.State, s.paths.Config, local)
+		_, err = configstore.Write(s.ctx, s.state, s.paths.Config, local)
 		s.edited.notify()
 	}
 	warnings := []string{}
 	if err == nil && !frozen && !request.PackagesOnly {
 		var c *config.Config
 		c, err = configstore.Load(
-			s.paths.Config, s.paths.State,
+			s.paths.Config, s.state,
 			config.Options{Builtins: s.builtins, Cache: s.paths.Cache},
 		)
 		if err == nil {

@@ -8,7 +8,6 @@ import (
 	"fmt"
 	"io/fs"
 	"net/url"
-	"os"
 	"path/filepath"
 	"strings"
 	"time"
@@ -29,42 +28,28 @@ var migrations embed.FS
 func State(dir string) string { return filepath.Join(dir, "state.db") }
 func Cache(dir string) string { return filepath.Join(dir, "cache.db") }
 
-func Open(ctx context.Context, path string) (*sql.DB, error) { return open(ctx, path, "state", "") }
-func OpenCache(ctx context.Context, path string) (*sql.DB, error) {
-	return open(ctx, path, "cache", "")
-}
+// Open opens the durable state database, creating and upgrading it as needed. The daemon opens
+// it once and keeps the handle for its lifetime.
+func Open(ctx context.Context, path string) (*sql.DB, error) { return open(ctx, path, "state") }
 
-// OpenExisting leaves an absent database absent, and upgrades an existing one before use.
-func OpenExisting(ctx context.Context, path string) (*sql.DB, error) {
-	if _, err := os.Stat(path); err != nil {
-		return nil, err
-	}
-	if err := securefs.MakePrivate(filepath.Dir(path)); err != nil {
-		return nil, err
-	}
-	if err := securefs.MakePrivate(path); err != nil {
-		return nil, err
-	}
-	return open(ctx, path, "state", "ro")
-}
+// OpenCache opens the rebuildable cache database as Open does the state database.
+func OpenCache(ctx context.Context, path string) (*sql.DB, error) { return open(ctx, path, "cache") }
 
-func open(ctx context.Context, path, kind, mode string) (*sql.DB, error) {
+func open(ctx context.Context, path, kind string) (*sql.DB, error) {
 	if err := ctx.Err(); err != nil {
 		return nil, err
 	}
-	if mode == "" {
-		if err := securefs.EnsureDir(filepath.Dir(path)); err != nil {
-			return nil, err
-		}
-		if err := securefs.CreatePrivate(path); err != nil {
-			return nil, err
-		}
+	if err := securefs.EnsureDir(filepath.Dir(path)); err != nil {
+		return nil, err
+	}
+	if err := securefs.CreatePrivate(path); err != nil {
+		return nil, err
 	}
 	schema, err := fs.Sub(migrations, kind)
 	if err != nil {
 		return nil, err
 	}
-	db, err := connect(path, mode)
+	db, err := connect(path)
 	if err != nil {
 		return nil, err
 	}
@@ -85,16 +70,14 @@ func open(ctx context.Context, path, kind, mode string) (*sql.DB, error) {
 		return nil, err
 	}
 	if version == latest {
-		if mode == "" {
-			useWAL(ctx, db)
-		}
+		useWAL(ctx, db)
 		return db, nil
 	}
 	_ = db.Close()
 	if err := migrate(ctx, path, schema); err != nil {
 		return nil, err
 	}
-	db, err = connect(path, mode)
+	db, err = connect(path)
 	if err != nil {
 		return nil, err
 	}
@@ -105,17 +88,15 @@ func open(ctx context.Context, path, kind, mode string) (*sql.DB, error) {
 		_ = db.Close()
 		return nil, err
 	}
-	if mode == "" {
-		useWAL(ctx, db)
-	}
+	useWAL(ctx, db)
 	return db, nil
 }
 
-// useWAL switches the database to write-ahead logging. Every operation opens its own connection,
-// so in the rollback journal readers wait on any writer, and a reader past busy_timeout fails as
-// if its data were missing; WAL readers never wait on writers. The mode is stored in the database,
-// so read-only opens use it too. SQLite switches only while no other connection uses the
-// database and answers SQLITE_BUSY at once otherwise, so a busy switch is left to a later open.
+// useWAL switches the database to write-ahead logging, in which readers never wait on writers:
+// in the rollback journal a reader waits on any writer, and one past busy_timeout fails as if
+// its data were missing. The mode is stored in the database. SQLite switches only while no other
+// connection uses the database and answers SQLITE_BUSY at once otherwise, as when another
+// configuration's daemon holds it, so a busy switch is left to a later open.
 func useWAL(ctx context.Context, db *sql.DB) {
 	var journal string
 	if err := db.QueryRowContext(ctx, "PRAGMA journal_mode").Scan(&journal); err != nil || journal == "wal" {
@@ -132,7 +113,7 @@ func migrate(ctx context.Context, path string, schema fs.FS) error {
 		return err
 	}
 	defer func() { _ = lock.Unlock() }()
-	db, err := connect(path, "")
+	db, err := connect(path)
 	if err != nil {
 		return err
 	}
@@ -145,22 +126,25 @@ func migrate(ctx context.Context, path string, schema fs.FS) error {
 	return err
 }
 
-func connect(path, mode string) (*sql.DB, error) {
+// connect begins transactions with BEGIN IMMEDIATE, so a read-modify-write transaction holds the
+// write lock from its start instead of failing to upgrade a read; read-only transactions
+// (sql.TxOptions.ReadOnly) begin deferred.
+func connect(path string) (*sql.DB, error) {
 	u := url.URL{Scheme: "file", Path: filepath.ToSlash(path)}
 	// A Windows drive letter belongs to the URI path, not its hostname.
 	if !strings.HasPrefix(u.Path, "/") {
 		u.Path = "/" + u.Path
 	}
 	q := url.Values{"_pragma": {"busy_timeout(5000)", "foreign_keys(ON)"}, "_txlock": {"immediate"}}
-	if mode != "" {
-		q.Set("mode", mode)
-		q.Set("_txlock", "deferred")
-	}
 	u.RawQuery = q.Encode()
 	db, err := sql.Open("sqlite", u.String())
 	if err != nil {
 		return nil, err
 	}
-	db.SetMaxOpenConns(1)
+	// Readers run beside a writer in WAL, but SQLite takes one writer at a time and others wait in
+	// its busy handler, which gives up after busy_timeout. A small pool lets reads proceed while
+	// keeping further writers queued in database/sql, which has no such deadline.
+	db.SetMaxOpenConns(4)
+	db.SetMaxIdleConns(4)
 	return db, nil
 }

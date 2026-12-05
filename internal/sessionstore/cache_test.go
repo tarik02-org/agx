@@ -17,6 +17,7 @@ import (
 	"github.com/tarik02-org/agx/internal/adapters/claude"
 	"github.com/tarik02-org/agx/internal/platform"
 	"github.com/tarik02-org/agx/internal/sessions"
+	"github.com/tarik02-org/agx/internal/storage/storagetest"
 )
 
 func writeTranscript(t *testing.T, root, folder, id, message string) string {
@@ -47,7 +48,7 @@ func TestCatalogTracksChangesAndSeparatesStores(t *testing.T) {
 	first, second := filepath.Join(dir, "first"), filepath.Join(dir, "second")
 	cache, state := filepath.Join(dir, "cache"), filepath.Join(dir, "state")
 	registry := adapters.NewRegistry(claude.Adapter{})
-	catalog := NewCatalog(t.Context(), registry, cache, state)
+	catalog := NewCatalog(t.Context(), registry, storagetest.Cache(t, cache), storagetest.State(t, state))
 	refresh := func(c *Catalog, root string, parsed, cached, count int) sessions.Listing {
 		t.Helper()
 		listing, err := c.Refresh(t.Context(), map[string]string{"claude": root})
@@ -60,7 +61,7 @@ func TestCatalogTracksChangesAndSeparatesStores(t *testing.T) {
 		return listing
 	}
 	writeTranscript(t, first, "work", "a", "alpha")
-	if err := NewRecords(state).Start(Record{
+	if err := NewRecords(storagetest.State(t, state)).Start(Record{
 		Launch: "launch", Harness: "custom", Builtin: "claude", Store: first,
 		Directory: first, Started: time.Now(), Sessions: []string{"a"}, Exact: true,
 	}); err != nil {
@@ -97,7 +98,7 @@ func TestCatalogTracksChangesAndSeparatesStores(t *testing.T) {
 	if got := refresh(catalog, first, 0, 1, 1).Entries[0].Harness; got != "custom" {
 		t.Fatalf("listing another store removed the recorded harness: %q", got)
 	}
-	restarted := NewCatalog(t.Context(), registry, cache, state)
+	restarted := NewCatalog(t.Context(), registry, storagetest.Cache(t, cache), storagetest.State(t, state))
 	refresh(restarted, first, 0, 1, 1)
 	refresh(restarted, second, 0, 1, 1)
 	writeTranscript(t, first, "work", "b", "indexed by another daemon")
@@ -130,8 +131,8 @@ func TestCatalogRefreshOutlivesCancelledWaiters(t *testing.T) {
 	catalog := NewCatalog(
 		t.Context(),
 		adapters.NewRegistry(adapter),
-		filepath.Join(dir, "cache"),
-		filepath.Join(dir, "state"),
+		storagetest.Cache(t, filepath.Join(dir, "cache")),
+		storagetest.State(t, filepath.Join(dir, "state")),
 	)
 	roots := map[string]string{"claude": dir}
 	waiter, cancel := context.WithCancel(t.Context())
@@ -185,8 +186,8 @@ func TestCatalogKeepsUnreadableSessionsUntilACompleteScan(t *testing.T) {
 			catalog := NewCatalog(
 				t.Context(),
 				adapters.NewRegistry(claude.Adapter{}),
-				filepath.Join(dir, "cache"),
-				filepath.Join(dir, "state"),
+				storagetest.Cache(t, filepath.Join(dir, "cache")),
+				storagetest.State(t, filepath.Join(dir, "state")),
 			)
 			roots := map[string]string{"claude": root}
 			if listing, err := catalog.Refresh(t.Context(), roots); err != nil || len(listing.Entries) != 2 {

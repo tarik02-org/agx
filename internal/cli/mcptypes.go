@@ -48,7 +48,7 @@ func mcpTypesCommand(a *app) *cobra.Command {
 			defer cancel()
 			listed := []*v1.McpTools{}
 			if len(args) == 0 {
-				progress("Listing tools")
+				ui.Progress("Listing tools")
 				found, err := target.listTools(ctx, "")
 				if err != nil {
 					return mcpError(err)
@@ -62,7 +62,7 @@ func mcpTypesCommand(a *app) *cobra.Command {
 				}
 			}
 			for _, id := range args {
-				progress("Connecting to " + id)
+				ui.Progress("Connecting to " + id)
 				servers, err := target.listTools(ctx, id)
 				if err != nil {
 					return mcpError(err)

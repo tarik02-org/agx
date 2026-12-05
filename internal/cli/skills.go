@@ -75,7 +75,7 @@ func localSource(arg string) (configedit.Source, error) {
 		return configedit.Source{}, err
 	}
 	if info, err := os.Stat(abs); err != nil {
-		return configedit.Source{}, statError("skill directory", arg, err)
+		return configedit.Source{}, ui.StatError("skill directory", arg, err)
 	} else if !info.IsDir() {
 		return configedit.Source{}, fmt.Errorf("%s is not a directory", arg)
 	}
@@ -244,7 +244,7 @@ func (s *session) addPackageSkills(
 			},
 		},
 	)
-	progress("Fetching " + source.Git)
+	ui.Progress("Fetching " + source.Git)
 	if err := s.Install(s.ctx); err != nil {
 		return err
 	}

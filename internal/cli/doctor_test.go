@@ -72,6 +72,19 @@ func TestPackageChecks(t *testing.T) {
 		rows[1].Hint != "run agx install" {
 		t.Errorf("missing package = %v %+v", ok, rows)
 	}
+	// A package the configuration skips as not installed warns instead of failing.
+	skipped := &config.Config{
+		Root:     "/c/agx.yaml",
+		Packages: map[config.ID]config.Package{"team": {}},
+		Missing: map[config.ID]config.MissingPackage{
+			"team": {Root: "team", Reason: "package team is not installed; run agx install"},
+		},
+	}
+	_, ok, rows = packageChecks(skipped, skipped, nil, "1 file")
+	if !ok || len(rows) != 2 || rows[1].Status != checkWarn || rows[1].Hint != "run agx install" ||
+		rows[1].Detail != "package team is not installed; run agx install" {
+		t.Errorf("skipped package = %v %+v", ok, rows)
+	}
 	_, ok, rows = packageChecks(read, nil, errors.New("/c/agx.yaml:3: unknown skill x"), "1 file")
 	if ok || len(rows) != 1 || rows[0].Status != checkFail || !strings.Contains(rows[0].Detail, "unknown skill") {
 		t.Errorf("invalid = %v %+v", ok, rows)
@@ -326,21 +339,6 @@ func TestHarnessVersionStderr(t *testing.T) {
 	output, err := harnessVersion(t.Context(), path)
 	if err != nil || strings.TrimSpace(output) != "0.73.1" {
 		t.Errorf("harnessVersion = %q, %v", output, err)
-	}
-}
-
-func TestPackageChecksWarnAboutMissingPackages(t *testing.T) {
-	loaded := &config.Config{
-		Root:     "/c/agx.yaml",
-		Packages: map[config.ID]config.Package{"team": {}},
-		Missing: map[config.ID]config.MissingPackage{
-			"team": {Root: "team", Reason: "package team is not installed; run agx install"},
-		},
-	}
-	_, ok, rows := packageChecks(loaded, loaded, nil, "1 file")
-	if !ok || len(rows) != 2 || rows[1].Status != checkWarn || rows[1].Hint != "run agx install" ||
-		rows[1].Detail != "package team is not installed; run agx install" {
-		t.Errorf("missing package = %v %+v", ok, rows)
 	}
 }
 

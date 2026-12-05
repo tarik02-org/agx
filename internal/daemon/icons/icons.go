@@ -1,7 +1,8 @@
-package daemon
+package icons
 
 import (
 	"context"
+	"database/sql"
 	"encoding/base64"
 	"io"
 	"maps"
@@ -20,7 +21,6 @@ import (
 
 	"go.yaml.in/yaml/v4"
 
-	"github.com/tarik02-org/agx/internal/storage"
 	"github.com/tarik02-org/agx/internal/storage/cachedb"
 )
 
@@ -52,10 +52,10 @@ func dataURI(mimeType string, data []byte) string {
 	return "data:" + mimeType + ";base64," + base64.StdEncoding.EncodeToString(data)
 }
 
-// skillInterface reads what a skill's agents/openai.yaml, the interface metadata Codex reads,
+// Skill reads what a skill's agents/openai.yaml, the interface metadata Codex reads,
 // declares for drawing it: a #rrggbb brand color and a small icon as a data URI. Either is empty
 // when missing or unusable; the icon must be an image within the skill's directory.
-func skillInterface(dir string) (color, icon string) {
+func Skill(dir string) (color, icon string) {
 	document, err := os.ReadFile(filepath.Join(dir, "agents", "openai.yaml"))
 	if err != nil {
 		return "", ""
@@ -99,13 +99,13 @@ func skillIcon(dir, name string) string {
 	return dataURI(mimeType, data)
 }
 
-// mcpIcons remembers the icon each MCP server declared when it last started, in the cache, so
-// the UI can draw it while the server is not running.
-type mcpIcons struct {
+// Store remembers the icon each MCP server declared when it last started, in the cache, so the
+// UI can draw it while the server is not running.
+type Store struct {
 	mu     sync.Mutex
-	path   string
+	db     *sql.DB
 	client *http.Client
-	// icons maps server IDs to their icons; nil until read from the file.
+	// icons maps server IDs to their icons; nil until read from the cache.
 	icons map[string]mcpIcon
 }
 
@@ -116,8 +116,8 @@ type mcpIcon struct {
 	Icon   string `json:"icon"`
 }
 
-func newMCPIcons(path string) *mcpIcons {
-	return &mcpIcons{path: path, client: &http.Client{
+func NewStore(db *sql.DB) *Store {
+	return &Store{db: db, client: &http.Client{
 		// A server declares where its icon is; a redirect must not take the daemon anywhere the
 		// declaration could not, such as a service on this machine.
 		CheckRedirect: func(req *http.Request, via []*http.Request) error {
@@ -129,18 +129,13 @@ func newMCPIcons(path string) *mcpIcons {
 	}}
 }
 
-// load reads the file once; a missing or broken one is an empty cache. c.mu is held.
-func (c *mcpIcons) load() {
+// load reads the cache once; a failed read leaves it empty. c.mu is held.
+func (c *Store) load() {
 	if c.icons != nil {
 		return
 	}
 	c.icons = map[string]mcpIcon{}
-	db, err := storage.OpenCache(context.Background(), c.path)
-	if err != nil {
-		return
-	}
-	defer func() { _ = db.Close() }()
-	icons, err := cachedb.New(db).ListIcons(context.Background())
+	icons, err := cachedb.New(c.db).ListIcons(context.Background())
 	if err != nil {
 		return
 	}
@@ -151,8 +146,8 @@ func (c *mcpIcons) load() {
 	}
 }
 
-// get returns server id's remembered icon, or empty. A nil cache remembers nothing.
-func (c *mcpIcons) get(id string) string {
+// Get returns server id's remembered icon, or empty. A nil cache remembers nothing.
+func (c *Store) Get(id string) string {
 	if c == nil {
 		return ""
 	}
@@ -162,9 +157,9 @@ func (c *mcpIcons) get(id string) string {
 	return c.icons[id].Icon
 }
 
-// update replaces server id's icon with the best of those it declared now, and returns it;
+// Update replaces server id's icon with the best of those it declared now, and returns it;
 // a server that declares none forgets its icon.
-func (c *mcpIcons) update(ctx context.Context, id string, declared []mcp.Icon) string {
+func (c *Store) Update(ctx context.Context, id string, declared []mcp.Icon) string {
 	if c == nil {
 		return ""
 	}
@@ -196,14 +191,11 @@ func (c *mcpIcons) update(ctx context.Context, id string, declared []mcp.Icon) s
 		c.icons[id] = next
 	}
 	// An icon that is not remembered is drawn from the server's kind next time; nothing breaks.
-	if db, err := storage.OpenCache(context.Background(), c.path); err == nil {
-		if next.Icon == "" {
-			_ = cachedb.New(db).DeleteIcon(context.Background(), id)
-		} else {
-			_ = cachedb.New(db).
-				PutIcon(context.Background(), cachedb.PutIconParams{ID: id, Source: next.Source, Icon: next.Icon})
-		}
-		_ = db.Close()
+	if next.Icon == "" {
+		_ = cachedb.New(c.db).DeleteIcon(context.Background(), id)
+	} else {
+		_ = cachedb.New(c.db).
+			PutIcon(context.Background(), cachedb.PutIconParams{ID: id, Source: next.Source, Icon: next.Icon})
 	}
 	return next.Icon
 }
@@ -233,7 +225,7 @@ func chooseIcon(icons []mcp.Icon) (mcp.Icon, bool) {
 
 // resolve returns an icon as a data URI: as given, or fetched from its HTTPS URL; empty when it
 // cannot be had or is not a small image.
-func (c *mcpIcons) resolve(ctx context.Context, icon mcp.Icon) string {
+func (c *Store) resolve(ctx context.Context, icon mcp.Icon) string {
 	if iconDataURI.MatchString(icon.Source) {
 		if len(icon.Source) > base64.StdEncoding.EncodedLen(maxIconBytes)+64 {
 			return ""

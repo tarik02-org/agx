@@ -1,4 +1,6 @@
-package daemon
+// Package mcpserved gives launches what their MCP servers serve agx, skills and instructions,
+// from the cache, and fetches it again as it goes stale and as the servers announce changes.
+package mcpserved
 
 import (
 	"context"
@@ -9,6 +11,7 @@ import (
 	"connectrpc.com/connect"
 
 	"github.com/tarik02-org/agx/internal/config"
+	"github.com/tarik02-org/agx/internal/daemon/mcpclient"
 	"github.com/tarik02-org/agx/internal/mcpinstructions"
 	"github.com/tarik02-org/agx/internal/mcpruntime"
 	"github.com/tarik02-org/agx/internal/mcpskills"
@@ -24,6 +27,33 @@ const (
 	// mcpSkillsTimeout bounds one fetch.
 	mcpSkillsTimeout = time.Minute
 )
+
+// Fetcher fetches what MCP servers serve agx into the cache, and follows the servers running
+// launches use.
+type Fetcher struct {
+	ctx   context.Context
+	cache string
+	// fetched is told of each fetch that changed what launches take.
+	fetched func()
+	// uses lists what running launches use.
+	uses               func() []Use
+	skillFetches       fetches
+	instructionFetches fetches
+	watches            watches
+}
+
+// Use is a running launch's snapshot, endpoints and life.
+type Use struct {
+	Snapshot  *config.Snapshot
+	Endpoints map[config.ID]*mcpruntime.Endpoint
+	Life      context.Context
+}
+
+// New makes a Fetcher keeping its entries under cache; its watches end with ctx. fetched is told
+// of each fetch that changed what launches take, and uses lists what running launches use.
+func New(ctx context.Context, cache string, fetched func(), uses func() []Use) *Fetcher {
+	return &Fetcher{ctx: ctx, cache: cache, fetched: fetched, uses: uses}
+}
 
 // fetches runs at most one fetch per server definition, as skillDefinition keys it.
 type fetches struct {
@@ -56,21 +86,21 @@ func (f *fetches) start(key string, fetch func()) (done <-chan struct{}, started
 	return finished, true
 }
 
-// withMCPServed adds to snapshot what its servers serve agx, as the cache has it: the skills of
+// With adds to snapshot what its servers serve agx, as the cache has it: the skills of
 // servers serving skills, when its harness materializes them, and the instructions of servers
 // whose instructions agx delivers. Stale or missing entries are fetched again through endpoints,
 // the launch's own, in the background and for as long as life lasts; with wait, servers never
 // fetched before get mcpSkillsWait, together, to answer first. Without endpoints, only the cache
 // is read. A server that fails or needs a login leaves its skills and instructions out, or as
 // last fetched. Each endpoint is told whether the launch gets its server's instructions from agx.
-func (s *Server) withMCPServed(
+func (f *Fetcher) With(
 	ctx, life context.Context,
 	snapshot *config.Snapshot,
 	endpoints map[config.ID]*mcpruntime.Endpoint,
 	wait bool,
 ) *config.Snapshot {
 	skillServers, instructionServers := snapshot.MCPSkillServers(), snapshot.MCPInstructionsServers()
-	skills, instructions := mcpskills.NewStore(s.paths.Cache), mcpinstructions.NewStore(s.paths.Cache)
+	skills, instructions := mcpskills.NewStore(f.cache), mcpinstructions.NewStore(f.cache)
 	waiting := []<-chan struct{}{}
 	definitions := map[config.ID]config.MCPServer{}
 	for _, id := range instructionServers {
@@ -89,7 +119,7 @@ func (s *Server) withMCPServed(
 		if endpoint == nil || ok && time.Since(entry.Attempted) < mcpSkillsFresh {
 			continue
 		}
-		done, _ := s.fetchMCPSkills(life, skills, id, definition, endpoint)
+		done, _ := f.fetchSkills(life, skills, id, definition, endpoint)
 		if wait && entry.Fetched.IsZero() {
 			waiting = append(waiting, done)
 		}
@@ -105,7 +135,7 @@ func (s *Server) withMCPServed(
 		if endpoint == nil || ok && time.Since(entry.Attempted) < mcpSkillsFresh {
 			continue
 		}
-		done, _ := s.fetchMCPInstructions(life, instructions, id, definition, endpoint)
+		done, _ := f.fetchInstructions(life, instructions, id, definition, endpoint)
 		if wait && entry.Fetched.IsZero() {
 			waiting = append(waiting, done)
 		}
@@ -149,22 +179,22 @@ func (s *Server) withMCPServed(
 	return snapshot
 }
 
-// fetchMCPSkills fetches the skills of server id through endpoint unless a fetch of its
-// definition runs already, records the outcome, and wakes the reconciler, whose resource leases
-// take the skills; the channel closes when it ends, and started is false for a fetch that ran
+// fetchSkills fetches the skills of server id through endpoint unless a fetch of its
+// definition runs already, records the outcome, and tells f.fetched, for resource leases to take
+// the skills; the channel closes when it ends, and started is false for a fetch that ran
 // already.
-func (s *Server) fetchMCPSkills(
+func (f *Fetcher) fetchSkills(
 	life context.Context,
 	store mcpskills.Store,
 	id config.ID,
 	definition config.MCPServer,
 	endpoint *mcpruntime.Endpoint,
 ) (done <-chan struct{}, started bool) {
-	return s.skillFetches.start(config.Digest([]any{id, definition}), func() {
+	return f.skillFetches.start(config.Digest([]any{id, definition}), func() {
 		ctx, cancel := context.WithTimeout(life, mcpSkillsTimeout)
 		defer cancel()
-		client, closeClient := handlerClient(endpoint)
-		skills, err := mcpskills.Fetch(ctx, client, handlerURL)
+		client, closeClient := mcpclient.HTTPClient(endpoint)
+		skills, err := mcpskills.Fetch(ctx, client, mcpclient.URL)
 		closeClient()
 		if life.Err() != nil {
 			// The launch ended; its endpoint's failure says nothing about the server.
@@ -172,24 +202,24 @@ func (s *Server) fetchMCPSkills(
 		}
 		needsLogin, err := fetchFailure(ctx, id, definition, endpoint, err)
 		if _, saveErr := store.Save(id, definition, skills, err, needsLogin, time.Now()); saveErr == nil {
-			s.edited.notify()
+			f.fetched()
 		}
 	})
 }
 
-// fetchMCPInstructions is fetchMCPSkills for the instructions of server id.
-func (s *Server) fetchMCPInstructions(
+// fetchInstructions is fetchSkills for the instructions of server id.
+func (f *Fetcher) fetchInstructions(
 	life context.Context,
 	store mcpinstructions.Store,
 	id config.ID,
 	definition config.MCPServer,
 	endpoint *mcpruntime.Endpoint,
 ) (done <-chan struct{}, started bool) {
-	return s.instructionFetches.start(config.Digest([]any{id, definition}), func() {
+	return f.instructionFetches.start(config.Digest([]any{id, definition}), func() {
 		ctx, cancel := context.WithTimeout(life, mcpSkillsTimeout)
 		defer cancel()
-		client, closeClient := handlerClient(endpoint)
-		text, err := mcpinstructions.Fetch(ctx, client, handlerURL)
+		client, closeClient := mcpclient.HTTPClient(endpoint)
+		text, err := mcpinstructions.Fetch(ctx, client, mcpclient.URL)
 		closeClient()
 		if life.Err() != nil {
 			return
@@ -199,7 +229,7 @@ func (s *Server) fetchMCPInstructions(
 		saved, saveErr := store.Save(id, definition, text, err, needsLogin, time.Now())
 		// Only changed instructions need leases to take them.
 		if saveErr == nil && (saved.Instructions != previous.Instructions || saved.Error != previous.Error) {
-			s.edited.notify()
+			f.fetched()
 		}
 	})
 }
@@ -216,7 +246,7 @@ func fetchFailure(
 		return false, nil
 	}
 	var rpc *connect.Error
-	if failure := mcpFailure(ctx, id, definition, endpoint, err); errors.As(failure, &rpc) {
+	if failure := mcpclient.Failure(ctx, id, definition, endpoint, err); errors.As(failure, &rpc) {
 		return rpc.Code() == connect.CodeUnauthenticated, errors.New(rpc.Message())
 	}
 	return false, err
