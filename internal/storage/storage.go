@@ -136,6 +136,11 @@ func connect(path, mode string) (*sql.DB, error) {
 	if mode != "" {
 		q.Set("mode", mode)
 		q.Set("_txlock", "deferred")
+	} else {
+		// Every operation opens its own connection, so readers would otherwise wait on any
+		// writer, and a reader past busy_timeout fails as if its data were missing. WAL readers
+		// never wait on writers; the mode is stored in the database, so read-only opens see it.
+		q.Add("_pragma", "journal_mode(WAL)")
 	}
 	u.RawQuery = q.Encode()
 	db, err := sql.Open("sqlite", u.String())
