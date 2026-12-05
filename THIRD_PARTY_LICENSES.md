@@ -19,7 +19,7 @@ Please see the details below.
 - License: Apache-2.0
 - Repository: https://github.com/connectrpc/connect-es
 
-## @effect/platform-node@4.0.6
+## @effect/platform-node@4.1.0
 
 - License: MIT
 - Repository: https://github.com/Effect-TS/effect
@@ -51,7 +51,7 @@ OUT OF OR IN CONNECTION WITH THE SOFTWARE OR THE USE OR OTHER DEALINGS IN THE
 SOFTWARE.
 ```
 
-## @effect/platform-node-shared@4.0.6
+## @effect/platform-node-shared@4.1.0
 
 - License: MIT
 - Repository: https://github.com/Effect-TS/effect
@@ -83,12 +83,12 @@ OUT OF OR IN CONNECTION WITH THE SOFTWARE OR THE USE OR OTHER DEALINGS IN THE
 SOFTWARE.
 ```
 
-## @opencode/protocol@2.2.5
+## @opencode/protocol@2.4.4
 
 - License: MIT
 - Repository: https://github.com/anomalyco/opencode
 
-## @opencode/schema@2.2.5
+## @opencode/schema@2.4.4
 
 - License: MIT
 - Repository: https://github.com/anomalyco/opencode

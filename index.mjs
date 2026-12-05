@@ -18,8 +18,7 @@ import * as ChildProcess from "effect/process/ChildProcess";
 import * as ChildProcessSpawner$1 from "effect/process/ChildProcessSpawner";
 import { ChildProcessSpawner, ExitCode, ProcessId, make as make$1, makeHandle } from "effect/process/ChildProcessSpawner";
 import * as Clock from "effect/Clock";
-import * as Crypto from "effect/Crypto";
-import * as Hex from "effect/encoding/Hex";
+import { Digest, SecureRandom } from "effect/crypto";
 import * as Option$2 from "effect/Option";
 import * as Semaphore from "effect/Semaphore";
 import { DateTime, Effect, Option, Result, Schema, SchemaGetter, SchemaParser, SchemaTransformation, Struct } from "effect";
@@ -28,6 +27,8 @@ import * as Deferred from "effect/Deferred";
 import * as Duration from "effect/Duration";
 import * as Exit from "effect/Exit";
 import * as Predicate from "effect/Predicate";
+import * as CommandLine from "effect/process/CommandLine";
+import * as Redacted from "effect/Redacted";
 import * as Sink from "effect/Sink";
 import * as NodeChildProcess from "node:child_process";
 import { PassThrough, finished } from "node:stream";
@@ -39,9 +40,9 @@ import * as ByteSize from "effect/ByteSize";
 import "effect/Fiber";
 import * as Latch from "effect/Latch";
 import * as MutableRef from "effect/MutableRef";
-import * as NodeCrypto from "node:crypto";
 import * as BI from "effect/BigInt";
 import * as Queue from "effect/Queue";
+import * as Crypto from "node:crypto";
 import * as NFS from "node:fs";
 import * as OS from "node:os";
 import * as Path$1 from "node:path";
@@ -9653,7 +9654,7 @@ const Prepared = Schema$1.Struct({
 	renewAfterSeconds: Schema$1.Int.check(Schema$1.isGreaterThan(0)),
 	mcpDirectory: Schema$1.String
 });
-// ../../node_modules/.pnpm/@opencode+schema@2.2.5/node_modules/@opencode/schema/dist/schema.js
+// ../../node_modules/.pnpm/@opencode+schema@2.4.4/node_modules/@opencode/schema/dist/schema.js
 const PositiveInt = Schema.Int.check(Schema.isGreaterThan(0));
 const NonNegativeInt = Schema.Int.check(Schema.isGreaterThanOrEqualTo(0));
 const RelativePath = Schema.String.pipe(Schema.brand("RelativePath"), Schema.annotate({ identifier: "RelativePath" }));
@@ -9668,7 +9669,7 @@ const DateTimeUtcFromMillis = Schema.Finite.pipe(Schema.decodeTo(Schema.DateTime
 	decode: SchemaGetter.transform((value) => DateTime.makeUnsafe(value)),
 	encode: SchemaGetter.transform((value) => DateTime.toEpochMillis(value))
 }));
-// ../../node_modules/.pnpm/@opencode+schema@2.2.5/node_modules/@opencode/schema/dist/identifier.js
+// ../../node_modules/.pnpm/@opencode+schema@2.4.4/node_modules/@opencode/schema/dist/identifier.js
 const chars = "0123456789ABCDEFGHIJKLMNOPQRSTUVWXYZabcdefghijklmnopqrstuvwxyz";
 let lastTimestamp = 0;
 let counter = 0;
@@ -9690,10 +9691,10 @@ function create(descending, timestamp = Date.now()) {
 	const bytes = crypto.getRandomValues(/* @__PURE__ */ new Uint8Array(14));
 	return time + Array.from(bytes, (byte) => chars[byte % 62]).join("");
 }
-// ../../node_modules/.pnpm/@opencode+schema@2.2.5/node_modules/@opencode/schema/dist/project-id.js
+// ../../node_modules/.pnpm/@opencode+schema@2.4.4/node_modules/@opencode/schema/dist/project-id.js
 const ProjectID = Schema.String.pipe(Schema.brand("Project.ID"), Schema.annotate({ identifier: "Project.ID" }), statics((schema) => ({ global: schema.make("global") })));
-// ../../node_modules/.pnpm/@opencode+schema@2.2.5/node_modules/@opencode/schema/dist/workspace-id.js
-const WorkspaceID = Schema.String.check(Schema.isStartingWith("wrk")).pipe(Schema.brand("Workspace.ID"), Schema.annotate({ identifier: "Workspace.ID" }), statics((schema) => {
+// ../../node_modules/.pnpm/@opencode+schema@2.4.4/node_modules/@opencode/schema/dist/workspace-id.js
+const WorkspaceID = Schema.String.check(Schema.isPattern(/^wrk_[A-Za-z0-9_-]+$/u)).pipe(Schema.brand("Workspace.ID"), Schema.annotate({ identifier: "Workspace.ID" }), statics((schema) => {
 	const create = () => schema.make("wrk_" + ascending());
 	return {
 		ascending: (id) => {
@@ -9703,7 +9704,7 @@ const WorkspaceID = Schema.String.check(Schema.isStartingWith("wrk")).pipe(Schem
 		create
 	};
 }));
-// ../../node_modules/.pnpm/@opencode+schema@2.2.5/node_modules/@opencode/schema/dist/location.js
+// ../../node_modules/.pnpm/@opencode+schema@2.4.4/node_modules/@opencode/schema/dist/location.js
 const Ref$2 = Schema.Struct({
 	directory: AbsolutePath,
 	workspaceID: optional(WorkspaceID)
@@ -9719,7 +9720,7 @@ var Info$15 = class extends Schema.Class("Location.Info")({
 	})
 }) {};
 Schema.Struct(Struct.omit(Info$15.fields, ["workspaceID"])).annotate({ identifier: "Location.PublicInfo" });
-// ../../node_modules/.pnpm/@opencode+schema@2.2.5/node_modules/@opencode/schema/dist/event.js
+// ../../node_modules/.pnpm/@opencode+schema@2.4.4/node_modules/@opencode/schema/dist/event.js
 const ID$13 = Schema.String.check(Schema.isStartingWith("evt_")).pipe(Schema.brand("Event.ID"), Schema.annotate({ identifier: "Event.ID" }), statics((schema) => ({ create: () => schema.make("evt_" + ascending()) })));
 /**
 * Position in one aggregate's durable log. Values originate from the durable
@@ -9778,7 +9779,7 @@ function ephemeral(input) {
 function inventory(...definitions) {
 	return Object.freeze(definitions);
 }
-// ../../node_modules/.pnpm/@opencode+schema@2.2.5/node_modules/@opencode/schema/dist/skill.js
+// ../../node_modules/.pnpm/@opencode+schema@2.4.4/node_modules/@opencode/schema/dist/skill.js
 const ID$12 = Schema.String.pipe(Schema.brand("Skill.ID"), Schema.annotate({ identifier: "Skill.ID" }));
 const Name$1 = Schema.String.pipe(Schema.brand("Skill.Name"), Schema.annotate({ identifier: "Skill.Name" }));
 const DirectorySource = Schema.Struct({
@@ -9795,7 +9796,7 @@ const Info$14 = Schema.Struct({
 	description: Schema.String.pipe(optional),
 	autoinvoke: Schema.Boolean.pipe(optional),
 	path: AbsolutePath,
-	content: Schema.String
+	content: Schema.String.annotate({ description: "The SKILL.md body. Empty for a skill whose body loads on demand, such as an MCP skill." })
 }).annotate({ identifier: "Skill.Info" });
 inventory(ephemeral({
 	type: "skill.updated",
@@ -16406,7 +16407,7 @@ var SkillDeployer = class extends Context.Service()("agx-opencode/SkillDeployer"
 const makeSkillDeployer = Effect$2.fn("makeSkillDeployer")(function* () {
 	const fs = yield* FileSystem.FileSystem;
 	const path = yield* Path$2.Path;
-	const crypto = yield* Crypto.Crypto;
+	const digest = yield* Digest.Digest;
 	const scope = yield* Effect$2.scope;
 	const deployed = /* @__PURE__ */ new Map();
 	let root = null;
@@ -16475,12 +16476,8 @@ const makeSkillDeployer = Effect$2.fn("makeSkillDeployer")(function* () {
 			reason: "content",
 			cause
 		}))));
-		const hash = yield* crypto.digest("SHA-256", new TextEncoder().encode(tree.id)).pipe(Effect$2.catchTag("PlatformError", (cause) => Effect$2.fail(new IntegrationError({
-			operation: "skill identity",
-			reason: "content",
-			cause
-		}))));
-		const id = ID$12.make(`agx-${tree.name}-${Hex.encode(hash).slice(0, 12)}`);
+		const hash = yield* digest.digestHex(Digest.sha256, new TextEncoder().encode(tree.id));
+		const id = ID$12.make(`agx-${tree.name}-${hash.slice(0, 12)}`);
 		const location = tree.files.some((file) => file.path !== "SKILL.md") || tree.directories.length > 0 ? yield* deploy(tree) : `skill://${id}/SKILL.md`;
 		return Info$14.make({
 			id,
@@ -16502,7 +16499,7 @@ const acquireLease = Effect$2.fn("acquireLease")(function* (onChange) {
 	const connection = yield* AgxConnection;
 	const configuration = yield* Configuration;
 	const deployer = yield* SkillDeployer;
-	const crypto = yield* Crypto.Crypto;
+	const digest = yield* Digest.Digest;
 	const lock = Semaphore.makeUnsafe(1);
 	const environmentFor = Effect$2.fn("lease.environmentFor")(function* (names) {
 		const inputs = {};
@@ -16529,13 +16526,9 @@ const acquireLease = Effect$2.fn("acquireLease")(function* (onChange) {
 			resources,
 			skills: yield* Effect$2.forEach(resources.content.skills, (tree) => deployer.prepare(tree)),
 			endpoints: yield* Effect$2.forEach(resources.mcp, Effect$2.fn("lease.endpoint")(function* (endpoint) {
-				const digest = yield* crypto.digest("SHA-256", new TextEncoder().encode(endpoint.id)).pipe(Effect$2.catchTag("PlatformError", (cause) => Effect$2.fail(new IntegrationError({
-					operation: "MCP identity",
-					reason: "content",
-					cause
-				}))));
+				const hash = yield* digest.digestHex(Digest.sha256, new TextEncoder().encode(endpoint.id));
 				return {
-					name: `agx-${endpoint.id.replace(/[^a-zA-Z0-9_-]/g, "-").slice(0, 15)}-${Hex.encode(digest).slice(0, 12)}`,
+					name: `agx-${endpoint.id.replace(/[^a-zA-Z0-9_-]/g, "-").slice(0, 15)}-${hash.slice(0, 12)}`,
 					url: endpoint.url
 				};
 			}))
@@ -16667,7 +16660,7 @@ const acquireLease = Effect$2.fn("acquireLease")(function* (onChange) {
 		ensure
 	};
 });
-// ../../node_modules/.pnpm/@effect+platform-node-shared@4.0.6_effect@4.0.6/node_modules/@effect/platform-node-shared/dist/internal/nodeChildProcessSpawner.js
+// ../../node_modules/.pnpm/@effect+platform-node-shared@4.1.0_effect@4.1.0/node_modules/@effect/platform-node-shared/dist/internal/nodeChildProcessSpawner.js
 const buildSpawnOptions = (options, base, platform) => {
 	const detached = options.detached ?? platform !== "win32";
 	return {
@@ -16677,7 +16670,7 @@ const buildSpawnOptions = (options, base, platform) => {
 		windowsHide: options.windowsHide ?? !detached
 	};
 };
-// ../../node_modules/.pnpm/@effect+platform-node-shared@4.0.6_effect@4.0.6/node_modules/@effect/platform-node-shared/dist/internal/utils.js
+// ../../node_modules/.pnpm/@effect+platform-node-shared@4.1.0_effect@4.1.0/node_modules/@effect/platform-node-shared/dist/internal/utils.js
 /** @internal */
 const handleErrnoException = (module, method) => (err, [path]) => {
 	let reason = "Unknown";
@@ -16712,7 +16705,7 @@ const handleErrnoException = (module, method) => (err, [path]) => {
 		cause: err
 	});
 };
-// ../../node_modules/.pnpm/@effect+platform-node-shared@4.0.6_effect@4.0.6/node_modules/@effect/platform-node-shared/dist/internal/stream.js
+// ../../node_modules/.pnpm/@effect+platform-node-shared@4.1.0_effect@4.1.0/node_modules/@effect/platform-node-shared/dist/internal/stream.js
 const destroyStream = (stream, cleanup, onDestroyed) => {
 	if (!("closed" in stream)) {
 		cleanup();
@@ -16739,7 +16732,7 @@ const destroyStream = (stream, cleanup, onDestroyed) => {
 	cleanup();
 	if (!stream.closed) stream.destroy();
 };
-// ../../node_modules/.pnpm/@effect+platform-node-shared@4.0.6_effect@4.0.6/node_modules/@effect/platform-node-shared/dist/NodeSink.js
+// ../../node_modules/.pnpm/@effect+platform-node-shared@4.1.0_effect@4.1.0/node_modules/@effect/platform-node-shared/dist/NodeSink.js
 /**
 * Creates a `Sink` that writes chunks to a Node writable stream, respecting
 * backpressure and mapping writable errors with `onError`. Unless `endOnDone`
@@ -16858,7 +16851,7 @@ const pullIntoWritable = (options) => Effect$2.withFiber((fiber) => {
 		} else removeErrorListener();
 	})));
 });
-// ../../node_modules/.pnpm/@effect+platform-node-shared@4.0.6_effect@4.0.6/node_modules/@effect/platform-node-shared/dist/NodeStream.js
+// ../../node_modules/.pnpm/@effect+platform-node-shared@4.1.0_effect@4.1.0/node_modules/@effect/platform-node-shared/dist/NodeStream.js
 /**
 * Adapters between Node streams and Effect streams, channels, and readables.
 *
@@ -16873,8 +16866,8 @@ const pullIntoWritable = (options) => Effect$2.withFiber((fiber) => {
 */
 /**
 * Converts a Node readable stream into an Effect `Stream`, reading chunks with
-* an optional chunk size, mapping stream errors with `onError`, and destroying
-* the readable on completion unless `closeOnDone` is `false`.
+* independent read sizes and batch limits, mapping stream errors with `onError`,
+* and destroying the readable on completion unless `closeOnDone` is `false`.
 *
 * @stability unstable
 * @category constructors
@@ -16895,10 +16888,12 @@ const fromReadableChannel = (options) => Channel.fromTransform((_, scope) => rea
 	readable: options.evaluate(),
 	onError: options.onError ?? defaultOnError,
 	chunkSize: options.chunkSize,
+	readSize: options.readSize,
 	closeOnDone: options.closeOnDone
 }));
 const readableToPullUnsafe = (options) => {
 	const readable = options.readable;
+	const chunkSize = options.chunkSize ?? 4096;
 	const closeOnDone = options.closeOnDone ?? true;
 	const exit = options.exit ?? MutableRef.make(void 0);
 	const latch = options.latch ?? Latch.makeUnsafe(false);
@@ -16914,7 +16909,7 @@ const readableToPullUnsafe = (options) => {
 		latch.openUnsafe();
 	});
 	const pull = Effect$2.suspend(function loop() {
-		let item = options.readable.read(options.chunkSize);
+		let item = options.readable.read(options.readSize);
 		if (item === null) {
 			if (exit.current) return exit.current;
 			if (readable.readableEnded) return Effect$2.fail(Cause.Done());
@@ -16922,8 +16917,8 @@ const readableToPullUnsafe = (options) => {
 			return Effect$2.flatMap(latch.await, loop);
 		}
 		const chunk = Arr.of(item);
-		while (true) {
-			item = options.readable.read(options.chunkSize);
+		while (chunk.length < chunkSize) {
+			item = options.readable.read(options.readSize);
 			if (item === null) break;
 			chunk.push(item);
 		}
@@ -16936,15 +16931,20 @@ const readableToPullUnsafe = (options) => {
 	})), pull);
 };
 const defaultOnError = (error) => new Cause.UnknownError(error);
-// ../../node_modules/.pnpm/@effect+platform-node-shared@4.0.6_effect@4.0.6/node_modules/@effect/platform-node-shared/dist/NodeChildProcessSpawner.js
+// ../../node_modules/.pnpm/@effect+platform-node-shared@4.1.0_effect@4.1.0/node_modules/@effect/platform-node-shared/dist/NodeChildProcessSpawner.js
 const toError = (error) => error instanceof globalThis.Error ? error : new globalThis.Error(String(error));
 const toPlatformError = (method, error, command) => {
 	const { commands } = flattenCommand(command);
-	const commandStr = commands.reduce((acc, curr) => {
-		const cmd = `${curr.command} ${curr.args.join(" ")}`;
-		return acc.length === 0 ? cmd : `${acc} | ${cmd}`;
-	}, "");
+	const format = globalThis.process.platform === "win32" ? "windows" : "posix";
+	const commandStr = commands.map((cmd) => CommandLine.display([cmd.command, ...cmd.args], { format })).join(" | ");
 	return handleErrnoException("ChildProcess", method)(error, [commandStr]);
+};
+const unwrap = (value) => Redacted.isRedacted(value) ? Redacted.value(value) : value;
+const findNulCharacter = (command) => {
+	if (command.command.includes("\0")) return "The command contains a NUL character";
+	const index = command.args.findIndex((arg) => unwrap(arg).includes("\0"));
+	if (index !== -1) return `Argument ${index + 1} contains a NUL character`;
+	for (const [name, value] of Object.entries(command.options.env ?? {})) if (value !== void 0 && unwrap(value).includes("\0")) return `The environment variable ${name} contains a NUL character`;
 };
 const processGroupGraceMillis = 1e3;
 const processGroupPollIntervalMillis = 10;
@@ -16953,19 +16953,31 @@ const handleInputErrors = (writable) => {
 	writable.on("error", onError);
 	writable.once("close", () => writable.off("error", onError));
 };
+/** Node has recorded the leader's exit, after which its PID may be reused by an unrelated process. */
+const hasExited = (childProcess) => childProcess.exitCode !== null || childProcess.signalCode !== null;
+/**
+* A non-detached leader shares its parent's process group, so once it has
+* exited there is no group of its own left to signal or poll.
+*/
+const ownsProcessGroup = (command, childProcess) => command.options.detached !== false || !hasExited(childProcess);
+/**
+* The process group exists but has no member that can be signalled, such as
+* on macOS when its remaining members are zombies.
+*/
+const isUnsignallableProcessGroup = (error) => error?.code === "EPERM";
 /** The leader has not exited, or a member of its process group still exists. */
-const isProcessAlive = (childProcess, exitSignal) => {
-	if (!Deferred.isDoneUnsafe(exitSignal)) return true;
-	if (globalThis.process.platform === "win32") return false;
+const isProcessAlive = (command, childProcess) => {
+	if (!hasExited(childProcess)) return true;
+	if (globalThis.process.platform === "win32" || !ownsProcessGroup(command, childProcess)) return false;
 	try {
 		globalThis.process.kill(-childProcess.pid, 0);
 		return true;
-	} catch {
-		return false;
+	} catch (error) {
+		return isUnsignallableProcessGroup(error);
 	}
 };
 const taskkill = (childProcess, onExit = () => {}) => {
-	if (childProcess.exitCode !== null || childProcess.signalCode !== null) {
+	if (hasExited(childProcess)) {
 		onExit(null);
 		return;
 	}
@@ -16976,7 +16988,7 @@ const taskkill = (childProcess, onExit = () => {}) => {
 		"/F"
 	], { windowsHide: true }, onExit);
 };
-const make$4 = /*#__PURE__*/ Effect$2.gen(function* () {
+const make$3 = /*#__PURE__*/ Effect$2.gen(function* () {
 	const fs = yield* FileSystem.FileSystem;
 	const path = yield* Path$2.Path;
 	const resolveWorkingDirectory = Effect$2.fnUntraced(function* (options) {
@@ -16985,10 +16997,11 @@ const make$4 = /*#__PURE__*/ Effect$2.gen(function* () {
 		return path.resolve(options.cwd);
 	});
 	const resolveEnvironment = (options) => {
-		return options.extendEnv ? {
-			...globalThis.process.env,
-			...options.env
-		} : options.env;
+		if (options.env === void 0) return void 0;
+		const env = options.extendEnv === true ? { ...globalThis.process.env } : {};
+		for (const [key, value] of Object.entries(options.env)) if (value === void 0) delete env[key];
+		else env[key] = unwrap(value);
+		return env;
 	};
 	const inputToStdioOption = (input) => Stream.isStream(input) ? "pipe" : input;
 	const outputToStdioOption = (input) => Sink.isSink(input) ? "pipe" : input;
@@ -17044,44 +17057,61 @@ const make$4 = /*#__PURE__*/ Effect$2.gen(function* () {
 		for (const { fd } of additionalFds) stdio[fd] = "pipe";
 		return stdio;
 	};
-	const setupAdditionalFds = Effect$2.fnUntraced(function* (command, childProcess, additionalFds) {
+	const runInputStream = (stream, sink, inputFailure) => Effect$2.forkScoped(Stream.run(Stream.tapError(stream, (error) => Deferred.fail(inputFailure, error)), sink));
+	const setupAdditionalFds = Effect$2.fnUntraced(function* (command, childProcess, additionalFds, inputFailure) {
 		if (additionalFds.length === 0) return {
 			getInputFd: () => Sink.drain,
 			getOutputFd: () => Stream.empty
 		};
 		const inputSinks = /* @__PURE__ */ new Map();
 		const outputStreams = /* @__PURE__ */ new Map();
+		const setupInput = (fd, nodeStream, stream) => Effect$2.suspend(() => {
+			let sink = Sink.drain;
+			if (nodeStream && "write" in nodeStream) {
+				handleInputErrors(nodeStream);
+				sink = fromWritable({
+					evaluate: () => nodeStream,
+					onError: (error) => toPlatformError(`fromWritable(fd${fd})`, toError(error), command)
+				});
+			}
+			if (stream) return Effect$2.map(runInputStream(stream, sink, inputFailure), () => {
+				inputSinks.set(fd, sink);
+			});
+			inputSinks.set(fd, sink);
+			return Effect$2.void;
+		});
+		const setupOutput = (fd, nodeStream, sink) => {
+			let stream = Stream.empty;
+			if (nodeStream && "read" in nodeStream) {
+				const passThrough = new PassThrough();
+				let error = void 0;
+				passThrough.on("error", (cause) => {
+					error ??= cause;
+				});
+				nodeStream.on("error", (cause) => passThrough.destroy(cause));
+				nodeStream.pipe(passThrough);
+				const onError = (cause) => toPlatformError(`fromReadable(fd${fd})`, toError(cause), command);
+				stream = Stream.suspend(() => error === void 0 ? fromReadable({
+					evaluate: () => passThrough,
+					onError
+				}) : Stream.fail(onError(error)));
+			}
+			if (sink) stream = Stream.transduce(stream, sink);
+			outputStreams.set(fd, stream);
+		};
 		for (const { config, fd } of additionalFds) {
 			const nodeStream = childProcess.stdio[fd];
 			switch (config.type) {
-				case "input": {
-					let sink = Sink.drain;
-					if (nodeStream && "write" in nodeStream) {
-						handleInputErrors(nodeStream);
-						sink = fromWritable({
-							evaluate: () => nodeStream,
-							onError: (error) => toPlatformError(`fromWritable(fd${fd})`, toError(error), command)
-						});
-					}
-					if (config.stream) yield* Effect$2.forkScoped(Stream.run(config.stream, sink));
-					inputSinks.set(fd, sink);
+				case "input":
+					yield* setupInput(fd, nodeStream, config.stream);
 					break;
-				}
-				case "output": {
-					let stream = Stream.empty;
-					if (nodeStream && "read" in nodeStream) {
-						const passThrough = new PassThrough();
-						nodeStream.on("error", (error) => passThrough.destroy(error));
-						nodeStream.pipe(passThrough);
-						stream = fromReadable({
-							evaluate: () => passThrough,
-							onError: (error) => toPlatformError(`fromReadable(fd${fd})`, toError(error), command)
-						});
-					}
-					if (config.sink) stream = Stream.transduce(stream, config.sink);
-					outputStreams.set(fd, stream);
+				case "output":
+					setupOutput(fd, nodeStream, config.sink);
 					break;
-				}
+				case "duplex":
+					if (nodeStream && "allowHalfOpen" in nodeStream) nodeStream.allowHalfOpen = true;
+					setupOutput(fd, nodeStream, config.sink);
+					yield* setupInput(fd, nodeStream, config.stream);
 			}
 		}
 		return {
@@ -17089,7 +17119,7 @@ const make$4 = /*#__PURE__*/ Effect$2.gen(function* () {
 			getOutputFd: (fd) => outputStreams.get(fd) ?? Stream.empty
 		};
 	});
-	const setupChildStdin = (command, childProcess, config) => Effect$2.suspend(() => {
+	const setupChildStdin = (command, childProcess, config, inputFailure) => Effect$2.suspend(() => {
 		let sink = Sink.drain;
 		if (Predicate.isNotNull(childProcess.stdin)) {
 			handleInputErrors(childProcess.stdin);
@@ -17100,7 +17130,7 @@ const make$4 = /*#__PURE__*/ Effect$2.gen(function* () {
 				encoding: config.encoding
 			});
 		}
-		if (Stream.isStream(config.stream)) return Effect$2.as(Effect$2.forkScoped(Stream.run(config.stream, sink)), sink);
+		if (Stream.isStream(config.stream)) return Effect$2.as(runInputStream(config.stream, sink, inputFailure), sink);
 		return Effect$2.succeed(sink);
 	});
 	const setupChildOutputStreams = (command, childProcess, stdoutConfig, stderrConfig) => {
@@ -17133,8 +17163,9 @@ const make$4 = /*#__PURE__*/ Effect$2.gen(function* () {
 	};
 	const spawn = (command, spawnOptions) => Effect$2.callback((resume) => {
 		const deferred = Deferred.makeUnsafe();
-		const handle = NodeChildProcess.spawn(command.command, command.args, spawnOptions);
+		const handle = NodeChildProcess.spawn(command.command, command.args.map(unwrap), spawnOptions);
 		handle.on("error", (error) => {
+			if (command.args.some(Redacted.isRedacted)) Object.assign(error, { spawnargs: [command.command, ...command.args.map((arg) => Redacted.isRedacted(arg) ? "<redacted>" : arg)] });
 			resume(Effect$2.fail(toPlatformError("spawn", error, command)));
 		});
 		handle.on("exit", (...args) => {
@@ -17178,7 +17209,7 @@ const make$4 = /*#__PURE__*/ Effect$2.gen(function* () {
 		return Effect$2.void;
 	});
 	/** Waits for the leader and its process group, bounded by native time. */
-	const awaitProcessExit = (childProcess, exitSignal, timeoutMillis) => Effect$2.callback((resume) => {
+	const awaitProcessExit = (command, childProcess, timeoutMillis) => Effect$2.callback((resume) => {
 		const deadline = Date.now() + timeoutMillis;
 		let timer;
 		const stop = () => {
@@ -17187,7 +17218,7 @@ const make$4 = /*#__PURE__*/ Effect$2.gen(function* () {
 		};
 		const poll = () => {
 			clearTimeout(timer);
-			if (Date.now() >= deadline || !isProcessAlive(childProcess, exitSignal)) {
+			if (Date.now() >= deadline || !isProcessAlive(command, childProcess)) {
 				stop();
 				resume(Effect$2.void);
 				return;
@@ -17199,16 +17230,16 @@ const make$4 = /*#__PURE__*/ Effect$2.gen(function* () {
 		return Effect$2.sync(stop);
 	});
 	const terminateProcessGroup = Effect$2.fnUntraced(function* (command, childProcess, exitSignal, options) {
-		const signalGroup = (signal) => killProcessGroup(command, childProcess, signal).pipe(Effect$2.catch(() => killProcess(command, childProcess, signal)));
+		const signalGroup = (signal) => ownsProcessGroup(command, childProcess) ? killProcessGroup(command, childProcess, signal).pipe(Effect$2.catch((error) => hasExited(childProcess) && isUnsignallableProcessGroup(error.cause) ? Effect$2.void : killProcess(command, childProcess, signal))) : killProcess(command, childProcess, signal);
 		yield* signalGroup(options?.killSignal ?? "SIGTERM");
 		if (Predicate.isUndefined(options?.forceKillAfter)) {
 			yield* Deferred.await(exitSignal);
-			yield* awaitProcessExit(childProcess, exitSignal, processGroupGraceMillis);
+			yield* awaitProcessExit(command, childProcess, processGroupGraceMillis);
 		} else {
-			yield* awaitProcessExit(childProcess, exitSignal, Duration.toMillis(options.forceKillAfter));
-			if (isProcessAlive(childProcess, exitSignal)) {
+			yield* awaitProcessExit(command, childProcess, Duration.toMillis(options.forceKillAfter));
+			if (isProcessAlive(command, childProcess)) {
 				yield* signalGroup("SIGKILL");
-				yield* awaitProcessExit(childProcess, exitSignal, processGroupGraceMillis);
+				yield* awaitProcessExit(command, childProcess, processGroupGraceMillis);
 			}
 		}
 		yield* Deferred.await(exitSignal);
@@ -17233,6 +17264,17 @@ const make$4 = /*#__PURE__*/ Effect$2.gen(function* () {
 	const spawnCommand = Effect$2.fnUntraced(function* (cmd) {
 		switch (cmd._tag) {
 			case "StandardCommand": {
+				if (cmd.options.shell !== void 0 && cmd.options.shell !== false && cmd.args.length > 0) return yield* Effect$2.fail(PlatformError.badArgument({
+					module: "ChildProcess",
+					method: "spawn",
+					description: "The shell option cannot be combined with arguments; pass the whole script as the command"
+				}));
+				const nulCharacter = findNulCharacter(cmd);
+				if (nulCharacter !== void 0) return yield* Effect$2.fail(PlatformError.badArgument({
+					module: "ChildProcess",
+					method: "spawn",
+					description: nulCharacter
+				}));
 				const stdinConfig = resolveStdinOption(cmd.options);
 				const stdoutConfig = resolveOutputOption(cmd.options, "stdout");
 				const stderrConfig = resolveOutputOption(cmd.options, "stderr");
@@ -17256,7 +17298,7 @@ const make$4 = /*#__PURE__*/ Effect$2.gen(function* () {
 					yield* Effect$2.ignore(terminateProcessGroup(cmd, childProcess, exitSignal, cmd.options));
 				}));
 				const pid = ProcessId(childProcess.pid);
-				childProcess.on("exit", (code) => {
+				if (cmd.options.detached !== false) childProcess.on("exit", (code) => {
 					if (code !== 0 && Predicate.isNotNull(code)) killProcessGroupOnExit(childProcess, cmd.options.killSignal ?? "SIGTERM");
 				});
 				const reref = Effect$2.sync(() => {
@@ -17272,11 +17314,13 @@ const make$4 = /*#__PURE__*/ Effect$2.gen(function* () {
 					}
 					return reref;
 				});
-				const stdin = yield* setupChildStdin(cmd, childProcess, stdinConfig);
+				const inputFailure = Deferred.makeUnsafe();
+				const stdin = yield* setupChildStdin(cmd, childProcess, stdinConfig, inputFailure);
 				const { all, stderr, stdout } = setupChildOutputStreams(cmd, childProcess, stdoutConfig, stderrConfig);
-				const { getInputFd, getOutputFd } = yield* setupAdditionalFds(cmd, childProcess, resolvedAdditionalFds);
+				const { getInputFd, getOutputFd } = yield* setupAdditionalFds(cmd, childProcess, resolvedAdditionalFds, inputFailure);
 				const isRunning = Effect$2.map(Deferred.isDone(exitSignal), (done) => !done);
-				const exitCode = Effect$2.flatMap(Deferred.await(exitSignal), ([code, signal]) => {
+				const exitCode = Effect$2.flatMap(Effect$2.raceFirst(Deferred.await(exitSignal), Deferred.await(inputFailure)), ([code, signal]) => {
+					if (Deferred.isDoneUnsafe(inputFailure)) return Deferred.await(inputFailure);
 					if (Predicate.isNotNull(code)) return Effect$2.succeed(ExitCode(code));
 					const error = new globalThis.Error(`Process interrupted due to receipt of signal: '${signal}'`);
 					return Effect$2.fail(toPlatformError("exitCode", error, cmd));
@@ -17318,14 +17362,19 @@ const make$4 = /*#__PURE__*/ Effect$2.gen(function* () {
 						if (Predicate.isNotUndefined(fd)) {
 							const fdName = ChildProcess.fdName(fd);
 							const existingFds = command.options.additionalFds ?? {};
+							const existingFd = existingFds[fdName];
+							const fdConfig = existingFd?.type === "duplex" ? {
+								...existingFd,
+								stream: sourceStream
+							} : {
+								type: "input",
+								stream: sourceStream
+							};
 							handles.push(yield* spawnCommand(ChildProcess.make(command.command, command.args, {
 								...command.options,
 								additionalFds: {
 									...existingFds,
-									[fdName]: {
-										type: "input",
-										stream: sourceStream
-									}
+									[fdName]: fdConfig
 								}
 							})));
 						} else handles.push(yield* spawnCommand(ChildProcess.make(command.command, command.args, {
@@ -17369,7 +17418,7 @@ const make$4 = /*#__PURE__*/ Effect$2.gen(function* () {
 * @category layers
 * @since 4.0.0
 */
-const layer$11 = /*#__PURE__*/ Layer.effect(ChildProcessSpawner, make$4);
+const layer$9 = /*#__PURE__*/ Layer.effect(ChildProcessSpawner, make$3);
 /**
 * Flattens a `Command` into an array of `StandardCommand`s along with pipe
 * options for each connection.
@@ -17400,71 +17449,7 @@ const flattenCommand = (command) => {
 		pipeOptions
 	};
 };
-// ../../node_modules/.pnpm/@effect+platform-node-shared@4.0.6_effect@4.0.6/node_modules/@effect/platform-node-shared/dist/NodeCrypto.js
-/**
-* Node-compatible implementation of Effect's `Crypto` service.
-*
-* This module builds the service from `node:crypto`, using `randomBytes` for
-* random data and `createHash` for supported digest algorithms. It exports
-* `make` as the concrete service value and `layer` for providing it through
-* Effect context.
-*
-* @stability unstable
-* @since 1.0.0
-*/
-const toHashAlgorithm = (algorithm) => {
-	switch (algorithm) {
-		case "SHA-1": return "sha1";
-		case "SHA-256": return "sha256";
-		case "SHA-384": return "sha384";
-		case "SHA-512": return "sha512";
-	}
-};
-const digest = (algorithm, data) => Effect$2.try({
-	try: () => Uint8Array.from(NodeCrypto.createHash(toHashAlgorithm(algorithm)).update(data).digest()),
-	catch: (cause) => PlatformError.systemError({
-		module: "Crypto",
-		method: "digest",
-		_tag: "Unknown",
-		description: "Could not compute digest",
-		cause
-	})
-});
-/**
-* The default Node.js Crypto service implementation.
-*
-* @stability unstable
-* @category constructors
-* @since 1.0.0
-*/
-const make$3 = /*#__PURE__*/ Crypto.make({
-	randomBytes: NodeCrypto.randomBytes,
-	digest
-});
-// ../../node_modules/.pnpm/@effect+platform-node@4.0.6_effect@4.0.6/node_modules/@effect/platform-node/dist/NodeCrypto.js
-/**
-* The `NodeCrypto` module provides the Node.js `Crypto` service layer for
-* Effect programs. Provide {@link layer} at the edge of a Node application,
-* CLI, script, or test to satisfy `effect/Crypto` with Node's `node:crypto`
-* implementation for secure random bytes, UUID generation, random values, and
-* SHA digest operations.
-*
-* This module is the public Node adapter around the shared Node-compatible
-* implementation. Digest failures are reported as platform errors, and SHA-1
-* remains available only for interoperability with existing protocols.
-*
-* @stability unstable
-* @since 1.0.0
-*/
-/**
-* Layer that provides the Node.js Crypto service implementation.
-*
-* @stability unstable
-* @category layers
-* @since 1.0.0
-*/
-const layer$9 = /* @__PURE__ */ Layer.succeed(Crypto.Crypto, make$3);
-// ../../node_modules/.pnpm/@effect+platform-node-shared@4.0.6_effect@4.0.6/node_modules/@effect/platform-node-shared/dist/NodeFileSystem.js
+// ../../node_modules/.pnpm/@effect+platform-node-shared@4.1.0_effect@4.1.0/node_modules/@effect/platform-node-shared/dist/NodeFileSystem.js
 /**
 * Shared Node-compatible implementation of Effect's `FileSystem` service.
 *
@@ -17523,13 +17508,6 @@ const chown = /*#__PURE__*/ (() => {
 	const nodeChown = /*#__PURE__*/ effectify(NFS.chown, /*#__PURE__*/ handleErrnoException("FileSystem", "chown"), /*#__PURE__*/ handleBadArgument("chown"));
 	return (path, uid, gid) => nodeChown(path, uid, gid);
 })();
-const glob = /*#__PURE__*/ (() => {
-	const nodeGlob = /*#__PURE__*/ effectify(NFS.glob, /*#__PURE__*/ handleErrnoException("FileSystem", "glob"), /*#__PURE__*/ handleBadArgument("glob"));
-	return (pattern, options) => nodeGlob(pattern, {
-		cwd: options?.root,
-		exclude: options?.exclude
-	});
-})();
 const link = /*#__PURE__*/ (() => {
 	const nodeLink = /*#__PURE__*/ effectify(NFS.link, /*#__PURE__*/ handleErrnoException("FileSystem", "link"), /*#__PURE__*/ handleBadArgument("link"));
 	return (existingPath, newPath) => nodeLink(existingPath, newPath);
@@ -17561,7 +17539,10 @@ const remove = /*#__PURE__*/ removeFactory("remove");
 const makeTempDirectoryScoped = /*#__PURE__*/ (() => {
 	const makeDirectory = /*#__PURE__*/ makeTempDirectoryFactory("makeTempDirectoryScoped");
 	const removeDirectory = /*#__PURE__*/ removeFactory("makeTempDirectoryScoped");
-	return (options) => Effect$2.acquireRelease(makeDirectory(options), (directory) => Effect$2.orDie(removeDirectory(directory, { recursive: true })));
+	return (options) => Effect$2.acquireRelease(makeDirectory(options), (directory) => Effect$2.orDie(removeDirectory(directory, {
+		recursive: true,
+		force: true
+	})));
 })();
 const openFlagBits = (flag) => {
 	const { O_APPEND, O_CREAT, O_EXCL, O_RDONLY, O_RDWR, O_TRUNC, O_WRONLY } = NFS.constants;
@@ -17720,7 +17701,7 @@ const makeTempFileFactory = (method) => {
 	const makeDirectory = makeTempDirectoryFactory(method);
 	return Effect$2.fnUntraced(function* (options) {
 		const directory = yield* makeDirectory(options);
-		const random = NodeCrypto.randomBytes(6).toString("hex");
+		const random = Crypto.randomBytes(6).toString("hex");
 		const name = Path$1.join(directory, options?.suffix ? `${random}${options.suffix}` : random);
 		yield* writeFile(name, /* @__PURE__ */ new Uint8Array(0));
 		return name;
@@ -17730,12 +17711,22 @@ const makeTempFile = /*#__PURE__*/ makeTempFileFactory("makeTempFile");
 const makeTempFileScoped = /*#__PURE__*/ (() => {
 	const makeFile = /*#__PURE__*/ makeTempFileFactory("makeTempFileScoped");
 	const removeDirectory = /*#__PURE__*/ removeFactory("makeTempFileScoped");
-	return (options) => Effect$2.acquireRelease(makeFile(options), (file) => Effect$2.orDie(removeDirectory(Path$1.dirname(file), { recursive: true })));
+	return (options) => Effect$2.acquireRelease(makeFile(options), (file) => Effect$2.orDie(removeDirectory(Path$1.dirname(file), {
+		recursive: true,
+		force: true
+	})));
 })();
 const readDirectory = (path, options) => Effect$2.tryPromise({
 	try: () => NFS.promises.readdir(path, options),
 	catch: (err) => handleErrnoException("FileSystem", "readDirectory")(err, [path])
 });
+const readDirectoryEntries = (path) => Effect$2.tryPromise({
+	try: () => NFS.promises.readdir(path, { withFileTypes: true }),
+	catch: (err) => handleErrnoException("FileSystem", "readDirectoryEntries")(err, [path])
+}).pipe(Effect$2.map((entries) => entries.map((entry) => ({
+	name: entry.name,
+	type: fileType(entry)
+}))));
 const readFile = (path) => Effect$2.callback((resume, signal) => {
 	try {
 		NFS.readFile(path, { signal }, (err, data) => {
@@ -17758,9 +17749,10 @@ const rename = /*#__PURE__*/ (() => {
 	const nodeRename = /*#__PURE__*/ effectify(NFS.rename, /*#__PURE__*/ handleErrnoException("FileSystem", "rename"), /*#__PURE__*/ handleBadArgument("rename"));
 	return (oldPath, newPath) => nodeRename(oldPath, newPath);
 })();
+const fileType = (stat) => stat.isFile() ? "File" : stat.isDirectory() ? "Directory" : stat.isSymbolicLink() ? "SymbolicLink" : stat.isBlockDevice() ? "BlockDevice" : stat.isCharacterDevice() ? "CharacterDevice" : stat.isFIFO() ? "FIFO" : stat.isSocket() ? "Socket" : "Unknown";
 const makeFileInfo = (stat, method = "stat") => Effect$2.try({
 	try: () => ({
-		type: stat.isFile() ? "File" : stat.isDirectory() ? "Directory" : stat.isSymbolicLink() ? "SymbolicLink" : stat.isBlockDevice() ? "BlockDevice" : stat.isCharacterDevice() ? "CharacterDevice" : stat.isFIFO() ? "FIFO" : stat.isSocket() ? "Socket" : "Unknown",
+		type: fileType(stat),
 		mtime: Option$2.fromNullishOr(stat.mtime),
 		atime: Option$2.fromNullishOr(stat.atime),
 		birthtime: Option$2.fromNullishOr(stat.birthtime),
@@ -17855,7 +17847,6 @@ const makeFileSystem = /*#__PURE__*/ Effect$2.map(/*#__PURE__*/ Effect$2.service
 	chown,
 	copy,
 	copyFile,
-	glob,
 	link,
 	lstat,
 	makeDirectory,
@@ -17865,6 +17856,7 @@ const makeFileSystem = /*#__PURE__*/ Effect$2.map(/*#__PURE__*/ Effect$2.service
 	makeTempFileScoped,
 	open,
 	readDirectory,
+	readDirectoryEntries,
 	readFile,
 	readLink,
 	realPath,
@@ -17879,7 +17871,7 @@ const makeFileSystem = /*#__PURE__*/ Effect$2.map(/*#__PURE__*/ Effect$2.service
 	},
 	writeFile
 }));
-// ../../node_modules/.pnpm/@effect+platform-node@4.0.6_effect@4.0.6/node_modules/@effect/platform-node/dist/NodeFileSystem.js
+// ../../node_modules/.pnpm/@effect+platform-node@4.1.0_effect@4.1.0/node_modules/@effect/platform-node/dist/NodeFileSystem.js
 /**
 * Node.js `FileSystem` layer for programs that perform real filesystem I/O.
 *
@@ -17899,7 +17891,7 @@ const makeFileSystem = /*#__PURE__*/ Effect$2.map(/*#__PURE__*/ Effect$2.service
 * @since 4.0.0
 */
 const layer$7 = /* @__PURE__ */ Layer.effect(FileSystem.FileSystem)(makeFileSystem);
-// ../../node_modules/.pnpm/@effect+platform-node-shared@4.0.6_effect@4.0.6/node_modules/@effect/platform-node-shared/dist/NodePath.js
+// ../../node_modules/.pnpm/@effect+platform-node-shared@4.1.0_effect@4.1.0/node_modules/@effect/platform-node-shared/dist/NodePath.js
 /**
 * Node-backed provider for Effect's `Path` service.
 *
@@ -17937,7 +17929,7 @@ const fileUrlOps = (windows) => ({
 	...Path$1.win32,
 	.../*#__PURE__*/ fileUrlOps(true)
 });
-// ../../node_modules/.pnpm/@effect+platform-node@4.0.6_effect@4.0.6/node_modules/@effect/platform-node/dist/NodePath.js
+// ../../node_modules/.pnpm/@effect+platform-node@4.1.0_effect@4.1.0/node_modules/@effect/platform-node/dist/NodePath.js
 /**
 * Node.js layers for Effect's `Path` service.
 *
@@ -17961,7 +17953,7 @@ const layer$5 = /* @__PURE__ */ Layer.succeed(Path)(/*#__PURE__*/ make({
 	...Path$1,
 	.../*#__PURE__*/ fileUrlOps(void 0)
 }));
-// ../../node_modules/.pnpm/@effect+platform-node@4.0.6_effect@4.0.6/node_modules/@effect/platform-node/dist/NodeStdio.js
+// ../../node_modules/.pnpm/@effect+platform-node@4.1.0_effect@4.1.0/node_modules/@effect/platform-node/dist/NodeStdio.js
 /**
 * Node.js `Stdio` layer for the current process.
 *
@@ -18017,7 +18009,7 @@ const layer$3 = /* @__PURE__ */ Layer.succeed(Stdio.Stdio, /*#__PURE__*/ Stdio.m
 		closeOnDone: false
 	})
 }));
-// ../../node_modules/.pnpm/@effect+platform-node-shared@4.0.6_effect@4.0.6/node_modules/@effect/platform-node-shared/dist/NodeTerminal.js
+// ../../node_modules/.pnpm/@effect+platform-node-shared@4.1.0_effect@4.1.0/node_modules/@effect/platform-node-shared/dist/NodeTerminal.js
 /**
 * Creates a scoped process-backed `Terminal` using Node `readline`, enabling
 * TTY raw mode while key input is read. By default, Esc, Ctrl+C, and Ctrl+D
@@ -18077,6 +18069,20 @@ const make$2 = /*#__PURE__*/ Effect$2.fnUntraced(function* (shouldQuit = default
 	});
 	const columns = Effect$2.sync(() => stdout.columns ?? 0);
 	const rows = Effect$2.sync(() => stdout.rows ?? 0);
+	const size = Effect$2.gen(function* () {
+		const queue = yield* Queue.sliding(1);
+		const onResize = () => Queue.offerUnsafe(queue, {
+			columns: stdout.columns ?? 0,
+			rows: stdout.rows ?? 0
+		});
+		yield* Effect$2.addFinalizer(() => Effect$2.sync(() => {
+			stdout.off("resize", onResize);
+			Queue.endUnsafe(queue);
+		}));
+		stdout.on("resize", onResize);
+		onResize();
+		return queue;
+	});
 	const readInput = Effect$2.gen(function* () {
 		const queue = yield* Queue.make();
 		const handleKeypress = (s, k) => {
@@ -18126,6 +18132,7 @@ const make$2 = /*#__PURE__*/ Effect$2.fnUntraced(function* (shouldQuit = default
 	return Terminal.make({
 		columns,
 		rows,
+		size,
 		readInput,
 		readLine,
 		display
@@ -18144,7 +18151,7 @@ function defaultShouldQuit(input) {
 	const key = input.key;
 	return key.name === "escape" || key.ctrl && (key.name === "c" || key.name === "d");
 }
-// ../../node_modules/.pnpm/@effect+platform-node@4.0.6_effect@4.0.6/node_modules/@effect/platform-node/dist/NodeTerminal.js
+// ../../node_modules/.pnpm/@effect+platform-node@4.1.0_effect@4.1.0/node_modules/@effect/platform-node/dist/NodeTerminal.js
 /**
 * Node.js implementation of the Effect `Terminal` service.
 *
@@ -18164,7 +18171,7 @@ function defaultShouldQuit(input) {
 * @since 4.0.0
 */
 const layer$1 = layer$2;
-// ../../node_modules/.pnpm/@effect+platform-node@4.0.6_effect@4.0.6/node_modules/@effect/platform-node/dist/NodeServices.js
+// ../../node_modules/.pnpm/@effect+platform-node@4.1.0_effect@4.1.0/node_modules/@effect/platform-node/dist/NodeServices.js
 /**
 * Provides the default Node implementations for child process spawning,
 * filesystem, path, stdio, and terminal services.
@@ -18173,7 +18180,7 @@ const layer$1 = layer$2;
 * @category layers
 * @since 4.0.0
 */
-const layer = /*#__PURE__*/ Layer.provideMerge(layer$11, /*#__PURE__*/ Layer.mergeAll(layer$7, layer$9, layer$5, layer$3, layer$1));
+const layer = /*#__PURE__*/ Layer.provideMerge(layer$9, /*#__PURE__*/ Layer.mergeAll(layer$7, layer$5, layer$3, layer$1));
 // ../client/dist/SessionProviderClient-DkqwiFAt.mjs
 var SessionProviderClient = class extends Context.Service()("agx-client/SessionProviderClient") {};
 const failure = (operation, cause) => {
@@ -18202,8 +18209,8 @@ const makeSessionProviderClient = Effect$2.fn("makeSessionProviderClient")(() =>
 })));
 const SessionProviderClientLive = Layer.effect(SessionProviderClient, makeSessionProviderClient());
 // src/runtime.ts
-const runtime = (configuration) => Layer.mergeAll(AgxClientLive, SessionProviderClientLive, AgxConnectionLive(configuration.connection), SkillDeployerLive).pipe(Layer.provideMerge(Layer.merge(layer, Layer.succeed(Configuration, configuration))));
-// ../../node_modules/.pnpm/@opencode+protocol@2.2.5/node_modules/@opencode/protocol/dist/errors.js
+const runtime = (configuration) => Layer.mergeAll(AgxClientLive, SessionProviderClientLive, AgxConnectionLive(configuration.connection), SkillDeployerLive).pipe(Layer.provideMerge(Layer.mergeAll(layer, Digest.layerWebCrypto, SecureRandom.layerWebCrypto, Layer.succeed(Configuration, configuration))));
+// ../../node_modules/.pnpm/@opencode+protocol@2.4.4/node_modules/@opencode/protocol/dist/errors.js
 var LocationNotFoundError = class extends Schema.TaggedError()("LocationNotFoundError", {
 	location: PublicRef,
 	message: Schema.String
@@ -18287,6 +18294,10 @@ Schema.TaggedError()("SkillNotFoundError", {
 	skill: ID$12,
 	message: Schema.String
 }, { httpApiStatus: 404 });
+Schema.TaggedError()("SkillLoadError", {
+	skill: ID$12,
+	message: Schema.String
+}, { httpApiStatus: 502 });
 Schema.TaggedError()("McpServerNotFoundError", {
 	server: Schema.String,
 	message: Schema.String
@@ -18358,22 +18369,41 @@ Schema.TaggedError()("ProviderRequestError", {
 	status: Schema.optional(Schema.Int),
 	retryAfterMs: Schema.optional(Schema.Int)
 }, { httpApiStatus: 502 });
-Schema.TaggedError()("ScheduleNotFoundError", {
-	scheduleID: Schema.String,
+Schema.TaggedError()("AutomationNotFoundError", {
+	automationID: Schema.String,
+	message: Schema.String
+}, { httpApiStatus: 404 });
+Schema.TaggedError()("VideoNotFoundError", {
+	videoID: Schema.String,
+	message: Schema.String
+}, { httpApiStatus: 404 });
+Schema.TaggedError()("BlobNotFoundError", {
+	blobID: Schema.String,
 	message: Schema.String
 }, { httpApiStatus: 404 });
 Schema.TaggedError()("ArtifactNotFoundError", {
 	artifactID: Schema.String,
 	message: Schema.String
 }, { httpApiStatus: 404 });
-// ../../node_modules/.pnpm/@opencode+schema@2.2.5/node_modules/@opencode/schema/dist/integration-id.js
+Schema.TaggedError()("MachineNotFoundError", {
+	machine: Schema.String,
+	message: Schema.String
+}, { httpApiStatus: 404 });
+Schema.TaggedError()("PushDeviceNotFoundError", {
+	deviceID: Schema.String,
+	message: Schema.String
+}, { httpApiStatus: 404 });
+// ../../node_modules/.pnpm/@opencode+schema@2.4.4/node_modules/@opencode/schema/dist/integration-id.js
 const IntegrationID = Schema.String.pipe(Schema.brand("Integration.ID"), Schema.annotate({ identifier: "Integration.ID" }));
 const IntegrationMethodID = Schema.String.pipe(Schema.brand("Integration.MethodID"), Schema.annotate({ identifier: "Integration.MethodID" }));
-// ../../node_modules/.pnpm/@opencode+schema@2.2.5/node_modules/@opencode/schema/dist/credential.js
+// ../../node_modules/.pnpm/@opencode+schema@2.4.4/node_modules/@opencode/schema/dist/credential.js
 const ID$11 = Schema.String.pipe(Schema.brand("Credential.ID"), Schema.annotate({ identifier: "Credential.ID" }), statics((schema) => ({ create: () => schema.make("cred_" + ascending()) })));
 inventory(ephemeral({
 	type: "credential.updated",
-	schema: {}
+	schema: {
+		integrationID: IntegrationID,
+		credentialID: ID$11
+	}
 }), ephemeral({
 	type: "credential.switched",
 	schema: {
@@ -18418,7 +18448,7 @@ Schema.Struct({
 	value: Value$1,
 	activate: optional(Schema.Boolean)
 }).annotate({ identifier: "Credential.CreateInput" });
-// ../../node_modules/.pnpm/@opencode+schema@2.2.5/node_modules/@opencode/schema/dist/connection.js
+// ../../node_modules/.pnpm/@opencode+schema@2.4.4/node_modules/@opencode/schema/dist/connection.js
 const Status$1 = Schema.Struct({
 	status: Schema.Literals(["needs_auth"]),
 	message: Schema.String,
@@ -18577,7 +18607,7 @@ inventory(ephemeral({
 		sessionID: Schema.String
 	}
 }));
-// ../../node_modules/.pnpm/@opencode+schema@2.2.5/node_modules/@opencode/schema/dist/integration.js
+// ../../node_modules/.pnpm/@opencode+schema@2.4.4/node_modules/@opencode/schema/dist/integration.js
 const ID$9 = IntegrationID;
 const MethodID = IntegrationMethodID;
 const OAuthMethod = Schema.Struct({
@@ -18640,6 +18670,8 @@ Schema.Class("Integration.Attempt")({
 	url: Schema.String,
 	instructions: Schema.String,
 	mode: Schema.Literals(["auto", "code"]),
+	/** An `auto` attempt also accepts the redirect URL pasted from the browser as its `code`. */
+	paste: Schema.optionalKey(Schema.Literal(true)),
 	time: AttemptTime
 });
 Schema.Union([
@@ -18685,7 +18717,7 @@ Schema.Union([
 		time: AttemptTime
 	})
 ]).pipe(Schema.toTaggedUnion("status")).annotate({ identifier: "Integration.CommandAttemptStatus" });
-// ../../node_modules/.pnpm/@opencode+schema@2.2.5/node_modules/@opencode/schema/dist/model-compatibility.js
+// ../../node_modules/.pnpm/@opencode+schema@2.4.4/node_modules/@opencode/schema/dist/model-compatibility.js
 const ReasoningField = Schema.Union([Schema.Literals([
 	"reasoning",
 	"reasoning_content",
@@ -18720,11 +18752,17 @@ const Compatibility = Schema.Struct({
 	supportsThinkingBlockBinding: Schema.Boolean.pipe(optional),
 	/** Anthropic Messages and OpenAI Responses: supports per-message effort updates. Overrides model-ID detection. */
 	supportsEffortUpdates: Schema.Boolean.pipe(optional),
+	/** Anthropic Messages: accepts system messages mid-conversation. Overrides model-ID detection. */
+	supportsSystemUpdates: Schema.Boolean.pipe(optional),
 	/** System One: where the decision host reads media. Unset keeps the route default. */
 	mediaInput: MediaInput.pipe(optional)
 }).annotate({ identifier: "Model.Compatibility" });
-const ProviderCompatibility = Schema.Struct(Struct.omit(Compatibility.fields, ["supportsThinkingBlockBinding", "supportsEffortUpdates"])).annotate({ identifier: "Provider.Compatibility" });
-// ../../node_modules/.pnpm/@opencode+schema@2.2.5/node_modules/@opencode/schema/dist/provider.js
+const ProviderCompatibility = Schema.Struct(Struct.omit(Compatibility.fields, [
+	"supportsThinkingBlockBinding",
+	"supportsEffortUpdates",
+	"supportsSystemUpdates"
+])).annotate({ identifier: "Provider.Compatibility" });
+// ../../node_modules/.pnpm/@opencode+schema@2.4.4/node_modules/@opencode/schema/dist/provider.js
 const ID$8 = Schema.String.pipe(Schema.brand("Provider.ID"), Schema.annotate({ identifier: "Provider.ID" }), statics((schema) => ({
 	opencode: schema.make("opencode"),
 	anthropic: schema.make("anthropic"),
@@ -18760,8 +18798,16 @@ const CacheTTL = Schema.TemplateLiteral([Schema.Number, Schema.Literals([
 	"h",
 	"d"
 ])]).check(Schema.isPattern(/^\d+(ms|s|m|h|d)$/)).annotate({ identifier: "Provider.CacheTTL" });
+/** Keep-alive requests for this provider's or model's sessions; overrides the top-level `warming`. */
+const CacheWarming = Schema.Union([Schema.Boolean, Schema.Struct({
+	interval: Schema.Union([Schema.Literal("auto"), Schema.String]).pipe(optional).annotate({ description: "Duration such as \"4 minutes\", or \"auto\" (default) for 90% of the model's cache.ttl" }),
+	duration: Schema.String.pipe(optional).annotate({ description: "Duration such as \"30 minutes\"" })
+})]).annotate({ identifier: "Provider.CacheWarming" });
 /** Prompt-cache settings. `ttl` is sent to the provider as given; each provider accepts its own set. */
-const Cache = Schema.Struct({ ttl: CacheTTL.pipe(optional) }).annotate({ identifier: "Provider.Cache" });
+const Cache = Schema.Struct({
+	ttl: CacheTTL.pipe(optional),
+	warming: CacheWarming.pipe(optional)
+}).annotate({ identifier: "Provider.Cache" });
 /** HTTP request body compression; only endpoints known to decode it should enable it. */
 const Encoding = Schema.Literals([
 	"zstd",
@@ -18769,6 +18815,12 @@ const Encoding = Schema.Literals([
 	"none"
 ]).annotate({ identifier: "Provider.Encoding" });
 const Timeout = Schema.Union([Schema.Finite, Schema.Literal(false)]).pipe(optional);
+/** Client certificate for gateways that require mutual TLS. Values are PEM text; use `{file:...}` to read a file. */
+const Tls = Schema.Struct({
+	cert: Schema.String.annotate({ description: "PEM client certificate, usually `{file:/path/to/client.pem}`" }),
+	key: Schema.String.annotate({ description: "PEM private key, usually `{file:/path/to/client.key}`" }),
+	passphrase: Schema.String.pipe(optional).annotate({ description: "Passphrase for an encrypted private key" })
+}).annotate({ identifier: "Provider.Tls" });
 const Settings$1 = Schema.StructWithRest(Schema.Struct({
 	timeout: Timeout,
 	headerTimeout: Timeout,
@@ -18776,7 +18828,8 @@ const Settings$1 = Schema.StructWithRest(Schema.Struct({
 	compaction: Compaction$3.pipe(optional),
 	cache: Cache.pipe(optional),
 	transport: Transport.pipe(optional),
-	encoding: Encoding.pipe(optional)
+	encoding: Encoding.pipe(optional),
+	tls: Tls.pipe(optional)
 }), [Schema.Record(Schema.String, Schema.Any)]).annotate({ identifier: "Provider.Settings" });
 const Overlays$1 = {
 	settings: Settings$1.pipe(optional),
@@ -18804,10 +18857,52 @@ Schema.Struct({
 	activation: "auto",
 	package: ""
 }) })));
-// ../../node_modules/.pnpm/@opencode+schema@2.2.5/node_modules/@opencode/schema/dist/money.js
+// ../../node_modules/.pnpm/@opencode+schema@2.4.4/node_modules/@opencode/schema/dist/money.js
 const USD = Schema.Finite.pipe(Schema.brand("Money.USD"), Schema.annotate({ identifier: "Money.USD" }), statics((schema) => ({ zero: schema.make(0) })));
 const USDPerMillionTokens = Schema.Finite.pipe(Schema.brand("Money.USDPerMillionTokens"), Schema.annotate({ identifier: "Money.USDPerMillionTokens" }), statics((schema) => ({ zero: schema.make(0) })));
-// ../../node_modules/.pnpm/@opencode+schema@2.2.5/node_modules/@opencode/schema/dist/model.js
+// ../../node_modules/.pnpm/@opencode+schema@2.4.4/node_modules/@opencode/schema/dist/tool.js
+const field = Schema.optionalKey(Schema.String);
+/**
+* Optional wire encoding of a tool's single required string field. Execution still receives the object.
+*
+* `field` names that required string field, so the tool can have other parameters. Models that take raw text then set
+* those on an optional first line, which the AI package describes and parses; the format constrains the rest.
+*/
+const Freeform = Schema.Union([
+	Schema.Struct({
+		type: Schema.Literal("text"),
+		field
+	}),
+	Schema.Struct({
+		type: Schema.Literal("regex"),
+		pattern: Schema.String,
+		field
+	}),
+	Schema.Struct({
+		type: Schema.Literal("lark"),
+		grammar: Schema.String,
+		field
+	})
+]).annotate({ identifier: "Tool.Freeform" });
+const FreeformFormat = Schema.Literals(Freeform.members.map((member) => member.fields.type.literal)).annotate({ identifier: "Tool.FreeformFormat" });
+Schema.String.pipe(Schema.brand("Tool.CallID"));
+Schema.TaggedError()("Tool.Error", {
+	message: Schema.String,
+	error: Schema.optional(Schema.Defect()),
+	metadata: Schema.optional(Schema.Record(Schema.String, Schema.Unknown))
+});
+const TextContent = Schema.Struct({
+	type: Schema.Literal("text"),
+	text: Schema.String
+}).annotate({ identifier: "Tool.TextContent" });
+const FileContent = Schema.Struct({
+	type: Schema.Literal("file"),
+	uri: Schema.String,
+	mime: Schema.String,
+	name: Schema.optional(Schema.String)
+}).annotate({ identifier: "Tool.FileContent" });
+const Content = Schema.Union([TextContent, FileContent]).pipe(Schema.toTaggedUnion("type")).annotate({ identifier: "Tool.Content" });
+// ../../node_modules/.pnpm/@opencode+schema@2.4.4/node_modules/@opencode/schema/dist/model.js
 const ID$7 = Schema.String.pipe(Schema.brand("Model.ID"));
 inventory(ephemeral({
 	type: "model.updated",
@@ -18836,7 +18931,11 @@ const Family = Schema.String.pipe(Schema.brand("Model.Family"));
 const Type = Schema.Union([Schema.Literals([
 	"chat",
 	"decision",
-	"image"
+	"image",
+	"video",
+	"realtime",
+	"embedding",
+	"transcription"
 ]), Schema.String]).annotate({ identifier: "Model.Type" });
 const Settings = Schema.StructWithRest(Schema.Struct(Struct.pick(Settings$1.schema.fields, [
 	"compaction",
@@ -18851,6 +18950,8 @@ const Overlays = {
 };
 const Capabilities = Schema.Struct({
 	tools: Schema.Boolean,
+	/** Freeform tool input formats advertised by the selected API. Absent or empty means JSON tools only. */
+	freeform: Schema.Array(FreeformFormat).pipe(optional),
 	input: Schema.Array(Schema.String),
 	output: Schema.Array(Schema.String),
 	/** Whether the model accepts a sampling temperature. Unknown when unset. */
@@ -18877,6 +18978,14 @@ const Variant = Schema.Struct({
 	...Overlays,
 	settings: VariantSettings.pipe(optional)
 }).annotate({ identifier: "Model.Variant" });
+const Speed = Schema.Struct({
+	/** The same provider's model at its standard speed. */
+	base: ID$7,
+	/** The speed's name, such as "fast" or "flex". */
+	id: Schema.String,
+	/** Whether it is faster than the standard speed. A slower speed trades latency for a lower price. */
+	faster: Schema.Boolean
+}).annotate({ identifier: "Model.Speed" });
 Schema.Struct({
 	id: ID$7,
 	modelID: ID$7,
@@ -18890,6 +18999,8 @@ Schema.Struct({
 	...Overlays,
 	capabilities: Capabilities,
 	variants: Schema.Array(Variant),
+	/** Experimental: may change without compatibility guarantees. */
+	experimental: Schema.Struct({ speed: Speed.pipe(optional) }).pipe(optional),
 	time: Schema.Struct({ released: Schema.Finite }),
 	cost: Schema.Array(Cost),
 	status: Schema.Literals([
@@ -18920,9 +19031,9 @@ Schema.Struct({
 		output: 32e3
 	}
 }) })));
-// ../../node_modules/.pnpm/@opencode+schema@2.2.5/node_modules/@opencode/schema/dist/session-id.js
+// ../../node_modules/.pnpm/@opencode+schema@2.4.4/node_modules/@opencode/schema/dist/session-id.js
 const SessionID = Schema.String.check(Schema.isStartingWith("ses")).pipe(Schema.brand("SessionID"), Schema.annotate({ identifier: "Session.ID" }), statics((schema) => ({ create: () => schema.make("ses_" + descending()) })));
-// ../../node_modules/.pnpm/@opencode+schema@2.2.5/node_modules/@opencode/schema/dist/permission.js
+// ../../node_modules/.pnpm/@opencode+schema@2.4.4/node_modules/@opencode/schema/dist/permission.js
 const ID$6 = Schema.String.check(Schema.isStartingWith("per")).pipe(Schema.brand("Permission.ID"), Schema.annotate({ identifier: "Permission.ID" }), statics((schema) => ({ create: (id) => schema.make(id ?? "per_" + ascending()) })));
 const Source = Schema.Union([Schema.Struct({
 	type: Schema.Literal("tool"),
@@ -18969,7 +19080,7 @@ const Rule = Schema.Struct({
 	effect: Effect$1
 }).annotate({ identifier: "Permission.Rule" });
 const Ruleset = Schema.Array(Rule).annotate({ identifier: "Permission.Ruleset" });
-// ../../node_modules/.pnpm/@opencode+schema@2.2.5/node_modules/@opencode/schema/dist/agent.js
+// ../../node_modules/.pnpm/@opencode+schema@2.4.4/node_modules/@opencode/schema/dist/agent.js
 const Updated$1 = ephemeral({
 	type: "agent.updated",
 	schema: {}
@@ -18983,6 +19094,16 @@ Schema.Struct({
 	model: Ref.pipe(optional),
 	request: Request$1,
 	system: Schema.String.pipe(optional),
+	/**
+	* Added to the default prompt while the agent is selected, without replacing it like `system`. A string is
+	* introduced as this agent's instructions, and core tells the model when they stop applying. `{ selected, unselected }`
+	* sends both texts exactly as written: `selected` while the agent is selected, `unselected` once when the session
+	* switches away.
+	*/
+	instructions: Schema.Union([Schema.String, Schema.Struct({
+		selected: Schema.String,
+		unselected: Schema.String
+	})]).pipe(optional),
 	description: Schema.String.pipe(optional),
 	mode: Schema.Literals([
 		"subagent",
@@ -19027,7 +19148,7 @@ Schema.Struct({
 	]
 }) })));
 inventory(Updated$1);
-// ../../node_modules/.pnpm/@opencode+schema@2.2.5/node_modules/@opencode/schema/dist/project.js
+// ../../node_modules/.pnpm/@opencode+schema@2.4.4/node_modules/@opencode/schema/dist/project.js
 const ID$4 = ProjectID;
 const Vcs = Schema.String.check(Schema.isPattern(/^[a-z][a-z0-9._-]*$/u)).annotate({ identifier: "Project.Vcs" });
 Schema.Struct({
@@ -19068,7 +19189,7 @@ inventory(ephemeral({
 	type: "project.updated",
 	schema: Info$7.fields
 }));
-// ../../node_modules/.pnpm/@opencode+schema@2.2.5/node_modules/@opencode/schema/dist/llm.js
+// ../../node_modules/.pnpm/@opencode+schema@2.4.4/node_modules/@opencode/schema/dist/llm.js
 const FinishReason = Schema.Literals([
 	"stop",
 	"length",
@@ -19077,31 +19198,14 @@ const FinishReason = Schema.Literals([
 	"error",
 	"unknown"
 ]);
-Schema.String.pipe(Schema.brand("Tool.CallID"));
-Schema.TaggedError()("Tool.Error", {
-	message: Schema.String,
-	error: Schema.optional(Schema.Defect()),
-	metadata: Schema.optional(Schema.Record(Schema.String, Schema.Unknown))
-});
-const TextContent = Schema.Struct({
-	type: Schema.Literal("text"),
-	text: Schema.String
-}).annotate({ identifier: "Tool.TextContent" });
-const FileContent = Schema.Struct({
-	type: Schema.Literal("file"),
-	uri: Schema.String,
-	mime: Schema.String,
-	name: Schema.optional(Schema.String)
-}).annotate({ identifier: "Tool.FileContent" });
-const Content = Schema.Union([TextContent, FileContent]).pipe(Schema.toTaggedUnion("type")).annotate({ identifier: "Tool.Content" });
-// ../../node_modules/.pnpm/@opencode+schema@2.2.5/node_modules/@opencode/schema/dist/session-metadata.js
+// ../../node_modules/.pnpm/@opencode+schema@2.4.4/node_modules/@opencode/schema/dist/session-metadata.js
 /**
 * Host-supplied session annotations, durable and opaque to core. Keys are
 * arbitrary; values must be JSON-serializable. Children and forks inherit
 * the parent's current metadata unless the creator supplies its own.
 */
 const SessionMetadata = Schema.Record(Schema.String, Schema.Json).annotate({ identifier: "Session.Metadata" });
-// ../../node_modules/.pnpm/@opencode+schema@2.2.5/node_modules/@opencode/schema/dist/prompt.js
+// ../../node_modules/.pnpm/@opencode+schema@2.4.4/node_modules/@opencode/schema/dist/prompt.js
 const PromptMention = Schema.Struct({
 	start: Schema.Finite,
 	end: Schema.Finite,
@@ -19141,7 +19245,10 @@ const Attachment = Schema.Union([FileAttachment, MediaFileAttachment]).annotate(
 const AgentAttachment = Schema.Struct({
 	name: Schema.String,
 	mention: PromptMention.pipe(optional)
-}).annotate({ identifier: "Prompt.AgentAttachment" });
+}).annotate({
+	identifier: "Prompt.AgentAttachment",
+	description: "An agent @-mentioned in the prompt, such as @explore, to suggest the model use it. Only the @name in text reaches the model; this records which agent it names and doesn't change the session's own agent."
+});
 const SkillAttachment = Schema.Struct({
 	id: ID$12,
 	name: Name$1,
@@ -19214,8 +19321,8 @@ Schema.Struct({
 	metadata: optional(Metadata$1)
 });
 Schema.Struct({
-	cursor: optional(NonNegativeInt),
-	limit: optional(NonNegativeInt)
+	cursor: optional(NonNegativeInt.annotateKey({ description: "Byte offset to read from, such as the cursor of the previous page. Defaults to 0." })),
+	limit: optional(NonNegativeInt.annotateKey({ description: "Maximum number of bytes to return. Defaults to 65536." }))
 });
 const Output = Schema.Struct({
 	output: Schema.String,
@@ -19223,7 +19330,7 @@ const Output = Schema.Struct({
 	size: NonNegativeInt,
 	truncated: Schema.Boolean
 });
-// ../../node_modules/.pnpm/@opencode+schema@2.2.5/node_modules/@opencode/schema/dist/session-error.js
+// ../../node_modules/.pnpm/@opencode+schema@2.4.4/node_modules/@opencode/schema/dist/session-error.js
 const Error$1 = Schema.Struct({
 	type: Schema.String,
 	message: Schema.String,
@@ -19235,9 +19342,9 @@ const Error$1 = Schema.Struct({
 	/** How long the provider asked to wait before trying again, counted from when the failure was recorded. */
 	retryAfterMs: NonNegativeInt.pipe(optional)
 }).annotate({ identifier: "Session.StructuredError" });
-// ../../node_modules/.pnpm/@opencode+schema@2.2.5/node_modules/@opencode/schema/dist/snapshot.js
+// ../../node_modules/.pnpm/@opencode+schema@2.4.4/node_modules/@opencode/schema/dist/snapshot.js
 const ID$2 = Schema.String.pipe(Schema.brand("Snapshot.ID"), Schema.annotate({ identifier: "Snapshot.ID" }));
-// ../../node_modules/.pnpm/@opencode+schema@2.2.5/node_modules/@opencode/schema/dist/token-usage.js
+// ../../node_modules/.pnpm/@opencode+schema@2.4.4/node_modules/@opencode/schema/dist/token-usage.js
 const Info$5 = Schema.Struct({
 	input: Schema.Finite,
 	output: Schema.Finite,
@@ -19247,7 +19354,7 @@ const Info$5 = Schema.Struct({
 		write: Schema.Finite
 	})
 }).annotate({ identifier: "TokenUsage.Info" });
-// ../../node_modules/.pnpm/@opencode+schema@2.2.5/node_modules/@opencode/schema/dist/session-message.js
+// ../../node_modules/.pnpm/@opencode+schema@2.4.4/node_modules/@opencode/schema/dist/session-message.js
 const ID$1 = Schema.String.check(Schema.isStartingWith("msg_")).pipe(Schema.brand("Session.Message.ID"), Schema.annotate({ identifier: "Session.Message.ID" }), statics((schema) => ({
 	create: () => schema.make("msg_" + ascending()),
 	fromEvent: (eventID) => schema.make(eventID.replace(/^evt_/, "msg_"))
@@ -19288,6 +19395,7 @@ const LocationSwitched = Schema.Struct({
 }).annotate({ identifier: "Session.Message.LocationSwitched" });
 const User$1 = Schema.Struct({
 	...Base$1,
+	/** Read by the session search index's SQL (`packages/core/src/session/search-index.ts`); a rename needs its `Version` bumped. */
 	text: Prompt.fields.text,
 	files: Prompt.fields.files,
 	agents: Prompt.fields.agents,
@@ -19375,6 +19483,7 @@ const AssistantTool = Schema.Struct({
 }).annotate({ identifier: "Session.Message.Assistant.Tool" });
 const AssistantText = Schema.Struct({
 	type: Schema.tag("text"),
+	/** Read by the session search index's SQL (`packages/core/src/session/search-index.ts`); a rename needs its `Version` bumped. */
 	text: Schema.String,
 	native: Native.pipe(optional)
 }).annotate({ identifier: "Session.Message.Assistant.Text" });
@@ -19403,6 +19512,7 @@ const Assistant = Schema.Struct({
 	type: Schema.tag("assistant"),
 	agent: ID$5,
 	model: Ref,
+	/** Read by the session search index's SQL (`packages/core/src/session/search-index.ts`); a rename needs its `Version` bumped. */
 	content: AssistantContent.pipe(Schema.Array),
 	snapshot: Schema.Struct({
 		start: ID$2.pipe(optional),
@@ -19419,8 +19529,11 @@ const Assistant = Schema.Struct({
 	retry: AssistantRetry.pipe(optional),
 	time: Schema.Struct({
 		created: DateTimeUtcFromMillis,
+		/** When the provider streamed the first output token, before the rest of the response. */
+		firstToken: DateTimeUtcFromMillis.pipe(optional),
 		/** When the provider response body ended, before tool settlement. */
 		streamed: DateTimeUtcFromMillis.pipe(optional),
+		/** The session search index waits for this before indexing the message (`search-index.ts`). */
 		completed: DateTimeUtcFromMillis.pipe(optional)
 	})
 }).annotate({ identifier: "Session.Message.Assistant" });
@@ -19446,6 +19559,7 @@ const CompactionCompleted = Schema.Struct({
 	model: Ref.pipe(optional),
 	/** A provider compaction stores its replacement window in `native.messages`, replayed instead of `summary`. */
 	native: Native.pipe(optional),
+	/** Read by the session search index's SQL (`packages/core/src/session/search-index.ts`); a rename needs its `Version` bumped. */
 	summary: Schema.String,
 	...CompactionUsage
 }).annotate({ identifier: "Session.Message.Compaction.Completed" });
@@ -19497,7 +19611,7 @@ Schema.Union([
 	Compaction$2,
 	Idle
 ]).annotate({ identifier: "Session.Message.MediaInfo" });
-// ../../node_modules/.pnpm/@opencode+schema@2.2.5/node_modules/@opencode/schema/dist/file-diff.js
+// ../../node_modules/.pnpm/@opencode+schema@2.4.4/node_modules/@opencode/schema/dist/file-diff.js
 const Info$3 = Schema.Struct({
 	file: Schema.String,
 	patch: Schema.String,
@@ -19522,7 +19636,7 @@ Schema.Struct({
 		"modified"
 	]).pipe(optional)
 }).annotate({ identifier: "FileDiff.LegacyInfo" });
-// ../../node_modules/.pnpm/@opencode+schema@2.2.5/node_modules/@opencode/schema/dist/session-revert.js
+// ../../node_modules/.pnpm/@opencode+schema@2.4.4/node_modules/@opencode/schema/dist/session-revert.js
 const Revert = Schema.Struct({
 	messageID: ID$1,
 	/** Legacy V1 compatibility state. */
@@ -19589,14 +19703,14 @@ Schema.Union([PersistedCurrent, PersistedLegacy]).pipe(Schema.toTaggedUnion("sou
 		revert
 	})
 })), Schema.annotate({ identifier: "Session.Revert.Persisted" }));
-// ../../node_modules/.pnpm/@opencode+schema@2.2.5/node_modules/@opencode/schema/dist/instruction.js
+// ../../node_modules/.pnpm/@opencode+schema@2.4.4/node_modules/@opencode/schema/dist/instruction.js
 const Key$1 = Schema.String.check(Schema.isPattern(/^[a-z0-9][a-z0-9._-]*\/[a-z0-9][a-z0-9._/-]*$/u)).pipe(Schema.brand("Instruction.Key"), Schema.annotate({ identifier: "Instruction.Key" }));
 const Hash = Schema.String.check(Schema.isPattern(/^[a-f0-9]{64}$/u)).pipe(Schema.brand("Instruction.Hash"), Schema.annotate({ identifier: "Instruction.Hash" }));
 const Values = Schema.Record(Key$1, Hash);
 const Removed = Schema.Literal("removed");
 Removed.make("removed");
 const Delta = Schema.Record(Schema.String, Schema.Union([Hash, Removed]));
-// ../../node_modules/.pnpm/@opencode+schema@2.2.5/node_modules/@opencode/schema/dist/instruction-entry.js
+// ../../node_modules/.pnpm/@opencode+schema@2.4.4/node_modules/@opencode/schema/dist/instruction-entry.js
 /**
 * Slash-free client-facing key for one API-managed instruction entry. The server
 * derives the namespaced Instructions key as `api/<key>`, keeping the
@@ -19619,8 +19733,11 @@ Schema.TaggedError()("InstructionEntryValueTooLargeError", {
 	maxBytes: Schema.Int,
 	message: Schema.String
 }, { httpApiStatus: 413 });
-// ../../node_modules/.pnpm/@opencode+schema@2.2.5/node_modules/@opencode/schema/dist/session-inbox.js
-const Delivery = Schema.Literals(["steer", "queue"]).annotate({ identifier: "Session.Inbox.Delivery" });
+// ../../node_modules/.pnpm/@opencode+schema@2.4.4/node_modules/@opencode/schema/dist/session-inbox.js
+const Delivery = Schema.Literals(["steer", "queue"]).annotate({
+	identifier: "Session.Inbox.Delivery",
+	description: "steer delivers before the agent's next model call, even mid-work. queue waits until the agent finishes its current work, then delivers one queued item at a time. Sending defaults to steer."
+});
 const UserPayload = Schema.Struct({
 	...Prompt.fields,
 	metadata: Schema.Record(Schema.String, Schema.Unknown).pipe(optional)
@@ -19703,7 +19820,7 @@ Schema.Union([
 	Compaction$1,
 	Move
 ]).pipe(Schema.toTaggedUnion("type"), Schema.annotate({ identifier: "Session.Inbox.MediaInfo" }));
-// ../../node_modules/.pnpm/@opencode+schema@2.2.5/node_modules/@opencode/schema/dist/session-fork.js
+// ../../node_modules/.pnpm/@opencode+schema@2.4.4/node_modules/@opencode/schema/dist/session-fork.js
 const Boundary = Schema.Union([Schema.Struct({
 	type: Schema.Literal("before"),
 	messageID: ID$1
@@ -19711,7 +19828,7 @@ const Boundary = Schema.Union([Schema.Struct({
 	type: Schema.Literal("through"),
 	messageID: ID$1
 })]).annotate({ identifier: "Session.ForkBoundary" });
-// ../../node_modules/.pnpm/@opencode+schema@2.2.5/node_modules/@opencode/schema/dist/session-event.js
+// ../../node_modules/.pnpm/@opencode+schema@2.4.4/node_modules/@opencode/schema/dist/session-event.js
 const Base = { sessionID: SessionID };
 const options = { durable: {
 	aggregate: "sessionID",
@@ -19819,7 +19936,11 @@ const UsageRecorded = durable({
 	...options,
 	schema: {
 		...Base,
-		source: Schema.Literals(["title", "compaction"]),
+		source: Schema.Literals([
+			"title",
+			"compaction",
+			"generate"
+		]),
 		cost: USD,
 		tokens: Info$5
 	}
@@ -19990,6 +20111,15 @@ var Step;
 			snapshot: ID$2.pipe(optional),
 			/** Request dispatch time, before waiting for provider output. */
 			started: NonNegativeInt
+		}
+	});
+	/** Records when the provider streamed the first output token, before the rest of the response. */
+	Step.FirstToken = durable({
+		type: "session.step.first-token",
+		...options,
+		schema: {
+			...Base,
+			assistantMessageID: ID$1
 		}
 	});
 	/** Records the provider response-body boundary independently of tool settlement. */
@@ -20263,12 +20393,12 @@ var RevertEvent;
 		}
 	});
 })(RevertEvent || (RevertEvent = {}));
-const Definitions = inventory(Created, AgentSelected, ModelSelected, Moved, Renamed, MetadataUpdated, Permissions, Viewed, Archived, Unarchived, UsageUpdated, Deleted, Forked, InboxDelivered, InboxEnqueued, InboxCancelled, InboxDeliveryChanged, Execution.Started, Execution.Succeeded, Execution.Failed, Execution.Interrupted, InstructionsUpdated, Synthetic, Skill.Activated, Shell.Started, Shell.Ended, Step.Started, Step.Streamed, Step.Ended, Step.Failed, Text.Started, Text.Delta, Text.Ended, Reasoning.Started, Reasoning.Delta, Reasoning.Ended, Tool.Input.Started, Tool.Input.Delta, Tool.Input.Ended, Tool.Called, Tool.Progress, Tool.Success, Tool.Failed, RetryScheduled, Compaction.Started, Compaction.Delta, Compaction.Ended, Compaction.Failed, RevertEvent.Staged, RevertEvent.Cleared, RevertEvent.Committed);
+const Definitions = inventory(Created, AgentSelected, ModelSelected, Moved, Renamed, MetadataUpdated, Permissions, Viewed, Archived, Unarchived, UsageUpdated, Deleted, Forked, InboxDelivered, InboxEnqueued, InboxCancelled, InboxDeliveryChanged, Execution.Started, Execution.Succeeded, Execution.Failed, Execution.Interrupted, InstructionsUpdated, Synthetic, Skill.Activated, Shell.Started, Shell.Ended, Step.Started, Step.FirstToken, Step.Streamed, Step.Ended, Step.Failed, Text.Started, Text.Delta, Text.Ended, Reasoning.Started, Reasoning.Delta, Reasoning.Ended, Tool.Input.Started, Tool.Input.Delta, Tool.Input.Ended, Tool.Called, Tool.Progress, Tool.Success, Tool.Failed, RetryScheduled, Compaction.Started, Compaction.Delta, Compaction.Ended, Compaction.Failed, RevertEvent.Staged, RevertEvent.Cleared, RevertEvent.Committed);
 const DurableDefinitions = inventory(...Definitions.filter((definition) => definition.durability === "durable"), UsageRecorded, MessageContentUpdated);
 const EphemeralDefinitions = inventory(...Definitions.filter((definition) => definition.durability === "ephemeral"));
 const Durable = Schema.Union(DurableDefinitions, { mode: "oneOf" }).annotate({ identifier: "Session.Event.Durable" }).pipe(Schema.toTaggedUnion("type"));
 Schema.Union([Durable, ...EphemeralDefinitions], { mode: "oneOf" }).pipe(Schema.toTaggedUnion("type"));
-// ../../node_modules/.pnpm/@opencode+schema@2.2.5/node_modules/@opencode/schema/dist/session.js
+// ../../node_modules/.pnpm/@opencode+schema@2.4.4/node_modules/@opencode/schema/dist/session.js
 const ID = SessionID;
 const Metadata = SessionMetadata;
 const ForkBoundary = Boundary;
@@ -20446,18 +20576,19 @@ const registerSessions = Effect$2.fn("registerSessions")(function* (ctx) {
 	const configuration = yield* Configuration;
 	const connection = yield* AgxConnection;
 	const client = yield* SessionProviderClient;
-	const crypto = yield* Crypto.Crypto;
+	const digest = yield* Digest.Digest;
+	const random = yield* SecureRandom.SecureRandom;
 	const options = yield* Schema$1.decodeUnknownEffect(SessionOptions)(ctx.options);
 	const sourceId = yield* Effect$2.gen(function* () {
 		if (options.sessionSourceId !== void 0) return options.sessionSourceId;
 		const storedSource = yield* ctx.storage.get("agx.session-source-id");
 		if (storedSource !== void 0) return yield* Schema$1.decodeUnknownEffect(Schema$1.NonEmptyString)(storedSource);
-		const created = yield* crypto.randomUUIDv4();
+		const created = yield* random.uuidV4();
 		yield* ctx.storage.set("agx.session-source-id", created);
 		return created;
 	}).pipe(sourceIdentityGate.withPermits(1));
-	const epoch = yield* crypto.randomUUIDv4();
-	const scopeId = Hex.encode(yield* crypto.digest("SHA-256", new TextEncoder().encode(`${ctx.location.directory}\0${ctx.location.workspaceID ?? ""}`)));
+	const epoch = yield* random.uuidV4();
+	const scopeId = yield* digest.digestHex(Digest.sha256, new TextEncoder().encode(`${ctx.location.directory}\0${ctx.location.workspaceID ?? ""}`));
 	const gate = yield* Semaphore.make(1);
 	const initialized = yield* Deferred.make();
 	const list = Effect$2.fn("sessions.list")(function* () {
@@ -20548,18 +20679,11 @@ const register = Effect$2.fn("register")(function* (ctx) {
 	const configuration = yield* Configuration;
 	const path = yield* Path$2.Path;
 	const lease = yield* acquireLease((changes) => Effect$2.all([changes.skills ? ctx.skill.reload() : Effect$2.void, changes.mcp ? ctx.mcp.reload() : Effect$2.void]).pipe(Effect$2.asVoid));
-	yield* registerSessions(ctx).pipe(Effect$2.catchTags({
-		SchemaError: (cause) => Effect$2.die(new IntegrationError({
-			operation: "session provider configuration",
-			reason: "options",
-			cause
-		})),
-		PlatformError: (cause) => Effect$2.die(new IntegrationError({
-			operation: "session provider identity",
-			reason: "filesystem",
-			cause
-		}))
-	}));
+	yield* registerSessions(ctx).pipe(Effect$2.catchTags({ SchemaError: (cause) => Effect$2.die(new IntegrationError({
+		operation: "session provider configuration",
+		reason: "options",
+		cause
+	})) }));
 	yield* ctx.skill.transform((editor) => {
 		for (const skill of lease.current().skills) editor.add(skill);
 	});
