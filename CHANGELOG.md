@@ -7,6 +7,15 @@ release-please from the titles of the pull requests it contains; see
 
 <!-- release-please adds each release above the first heading that starts with "[" or a digit. -->
 
+## [0.2.1](https://github.com/tarik02-org/agx/compare/v0.2.0...v0.2.1) (2026-12-05)
+
+
+### Bug Fixes
+
+* keep oauth mcp servers connected when the credential store is busy ([#87](https://github.com/tarik02-org/agx/issues/87)) ([b8202d6](https://github.com/tarik02-org/agx/commit/b8202d6f502f06e45dd39e436394fade077a7a6e))
+* keep state database reads from waiting on writers ([#88](https://github.com/tarik02-org/agx/issues/88)) ([fa700ae](https://github.com/tarik02-org/agx/commit/fa700ae1da2791d7a32de54c55c03414d37d4de8))
+* load the agx plugin on opencode 2.4.4 ([#85](https://github.com/tarik02-org/agx/issues/85)) ([ebc3efe](https://github.com/tarik02-org/agx/commit/ebc3efe5a653c78520af8c2f0d699a9a99b96535))
+
 ## [0.2.0](https://github.com/tarik02-org/agx/compare/v0.1.0...v0.2.0) (2026-12-03)
 
 
