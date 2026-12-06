@@ -17,7 +17,9 @@ import (
 	"github.com/pressly/goose/v3"
 	_ "modernc.org/sqlite"
 
+	"github.com/tarik02-org/agx/internal/platform"
 	"github.com/tarik02-org/agx/internal/securefs"
+	"github.com/tarik02-org/agx/internal/storage/statedb"
 )
 
 //go:generate go run github.com/sqlc-dev/sqlc/cmd/sqlc@v1.31.1 generate
@@ -28,14 +30,51 @@ var migrations embed.FS
 func State(dir string) string { return filepath.Join(dir, "state.db") }
 func Cache(dir string) string { return filepath.Join(dir, "cache.db") }
 
-// Open opens the durable state database, creating and upgrading it as needed. The daemon opens
-// it once and keeps the handle for its lifetime.
-func Open(ctx context.Context, path string) (*sql.DB, error) { return open(ctx, path, "state") }
+// boundVersion is the state schema that records the root configuration; the next one drops the
+// rows of other configurations.
+const boundVersion = 7
+
+// Open opens the durable state database, creating and upgrading it as needed, and binds it to the
+// root configuration, which fails with a platform.BoundError when it belongs to another. The
+// daemon opens it once and keeps the handle for its lifetime. An empty configuration, for
+// inspecting a database, binds nothing; upgrading an unbound one keeps no configuration's rows.
+func Open(ctx context.Context, path, configuration string) (*sql.DB, error) {
+	var bind func(context.Context, *sql.DB) error
+	if configuration != "" {
+		bind = func(ctx context.Context, db *sql.DB) error {
+			q := statedb.New(db)
+			if err := q.BindRootConfiguration(ctx, configuration); err != nil {
+				return err
+			}
+			bound, err := q.GetRootConfiguration(ctx)
+			if err != nil {
+				return err
+			}
+			if bound != configuration {
+				return &platform.BoundError{State: filepath.Dir(path), Bound: bound, Config: configuration}
+			}
+			return nil
+		}
+	}
+	db, err := open(ctx, path, "state", bind)
+	if err != nil || bind == nil {
+		return db, err
+	}
+	if err := bind(ctx, db); err != nil {
+		_ = db.Close()
+		return nil, err
+	}
+	return db, nil
+}
 
 // OpenCache opens the rebuildable cache database as Open does the state database.
-func OpenCache(ctx context.Context, path string) (*sql.DB, error) { return open(ctx, path, "cache") }
+func OpenCache(ctx context.Context, path string) (*sql.DB, error) {
+	return open(ctx, path, "cache", nil)
+}
 
-func open(ctx context.Context, path, kind string) (*sql.DB, error) {
+// open opens the database at path with the schema of kind; an upgrade across boundVersion runs
+// bind there.
+func open(ctx context.Context, path, kind string, bind func(context.Context, *sql.DB) error) (*sql.DB, error) {
 	if err := ctx.Err(); err != nil {
 		return nil, err
 	}
@@ -74,7 +113,7 @@ func open(ctx context.Context, path, kind string) (*sql.DB, error) {
 		return db, nil
 	}
 	_ = db.Close()
-	if err := migrate(ctx, path, schema); err != nil {
+	if err := migrate(ctx, path, schema, bind); err != nil {
 		return nil, err
 	}
 	db, err = connect(path)
@@ -95,8 +134,8 @@ func open(ctx context.Context, path, kind string) (*sql.DB, error) {
 // useWAL switches the database to write-ahead logging, in which readers never wait on writers:
 // in the rollback journal a reader waits on any writer, and one past busy_timeout fails as if
 // its data were missing. The mode is stored in the database. SQLite switches only while no other
-// connection uses the database and answers SQLITE_BUSY at once otherwise, as when another
-// configuration's daemon holds it, so a busy switch is left to a later open.
+// connection uses the database and answers SQLITE_BUSY at once otherwise, as when the daemons
+// sharing a cache hold it, so a busy switch is left to a later open.
 func useWAL(ctx context.Context, db *sql.DB) {
 	var journal string
 	if err := db.QueryRowContext(ctx, "PRAGMA journal_mode").Scan(&journal); err != nil || journal == "wal" {
@@ -105,7 +144,7 @@ func useWAL(ctx context.Context, db *sql.DB) {
 	_, _ = db.ExecContext(ctx, "PRAGMA journal_mode=WAL")
 }
 
-func migrate(ctx context.Context, path string, schema fs.FS) error {
+func migrate(ctx context.Context, path string, schema fs.FS, bind func(context.Context, *sql.DB) error) error {
 	// Goose reads schema versions outside its migration transactions. Serialize
 	// upgrades across processes; ordinary reads and writes need no application lock.
 	lock := flock.New(path + ".migrate.lock")
@@ -121,6 +160,14 @@ func migrate(ctx context.Context, path string, schema fs.FS) error {
 	provider, err := goose.NewProvider(goose.DialectSQLite3, db, schema)
 	if err != nil {
 		return err
+	}
+	if bind != nil {
+		if _, err := provider.UpTo(ctx, boundVersion); err != nil {
+			return err
+		}
+		if err := bind(ctx, db); err != nil {
+			return err
+		}
 	}
 	_, err = provider.Up(ctx)
 	return err

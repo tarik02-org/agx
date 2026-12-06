@@ -13,8 +13,9 @@ import (
 	"github.com/adrg/xdg"
 )
 
-// Paths locates agx's files. Runtime holds discovery, lock, and log files under the cache;
-// State holds data worth keeping when the cache is wiped.
+// Paths locates agx's files. State holds data worth keeping when the cache is wiped, and is the
+// daemon's identity: one state directory has one daemon, bound to one root configuration. Runtime
+// holds that daemon's discovery, lock, and log files under the cache.
 type Paths struct {
 	Config, Cache, Runtime, State string
 	canonicalConfig               string
@@ -41,11 +42,12 @@ func DefaultPaths() (Paths, error) {
 
 func defaultCache() string { return filepath.Join(xdg.CacheHome, "agx") }
 
-// Derive sets Runtime and State from Cache. State is AGX_STATE when set; a cache other than the
-// default keeps its state beside it, so a run isolated by AGX_CACHE or --cache stays isolated.
-// It also spells Config as the filesystem does, so that a daemon and its callers, comparing
-// configuration roots, do not tell apart spellings of one file (case, or a Windows short name).
-// A root that is a link keeps its own path: see CanonicalFile.
+// Derive sets State and Runtime. State is AGX_STATE when set; a cache other than the default keeps
+// its state beside it, so a run isolated by AGX_CACHE or --cache stays isolated. Runtime is named
+// after the state directory, whose daemon it belongs to.
+// It also spells Config and State as the filesystem does, so that a daemon and its callers do not
+// tell apart spellings of one file (case, or a Windows short name). A root that is a link keeps
+// its own path: see CanonicalFile.
 func (p *Paths) Derive() error {
 	cache, err := filepath.Abs(p.Cache)
 	if err != nil {
@@ -60,20 +62,36 @@ func (p *Paths) Derive() error {
 		}
 		p.canonicalConfig = p.Config
 	}
-	hash := sha256.Sum256([]byte(p.Config))
-	p.Runtime = filepath.Join(p.Cache, "runtime", hex.EncodeToString(hash[:6]))
+	state := filepath.Join(xdg.StateHome, "agx")
 	switch value := os.Getenv("AGX_STATE"); {
 	case value != "":
 		if !filepath.IsAbs(value) {
 			return fmt.Errorf("AGX_STATE must be an absolute path")
 		}
-		p.State = value
+		state = value
 	case filepath.Clean(p.Cache) != filepath.Clean(defaultCache()):
-		p.State = filepath.Join(p.Cache, "state")
-	default:
-		p.State = filepath.Join(xdg.StateHome, "agx")
+		state = filepath.Join(p.Cache, "state")
 	}
+	if p.State, err = Canonical(state); err != nil {
+		return err
+	}
+	hash := sha256.Sum256([]byte(p.State))
+	p.Runtime = filepath.Join(p.Cache, "runtime", hex.EncodeToString(hash[:6]))
 	return nil
+}
+
+// BoundError is a root configuration used with the state directory of another.
+type BoundError struct {
+	// State is the state directory, Bound the configuration it belongs to, and Config the one used.
+	State, Bound, Config string
+}
+
+func (e *BoundError) Error() string {
+	return fmt.Sprintf(
+		"state directory %s belongs to configuration %s; to use %s, give it its own state directory "+
+			"with AGX_STATE, and its own cache with AGX_CACHE to keep it fully apart",
+		e.State, e.Bound, e.Config,
+	)
 }
 
 func Canonical(path string) (string, error) {

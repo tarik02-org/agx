@@ -190,7 +190,7 @@ func TestTaggedValuesAndRevisionInputs(t *testing.T) {
 	if value := c.MCP["server"].Environment["SECRET"]; value.Secret != "credential" {
 		t.Fatalf("secret tag: %+v", value)
 	}
-	db, err := storage.Open(t.Context(), storage.State(paths.State))
+	db, err := storage.Open(t.Context(), storage.State(paths.State), "")
 	if err != nil {
 		t.Fatal(err)
 	}

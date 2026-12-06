@@ -237,17 +237,22 @@ func TestMissingPaths(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
+	// Each explicit root has a state directory of its own.
+	state := os.Getenv("AGX_STATE")
+	t.Setenv("AGX_STATE", filepath.Join(dir, "missing-state"))
 	d := failJSON(t, 1, "--config", missing, "config", "validate", "--json")
 	if !strings.Contains(d.Message, canonical+" does not exist") {
 		t.Fatalf("missing --config: %s", d.Message)
 	}
 	// Local configuration needs no YAML files, even for an explicit new root.
+	t.Setenv("AGX_STATE", filepath.Join(dir, "created-state"))
 	created := filepath.Join(dir, "created.yaml")
 	okJSON(t, nil, "--config", created, "instructions", "add", "--id", "x", "--text", "hi")
 	if _, err := os.Stat(created); !os.IsNotExist(err) {
 		t.Fatalf("created YAML: %v", err)
 	}
 	okJSON(t, nil, "--config", created, "config", "validate")
+	t.Setenv("AGX_STATE", state)
 	d = failJSON(t, 1, "explain", filepath.Join(dir, "nope"), "--json")
 	if !strings.Contains(d.Message, "does not exist") {
 		t.Fatalf("missing directory: %s", d.Message)

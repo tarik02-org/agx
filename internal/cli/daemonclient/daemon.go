@@ -136,14 +136,16 @@ func EnsureRunning(ctx context.Context, paths platform.Paths) (started bool, log
 	if err != nil {
 		return false, "", "", err
 	}
+	_, c, state := probeDaemon(ctx, paths)
+	if bound := (*platform.BoundError)(nil); errors.As(state.discovery, &bound) {
+		return false, "", "", bound
+	}
 	if managed {
-		_, current, state := probeDaemon(ctx, paths)
 		if !state.reachable {
 			return false, "", "", ErrManaged
 		}
-		return false, filepath.Join(paths.Runtime, "daemon.log"), current.Discovery.Version, nil
+		return false, filepath.Join(paths.Runtime, "daemon.log"), c.Discovery.Version, nil
 	}
-	_, c, state := probeDaemon(ctx, paths)
 	switch state.action() {
 	case useDaemon:
 		return false, filepath.Join(paths.Runtime, "daemon.log"), c.Discovery.Version, nil

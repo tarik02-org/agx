@@ -215,9 +215,19 @@ func Serve(
 	if err := removeDiscovery(discoveryPath); err != nil {
 		return err
 	}
+	// The state directory has one daemon, whose runtime directory is named after it; this lock also
+	// keeps out a daemon reaching it through another cache.
+	if err := securefs.EnsureDir(paths.State); err != nil {
+		return err
+	}
+	stateLock := flock.New(filepath.Join(paths.State, "daemon.lock"))
+	if ok, err := stateLock.TryLock(); err != nil || !ok {
+		return errors.Join(fmt.Errorf("state directory %s is in use by another daemon", paths.State), err)
+	}
+	defer func() { _ = stateLock.Unlock() }()
 	// The databases stay open until the daemon exits: the last writes, such as OAuth credentials
 	// stored by s.manager.Close, come at the end of shutdown.
-	stateDB, err := storage.Open(ctx, storage.State(paths.State))
+	stateDB, err := storage.Open(ctx, storage.State(paths.State), paths.Config)
 	if err != nil {
 		return fmt.Errorf("open state: %w", err)
 	}

@@ -198,7 +198,7 @@ func TestManagedDaemonRecovery(t *testing.T) {
 	case <-time.After(15 * time.Second):
 		t.Fatal("wrapper did not complete after the manager returned")
 	}
-	db, err := storage.Open(t.Context(), storage.State(filepath.Join(e.dir, "state")))
+	db, err := storage.Open(t.Context(), storage.State(filepath.Join(e.dir, "state")), "")
 	if err != nil {
 		t.Fatal(err)
 	}

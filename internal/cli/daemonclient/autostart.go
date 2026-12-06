@@ -3,6 +3,7 @@ package daemonclient
 import (
 	"bufio"
 	"context"
+	"errors"
 	"fmt"
 	"io"
 	"os"
@@ -117,6 +118,9 @@ func Connect(ctx context.Context, paths platform.Paths, enabled bool) (*Client, 
 		return New(paths)
 	}
 	_, current, state := probeDaemon(ctx, paths)
+	if bound := (*platform.BoundError)(nil); errors.As(state.discovery, &bound) {
+		return nil, bound
+	}
 	if current != nil && current.Discovery.Managed {
 		return current, nil
 	}

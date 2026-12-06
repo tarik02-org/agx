@@ -40,7 +40,9 @@ Durable state and disposable cache have independent migration histories.
 `agxd` opens both databases once at startup and passes the handles to the stores
 ([ADR 0036](../adr/0036-daemon-keeps-databases-open.md)). Transactions begin
 immediate; read-only ones (`sql.TxOptions{ReadOnly: true}`) begin deferred and do
-not wait for writers.
+not wait for writers. `storage.Open` binds the state database to the daemon's root
+configuration, between migrations 7 and 8, which keep only that configuration's rows of
+databases daemons used to share; tests open it unbound.
 
 Release builds set the same version on both binaries, reported by `agx --version`
 and `agxd --version`. Commands compare it to decide whether they replace an older
@@ -49,9 +51,10 @@ daemon:
 the first tag, the Nix package reports `0.0.0-dev.<commit time>+<commit>`, so a
 later build replaces the daemon of an earlier one; neither is ordered against
 the unknown `dev` version of a plain build. Version comparison uses semver, with
-nightly commit counts in build metadata compared separately. Each canonical root
-configuration path gets a daemon in its own hashed runtime directory; protocol
-numbers and executable-content fingerprints are unnecessary before the first release.
+nightly commit counts in build metadata compared separately. Each state directory
+gets one daemon, in a runtime directory named after its canonical path, and is
+bound to one root configuration ([ADR 0037](../adr/0037-state-directory-is-the-daemon.md));
+protocol numbers and executable-content fingerprints are unnecessary before the first release.
 
 `cmd/agx` links the CLI and RPC client; it must not link the daemon, database/sql,
 SQLite or Goose. Its dependency test enforces that boundary. `cmd/agxd` owns

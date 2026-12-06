@@ -8,6 +8,9 @@ harness runs.
 **Local configuration**: Definitions and scope rules managed through agx commands
 for one root configuration.
 
+**State directory**: Where local configuration, launch records, and secrets are
+kept; it has one daemon and belongs to one root configuration.
+
 **Overlay**: Declarative configuration that takes precedence over local
 configuration; a same-name definition replaces the local definition as a whole.
 

@@ -35,9 +35,8 @@ type Manager struct {
 	// server URL to the protected resource metadata URL its 401 challenge named.
 	required map[string]bool
 	hints    map[string]string
-	// refused maps credential keys whose refresh token the authorization server refused, also
-	// when retried with the credential read again from the store, to that refusal. Renewals on
-	// use send the same refresh token again only after its backoff.
+	// refused maps credential keys whose refresh token the authorization server refused to that
+	// refusal. Renewals on use send the same refresh token again only after its backoff.
 	refused map[string]refusal
 	// unsaved holds refreshed credentials the store failed to take, by key. The server already
 	// invalidated the stored refresh token, so they are used and written again on every use and
@@ -46,8 +45,8 @@ type Manager struct {
 	// unsavedRetry is when a use next writes an unsaved credential again, by key.
 	unsavedRetry map[string]time.Time
 	// known holds the credential last read from or written to the store, by key. Every request
-	// through a credential reads the store, which other agx processes keep busy while harnesses
-	// start; a read that keeps failing falls back to it instead of failing the request.
+	// through a credential reads the store; a read that keeps failing falls back to it instead of
+	// failing the request.
 	known map[string]credential
 	// renewals counts refreshes in flight, so Close can wait until they are stored; closed
 	// refuses new ones.
@@ -489,32 +488,7 @@ func (m *Manager) renew(ctx context.Context, k string, id config.ID, saved crede
 	// would lose the only valid refresh token. It finishes and is stored whatever the caller does.
 	ctx, cancel := context.WithTimeout(context.WithoutCancel(ctx), RefreshTimeout)
 	defer cancel()
-	// Daemons of other configurations share the store. Two sending one refresh token would
-	// leave the slower without a login, and a server that detects reuse revokes both.
-	if shared, ok := m.store.(Locker); ok {
-		if unlock, err := shared.Lock(k); err != nil {
-			slog.Warn("cannot lock an OAuth credential for its refresh", "secret", id, "error", err)
-		} else {
-			defer unlock()
-			if fresh, err := m.stored(k, id); err == nil && fresh.Token.RefreshToken != saved.Token.RefreshToken {
-				if fresh.Token.Valid() {
-					return fresh.Token, nil
-				}
-				if fresh.Token.RefreshToken != "" {
-					saved = fresh
-				}
-			}
-		}
-	}
 	token, refused, err := m.refresh(ctx, id, saved)
-	if refused {
-		// Another path may have renewed the credential meanwhile; only a refusal of the stored
-		// one means the login is gone.
-		if fresh, readErr := m.stored(k, id); readErr == nil && fresh.Token.RefreshToken != "" {
-			saved = fresh
-			token, refused, err = m.refresh(ctx, id, saved)
-		}
-	}
 	if err != nil {
 		if !refused {
 			return nil, fmt.Errorf("secret %s: %w: %w", id, ErrRefreshFailed, err)
@@ -785,8 +759,7 @@ func (m *Manager) Status(id config.ID, a config.Secret, secrets map[config.ID]co
 					if !c.Token.Valid() && c.Token.RefreshToken == "" {
 						s.State = "needs_login"
 					}
-					// A refresh token stored since the refusal, by a login or another daemon, is not
-					// the refused one.
+					// A refresh token stored since the refusal, by a login, is not the refused one.
 					if wasRefused && c.Token.RefreshToken == refused.token {
 						s.State = "needs_login"
 						s.Problem = "secret " + string(id) + " cannot be refreshed: " + refused.reason

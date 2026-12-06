@@ -88,8 +88,10 @@ server's ID. That is how the GitHub MCP server is set up, with a personal
 access token: see [MCP servers](mcp.md#github).
 
 agx keeps these values, and OAuth logins, encrypted in `state.db` in its
-state directory. The OS keychain holds only the key, so agx asks it once per
-process, whatever the number or size of the secrets. If the keychain loses the
+state directory, so a [second configuration](configuration.md#a-second-configuration)
+with a state directory of its own stores them and logs in separately. The OS
+keychain holds only the key, which every state directory uses, so agx asks it
+once per process, whatever the number or size of the secrets. If the keychain loses the
 key, for example after a keychain reset, stored credentials cannot be decrypted. Remove them with `agx secret logout --all`,
 then store the values or log in again. Other database state remains intact.
 

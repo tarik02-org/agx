@@ -139,6 +139,8 @@ func newEnv(t *testing.T) *env {
 	for name, value := range overrides {
 		e.vars = append(e.vars, name+"="+value)
 	}
+	// runtimeDir derives the daemon's paths here, after the state directory as the daemon does.
+	t.Setenv("AGX_STATE", overrides["AGX_STATE"])
 	for _, d := range []string{home, filepath.Join(e.work, "sub")} {
 		if err := os.MkdirAll(d, 0o755); err != nil {
 			t.Fatal(err)
@@ -483,7 +485,7 @@ func TestEndToEnd(t *testing.T) {
 			t.Fatalf("args = %q, want the definition's group, then the session ID, before the native arguments", d.Args)
 		}
 		// The launch records the session it started, so it never claims another by time.
-		db, err := storage.Open(context.Background(), storage.State(filepath.Join(e.dir, "state")))
+		db, err := storage.Open(context.Background(), storage.State(filepath.Join(e.dir, "state")), "")
 		if err != nil {
 			t.Fatal(err)
 		}

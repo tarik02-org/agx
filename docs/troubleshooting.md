@@ -114,13 +114,13 @@ added: `xattr -d com.apple.quarantine /path/to/agx`.
 
 ## Logs
 
-The daemon writes `daemon.log` in its configuration's hashed runtime directory:
+The daemon writes `daemon.log` in its state directory's hashed runtime directory:
 
-| Platform | Default log location                                      |
-| -------- | --------------------------------------------------------- |
-| Linux    | `~/.cache/agx/runtime/<root-hash>/daemon.log`             |
-| macOS    | `~/Library/Caches/agx/runtime/<root-hash>/daemon.log`     |
-| Windows  | `%LOCALAPPDATA%\cache\agx\runtime\<root-hash>\daemon.log` |
+| Platform | Default log location                                       |
+| -------- | ---------------------------------------------------------- |
+| Linux    | `~/.cache/agx/runtime/<state-hash>/daemon.log`             |
+| macOS    | `~/Library/Caches/agx/runtime/<state-hash>/daemon.log`     |
+| Windows  | `%LOCALAPPDATA%\cache\agx\runtime\<state-hash>\daemon.log` |
 
 `agx daemon start` prints the path.
 

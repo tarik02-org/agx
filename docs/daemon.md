@@ -12,8 +12,9 @@ You rarely need to think about it. Any command that needs it (launching a
 harness, reading or editing managed configuration, browsing sessions, or
 using `agx secret …`) starts it in the background if it is not running.
 Only daemon processes open SQLite and run migrations. A daemon opens its
-databases when it starts and keeps them open until it exits. Each configuration has
-its own daemon; those daemons can share the database and coordinate through SQLite.
+databases when it starts and keeps them open until it exits. The state directory
+is the daemon's identity: it has one daemon, which alone uses its database, and
+belongs to one root configuration ([running a second configuration](configuration.md#a-second-configuration)).
 `agx --help`, `--version`, schema output and completion-script generation stay
 local. Shell completion asks an existing daemon briefly and never starts one.
 `agx config validate --yaml-only` checks declarative overlays locally for builds.
@@ -124,11 +125,16 @@ foreground `agxd` can still serve diagnostics when configuration is broken.
 Upgrade old CLI binaries and let wrappers from versions without managed mode
 finish before migrating: those older processes do not enforce this ownership.
 
-Each canonical root configuration path gets its own daemon within a cache.
-Discovery, the lock and log live in `<cache>/runtime/<root-hash>/`, where
-`root-hash` is a short hash of that path. The saved port and revocations live in
-configuration-scoped rows in `<state>/state.db`.
-Configurations can run at the same time and share the package and artifact cache.
+Each [state directory](configuration.md#where-files-live) has one daemon.
+Discovery, the startup lock and log live in `<cache>/runtime/<state-hash>/`, where
+`state-hash` is a short hash of the state directory's canonical path; the daemon
+also holds `daemon.lock` in the state directory while it runs, so a second
+daemon of it, even through another cache, refuses to start. The saved port and
+revocations live in `<state>/state.db`. The first root configuration a state
+directory is used with is recorded there; a command or daemon using it with
+another fails and names the state directory's configuration. Daemons of
+different state directories run at the same time and may share the package
+and artifact cache.
 
 Starting is safe to race. A starting daemon takes its runtime directory's lock before it
 binds a loopback port, and writes `daemon.json` (with an ID that changes on every
@@ -214,9 +220,9 @@ A second Ctrl-C or SIGTERM skips the wait.
 
 ## Files
 
-| File                      | Location                                                                                           |
-| ------------------------- | -------------------------------------------------------------------------------------------------- |
-| Log                       | `daemon.log` in `runtime/<root-hash>/` in the [cache directory](configuration.md#where-files-live) |
-| Port and revoked launches | configuration-scoped rows in `<state>/state.db`                                                    |
+| File                      | Location                                                                                            |
+| ------------------------- | --------------------------------------------------------------------------------------------------- |
+| Log                       | `daemon.log` in `runtime/<state-hash>/` in the [cache directory](configuration.md#where-files-live) |
+| Port and revoked launches | `<state>/state.db`                                                                                  |
 
 Both are readable only by you.

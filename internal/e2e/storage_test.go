@@ -3,7 +3,6 @@
 package e2e
 
 import (
-	"os"
 	"path/filepath"
 	"strings"
 	"testing"
@@ -16,11 +15,6 @@ func TestOnlyDaemonNeedsStateDirectory(t *testing.T) {
 	e := newEnv(t)
 	e.ok("daemon", "start")
 	t.Cleanup(func() { e.stopDaemon(true) })
-	blocked := filepath.Join(e.dir, "client-state")
-	if err := os.WriteFile(blocked, []byte("not a directory"), 0o600); err != nil {
-		t.Fatal(err)
-	}
-	extra := []string{"AGX_STATE=" + blocked}
 	for _, args := range [][]string{
 		{"instructions", "add", "--id", "remote", "--text", "Daemon-owned configuration."},
 		{"config", "validate"},
@@ -31,12 +25,12 @@ func TestOnlyDaemonNeedsStateDirectory(t *testing.T) {
 		{"claude", "-p", "hello"},
 		{"instructions", "remove", "remote", "--force"},
 	} {
-		r := e.agx(extra, args...)
+		r := e.agx(nil, args...)
 		if r.code != 0 {
-			t.Fatalf("%v accessed client state or failed: %s\n%s", args, r.stderr, r.stdout)
+			t.Fatalf("%v failed: %s\n%s", args, r.stderr, r.stdout)
 		}
 	}
-	db, err := storage.Open(t.Context(), storage.State(filepath.Join(e.dir, "state")))
+	db, err := storage.Open(t.Context(), storage.State(filepath.Join(e.dir, "state")), "")
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -46,10 +40,6 @@ func TestOnlyDaemonNeedsStateDirectory(t *testing.T) {
 		Scan(&finished); err != nil ||
 		finished != 1 {
 		t.Fatalf("daemon launch history = %d, %v", finished, err)
-	}
-	data, err := os.ReadFile(blocked)
-	if err != nil || string(data) != "not a directory" {
-		t.Fatalf("client state changed: %q, %v", data, err)
 	}
 }
 
@@ -64,7 +54,7 @@ func TestCompletionAfterDaemonStopsWithBrokenConfiguration(t *testing.T) {
 	if h.cmd.ProcessState == nil || !h.cmd.ProcessState.Success() {
 		t.Fatalf("wrapper failed: %s", h.stderr.String())
 	}
-	db, err := storage.Open(t.Context(), storage.State(filepath.Join(e.dir, "state")))
+	db, err := storage.Open(t.Context(), storage.State(filepath.Join(e.dir, "state")), "")
 	if err != nil {
 		t.Fatal(err)
 	}
