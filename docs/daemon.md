@@ -201,11 +201,12 @@ minutes and then warns that MCP access is lost.
 
 ## Cache cleanup
 
-A lease after it starts, and hourly from then on, the daemon deletes the
-cached copies of skills and instructions that no launch used for 7 days, and
-files that interrupted writes, launches, and package installations left in the
-cache more than an hour ago. A copy a launch uses is kept for as long as the
-launch runs.
+A lease after it starts, and hourly from then on, the daemon deletes generated
+harness artifacts and skill copies fetched from MCP servers that no launch used
+for 7 days, cache entries of MCP servers' skills and instructions that no launch
+fetched for 30 days, and files that interrupted writes, launches, and package
+installations left in the cache more than an hour ago. A copy a launch uses is
+kept for as long as the launch runs.
 
 ## Graceful shutdown
 

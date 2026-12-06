@@ -5,6 +5,12 @@ harness runs.
 
 ## Language
 
+**Root configuration**: The YAML file (`agx.yaml`, `AGX_CONFIG`) that lists
+fragments and holds daemon settings, and nothing else.
+
+**Daemon**: `agxd`, the per-user background process that serves launches, MCP
+endpoints, credentials, and the management API for one state directory.
+
 **Local configuration**: Definitions and scope rules managed through agx commands
 for one root configuration.
 
@@ -61,6 +67,9 @@ Skills extension, selected as `<server>/<name>`. Harnesses with
 not at all.
 _Avoid_: Remote skill, hub skill
 
+**Launch context**: What an HTTP MCP server may ask to learn about a launch
+(directory, Git remote, session, harness, scope tags), sent as request headers.
+
 **Built-in agx server**: The MCP server offered to each launch for browsing
 resources, saving configuration and using temporary attachments.
 
@@ -78,6 +87,10 @@ and harness at a point in time.
 process or held by a configuration consumer independently of a process. Its MCP
 servers follow the current configuration; a process launch keeps the snapshot its
 harness loaded for everything else.
+
+**Thread launch**: A launch for one thread or session of a harness process that
+serves many (Codex app-server, an ACP agent), with its own directory, MCP
+endpoints, and grant; it shares its parent's lease.
 
 **Resource lease**: A launch that grants configuration resources to a consumer
 without starting or managing a harness process. Its content follows the
@@ -103,8 +116,9 @@ needs a login only once the server answers with an authorization challenge.
 **Harness**: A coding agent that consumes agx configuration. A harness definition
 extends a built-in with resource selection and optional process settings.
 
-**Adapter**: An integration with a built-in harness, which can provide native
-resource delivery, process launching or access to native sessions.
+**Adapter**: The integration of a built-in harness. Its optional capabilities
+cover native resource delivery, process launching, thread relaying, settings,
+and access to native sessions.
 
 **Session**: A conversation stored by a harness in its own store, which the
 launcher lists and resumes; agx records which harness definition started it.

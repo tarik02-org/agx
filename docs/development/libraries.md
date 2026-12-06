@@ -12,7 +12,7 @@ non-obvious choices:
 | YAML           | `go.yaml.in/yaml/v4`                                             | Declarative config decoding with source positions; local input shares the same validation.                                      |
 | JSON Schema    | `github.com/invopop/jsonschema`                                  | Reflects configuration types into the published schemas.                                                                        |
 | Storage        | `modernc.org/sqlite`, `sqlc`, `github.com/pressly/goose/v3`      | Pure Go SQLite; explicit typed queries generated from embedded versioned SQL migrations.                                        |
-| Keychain       | `github.com/zalando/go-keyring`                                  | Holds only the key of the encrypted secret store (ADR 0026); needs no cgo.                                                      |
+| Keychain       | `github.com/zalando/go-keyring`                                  | Holds only the key of the encrypted secret store ([ADR 0005](../adr/0005-encrypted-secret-store.md)); needs no cgo.             |
 
 Browser opening uses `github.com/pkg/browser`; relative times use `go-humanize`.
 OAuth refreshes use `golang.org/x/oauth2`, and session parsing uses a limited

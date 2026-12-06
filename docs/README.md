@@ -8,8 +8,8 @@ New to agx? Read [Getting started](getting-started.md) first.
   instructions, skill, and MCP server, and launch a harness.
 - [Configuration](configuration.md): where the configuration lives, how files
   and scopes fit together, and the commands that edit it for you.
-- [Harnesses](harnesses.md): launching Codex, Claude Code, and Pi; your own
-  harness definitions; shims.
+- [Harnesses](harnesses.md): launching Codex, Claude Code, Pi, OpenCode, and
+  ACP agents; your own harness definitions; shims.
 - [MCP servers](mcp.md): adding servers, logging in with OAuth, and testing them.
 - [Skills, instructions, and packages](skills-and-packages.md): where they come
   from, installing, locking, and updating.
@@ -34,5 +34,6 @@ New to agx? Read [Getting started](getting-started.md) first.
 
 ## Working on agx
 
-[Development notes](development/README.md), the management API, and the
+[Design](design.md), [architecture](architecture.md), the
+[development notes](development/README.md) with the management API, and the
 [architecture decision records](adr/README.md) live separately from these usage docs.

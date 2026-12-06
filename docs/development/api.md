@@ -50,7 +50,7 @@ OAuth secrets remain restricted to HTTP MCP authentication.
 
 There is deliberately no client-facing `GetCredential` RPC. Upstream
 MCP credentials and tool execution remain inside the daemon: `CallTool` returns only
-the tool's result ([ADR 0022](../adr/0022-on-demand-mcp-calls.md)).
+the tool's result ([ADR 0015](../adr/0015-session-mcp-and-on-demand-calls.md)).
 
 ## Tool calls
 
@@ -137,8 +137,9 @@ The returned `Launch` has kind `RESOURCES` and starts running immediately. Renew
 it using its lifecycle credential; no PID or session ID is required. Release it
 with `FinishLaunch.resources_released`. After daemon replacement, `AttachLaunch`
 takes that launch, its credentials, original environment inputs and `mcp_directory`,
-with no executable, native arguments or thread launches. A changed snapshot leaves
-MCP unavailable until fresh preparation, as for process launches.
+with no executable, native arguments or thread launches. The attached lease takes
+its directory's current configuration, content and MCP servers included, under its
+original ID and credentials; a changed snapshot does not require fresh preparation.
 
 Local integrations can run `agx --json daemon connect` to locate the private
 discovery file through the CLI's normal startup/version handling. Its JSON contains
@@ -182,7 +183,7 @@ thread and marks it running; it finishes with outcome `thread_closed`, and ends
 with its parent however the parent ends.
 
 Launches outlive the daemon that prepared them
-([ADR 0016](../adr/0016-launches-survive-daemon-restarts.md)). When renewal fails,
+([ADR 0010](../adr/0010-launches-grants-leases-and-restarts.md)). When renewal fails,
 the wrapper rereads discovery and renews with the daemon it names, whatever its
 version. When that daemon does not hold the launch, or let it expire, the wrapper
 sends `AttachLaunch` with management authorization: the launch, its grant and

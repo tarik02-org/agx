@@ -38,7 +38,7 @@ var (
 
 // Shared runs the stdio MCP servers' processes. A server whose definition sets share runs one
 // process per share key, which every matching harness session and agx mcp call joins as a
-// client session (ADR 0024). A stdio server talks to exactly one client, so a shared server
+// client session (ADR 0013). A stdio server talks to exactly one client, so a shared server
 // multiplexes: it owns the upstream session and maps each client's requests, progress, and
 // subscriptions onto it. Any other server runs a process per session, which relays the
 // session's messages unchanged and stops with it.
