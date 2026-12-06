@@ -7,6 +7,13 @@ release-please from the titles of the pull requests it contains; see
 
 <!-- release-please adds each release above the first heading that starts with "[" or a digit. -->
 
+## [0.2.2](https://github.com/tarik02-org/agx/compare/v0.2.1...v0.2.2) (2026-12-06)
+
+
+### Miscellaneous Chores
+
+* release 0.2.2 ([#92](https://github.com/tarik02-org/agx/issues/92)) ([6f4ce2e](https://github.com/tarik02-org/agx/commit/6f4ce2e06cc2762059b53aec68bbb5d87aaad54c))
+
 ## [0.2.1](https://github.com/tarik02-org/agx/compare/v0.2.0...v0.2.1) (2026-12-05)
 
 
