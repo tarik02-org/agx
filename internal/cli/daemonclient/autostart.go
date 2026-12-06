@@ -50,8 +50,9 @@ const (
 	useDaemon daemonAction = iota
 	startNewDaemon
 	replaceDaemon
-	// awaitNewDaemon starts a daemon once the stopping one exited, which holds the startup lock
-	// until then.
+	// awaitNewDaemon waits until the daemon that looks stopping exited, and starts one then, or
+	// until it answers: a daemon replacing a crashed one holds the startup lock before it replaces
+	// the crashed one's discovery.
 	awaitNewDaemon
 )
 
@@ -144,8 +145,9 @@ func Connect(ctx context.Context, paths platform.Paths, enabled bool) (*Client, 
 			return nil, err
 		}
 	case awaitNewDaemon:
-		if err := AwaitExit(ctx, paths, exitTimeout(0)); err != nil {
-			return nil, err
+		next, err := awaitNext(ctx, paths)
+		if err != nil || next != nil {
+			return next, err
 		}
 		ui.Progress("Starting the daemon")
 	case startNewDaemon:
@@ -155,6 +157,30 @@ func Connect(ctx context.Context, paths platform.Paths, enabled bool) (*Client, 
 		return nil, err
 	}
 	return New(paths)
+}
+
+// awaitNext waits until no daemon holds the startup lock, or one answers, which it returns.
+func awaitNext(ctx context.Context, paths platform.Paths) (*Client, error) {
+	ctx, cancel := context.WithTimeout(ctx, exitTimeout(0))
+	defer cancel()
+	for {
+		_, c, state := probeDaemon(ctx, paths)
+		if state.reachable || state.slow {
+			return c, nil
+		}
+		held, err := lockHeld(paths)
+		if err != nil || !held {
+			return nil, err
+		}
+		select {
+		case <-ctx.Done():
+			return nil, fmt.Errorf(
+				"previous daemon did not exit; inspect %s",
+				filepath.Join(paths.Runtime, "daemon.log"),
+			)
+		case <-time.After(100 * time.Millisecond):
+		}
+	}
 }
 
 // newerVersion uses semantic version ordering, then the commit count of nightlies,

@@ -10,6 +10,7 @@ import (
 	"time"
 
 	"connectrpc.com/connect"
+	"github.com/gofrs/flock"
 
 	v1 "github.com/tarik02-org/agx/gen/agx/v1"
 	"github.com/tarik02-org/agx/gen/agx/v1/agxv1connect"
@@ -92,5 +93,55 @@ func TestStoppingDaemonIsAwaited(t *testing.T) {
 	server.Close()
 	if _, _, state := probeDaemon(t.Context(), paths); state.action() != awaitNewDaemon {
 		t.Errorf("daemon with its listener closed: %+v", state)
+	}
+}
+
+// A daemon that took the startup lock from a crashed one looks stopping until it replaced the
+// crashed one's discovery; it is used once it answers, not waited for until it exits. A lock freed
+// meanwhile means none is coming.
+func TestAwaitNextUsesReplacementDaemon(t *testing.T) {
+	paths := platform.Paths{Runtime: t.TempDir()}
+	file := filepath.Join(paths.Runtime, "daemon.json")
+	crashed := httptest.NewServer(nil)
+	crashed.Close()
+	if err := securefs.WritePrivateJSON(
+		file,
+		control.Discovery{URL: crashed.URL, Token: "token", InstanceID: "crashed"},
+	); err != nil {
+		t.Fatal(err)
+	}
+	lock := flock.New(filepath.Join(paths.Runtime, "daemon.lock"))
+	if ok, err := lock.TryLock(); err != nil || !ok {
+		t.Fatalf("startup lock: %v %v", ok, err)
+	}
+	replacement := httptest.NewServer(connect.NewUnaryHandler(
+		agxv1connect.RuntimeServiceGetRuntimeProcedure,
+		func(context.Context, *connect.Request[v1.GetRuntimeRequest]) (*connect.Response[v1.GetRuntimeResponse], error) {
+			return connect.NewResponse(&v1.GetRuntimeResponse{}), nil
+		},
+	))
+	defer replacement.Close()
+	go func() {
+		time.Sleep(200 * time.Millisecond)
+		_ = securefs.WritePrivateJSON(file, control.Discovery{URL: replacement.URL, Token: "token", InstanceID: "next"})
+	}()
+	ctx, cancel := context.WithTimeout(t.Context(), 5*time.Second)
+	defer cancel()
+	if c, err := awaitNext(ctx, paths); err != nil || c == nil || c.Discovery.InstanceID != "next" {
+		t.Fatalf("awaiting the replacement daemon: %+v, %v", c, err)
+	}
+
+	if err := securefs.WritePrivateJSON(
+		file,
+		control.Discovery{URL: crashed.URL, Token: "token", InstanceID: "crashed"},
+	); err != nil {
+		t.Fatal(err)
+	}
+	go func() {
+		time.Sleep(200 * time.Millisecond)
+		_ = lock.Unlock()
+	}()
+	if c, err := awaitNext(ctx, paths); err != nil || c != nil {
+		t.Fatalf("awaiting a daemon that exited: %+v, %v", c, err)
 	}
 }

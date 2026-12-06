@@ -154,8 +154,12 @@ func EnsureRunning(ctx context.Context, paths platform.Paths) (started bool, log
 			return false, "", "", err
 		}
 	case awaitNewDaemon:
-		if err := AwaitExit(ctx, paths, exitTimeout(0)); err != nil {
+		next, err := awaitNext(ctx, paths)
+		if err != nil {
 			return false, "", "", err
+		}
+		if next != nil {
+			return false, filepath.Join(paths.Runtime, "daemon.log"), next.Discovery.Version, nil
 		}
 	case startNewDaemon:
 	}
