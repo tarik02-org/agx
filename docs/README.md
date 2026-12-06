@@ -34,5 +34,6 @@ New to agx? Read [Getting started](getting-started.md) first.
 
 ## Working on agx
 
-[Development notes](development/README.md), the management API, and the
+[Design](design.md), [architecture](architecture.md), the
+[development notes](development/README.md) with the management API, and the
 [architecture decision records](adr/README.md) live separately from these usage docs.

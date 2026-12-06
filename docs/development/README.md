@@ -11,7 +11,10 @@ These notes are for people working on agx itself. For using agx, start at the
 - [Library choices](libraries.md).
 - [OpenCode plugin](opencode.md): development, distribution and advanced options.
 - [Releasing](releasing.md): releases, nightlies, previews, and pull request titles.
-- [Architecture decision records](../adr/) and the [glossary](../../GLOSSARY.md).
+- [Design](../design.md): what agx is and why it is shaped this way.
+- [Architecture](../architecture.md): binaries, packages and their dependency rules,
+  processes, the daemon's lifecycle, data, and the main flows.
+- [Architecture decision records](../adr/README.md) and the [glossary](../../GLOSSARY.md).
 
 ## Building and testing
 
@@ -36,14 +39,12 @@ SQLite queries live under `internal/storage/{state,cache}`. Embedded Goose
 migrations are the schema source for sqlc; `go generate ./internal/storage` uses
 the pinned generator. Generated query code is checked in. Add forward migrations
 with the next version and update `PRAGMA user_version` in the same migration.
-Durable state and disposable cache have independent migration histories.
-`agxd` opens both databases once at startup and passes the handles to the stores
-([ADR 0036](../adr/0036-daemon-keeps-databases-open.md)). Transactions begin
-immediate; read-only ones (`sql.TxOptions{ReadOnly: true}`) begin deferred and do
-not wait for writers. `storage.Open` binds the state database to the daemon's root
-configuration, between migrations 7 and 8, which keep only that configuration's rows of
-databases daemons used to share. An unbound database with rows of several roots binds only to
-the default root, one with rows of one root only to that root; tests open it unbound.
+Durable state and disposable cache have independent migration histories. Write
+transactions begin immediate; read-only ones (`sql.TxOptions{ReadOnly: true}`)
+begin deferred and do not wait for writers. Tests open databases unbound, through
+`internal/storage/storagetest`. [Architecture](../architecture.md#data) describes
+the databases and [ADR 0012](../adr/0012-state-directory-is-the-daemon.md) why they
+are shaped this way.
 
 Release builds set the same version on both binaries, reported by `agx --version`
 and `agxd --version`. Commands compare it to decide whether they replace an older
@@ -52,34 +53,11 @@ daemon:
 the first tag, the Nix package reports `0.0.0-dev.<commit time>+<commit>`, so a
 later build replaces the daemon of an earlier one; neither is ordered against
 the unknown `dev` version of a plain build. Version comparison uses semver, with
-nightly commit counts in build metadata compared separately. Each state directory
-gets one daemon, in a runtime directory named after its canonical path, and is
-bound to one root configuration ([ADR 0037](../adr/0037-state-directory-is-the-daemon.md));
-protocol numbers and executable-content fingerprints are unnecessary before the first release.
+nightly commit counts in build metadata compared separately.
 
-`cmd/agx` links the CLI and RPC client; it must not link the daemon, database/sql,
-SQLite or Goose. Its dependency test enforces that boundary. `cmd/agxd` owns
-serving and signal handling. In the client, `internal/cli` holds the command
-tree, `internal/cli/daemonclient` finds, starts and calls the daemon, and
-`internal/cli/wrapper` launches harnesses and keeps their launches attached to
-the daemon. Pure configuration, authentication and session models live
-separately from `configstore`, `secretstore` and `sessionstore`, which own
-persistence. Configuration editing and package installation take local data
-explicitly and return changes for the daemon to persist. This prepares reuse by a
-future daemonless runtime; no daemonless launch mode is implemented yet.
-
-`internal/daemon` holds the RPC server: launches and their leases, the agx MCP
-server of each launch, configuration, package and secret RPCs, and shutdown.
-What has its own state behind a small type lives in its subpackages, which do not
-import the server:
-
-- `daemonstate`: what a daemon saves for the next one: its port, revoked
-  launches, and MCP servers attached to single launches, sealed under their grants.
-- `mcpclient`: the daemon's own pooled MCP client sessions to endpoints, over
-  in-memory connections, and how failed exchanges with servers are reported.
-- `mcpserved`: skills and instructions MCP servers serve agx, fetched into the
-  cache and followed while running launches use the servers.
-- `icons`: icons of skills and MCP servers, as data URIs for the web UI.
+[Architecture](../architecture.md#packages) lists every package and the rules
+between them. `cmd/agx/deps_test.go` fails when the client links the daemon,
+`database/sql`, SQLite, Goose, or the storage packages.
 
 Go messages and Connect handlers live in `gen/agx/v1`; TypeScript Protobuf
 messages and service descriptors live in `packages/client/gen`. Regenerate them with

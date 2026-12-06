@@ -16,16 +16,17 @@ harness exits.
 
 - **Management token:** in the private discovery file; every RPC requires it except the few
   that check a launch's own credentials.
-- **Lifecycle token:** held by the wrapper or integration; renews and finishes one launch.
+- **Lifecycle credential (token):** held by the wrapper or integration; renews and finishes
+  one launch.
 - **Launch grant:** held by the harness (`AGX_MCP_GRANT`); reaches that launch's MCP
   endpoints and built-in server. Management and lifecycle tokens are removed from the harness's
   environment.
 
 The daemon stores only SHA-256 verifiers of grants and lifecycle tokens.
 
-**Preparing and leasing.** The wrapper has the daemon resolve the snapshot, then calls `PrepareLaunch` with
-its snapshot ID, native arguments, executable, and only the environment inputs the snapshot
-reads. The daemon rejects a stale snapshot, resolves injected values, builds endpoints, and
+**Preparing and leasing.** The wrapper has the daemon resolve the snapshot, then calls
+`PrepareLaunch` with its snapshot ID, native arguments, executable, and only the environment
+inputs the snapshot reads. The daemon rejects a stale snapshot, resolves injected values, builds endpoints, and
 returns the plan, the grant, and the lifecycle token. The wrapper starts the harness and renews
 the lease (default lease 60 seconds, renewal every 20, `daemon.lease_seconds` and
 `daemon.renew_seconds`). Ended or expired launches lose MCP access; an HTTP disconnect alone
@@ -40,7 +41,8 @@ launch under the same ID, grant, and token, so the URLs and grant the harness ho
 Attaching is idempotent.
 
 - Wrappers reread discovery when a call fails and every second between renewals. A wrapper
-  that finds discovery of a daemon that no longer answers starts the next daemon.
+  that finds discovery of a daemon that no longer answers starts the next daemon, unless an
+  external service manager owns the daemon (`daemon.managed`).
 - The next daemon binds the previous port when free (from leftover discovery, or the port saved
   in `state.db`).
 - Revoked launches are saved for a week and never come back; their endpoints answer 401.

@@ -52,7 +52,7 @@ fails validation: the configuration is portable only with the file committed bes
 - A configuration repository restores with: clone, provide the sops key, `agx install
   --frozen`, and `agx secret login` for OAuth servers. OAuth tokens stay runtime state because
   refresh tokens rotate.
-- A server whose secret is unavailable reports that it needs a login; a launch whose harness needs one
+- A server whose secret is unavailable reports `needs-auth`; a launch whose harness needs one
   fails naming it.
 - Paths accept `~`; `~user` and `${VAR}` do not exist.
 

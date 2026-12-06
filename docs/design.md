@@ -37,8 +37,8 @@ MCP servers, holds their credentials, and gives every launch its own authorised 
 - **Credentials stay in one place.** Secrets and OAuth tokens live in the daemon and its
   encrypted store. Harnesses get a launch grant, never a credential.
 - **Native behaviour preserved.** agx keeps the harness's arguments, standard streams, exit
-  status, account state, and session history. Launching never writes repository files or the
-  user's native configuration.
+  status, account state, and session history. Launching never writes repository files, and
+  selects resources per launch instead of toggling them in the user's native configuration.
 - **Long-running agents keep working.** Launches survive daemon restarts and upgrades, and
   their MCP servers follow configuration changes while they run.
 - **Portable configuration.** A configuration directory can be a Git repository, secrets
