@@ -26,11 +26,11 @@ import (
 // up on a daemon after StartupTimeout (10 seconds), so it leaves time for the rest of startup.
 var earlierStopWait = 5 * time.Second
 
-// stopEarlierDaemon stops the daemon an agx before ADR 0037 runs for this root configuration, as
+// stopEarlierDaemon stops the daemon an agx before ADR 0012 runs for this root configuration, as
 // agx daemon stop would, and waits until it exited. Its runtime directory is named after the
 // configuration, so commands of this version never find it, and it must not use the state
 // database while this daemon migrates it. This one-time upgrade path can go once no installation
-// predates ADR 0037.
+// predates ADR 0012.
 func stopEarlierDaemon(ctx context.Context, paths platform.Paths) error {
 	hash := sha256.Sum256([]byte(paths.Config))
 	earlier := platform.Paths{Runtime: filepath.Join(paths.Cache, "runtime", hex.EncodeToString(hash[:6]))}

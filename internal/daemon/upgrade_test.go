@@ -26,7 +26,7 @@ import (
 	"github.com/tarik02-org/agx/internal/storage"
 )
 
-// earlierDaemon stands in for the daemon of an agx before ADR 0037 serving the root configuration
+// earlierDaemon stands in for the daemon of an agx before ADR 0012 serving the root configuration
 // of paths: it holds the startup lock in the runtime directory named after the configuration and
 // serves the discovery there. It counts the stop requests it is sent, and exits on one when exits
 // is true.
