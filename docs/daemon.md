@@ -132,7 +132,9 @@ also holds `daemon.lock` in the state directory while it runs, so a second
 daemon of it, even through another cache, refuses to start. The saved port and
 revocations live in `<state>/state.db`. The first root configuration a state
 directory is used with is recorded there; a command or daemon using it with
-another fails and names the state directory's configuration. Daemons of
+another fails and names the state directory's configuration. A database that
+daemons of several configurations shared, as earlier versions did, belongs to the
+default root configuration; one that only one configuration used belongs to it. Daemons of
 different state directories run at the same time and may share the package
 and artifact cache.
 

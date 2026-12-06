@@ -42,7 +42,8 @@ Durable state and disposable cache have independent migration histories.
 immediate; read-only ones (`sql.TxOptions{ReadOnly: true}`) begin deferred and do
 not wait for writers. `storage.Open` binds the state database to the daemon's root
 configuration, between migrations 7 and 8, which keep only that configuration's rows of
-databases daemons used to share; tests open it unbound.
+databases daemons used to share. An unbound database with rows of several roots binds only to
+the default root, one with rows of one root only to that root; tests open it unbound.
 
 Release builds set the same version on both binaries, reported by `agx --version`
 and `agxd --version`. Commands compare it to decide whether they replace an older

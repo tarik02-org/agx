@@ -22,7 +22,7 @@ type Paths struct {
 }
 
 func DefaultPaths() (Paths, error) {
-	p := Paths{Config: filepath.Join(xdg.ConfigHome, "agx", "agx.yaml"), Cache: defaultCache()}
+	p := Paths{Config: defaultConfig(), Cache: defaultCache()}
 	// These explicit overrides also allow isolated, bounded verification runs.
 	if value := os.Getenv("AGX_CONFIG"); value != "" {
 		p.Config = value
@@ -40,7 +40,13 @@ func DefaultPaths() (Paths, error) {
 	return p, nil
 }
 
+func defaultConfig() string { return filepath.Join(xdg.ConfigHome, "agx", "agx.yaml") }
+
 func defaultCache() string { return filepath.Join(xdg.CacheHome, "agx") }
+
+// DefaultConfig is the default root configuration, spelled as Derive spells Config, whatever
+// AGX_CONFIG names.
+func DefaultConfig() (string, error) { return CanonicalFile(defaultConfig()) }
 
 // Derive sets State and Runtime. State is AGX_STATE when set; a cache other than the default keeps
 // its state beside it, so a run isolated by AGX_CACHE or --cache stays isolated. Runtime is named

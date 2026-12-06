@@ -5,6 +5,7 @@ import (
 	"context"
 	"database/sql"
 	"embed"
+	"errors"
 	"fmt"
 	"io/fs"
 	"net/url"
@@ -38,15 +39,26 @@ const boundVersion = 7
 // root configuration, which fails with a platform.BoundError when it belongs to another. The
 // daemon opens it once and keeps the handle for its lifetime. An empty configuration, for
 // inspecting a database, binds nothing; upgrading an unbound one keeps no configuration's rows.
+//
+// An unbound database with rows of one root belongs to that root. One with rows of several, which
+// their daemons shared, belongs to the default root configuration: binding it to another would
+// drop the default one's local configuration.
 func Open(ctx context.Context, path, configuration string) (*sql.DB, error) {
 	var bind func(context.Context, *sql.DB) error
 	if configuration != "" {
 		bind = func(ctx context.Context, db *sql.DB) error {
 			q := statedb.New(db)
-			if err := q.BindRootConfiguration(ctx, configuration); err != nil {
-				return err
-			}
 			bound, err := q.GetRootConfiguration(ctx)
+			if errors.Is(err, sql.ErrNoRows) {
+				bound, err = owner(ctx, db, configuration)
+				if err == nil && bound == configuration {
+					err = q.BindRootConfiguration(ctx, configuration)
+					if err == nil {
+						// Another process may have bound it meanwhile.
+						bound, err = q.GetRootConfiguration(ctx)
+					}
+				}
+			}
 			if err != nil {
 				return err
 			}
@@ -65,6 +77,43 @@ func Open(ctx context.Context, path, configuration string) (*sql.DB, error) {
 		return nil, err
 	}
 	return db, nil
+}
+
+// owner returns the root configuration an unbound state database belongs to, configuration when
+// it has rows of no root.
+func owner(ctx context.Context, db *sql.DB, configuration string) (string, error) {
+	var version int64
+	if err := db.QueryRowContext(ctx, "PRAGMA user_version").Scan(&version); err != nil {
+		return "", err
+	}
+	query := "SELECT root FROM configurations"
+	// Until schema 8 the daemon's own rows name their configuration too.
+	if version == boundVersion {
+		query += " UNION SELECT configuration FROM daemon_state UNION SELECT configuration FROM launch_attachments"
+	}
+	rows, err := db.QueryContext(ctx, query)
+	if err != nil {
+		return "", err
+	}
+	defer func() { _ = rows.Close() }()
+	var roots []string
+	for rows.Next() {
+		var root string
+		if err := rows.Scan(&root); err != nil {
+			return "", err
+		}
+		roots = append(roots, root)
+	}
+	if err := rows.Err(); err != nil {
+		return "", err
+	}
+	switch len(roots) {
+	case 0:
+		return configuration, nil
+	case 1:
+		return roots[0], nil
+	}
+	return platform.DefaultConfig()
 }
 
 // OpenCache opens the rebuildable cache database as Open does the state database.

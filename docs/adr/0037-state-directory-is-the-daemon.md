@@ -21,8 +21,8 @@ A state directory has one daemon and belongs to one root configuration.
   `<cache>/runtime/<state-hash>/`, named after the state directory's canonical path instead of
   the configuration's. Clients find the daemon from the path alone and never open the state
   directory, which holds only data worth keeping.
-- **Binding:** `state.db` records the root configuration of the first daemon that opens it. A
-  daemon of another root refuses to start, and a client of another root that finds the daemon
+- **Binding:** `state.db` records the root configuration it belongs to: for an empty database,
+  the first daemon's that opens it. A daemon of another root refuses to start, and a client of another root that finds the daemon
   refuses to use it. Both say to give the second configuration its own state directory with
   `AGX_STATE`, and its own cache with `AGX_CACHE` to keep it fully apart.
 
@@ -38,9 +38,18 @@ refreshes, logins and logouts, and a refused or unsaved refresh is still remembe
 
 ## Migration
 
-The existing `state.db` stays where it is. The first daemon to open it after the upgrade binds
-it to its root; schema 8 then drops the rows of other configurations from the daemon's tables
-and their local configuration, and keeps the bound one's. Secrets, OAuth logins and launch
+The existing `state.db` stays where it is. Schema 7 records nothing; before schema 8, the daemon
+opening it binds it only if it belongs to the daemon's root:
+
+- rows of several roots, which their daemons shared: the default root configuration (the
+  canonical default path, whatever `AGX_CONFIG` says), even when it has no rows;
+- rows of one root: that root, default or not;
+- no rows: the daemon's root.
+
+Any other root gets the binding error and leaves the database untouched. Schema 8 then drops the
+rows of other configurations from the daemon's tables and their local configuration, and keeps
+the bound one's. Without the rule, a script running agx with a temporary `AGX_CONFIG` could
+claim the shared database first and drop the default configuration's local definitions. Secrets, OAuth logins and launch
 records were never scoped by configuration and stay. Local configuration keeps its `root` key:
 dropping it means rebuilding every local table and its foreign keys for no behavior, and the
 binding already rules out other roots.
@@ -49,8 +58,10 @@ binding already rules out other roots.
 
 A daemon of an earlier agx is found under the configuration's runtime directory, which newer
 clients no longer read; stop it before upgrading, or it keeps running beside the new one until it
-exits. Whichever configuration's daemon starts first after the upgrade keeps the shared
-database's rows of local configuration.
+exits. Of a shared database, only the default configuration's local configuration survives;
+another configuration that used it starts over in a state directory of its own. A database one
+root used belongs to it even when it is not the default, and the default root then needs a state
+directory of its own.
 
 ## Considered options
 
