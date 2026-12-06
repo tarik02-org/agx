@@ -143,7 +143,9 @@ binds a loopback port, and writes `daemon.json` (with an ID that changes on ever
 start) only once it serves. Commands that start one at the same time may each
 spawn a daemon; the extras exit and every command connects to the winner. A
 command reports a failed start, with the log's last line, only once the lock is
-free and nothing answers.
+free and nothing answers. A daemon stops taking work as soon as it answers a stop
+request; a command that finds it stopping waits until it exits, then starts the
+next one.
 
 When a self-managed daemon dies without shutting down, the wrappers of running harnesses
 start a new one: a wrapper does so only when no daemon holds the lock and the

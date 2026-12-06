@@ -50,6 +50,9 @@ const (
 	useDaemon daemonAction = iota
 	startNewDaemon
 	replaceDaemon
+	// awaitNewDaemon starts a daemon once the stopping one exited, which holds the startup lock
+	// until then.
+	awaitNewDaemon
 )
 
 // daemonState is what a command found about the running daemon before using it.
@@ -61,6 +64,9 @@ type daemonState struct {
 	// slow is whether the discovered daemon took the connection but did not answer in time: it
 	// runs, but its launches are unknown.
 	slow bool
+	// stopping is whether the discovered daemon shuts down: it refuses new work, or it already
+	// closed its listener and still holds the startup lock.
+	stopping bool
 	// newer is whether this agx is ordered strictly after the discovered daemon's version.
 	newer bool
 }
@@ -68,6 +74,9 @@ type daemonState struct {
 // action replaces a running daemon only for a strictly newer client. Slow daemons keep
 // their startup lock and are left running.
 func (s daemonState) action() daemonAction {
+	if s.discovery == nil && s.stopping {
+		return awaitNewDaemon
+	}
 	if s.discovery != nil || !s.reachable && !s.slow {
 		return startNewDaemon
 	}
@@ -96,6 +105,9 @@ func probeDaemon(ctx context.Context, paths platform.Paths) (control.Discovery, 
 		state.reachable = true
 	case connect.CodeOf(err) == connect.CodeDeadlineExceeded:
 		state.slow = true
+	default:
+		var e *connect.Error
+		state.stopping = errors.As(err, &e) && e.Meta().Get(control.StoppingHeader) != "" || Gone(err)
 	}
 	return d, c, state
 }
@@ -131,6 +143,11 @@ func Connect(ctx context.Context, paths platform.Paths, enabled bool) (*Client, 
 		if err := replaceRunning(ctx, paths, current); err != nil {
 			return nil, err
 		}
+	case awaitNewDaemon:
+		if err := AwaitExit(ctx, paths, exitTimeout(0)); err != nil {
+			return nil, err
+		}
+		ui.Progress("Starting the daemon")
 	case startNewDaemon:
 		ui.Progress("Starting the daemon")
 	}

@@ -25,6 +25,7 @@ func TestDaemonAction(t *testing.T) {
 		{"slow", daemonState{slow: true, newer: true}, useDaemon},
 		{"missing", daemonState{discovery: errors.New("missing")}, startNewDaemon},
 		{"stale", daemonState{}, startNewDaemon},
+		{"stopping", daemonState{stopping: true, newer: true}, awaitNewDaemon},
 	} {
 		t.Run(test.name, func(t *testing.T) {
 			if got := test.state.action(); got != test.want {

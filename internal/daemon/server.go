@@ -714,6 +714,9 @@ func (s *Server) Stop(
 		s.restart = req.Msg.Restart
 		close(s.stop)
 	}
+	// Draining starts before the caller learns of the stop, so a command right after it finds this
+	// daemon stopping instead of using it until its listener closes.
+	s.drain.start()
 	return connect.NewResponse(&v1.StopResponse{KeptLaunches: kept}), nil
 }
 
@@ -1036,6 +1039,10 @@ func (s *Server) GetRuntime(
 	req *connect.Request[v1.GetRuntimeRequest],
 ) (*connect.Response[v1.GetRuntimeResponse], error) {
 	if req.Msg.ProbeOnly {
+		// A stopping daemon is no daemon to use; the caller waits for the next one.
+		if s.drain.draining() {
+			return nil, refusal()
+		}
 		return connect.NewResponse(&v1.GetRuntimeResponse{}), nil
 	}
 	return connect.NewResponse(&v1.GetRuntimeResponse{Runtime: s.runtime()}), nil

@@ -65,3 +65,32 @@ func TestAwaitManagedRequiresNewReadyInstance(t *testing.T) {
 		t.Fatalf("restart connected to %q", c.Discovery.InstanceID)
 	}
 }
+
+// A daemon that refuses new work as stopping, or closed its listener while it still holds the
+// startup lock, is waited for: a daemon started meanwhile would find the lock taken and exit.
+func TestStoppingDaemonIsAwaited(t *testing.T) {
+	paths := platform.Paths{Runtime: t.TempDir()}
+	server := httptest.NewServer(connect.NewUnaryHandler(
+		agxv1connect.RuntimeServiceGetRuntimeProcedure,
+		func(context.Context, *connect.Request[v1.GetRuntimeRequest]) (*connect.Response[v1.GetRuntimeResponse], error) {
+			err := connect.NewError(connect.CodeUnavailable, errors.New("daemon stopping"))
+			err.Meta().Set(control.StoppingHeader, "1")
+			return nil, err
+		},
+	))
+	defer server.Close()
+	holdStartupLock(t, paths)
+	if err := securefs.WritePrivateJSON(
+		filepath.Join(paths.Runtime, "daemon.json"),
+		control.Discovery{URL: server.URL, Token: "token", InstanceID: "stopping"},
+	); err != nil {
+		t.Fatal(err)
+	}
+	if _, _, state := probeDaemon(t.Context(), paths); state.action() != awaitNewDaemon {
+		t.Errorf("daemon refusing work as stopping: %+v", state)
+	}
+	server.Close()
+	if _, _, state := probeDaemon(t.Context(), paths); state.action() != awaitNewDaemon {
+		t.Errorf("daemon with its listener closed: %+v", state)
+	}
+}

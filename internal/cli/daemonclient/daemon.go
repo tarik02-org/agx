@@ -153,6 +153,10 @@ func EnsureRunning(ctx context.Context, paths platform.Paths) (started bool, log
 		if err := replaceRunning(ctx, paths, c); err != nil {
 			return false, "", "", err
 		}
+	case awaitNewDaemon:
+		if err := AwaitExit(ctx, paths, exitTimeout(0)); err != nil {
+			return false, "", "", err
+		}
 	case startNewDaemon:
 	}
 	logPath, err = Start(ctx, paths)
