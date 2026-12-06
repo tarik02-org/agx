@@ -14,8 +14,8 @@ type Configuration struct {
 }
 
 type DaemonState struct {
-	Configuration string
-	Port          int64
+	ID   int64
+	Port int64
 }
 
 type Launch struct {
@@ -30,10 +30,9 @@ type Launch struct {
 }
 
 type LaunchAttachment struct {
-	Configuration string
-	Launch        string
-	Mcp           string
-	Sealed        string
+	Launch string
+	Mcp    string
+	Sealed string
 }
 
 type LaunchSession struct {
@@ -262,9 +261,13 @@ type LocalSkillFile struct {
 }
 
 type Revocation struct {
-	Configuration string
-	Launch        string
-	RevokedAt     int64
+	Launch    string
+	RevokedAt int64
+}
+
+type RootConfiguration struct {
+	ID   int64
+	Path string
 }
 
 type Secret struct {

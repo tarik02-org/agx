@@ -3,6 +3,7 @@ package daemonclient
 import (
 	"bufio"
 	"context"
+	"errors"
 	"fmt"
 	"io"
 	"os"
@@ -49,6 +50,10 @@ const (
 	useDaemon daemonAction = iota
 	startNewDaemon
 	replaceDaemon
+	// awaitNewDaemon waits until the daemon that looks stopping exited, and starts one then, or
+	// until it answers: a daemon replacing a crashed one holds the startup lock before it replaces
+	// the crashed one's discovery.
+	awaitNewDaemon
 )
 
 // daemonState is what a command found about the running daemon before using it.
@@ -60,6 +65,9 @@ type daemonState struct {
 	// slow is whether the discovered daemon took the connection but did not answer in time: it
 	// runs, but its launches are unknown.
 	slow bool
+	// stopping is whether the discovered daemon shuts down: it refuses new work, or it already
+	// closed its listener and still holds the startup lock.
+	stopping bool
 	// newer is whether this agx is ordered strictly after the discovered daemon's version.
 	newer bool
 }
@@ -67,6 +75,9 @@ type daemonState struct {
 // action replaces a running daemon only for a strictly newer client. Slow daemons keep
 // their startup lock and are left running.
 func (s daemonState) action() daemonAction {
+	if s.discovery == nil && s.stopping {
+		return awaitNewDaemon
+	}
 	if s.discovery != nil || !s.reachable && !s.slow {
 		return startNewDaemon
 	}
@@ -95,6 +106,9 @@ func probeDaemon(ctx context.Context, paths platform.Paths) (control.Discovery, 
 		state.reachable = true
 	case connect.CodeOf(err) == connect.CodeDeadlineExceeded:
 		state.slow = true
+	default:
+		var e *connect.Error
+		state.stopping = errors.As(err, &e) && e.Meta().Get(control.StoppingHeader) != "" || Gone(err)
 	}
 	return d, c, state
 }
@@ -117,6 +131,9 @@ func Connect(ctx context.Context, paths platform.Paths, enabled bool) (*Client, 
 		return New(paths)
 	}
 	_, current, state := probeDaemon(ctx, paths)
+	if bound := (*platform.BoundError)(nil); errors.As(state.discovery, &bound) {
+		return nil, bound
+	}
 	if current != nil && current.Discovery.Managed {
 		return current, nil
 	}
@@ -127,6 +144,12 @@ func Connect(ctx context.Context, paths platform.Paths, enabled bool) (*Client, 
 		if err := replaceRunning(ctx, paths, current); err != nil {
 			return nil, err
 		}
+	case awaitNewDaemon:
+		next, err := awaitNext(ctx, paths)
+		if err != nil || next != nil {
+			return next, err
+		}
+		ui.Progress("Starting the daemon")
 	case startNewDaemon:
 		ui.Progress("Starting the daemon")
 	}
@@ -134,6 +157,30 @@ func Connect(ctx context.Context, paths platform.Paths, enabled bool) (*Client, 
 		return nil, err
 	}
 	return New(paths)
+}
+
+// awaitNext waits until no daemon holds the startup lock, or one answers, which it returns.
+func awaitNext(ctx context.Context, paths platform.Paths) (*Client, error) {
+	ctx, cancel := context.WithTimeout(ctx, exitTimeout(0))
+	defer cancel()
+	for {
+		_, c, state := probeDaemon(ctx, paths)
+		if state.reachable || state.slow {
+			return c, nil
+		}
+		held, err := lockHeld(paths)
+		if err != nil || !held {
+			return nil, err
+		}
+		select {
+		case <-ctx.Done():
+			return nil, fmt.Errorf(
+				"previous daemon did not exit; inspect %s",
+				filepath.Join(paths.Runtime, "daemon.log"),
+			)
+		case <-time.After(100 * time.Millisecond):
+		}
+	}
 }
 
 // newerVersion uses semantic version ordering, then the commit count of nightlies,

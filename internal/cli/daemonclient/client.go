@@ -1,4 +1,4 @@
-// Package daemonclient finds the daemon of a configuration, starts, stops, and restarts it, and
+// Package daemonclient finds the daemon of a state directory, starts, stops, and restarts it, and
 // calls it. Only a daemon that holds the startup lock is trusted with tokens and secrets.
 package daemonclient
 
@@ -43,7 +43,8 @@ func New(paths platform.Paths) (*Client, error) {
 // Discover reads the endpoint of the daemon that holds the startup lock. Discovery outlives
 // a daemon that stopped without shutting down, and its port may since belong to another user's
 // process, which would be sent secrets and decide what a launch runs. Only the lock, in a
-// directory no other user opens, tells the daemon from that process.
+// directory no other user opens, tells the daemon from that process. A daemon of another root
+// configuration owns the state directory: the error is a platform.BoundError.
 func Discover(paths platform.Paths) (control.Discovery, error) {
 	d, err := control.ReadDiscovery(paths)
 	if err != nil {
@@ -55,6 +56,9 @@ func Discover(paths platform.Paths) (control.Discovery, error) {
 	}
 	if !held {
 		return d, control.ErrStale
+	}
+	if d.Config != paths.Config {
+		return d, &platform.BoundError{State: paths.State, Bound: d.Config, Config: paths.Config}
 	}
 	return d, nil
 }

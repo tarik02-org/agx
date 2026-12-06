@@ -6,6 +6,7 @@ import (
 	"io/fs"
 	"os"
 	"path/filepath"
+	"strings"
 	"testing"
 	"time"
 
@@ -224,5 +225,70 @@ func TestServeRejectsCorruptState(t *testing.T) {
 	err := Serve(t.Context(), stop, paths, adapters.NewRegistry(), config.Builtins{})
 	if err == nil {
 		t.Fatalf("corrupt state was accepted: %v", err)
+	}
+}
+
+// A state directory has one daemon: another one of it, through the same runtime directory or
+// another cache, refuses to start and leaves the first serving.
+func TestStateDirectoryHasOneDaemon(t *testing.T) {
+	dir := t.TempDir()
+	t.Setenv("AGX_STATE", filepath.Join(dir, "state"))
+	derive := func(cache string) platform.Paths {
+		paths := platform.Paths{Config: filepath.Join(dir, "agx.yaml"), Cache: filepath.Join(dir, cache)}
+		if err := paths.Derive(); err != nil {
+			t.Fatal(err)
+		}
+		return paths
+	}
+	first := derive("cache")
+	stop := make(chan struct{})
+	served := make(chan error, 1)
+	go func() { served <- Serve(t.Context(), stop, first, adapters.NewRegistry(), config.Builtins{}) }()
+	var discovery control.Discovery
+	eventually(t, "the first daemon serving", func() bool {
+		var err error
+		discovery, err = control.ReadDiscovery(first)
+		return err == nil
+	})
+	stopped := make(chan struct{})
+	close(stopped)
+	for _, second := range []struct {
+		paths platform.Paths
+		want  string
+	}{
+		{first, "daemon is already running"},
+		{derive("another-cache"), "is in use by another daemon"},
+	} {
+		if err := Serve(
+			t.Context(), stopped, second.paths, adapters.NewRegistry(), config.Builtins{},
+		); err == nil || !strings.Contains(err.Error(), second.want) {
+			t.Errorf("second daemon with cache %s: %v, want %q", second.paths.Cache, err, second.want)
+		}
+	}
+	if current, err := control.ReadDiscovery(first); err != nil || current.InstanceID != discovery.InstanceID {
+		t.Errorf("discovery after a second daemon = %+v, %v", current, err)
+	}
+	close(stop)
+	if err := <-served; err != nil {
+		t.Fatal(err)
+	}
+}
+
+// Once a stop request is answered, the daemon is stopping for whoever probes it next, so a command
+// right after agx daemon stop waits for the next daemon instead of using this one until its
+// listener closes.
+func TestStoppedDaemonProbesAsStopping(t *testing.T) {
+	s := stateServer(t)
+	s.drain, s.stop = newDrain(), make(chan struct{})
+	probe := connect.NewRequest(&v1.GetRuntimeRequest{ProbeOnly: true})
+	if _, err := s.GetRuntime(t.Context(), probe); err != nil {
+		t.Fatalf("probe of a serving daemon: %v", err)
+	}
+	if _, err := s.Stop(t.Context(), connect.NewRequest(&v1.StopRequest{})); err != nil {
+		t.Fatal(err)
+	}
+	var e *connect.Error
+	if _, err := s.GetRuntime(t.Context(), probe); !errors.As(err, &e) || e.Meta().Get(control.StoppingHeader) == "" {
+		t.Fatalf("probe after the stop answered: %v", err)
 	}
 }

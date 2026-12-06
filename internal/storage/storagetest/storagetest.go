@@ -9,10 +9,13 @@ import (
 	"github.com/tarik02-org/agx/internal/storage"
 )
 
-// State opens the state database in dir until the test ends.
+// State opens the state database in dir until the test ends, without binding it to a root
+// configuration.
 func State(t testing.TB, dir string) *sql.DB {
 	t.Helper()
-	return open(t, storage.Open, storage.State(dir))
+	return open(t, func(ctx context.Context, path string) (*sql.DB, error) {
+		return storage.Open(ctx, path, "")
+	}, storage.State(dir))
 }
 
 // Cache opens the cache database in dir until the test ends.

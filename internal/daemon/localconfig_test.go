@@ -166,7 +166,7 @@ func TestLaunchHistoryReportSurvivesDaemonReplacement(t *testing.T) {
 		t.Fatal(err)
 	}
 	if err := statedb.New(s.state).PutLaunchAttachment(t.Context(), statedb.PutLaunchAttachmentParams{
-		Configuration: s.paths.Config, Launch: "launch", Mcp: "temporary", Sealed: "sealed",
+		Launch: "launch", Mcp: "temporary", Sealed: "sealed",
 	}); err != nil {
 		t.Fatal(err)
 	}

@@ -39,8 +39,26 @@ export AGX_CONFIG=/tmp/agx-test/agx.yaml AGX_CACHE=/tmp/agx-test/cache
 An explicit `--config` must name an existing root file or a root with saved local
 configuration; adding a definition also permits a new path. The default location
 and `AGX_CONFIG` may name an absent file, read as `fragments: [agx.d/*.yaml]`.
-Commands save local data without creating YAML. Each canonical root has its own
-daemon (see [The daemon](daemon.md)).
+Commands save local data without creating YAML.
+
+### A second configuration
+
+A state directory has one [daemon](daemon.md) and belongs to the first root
+configuration used with it. Using another root with it fails:
+
+```text
+state directory <state> belongs to configuration <root>; to use <other root>, give it its own state directory with AGX_STATE, and its own cache with AGX_CACHE to keep it fully apart
+```
+
+To run a second configuration, give it both a root and a state directory; its
+daemon runs beside the first one. It may share the cache, or have its own:
+
+```sh
+export AGX_CONFIG=~/work/agx.yaml AGX_STATE=~/.local/state/agx-work
+export AGX_CACHE=~/.cache/agx-work   # optional: keep packages and logs apart too
+```
+
+Setting only `AGX_CACHE` also moves state, as above.
 
 agx does not look for configuration files inside projects. A directory gets its
 resources from rules in your configuration that name it.

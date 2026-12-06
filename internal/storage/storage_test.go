@@ -18,7 +18,7 @@ import (
 
 func TestConcurrentInitialization(t *testing.T) {
 	if path := os.Getenv("AGX_TEST_DATABASE"); path != "" {
-		db, err := Open(context.Background(), path)
+		db, err := Open(context.Background(), path, "")
 		if err != nil {
 			t.Fatal(err)
 		}
@@ -45,7 +45,7 @@ func TestConcurrentInitialization(t *testing.T) {
 		})
 	}
 	group.Wait()
-	db, err := Open(t.Context(), path)
+	db, err := Open(t.Context(), path, "")
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -66,7 +66,7 @@ func TestMigrationsPreserveStateAndRollbackFailure(t *testing.T) {
 		t.Fatal(err)
 	}
 	base := fstest.MapFS{"001_state.sql": &fstest.MapFile{Data: initial}}
-	if err := migrate(t.Context(), path, base); err != nil {
+	if err := migrate(t.Context(), path, base, nil); err != nil {
 		t.Fatal(err)
 	}
 	db, err := connect(path)
@@ -85,7 +85,7 @@ func TestMigrationsPreserveStateAndRollbackFailure(t *testing.T) {
 			),
 		},
 	}
-	if err := migrate(t.Context(), path, schema); err != nil {
+	if err := migrate(t.Context(), path, schema, nil); err != nil {
 		t.Fatal(err)
 	}
 	db, err = connect(path)
@@ -106,7 +106,7 @@ func TestMigrationsPreserveStateAndRollbackFailure(t *testing.T) {
 			"-- +goose Up\nDELETE FROM secrets;\nINSERT INTO missing_table VALUES (1);\nPRAGMA user_version = 3;\n",
 		),
 	}
-	if err := migrate(t.Context(), path, schema); err == nil {
+	if err := migrate(t.Context(), path, schema, nil); err == nil {
 		t.Fatal("broken migration succeeded")
 	}
 	db, err = connect(path)
@@ -127,13 +127,13 @@ func TestMigrationsPreserveStateAndRollbackFailure(t *testing.T) {
 	if _, err := db.ExecContext(t.Context(), "PRAGMA user_version = 99999"); err != nil {
 		t.Fatal(err)
 	}
-	if _, err := Open(t.Context(), path); err == nil {
+	if _, err := Open(t.Context(), path, ""); err == nil {
 		t.Fatal("an older client accepted a newer database")
 	}
 }
 
 func TestLaunchAssociationIntegrity(t *testing.T) {
-	db, err := Open(t.Context(), State(t.TempDir()))
+	db, err := Open(t.Context(), State(t.TempDir()), "")
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -165,7 +165,7 @@ func TestLaunchAssociationIntegrity(t *testing.T) {
 
 func TestCancelledMigrationWaitKeepsState(t *testing.T) {
 	path := State(t.TempDir())
-	db, err := Open(t.Context(), path)
+	db, err := Open(t.Context(), path, "")
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -181,7 +181,7 @@ func TestCancelledMigrationWaitKeepsState(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	if err := migrate(ctx, path, schema); !errors.Is(err, context.DeadlineExceeded) {
+	if err := migrate(ctx, path, schema, nil); !errors.Is(err, context.DeadlineExceeded) {
 		t.Fatalf("cancelled migration: %v", err)
 	}
 }
@@ -191,7 +191,7 @@ func TestOpenRestoresPrivatePermissions(t *testing.T) {
 		t.Skip("Unix permission bits")
 	}
 	path := State(t.TempDir())
-	db, err := Open(t.Context(), path)
+	db, err := Open(t.Context(), path, "")
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -199,7 +199,7 @@ func TestOpenRestoresPrivatePermissions(t *testing.T) {
 	if err := os.Chmod(path, 0o644); err != nil {
 		t.Fatal(err)
 	}
-	db, err = Open(t.Context(), path)
+	db, err = Open(t.Context(), path, "")
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -215,7 +215,7 @@ func TestOpenRestoresPrivatePermissions(t *testing.T) {
 
 func TestReadsDoNotWaitForWriters(t *testing.T) {
 	path := State(t.TempDir())
-	writer, err := Open(t.Context(), path)
+	writer, err := Open(t.Context(), path, "")
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -236,7 +236,7 @@ func TestReadsDoNotWaitForWriters(t *testing.T) {
 		t.Fatal(err)
 	}
 
-	reader, err := Open(t.Context(), path)
+	reader, err := Open(t.Context(), path, "")
 	if err != nil {
 		t.Fatal(err)
 	}

@@ -410,9 +410,7 @@ func TestSessionResourcePagination(t *testing.T) {
 
 func savedAttachments(t *testing.T, s *Server, launch string) []statedb.ListLaunchAttachmentsRow {
 	t.Helper()
-	rows, err := statedb.New(s.state).ListLaunchAttachments(t.Context(), statedb.ListLaunchAttachmentsParams{
-		Configuration: s.paths.Config, Launch: launch,
-	})
+	rows, err := statedb.New(s.state).ListLaunchAttachments(t.Context(), launch)
 	if err != nil {
 		t.Fatal(err)
 	}
