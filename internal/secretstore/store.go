@@ -5,16 +5,12 @@ import (
 	"crypto/aes"
 	"crypto/cipher"
 	"crypto/rand"
-	"crypto/sha256"
 	"database/sql"
 	"encoding/base64"
-	"encoding/hex"
 	"errors"
 	"fmt"
-	"path/filepath"
 	"sync"
 
-	"github.com/gofrs/flock"
 	"github.com/zalando/go-keyring"
 
 	"github.com/tarik02-org/agx/internal/auth"
@@ -22,22 +18,27 @@ import (
 	"github.com/tarik02-org/agx/internal/storage/statedb"
 )
 
-// masterKeyItem names the OS keychain item holding the secret store's key.
-const masterKeyItem = "master-key"
+// sharedKeyItem names the OS keychain item holding the key of the secret store all
+// configurations shared before each had its own (ADR 0037).
+const sharedKeyItem = "master-key"
 
 // Store keeps encrypted secrets under a master key held by the OS keychain, which it asks only
 // once a secret is used.
 type Store struct {
-	db *sql.DB
-	// dir is the state directory, which holds the credential locks shared with other processes.
+	db  *sql.DB
 	dir string
+	// item names the keychain item of this configuration's key.
+	item string
 	// mu guards key; concurrent first uses ask the keychain once.
 	mu  sync.Mutex
 	key []byte
 }
 
-// New keeps secrets in db, the state database in dir.
-func New(db *sql.DB, dir string) *Store { return &Store{db: db, dir: dir} }
+// New keeps secrets in db, the state database in dir of the configuration named id
+// (platform.Paths.ConfigID), whose key has its own keychain item.
+func New(db *sql.DB, dir, id string) *Store {
+	return &Store{db: db, dir: dir, item: sharedKeyItem + "-" + id}
+}
 
 func (s *Store) Get(k string) (string, error) {
 	var value string
@@ -80,17 +81,6 @@ func (s *Store) Delete(k string) error {
 	})
 }
 
-// Lock keeps other processes sharing the store off the credential under k, such as the daemons
-// of other configurations, until the returned function runs.
-func (s *Store) Lock(k string) (func(), error) {
-	name := sha256.Sum256([]byte(k))
-	lock := flock.New(filepath.Join(s.dir, "credential-"+hex.EncodeToString(name[:8])+".lock"))
-	if err := lock.Lock(); err != nil {
-		return nil, err
-	}
-	return func() { _ = lock.Unlock() }, nil
-}
-
 // Reset removes credentials without touching configuration or other durable state.
 func (s *Store) Reset() error {
 	return s.transaction(false, func(tx *sql.Tx) error {
@@ -118,7 +108,8 @@ func (s *Store) transaction(readOnly bool, op func(*sql.Tx) error) error {
 }
 
 // masterKey returns the store's key, asking the keychain only the first time, and creates it for
-// a store that holds nothing yet.
+// a store that holds nothing yet. A store copied from the one configurations shared finds its key
+// under the shared item, and keeps it under its own from then on.
 func (s *Store) masterKey(tx *sql.Tx) ([]byte, error) {
 	s.mu.Lock()
 	defer s.mu.Unlock()
@@ -129,7 +120,14 @@ func (s *Store) masterKey(tx *sql.Tx) ([]byte, error) {
 	if err != nil {
 		return nil, err
 	}
-	encoded, err := keychainGet(masterKeyItem)
+	encoded, err := keychainGet(s.item)
+	if errors.Is(err, keyring.ErrNotFound) && populated {
+		if encoded, err = keychainGet(sharedKeyItem); err == nil {
+			if err := keychainSet(s.item, encoded); err != nil {
+				return nil, err
+			}
+		}
+	}
 	switch {
 	case err == nil:
 		key, err := base64.StdEncoding.DecodeString(encoded)
@@ -150,7 +148,7 @@ func (s *Store) masterKey(tx *sql.Tx) ([]byte, error) {
 	if _, err := rand.Read(key); err != nil {
 		return nil, err
 	}
-	if err := keychainSet(masterKeyItem, base64.StdEncoding.EncodeToString(key)); err != nil {
+	if err := keychainSet(s.item, base64.StdEncoding.EncodeToString(key)); err != nil {
 		return nil, err
 	}
 	s.key = key

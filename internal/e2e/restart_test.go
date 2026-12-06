@@ -192,7 +192,7 @@ func awaitServing(t *testing.T, endpoint, authorization string) {
 // revoked reports whether durable state refuses reattaching launch id.
 func (e *env) revoked(id string) bool {
 	e.t.Helper()
-	db, err := storage.Open(context.Background(), storage.State(filepath.Join(e.dir, "state")))
+	db, err := storage.Open(context.Background(), storage.State(e.stateDir()))
 	if err != nil {
 		e.t.Fatal(err)
 	}
@@ -370,11 +370,11 @@ func TestDaemonRestart(t *testing.T) {
 		id := launchID(h.endpoint())
 		// The daemon dies without saving, as when the job of the process that started it closes.
 		killDaemon(t, e)
-		db, err := storage.Open(context.Background(), storage.State(filepath.Join(e.dir, "state")))
+		db, err := storage.Open(context.Background(), storage.State(e.stateDir()))
 		if err != nil {
 			t.Fatal(err)
 		}
-		_, err = db.ExecContext(context.Background(), "DELETE FROM daemon_state")
+		_, err = db.ExecContext(context.Background(), "DELETE FROM daemon")
 		_ = db.Close()
 		if err != nil {
 			t.Fatal(err)

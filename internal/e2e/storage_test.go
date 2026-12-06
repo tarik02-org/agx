@@ -36,7 +36,7 @@ func TestOnlyDaemonNeedsStateDirectory(t *testing.T) {
 			t.Fatalf("%v accessed client state or failed: %s\n%s", args, r.stderr, r.stdout)
 		}
 	}
-	db, err := storage.Open(t.Context(), storage.State(filepath.Join(e.dir, "state")))
+	db, err := storage.Open(t.Context(), storage.State(e.stateDir()))
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -64,7 +64,7 @@ func TestCompletionAfterDaemonStopsWithBrokenConfiguration(t *testing.T) {
 	if h.cmd.ProcessState == nil || !h.cmd.ProcessState.Success() {
 		t.Fatalf("wrapper failed: %s", h.stderr.String())
 	}
-	db, err := storage.Open(t.Context(), storage.State(filepath.Join(e.dir, "state")))
+	db, err := storage.Open(t.Context(), storage.State(e.stateDir()))
 	if err != nil {
 		t.Fatal(err)
 	}

@@ -14,14 +14,15 @@ import (
 )
 
 // Paths locates agx's files. Runtime holds discovery, lock, and log files under the cache;
-// State holds data worth keeping when the cache is wiped.
+// State holds data worth keeping when the cache is wiped. Both belong to the root configuration
+// alone, while the cache is shared. StateRoot holds the state directories of all configurations.
 type Paths struct {
-	Config, Cache, Runtime, State string
-	canonicalConfig               string
+	Config, Cache, Runtime, State, StateRoot string
+	canonicalConfig                          string
 }
 
 func DefaultPaths() (Paths, error) {
-	p := Paths{Config: filepath.Join(xdg.ConfigHome, "agx", "agx.yaml"), Cache: defaultCache()}
+	p := Paths{Config: defaultConfig(), Cache: defaultCache()}
 	// These explicit overrides also allow isolated, bounded verification runs.
 	if value := os.Getenv("AGX_CONFIG"); value != "" {
 		p.Config = value
@@ -39,10 +40,20 @@ func DefaultPaths() (Paths, error) {
 	return p, nil
 }
 
+func defaultConfig() string { return filepath.Join(xdg.ConfigHome, "agx", "agx.yaml") }
+
 func defaultCache() string { return filepath.Join(xdg.CacheHome, "agx") }
 
-// Derive sets Runtime and State from Cache. State is AGX_STATE when set; a cache other than the
-// default keeps its state beside it, so a run isolated by AGX_CACHE or --cache stays isolated.
+// IsDefaultConfig reports whether Config, as Derive spells it, is the default root file.
+func (p Paths) IsDefaultConfig() bool {
+	config, err := CanonicalFile(defaultConfig())
+	return err == nil && config == p.Config
+}
+
+// Derive sets Runtime, StateRoot and State from Cache and Config. StateRoot is AGX_STATE when
+// set; a cache other than the default keeps its state beside it, so a run isolated by AGX_CACHE
+// or --cache stays isolated. Runtime and State are named by a hash of the root configuration
+// path, so each configuration's daemon owns them alone.
 // It also spells Config as the filesystem does, so that a daemon and its callers, comparing
 // configuration roots, do not tell apart spellings of one file (case, or a Windows short name).
 // A root that is a link keeps its own path: see CanonicalFile.
@@ -60,20 +71,27 @@ func (p *Paths) Derive() error {
 		}
 		p.canonicalConfig = p.Config
 	}
-	hash := sha256.Sum256([]byte(p.Config))
-	p.Runtime = filepath.Join(p.Cache, "runtime", hex.EncodeToString(hash[:6]))
+	p.Runtime = filepath.Join(p.Cache, "runtime", p.ConfigID())
 	switch value := os.Getenv("AGX_STATE"); {
 	case value != "":
 		if !filepath.IsAbs(value) {
 			return fmt.Errorf("AGX_STATE must be an absolute path")
 		}
-		p.State = value
+		p.StateRoot = value
 	case filepath.Clean(p.Cache) != filepath.Clean(defaultCache()):
-		p.State = filepath.Join(p.Cache, "state")
+		p.StateRoot = filepath.Join(p.Cache, "state")
 	default:
-		p.State = filepath.Join(xdg.StateHome, "agx")
+		p.StateRoot = filepath.Join(xdg.StateHome, "agx")
 	}
+	p.State = filepath.Join(p.StateRoot, p.ConfigID())
 	return nil
+}
+
+// ConfigID is a short hash of the root configuration path, as Derive spells it, which names
+// the configuration's runtime and state directories.
+func (p Paths) ConfigID() string {
+	hash := sha256.Sum256([]byte(p.Config))
+	return hex.EncodeToString(hash[:6])
 }
 
 func Canonical(path string) (string, error) {

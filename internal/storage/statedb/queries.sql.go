@@ -38,31 +38,25 @@ func (q *Queries) DeleteFinishedLaunchAttachments(ctx context.Context, id string
 }
 
 const deleteLaunchAttachment = `-- name: DeleteLaunchAttachment :exec
-DELETE FROM launch_attachments WHERE configuration = ? AND launch = ? AND mcp = ?
+DELETE FROM launch_attachments WHERE launch = ? AND mcp = ?
 `
 
 type DeleteLaunchAttachmentParams struct {
-	Configuration string
-	Launch        string
-	Mcp           string
+	Launch string
+	Mcp    string
 }
 
 func (q *Queries) DeleteLaunchAttachment(ctx context.Context, arg DeleteLaunchAttachmentParams) error {
-	_, err := q.db.ExecContext(ctx, deleteLaunchAttachment, arg.Configuration, arg.Launch, arg.Mcp)
+	_, err := q.db.ExecContext(ctx, deleteLaunchAttachment, arg.Launch, arg.Mcp)
 	return err
 }
 
 const deleteLaunchAttachments = `-- name: DeleteLaunchAttachments :exec
-DELETE FROM launch_attachments WHERE configuration = ? AND launch = ?
+DELETE FROM launch_attachments WHERE launch = ?
 `
 
-type DeleteLaunchAttachmentsParams struct {
-	Configuration string
-	Launch        string
-}
-
-func (q *Queries) DeleteLaunchAttachments(ctx context.Context, arg DeleteLaunchAttachmentsParams) error {
-	_, err := q.db.ExecContext(ctx, deleteLaunchAttachments, arg.Configuration, arg.Launch)
+func (q *Queries) DeleteLaunchAttachments(ctx context.Context, launch string) error {
+	_, err := q.db.ExecContext(ctx, deleteLaunchAttachments, launch)
 	return err
 }
 
@@ -104,11 +98,11 @@ func (q *Queries) FinishLaunch(ctx context.Context, arg FinishLaunchParams) erro
 }
 
 const getDaemonPort = `-- name: GetDaemonPort :one
-SELECT port FROM daemon_state WHERE configuration = ?
+SELECT port FROM daemon WHERE id = 1
 `
 
-func (q *Queries) GetDaemonPort(ctx context.Context, configuration string) (int64, error) {
-	row := q.db.QueryRowContext(ctx, getDaemonPort, configuration)
+func (q *Queries) GetDaemonPort(ctx context.Context) (int64, error) {
+	row := q.db.QueryRowContext(ctx, getDaemonPort)
 	var port int64
 	err := row.Scan(&port)
 	return port, err
@@ -137,21 +131,16 @@ func (q *Queries) HasSecrets(ctx context.Context) (bool, error) {
 }
 
 const listLaunchAttachments = `-- name: ListLaunchAttachments :many
-SELECT mcp, sealed FROM launch_attachments WHERE configuration = ? AND launch = ? ORDER BY mcp
+SELECT mcp, sealed FROM launch_attachments WHERE launch = ? ORDER BY mcp
 `
-
-type ListLaunchAttachmentsParams struct {
-	Configuration string
-	Launch        string
-}
 
 type ListLaunchAttachmentsRow struct {
 	Mcp    string
 	Sealed string
 }
 
-func (q *Queries) ListLaunchAttachments(ctx context.Context, arg ListLaunchAttachmentsParams) ([]ListLaunchAttachmentsRow, error) {
-	rows, err := q.db.QueryContext(ctx, listLaunchAttachments, arg.Configuration, arg.Launch)
+func (q *Queries) ListLaunchAttachments(ctx context.Context, launch string) ([]ListLaunchAttachmentsRow, error) {
+	rows, err := q.db.QueryContext(ctx, listLaunchAttachments, launch)
 	if err != nil {
 		return nil, err
 	}
@@ -242,28 +231,18 @@ func (q *Queries) ListLaunches(ctx context.Context) ([]Launch, error) {
 }
 
 const listRevocations = `-- name: ListRevocations :many
-SELECT launch, revoked_at FROM revocations WHERE configuration = ? AND revoked_at > ?
+SELECT launch, revoked_at FROM revocations WHERE revoked_at > ?
 `
 
-type ListRevocationsParams struct {
-	Configuration string
-	RevokedAt     int64
-}
-
-type ListRevocationsRow struct {
-	Launch    string
-	RevokedAt int64
-}
-
-func (q *Queries) ListRevocations(ctx context.Context, arg ListRevocationsParams) ([]ListRevocationsRow, error) {
-	rows, err := q.db.QueryContext(ctx, listRevocations, arg.Configuration, arg.RevokedAt)
+func (q *Queries) ListRevocations(ctx context.Context, revokedAt int64) ([]Revocation, error) {
+	rows, err := q.db.QueryContext(ctx, listRevocations, revokedAt)
 	if err != nil {
 		return nil, err
 	}
 	defer rows.Close()
-	items := []ListRevocationsRow{}
+	items := []Revocation{}
 	for rows.Next() {
-		var i ListRevocationsRow
+		var i Revocation
 		if err := rows.Scan(&i.Launch, &i.RevokedAt); err != nil {
 			return nil, err
 		}
@@ -383,69 +362,52 @@ func (q *Queries) PruneLaunches(ctx context.Context, arg PruneLaunchesParams) er
 }
 
 const pruneRevocations = `-- name: PruneRevocations :exec
-DELETE FROM revocations WHERE configuration = ? AND revoked_at <= ?
+DELETE FROM revocations WHERE revoked_at <= ?
 `
 
-type PruneRevocationsParams struct {
-	Configuration string
-	RevokedAt     int64
-}
-
-func (q *Queries) PruneRevocations(ctx context.Context, arg PruneRevocationsParams) error {
-	_, err := q.db.ExecContext(ctx, pruneRevocations, arg.Configuration, arg.RevokedAt)
+func (q *Queries) PruneRevocations(ctx context.Context, revokedAt int64) error {
+	_, err := q.db.ExecContext(ctx, pruneRevocations, revokedAt)
 	return err
 }
 
 const putDaemonPort = `-- name: PutDaemonPort :exec
-INSERT INTO daemon_state(configuration, port) VALUES (?, ?)
-ON CONFLICT(configuration) DO UPDATE SET port = excluded.port
+INSERT INTO daemon(id, port) VALUES (1, ?)
+ON CONFLICT(id) DO UPDATE SET port = excluded.port
 `
 
-type PutDaemonPortParams struct {
-	Configuration string
-	Port          int64
-}
-
-func (q *Queries) PutDaemonPort(ctx context.Context, arg PutDaemonPortParams) error {
-	_, err := q.db.ExecContext(ctx, putDaemonPort, arg.Configuration, arg.Port)
+func (q *Queries) PutDaemonPort(ctx context.Context, port int64) error {
+	_, err := q.db.ExecContext(ctx, putDaemonPort, port)
 	return err
 }
 
 const putLaunchAttachment = `-- name: PutLaunchAttachment :exec
-INSERT INTO launch_attachments(configuration, launch, mcp, sealed) VALUES (?, ?, ?, ?)
-ON CONFLICT(configuration, launch, mcp) DO UPDATE SET sealed = excluded.sealed
+INSERT INTO launch_attachments(launch, mcp, sealed) VALUES (?, ?, ?)
+ON CONFLICT(launch, mcp) DO UPDATE SET sealed = excluded.sealed
 `
 
 type PutLaunchAttachmentParams struct {
-	Configuration string
-	Launch        string
-	Mcp           string
-	Sealed        string
+	Launch string
+	Mcp    string
+	Sealed string
 }
 
 func (q *Queries) PutLaunchAttachment(ctx context.Context, arg PutLaunchAttachmentParams) error {
-	_, err := q.db.ExecContext(ctx, putLaunchAttachment,
-		arg.Configuration,
-		arg.Launch,
-		arg.Mcp,
-		arg.Sealed,
-	)
+	_, err := q.db.ExecContext(ctx, putLaunchAttachment, arg.Launch, arg.Mcp, arg.Sealed)
 	return err
 }
 
 const putRevocation = `-- name: PutRevocation :exec
-INSERT INTO revocations(configuration, launch, revoked_at) VALUES (?, ?, ?)
-ON CONFLICT(configuration, launch) DO UPDATE SET revoked_at = max(revocations.revoked_at, excluded.revoked_at)
+INSERT INTO revocations(launch, revoked_at) VALUES (?, ?)
+ON CONFLICT(launch) DO UPDATE SET revoked_at = max(revocations.revoked_at, excluded.revoked_at)
 `
 
 type PutRevocationParams struct {
-	Configuration string
-	Launch        string
-	RevokedAt     int64
+	Launch    string
+	RevokedAt int64
 }
 
 func (q *Queries) PutRevocation(ctx context.Context, arg PutRevocationParams) error {
-	_, err := q.db.ExecContext(ctx, putRevocation, arg.Configuration, arg.Launch, arg.RevokedAt)
+	_, err := q.db.ExecContext(ctx, putRevocation, arg.Launch, arg.RevokedAt)
 	return err
 }
 

@@ -303,13 +303,18 @@ func (e *env) stopDaemon(force bool) {
 	e.t.Fatal("daemon did not exit")
 }
 
-func (e *env) runtimeDir() string {
+func (e *env) paths() platform.Paths {
 	paths := platform.Paths{Config: filepath.Join(e.dir, "config", "agx.yaml"), Cache: filepath.Join(e.dir, "cache")}
 	if err := paths.Derive(); err != nil {
 		e.t.Fatal(err)
 	}
-	return paths.Runtime
+	return paths
 }
+
+func (e *env) runtimeDir() string { return e.paths().Runtime }
+
+// stateDir is the configuration's directory in the AGX_STATE the environment sets.
+func (e *env) stateDir() string { return filepath.Join(e.dir, "state", e.paths().ConfigID()) }
 
 // daemonRunning reports whether a daemon published its discovery file.
 func (e *env) daemonRunning() bool {
@@ -483,7 +488,7 @@ func TestEndToEnd(t *testing.T) {
 			t.Fatalf("args = %q, want the definition's group, then the session ID, before the native arguments", d.Args)
 		}
 		// The launch records the session it started, so it never claims another by time.
-		db, err := storage.Open(context.Background(), storage.State(filepath.Join(e.dir, "state")))
+		db, err := storage.Open(context.Background(), storage.State(e.stateDir()))
 		if err != nil {
 			t.Fatal(err)
 		}

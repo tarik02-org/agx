@@ -33,7 +33,7 @@ func TestResolvePassthroughUsesDaemonCredentialsAndCallerEnvironment(t *testing.
 	)
 	s.adapters = builtin.Registry()
 	s.builtins = s.adapters.Builtins(nil)
-	s.manager = auth.New("", secretstore.New(s.state, s.paths.State))
+	s.manager = auth.New("", secretstore.New(s.state, s.paths.State, s.paths.ConfigID()))
 	if err := s.manager.Set("token", config.Secret{Kind: "keychain"}, []byte("stored-token")); err != nil {
 		t.Fatal(err)
 	}
@@ -88,7 +88,7 @@ harnesses:
 `)
 	s.adapters = builtin.Registry()
 	s.builtins = s.adapters.Builtins(nil)
-	s.manager = auth.New("", secretstore.New(s.state, s.paths.State))
+	s.manager = auth.New("", secretstore.New(s.state, s.paths.State, s.paths.ConfigID()))
 	if err := s.manager.Set("token", config.Secret{Kind: "keychain"}, []byte("stored-token")); err != nil {
 		t.Fatal(err)
 	}
@@ -166,7 +166,7 @@ func TestLaunchHistoryReportSurvivesDaemonReplacement(t *testing.T) {
 		t.Fatal(err)
 	}
 	if err := statedb.New(s.state).PutLaunchAttachment(t.Context(), statedb.PutLaunchAttachmentParams{
-		Configuration: s.paths.Config, Launch: "launch", Mcp: "temporary", Sealed: "sealed",
+		Launch: "launch", Mcp: "temporary", Sealed: "sealed",
 	}); err != nil {
 		t.Fatal(err)
 	}

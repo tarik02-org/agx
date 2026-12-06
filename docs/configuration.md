@@ -1,9 +1,9 @@
 # Configuration
 
 agx combines local configuration managed by its commands with declarative
-YAML overlays. Local definitions and scope rules live in `state.db`, keyed by
-the canonical root configuration path. The root YAML file lists overlays and
-holds daemon settings; it may be absent.
+YAML overlays. Local definitions and scope rules live in the root
+configuration's own `state.db`. The root YAML file lists overlays and holds
+daemon settings; it may be absent.
 
 YAML overlays take precedence: a same-name definition replaces the entire local
 definition, including harness definitions. Overlay rules follow local rules at
@@ -12,11 +12,11 @@ to edit YAML-owned or package-owned definitions, naming their source.
 
 ## Where files live
 
-| What                                                                       | Default location                        | Override                   |
-| -------------------------------------------------------------------------- | --------------------------------------- | -------------------------- |
-| Configuration: the root file, with fragments beside it in `agx.d/`         | `agx/agx.yaml` in your config directory | `AGX_CONFIG` or `--config` |
-| Cache: installed packages, generated files, daemon log                     | `agx` in your cache directory           | `AGX_CACHE` or `--cache`   |
-| State: local configuration, launch records, encrypted secrets (`state.db`) | `agx` in your state directory           | `AGX_STATE`                |
+| What                                                                       | Default location                          | Override                   |
+| -------------------------------------------------------------------------- | ----------------------------------------- | -------------------------- |
+| Configuration: the root file, with fragments beside it in `agx.d/`         | `agx/agx.yaml` in your config directory   | `AGX_CONFIG` or `--config` |
+| Cache: installed packages, generated files, daemon log                     | `agx` in your cache directory             | `AGX_CACHE` or `--cache`   |
+| State: local configuration, launch records, encrypted secrets (`state.db`) | `agx/<root-hash>` in your state directory | `AGX_STATE`                |
 
 The base directories follow the XDG variables (`XDG_CONFIG_HOME`,
 `XDG_CACHE_HOME`, `XDG_STATE_HOME`) and otherwise default to:
@@ -26,6 +26,18 @@ The base directories follow the XDG variables (`XDG_CONFIG_HOME`,
 | Config | `~/.config`      | `~/Library/Application Support` | `%LOCALAPPDATA%`       |
 | Cache  | `~/.cache`       | `~/Library/Caches`              | `%LOCALAPPDATA%\cache` |
 | State  | `~/.local/state` | `~/Library/Application Support` | `%LOCALAPPDATA%`       |
+
+Each root configuration keeps its state in its own directory, named by a short
+hash of the root file's canonical path (`root-hash`), so `AGX_STATE` names the
+directory that holds them. Stored secrets and OAuth logins belong to one
+configuration: another configuration logs in separately. The cache is shared.
+
+Earlier versions kept one `state.db` directly in the state directory for every
+configuration. On its first start, the daemon of the default root configuration
+copies it into its own directory; if the default root never used it, the only
+configuration that did copies it. The old file and its OS keychain key stay as
+they were. Other configurations start with empty state; to give one the old
+data instead, stop its daemon and copy the old `state.db` into its directory.
 
 `AGX_CONFIG`, `AGX_CACHE`, and `AGX_STATE` must be absolute paths. When you set
 only `AGX_CACHE` (or `--cache`), state moves to `<cache>/state`, so one variable

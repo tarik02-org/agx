@@ -1,6 +1,7 @@
 package secretstore_test
 
 import (
+	"strings"
 	"testing"
 	"time"
 
@@ -14,7 +15,7 @@ func TestGetDuringWrite(t *testing.T) {
 	keyring.MockInit()
 	dir := t.TempDir()
 	db := storagetest.State(t, dir)
-	store := secretstore.New(db, dir)
+	store := secretstore.New(db, dir, "test")
 	if err := store.Set("token", "stored"); err != nil {
 		t.Fatal(err)
 	}
@@ -43,5 +44,29 @@ func TestGetDuringWrite(t *testing.T) {
 		}
 	case <-time.After(2 * time.Second):
 		t.Fatal("Get waited for the writer")
+	}
+}
+
+func TestConfigurationsKeepSeparateKeys(t *testing.T) {
+	keyring.MockInit()
+	dirA, dirB := t.TempDir(), t.TempDir()
+	dbA, dbB := storagetest.State(t, dirA), storagetest.State(t, dirB)
+	if err := secretstore.New(dbA, dirA, "a").Set("token", "a"); err != nil {
+		t.Fatal(err)
+	}
+	if err := secretstore.New(dbB, dirB, "b").Set("token", "b"); err != nil {
+		t.Fatal(err)
+	}
+	// A keychain that lost one configuration's key leaves the other's secrets readable.
+	if err := keyring.Delete("agx", "master-key-b"); err != nil {
+		t.Fatal(err)
+	}
+	if got, err := secretstore.New(dbA, dirA, "a").Get("token"); err != nil || got != "a" {
+		t.Fatalf("secret of a = %q, %v", got, err)
+	}
+	if _, err := secretstore.New(dbB, dirB, "b").
+		Get("token"); err == nil ||
+		!strings.Contains(err.Error(), "no master key") {
+		t.Fatalf("secret of b without its key: %v", err)
 	}
 }

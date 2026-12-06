@@ -10,6 +10,8 @@ import (
 	"testing"
 
 	"github.com/spf13/cobra"
+
+	"github.com/tarik02-org/agx/internal/platform"
 )
 
 const completionConfig = `
@@ -34,6 +36,16 @@ harnesses:
   codex-work:
     base: codex
 `
+
+// stateDir is the state directory of the configuration isolate set up.
+func stateDir(t *testing.T) string {
+	t.Helper()
+	paths := platform.Paths{Config: os.Getenv("AGX_CONFIG"), Cache: os.Getenv("AGX_CACHE")}
+	if err := paths.Derive(); err != nil {
+		t.Fatal(err)
+	}
+	return paths.State
+}
 
 // isolate points every agx path and home directory into a temporary directory, with the
 // configuration given in a fragment, and returns the fragment's path.

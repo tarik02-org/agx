@@ -21,7 +21,7 @@ Put these before the command.
 | ------------------------------------------- | ------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
 | `AGX_CONFIG`                                | root configuration file, absolute                                                                                                                                   |
 | `AGX_CACHE`                                 | cache directory, absolute                                                                                                                                           |
-| `AGX_STATE`                                 | state directory, absolute; defaults to `<cache>/state` when the cache is not the default                                                                            |
+| `AGX_STATE`                                 | state directory, absolute, with one directory per root configuration; defaults to `<cache>/state` when the cache is not the default                                 |
 | `AGX_NO_AUTOSTART=1`                        | never start the daemon automatically                                                                                                                                |
 | `AGX_DAEMON`                                | `agxd` to start, absolute; by default the one beside `agx`                                                                                                          |
 | `AGX_LAUNCH_ID`, `AGX_MCP_GRANT`            | set by agx in a harness's environment: the launch and its grant, which `agx mcp tools`, `agx mcp call`, and generated clients use to reach the launch's MCP servers |

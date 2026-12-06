@@ -61,7 +61,7 @@ func TestLogoutAllResetsOrphansWithBrokenConfiguration(t *testing.T) {
 	state := t.TempDir()
 	s := &Server{
 		paths:   paths,
-		manager: auth.New("", secretstore.New(storagetest.State(t, state), state)),
+		manager: auth.New("", secretstore.New(storagetest.State(t, state), state, paths.ConfigID())),
 		clients: mcpclient.NewPool(),
 		shared:  mcpruntime.NewShared(t.Context(), "test", nil),
 	}

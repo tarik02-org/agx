@@ -291,7 +291,7 @@ func TestSessionRestoresInlineCredentials(t *testing.T) {
 	)
 	s.shared = mcpruntime.NewShared(t.Context(), "test", nil)
 	t.Cleanup(s.shared.Close)
-	s.manager = auth.New("", secretstore.New(s.state, s.paths.State))
+	s.manager = auth.New("", secretstore.New(s.state, s.paths.State, s.paths.ConfigID()))
 	t.Cleanup(s.clients.CloseAll)
 	l, client := sessionLaunch(t, s, dir, "inline")
 	secret := l.snapshot.Config.Secrets["pkg/private"]
@@ -353,7 +353,7 @@ func TestSessionRestoresInlineCredentials(t *testing.T) {
 		paths:    s.paths,
 		builtins: s.builtins,
 		state:    state,
-		manager:  auth.New("", secretstore.New(state, s.paths.State)),
+		manager:  auth.New("", secretstore.New(state, s.paths.State, s.paths.ConfigID())),
 		clients:  mcpclient.NewPool(),
 		changed:  &notifier{},
 		ctx:      t.Context(),
@@ -410,9 +410,7 @@ func TestSessionResourcePagination(t *testing.T) {
 
 func savedAttachments(t *testing.T, s *Server, launch string) []statedb.ListLaunchAttachmentsRow {
 	t.Helper()
-	rows, err := statedb.New(s.state).ListLaunchAttachments(t.Context(), statedb.ListLaunchAttachmentsParams{
-		Configuration: s.paths.Config, Launch: launch,
-	})
+	rows, err := statedb.New(s.state).ListLaunchAttachments(t.Context(), launch)
 	if err != nil {
 		t.Fatal(err)
 	}

@@ -194,7 +194,12 @@ func Start(ctx context.Context, paths platform.Paths) (string, error) {
 		// The daemon always runs under its own name, including test helpers.
 		child.Args[0] = "agxd"
 		// Keep the caller's derived paths, including state relocated by a --cache override.
-		child.Env = append(os.Environ(), "AGX_CONFIG="+paths.Config, "AGX_CACHE="+paths.Cache, "AGX_STATE="+paths.State)
+		child.Env = append(
+			os.Environ(),
+			"AGX_CONFIG="+paths.Config,
+			"AGX_CACHE="+paths.Cache,
+			"AGX_STATE="+paths.StateRoot,
+		)
 		// A daemon started from a launch must not hold that project directory open, nor write
 		// into a harness's protocol streams.
 		child.Dir = paths.Runtime

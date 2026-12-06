@@ -13,7 +13,7 @@ harness, reading or editing managed configuration, browsing sessions, or
 using `agx secret …`) starts it in the background if it is not running.
 Only daemon processes open SQLite and run migrations. A daemon opens its
 databases when it starts and keeps them open until it exits. Each configuration has
-its own daemon; those daemons can share the database and coordinate through SQLite.
+its own daemon, which alone uses that configuration's state database.
 `agx --help`, `--version`, schema output and completion-script generation stay
 local. Shell completion asks an existing daemon briefly and never starts one.
 `agx config validate --yaml-only` checks declarative overlays locally for builds.
@@ -126,9 +126,11 @@ finish before migrating: those older processes do not enforce this ownership.
 
 Each canonical root configuration path gets its own daemon within a cache.
 Discovery, the lock and log live in `<cache>/runtime/<root-hash>/`, where
-`root-hash` is a short hash of that path. The saved port and revocations live in
-configuration-scoped rows in `<state>/state.db`.
-Configurations can run at the same time and share the package and artifact cache.
+`root-hash` is a short hash of that path. The daemon's state, with its saved port
+and revocations, lives in `<state>/<root-hash>/state.db`, which no other daemon
+opens. Configurations can run at the same time and share the package and artifact
+cache, but not their state: each has its own local configuration, launch records,
+stored secrets and OAuth logins.
 
 Starting is safe to race. A starting daemon takes its runtime directory's lock before it
 binds a loopback port, and writes `daemon.json` (with an ID that changes on every
@@ -217,6 +219,6 @@ A second Ctrl-C or SIGTERM skips the wait.
 | File                      | Location                                                                                           |
 | ------------------------- | -------------------------------------------------------------------------------------------------- |
 | Log                       | `daemon.log` in `runtime/<root-hash>/` in the [cache directory](configuration.md#where-files-live) |
-| Port and revoked launches | configuration-scoped rows in `<state>/state.db`                                                    |
+| Port and revoked launches | `state.db` in `<root-hash>/` in the [state directory](configuration.md#where-files-live)           |
 
 Both are readable only by you.

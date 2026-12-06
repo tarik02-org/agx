@@ -42,15 +42,13 @@ func (s Store) SaveAttachment(ctx context.Context, launch string, grant []byte, 
 		return err
 	}
 	return statedb.New(s.db).PutLaunchAttachment(ctx, statedb.PutLaunchAttachmentParams{
-		Configuration: s.configuration, Launch: launch, Mcp: string(id), Sealed: sealed,
+		Launch: launch, Mcp: string(id), Sealed: sealed,
 	})
 }
 
 // Attachments reads the saved attachments of launch, unsealing them with grant.
 func (s Store) Attachments(ctx context.Context, launch string, grant []byte) (map[config.ID]Attachment, error) {
-	rows, err := statedb.New(s.db).ListLaunchAttachments(ctx, statedb.ListLaunchAttachmentsParams{
-		Configuration: s.configuration, Launch: launch,
-	})
+	rows, err := statedb.New(s.db).ListLaunchAttachments(ctx, launch)
 	if err != nil {
 		return nil, err
 	}
@@ -72,15 +70,13 @@ func (s Store) Attachments(ctx context.Context, launch string, grant []byte) (ma
 
 func (s Store) DeleteAttachment(ctx context.Context, launch string, id config.ID) error {
 	return statedb.New(s.db).DeleteLaunchAttachment(ctx, statedb.DeleteLaunchAttachmentParams{
-		Configuration: s.configuration, Launch: launch, Mcp: string(id),
+		Launch: launch, Mcp: string(id),
 	})
 }
 
 // DeleteAttachments removes every saved attachment of launch.
 func (s Store) DeleteAttachments(ctx context.Context, launch string) error {
-	return statedb.New(s.db).DeleteLaunchAttachments(ctx, statedb.DeleteLaunchAttachmentsParams{
-		Configuration: s.configuration, Launch: launch,
-	})
+	return statedb.New(s.db).DeleteLaunchAttachments(ctx, launch)
 }
 
 // attachmentKey binds a sealed attachment to its configuration, launch and server, so a row

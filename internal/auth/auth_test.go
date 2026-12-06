@@ -583,8 +583,8 @@ func TestRefusedRefresh(t *testing.T) {
 	if status.State != "needs_login" || !strings.Contains(status.Problem, "invalid_grant") {
 		t.Fatalf("status after a refused refresh = %+v", status)
 	}
-	// The refusal was retried once with the stored credential, and backs off before another.
-	if _, err := manager.Value(t.Context(), "fixture", secret, nil, nil, p.URL); err == nil || p.refreshes.Load() != 2 {
+	// The refusal backs off before another refresh.
+	if _, err := manager.Value(t.Context(), "fixture", secret, nil, nil, p.URL); err == nil || p.refreshes.Load() != 1 {
 		t.Fatalf("after %d refreshes: %v", p.refreshes.Load(), err)
 	}
 
@@ -659,9 +659,8 @@ func TestRotate(t *testing.T) {
 	if state := manager.Status("fixture", secret, nil).State; state != "ready" {
 		t.Fatalf("status after a successful rotation = %s", state)
 	}
-	// The refused rotation retried with the stored credential once.
-	if n := p.refreshes.Load(); n != 4 {
-		t.Fatalf("%d refreshes, want 4", n)
+	if n := p.refreshes.Load(); n != 3 {
+		t.Fatalf("%d refreshes, want 3", n)
 	}
 	p.check(t)
 }
@@ -750,17 +749,6 @@ func (s *memStore) failuresLeft() int {
 	return s.failSets
 }
 
-// sharedStore is a store other daemons use too; locked runs while this one waits for the lock.
-type sharedStore struct {
-	*memStore
-	locked func()
-}
-
-func (s *sharedStore) Lock(string) (func(), error) {
-	s.locked()
-	return func() {}, nil
-}
-
 // refreshToken returns the refresh token of the one stored credential.
 func (s *memStore) refreshToken(t *testing.T) string {
 	t.Helper()
@@ -779,27 +767,6 @@ func (s *memStore) refreshToken(t *testing.T) string {
 	}
 	t.Fatal("no credential stored")
 	return ""
-}
-
-// replaceRefreshToken stands for another path storing a renewed credential.
-func (s *memStore) replaceRefreshToken(t *testing.T, token string) {
-	t.Helper()
-	s.mu.Lock()
-	defer s.mu.Unlock()
-	for k, value := range s.values {
-		var c map[string]any
-		if err := json.Unmarshal([]byte(value), &c); err != nil {
-			t.Error(err)
-			return
-		}
-		c["token"].(map[string]any)["refresh_token"] = token
-		data, err := json.Marshal(c)
-		if err != nil {
-			t.Error(err)
-			return
-		}
-		s.values[k] = string(data)
-	}
 }
 
 // A daemon stopping while a refresh is in flight waits until the rotated token is stored.
@@ -893,62 +860,6 @@ func TestLostRefreshAnswerRetried(t *testing.T) {
 		t.Fatalf("retry = %q, %v after %d refreshes", value, err, p.refreshes.Load())
 	}
 	p.check(t)
-}
-
-// A refused refresh token is retried with the credential read again from the store, which
-// another path may have renewed meanwhile.
-func TestRefusedRefreshRereadsStore(t *testing.T) {
-	keyring.MockInit()
-	p := newProvider(t)
-	store := &memStore{values: map[string]string{}}
-	manager, callback := newManagerWith(t, store)
-	secret := config.Secret{Kind: "oauth", Issuer: p.URL, ClientID: "public-fixture"}
-	login(t, manager, callback, p, secret)
-
-	answer := func(w http.ResponseWriter, token string) bool {
-		if token != "refresh-fixture" {
-			return false
-		}
-		store.replaceRefreshToken(t, "rotated")
-		w.WriteHeader(http.StatusBadRequest)
-		_ = json.NewEncoder(w).Encode(map[string]any{"error": "invalid_grant"})
-		return true
-	}
-	p.answer.Store(&answer)
-	value, err := manager.Value(t.Context(), "fixture", secret, nil, nil, p.URL)
-	if err != nil || value != "refreshed" || p.refreshes.Load() != 2 {
-		t.Fatalf("value = %q, %v after %d refreshes", value, err, p.refreshes.Load())
-	}
-	if status := manager.Status("fixture", secret, nil); status.State != "ready" {
-		t.Fatalf("status = %+v", status)
-	}
-	p.check(t)
-}
-
-// A refresh waits for the daemons of other configurations, which share the store, and sends the
-// refresh token one of them stored meanwhile, not the one it rotated away.
-func TestRefreshUsesCredentialAnotherDaemonStored(t *testing.T) {
-	keyring.MockInit()
-	p := newProvider(t)
-	store := &memStore{values: map[string]string{}}
-	manager, callback := newManagerWith(t, &sharedStore{
-		memStore: store,
-		locked:   func() { store.replaceRefreshToken(t, "rotated") },
-	})
-	secret := config.Secret{Kind: "oauth", Issuer: p.URL, ClientID: "public-fixture"}
-	login(t, manager, callback, p, secret)
-
-	var sent atomic.Pointer[string]
-	answer := func(_ http.ResponseWriter, token string) bool {
-		sent.Store(&token)
-		return false
-	}
-	p.answer.Store(&answer)
-	value, err := manager.Value(t.Context(), "fixture", secret, nil, nil, p.URL)
-	if token := sent.Load(); err != nil || value != "refreshed" || p.refreshes.Load() != 1 || token == nil ||
-		*token != "rotated" {
-		t.Fatalf("value = %q, %v after %d refreshes sending %v", value, err, p.refreshes.Load(), token)
-	}
 }
 
 // A refreshed credential the store does not take stays in use and is written again.
@@ -1050,7 +961,7 @@ func TestStore(t *testing.T) {
 	if err := store.Set("a", long); err != nil {
 		t.Fatal(err)
 	}
-	// Another process opens the same store and asks the keychain for the key itself.
+	// The next daemon opens the same store and asks the keychain for the key itself.
 	if got, err := secretStore(t, dir).Get("a"); err != nil || got != long {
 		t.Fatalf("Get from another store = %d bytes, %v", len(got), err)
 	}
@@ -1116,7 +1027,7 @@ func TestResetCredentialsPreservesConfiguration(t *testing.T) {
 	keyring.MockInit()
 	dir := t.TempDir()
 	db := storagetest.State(t, dir)
-	manager := auth.New("", secretstore.New(db, dir))
+	manager := auth.New("", secretstore.New(db, dir, "test"))
 	secret := config.Secret{Kind: "keychain"}
 	if err := manager.Set("orphaned", secret, []byte("private")); err != nil {
 		t.Fatal(err)
@@ -1171,5 +1082,5 @@ func TestResetCancelsPendingLogin(t *testing.T) {
 // secretStore keeps secrets in the state database in dir, open until the test ends.
 func secretStore(t testing.TB, dir string) *secretstore.Store {
 	t.Helper()
-	return secretstore.New(storagetest.State(t, dir), dir)
+	return secretstore.New(storagetest.State(t, dir), dir, "test")
 }

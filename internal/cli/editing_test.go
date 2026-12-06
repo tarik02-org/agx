@@ -22,7 +22,7 @@ func TestUseUndoesUnuse(t *testing.T) {
 	okJSON(t, nil, "unuse", "docs", "--scope", "here")
 	okJSON(t, nil, "use", "docs", "--scope", "here")
 	c, err := configstore.Load(
-		os.Getenv("AGX_CONFIG"), storagetest.State(t, os.Getenv("AGX_STATE")),
+		os.Getenv("AGX_CONFIG"), storagetest.State(t, stateDir(t)),
 		config.Options{
 			Builtins: builtin.Registry().Builtins(nil),
 

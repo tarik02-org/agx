@@ -15,7 +15,7 @@ import (
 // within seconds of a daemon coming back, so this outlasts any daemon downtime that matters.
 const RevokedRetention = 7 * 24 * time.Hour
 
-// Store keeps the state of the daemon of one configuration.
+// Store keeps the state of the daemon of configuration, which owns db alone.
 type Store struct {
 	db            *sql.DB
 	configuration string
@@ -40,14 +40,12 @@ type State struct {
 func (s Store) Load(now time.Time) (State, error) {
 	state := State{Revoked: map[string]time.Time{}}
 	q := statedb.New(s.db)
-	port, err := q.GetDaemonPort(context.Background(), s.configuration)
+	port, err := q.GetDaemonPort(context.Background())
 	state.Port = int(port)
 	if err != nil && !errors.Is(err, sql.ErrNoRows) {
 		return state, err
 	}
-	rows, err := q.ListRevocations(context.Background(), statedb.ListRevocationsParams{
-		Configuration: s.configuration, RevokedAt: now.Add(-RevokedRetention).UnixNano(),
-	})
+	rows, err := q.ListRevocations(context.Background(), now.Add(-RevokedRetention).UnixNano())
 	if err != nil {
 		return state, err
 	}
@@ -66,29 +64,20 @@ func (s Store) Save(state State) error {
 	defer func() { _ = tx.Rollback() }()
 	q := statedb.New(tx)
 	ctx := context.Background()
-	if err := q.PutDaemonPort(
-		ctx,
-		statedb.PutDaemonPortParams{Configuration: s.configuration, Port: int64(state.Port)},
-	); err != nil {
+	if err := q.PutDaemonPort(ctx, int64(state.Port)); err != nil {
 		return err
 	}
 	for id, at := range state.Revoked {
 		if time.Since(at) < RevokedRetention {
 			if err := q.PutRevocation(
 				ctx,
-				statedb.PutRevocationParams{Configuration: s.configuration, Launch: id, RevokedAt: at.UnixNano()},
+				statedb.PutRevocationParams{Launch: id, RevokedAt: at.UnixNano()},
 			); err != nil {
 				return err
 			}
 		}
 	}
-	if err := q.PruneRevocations(
-		ctx,
-		statedb.PruneRevocationsParams{
-			Configuration: s.configuration,
-			RevokedAt:     time.Now().Add(-RevokedRetention).UnixNano(),
-		},
-	); err != nil {
+	if err := q.PruneRevocations(ctx, time.Now().Add(-RevokedRetention).UnixNano()); err != nil {
 		return err
 	}
 	return tx.Commit()

@@ -50,7 +50,8 @@ the first tag, the Nix package reports `0.0.0-dev.<commit time>+<commit>`, so a
 later build replaces the daemon of an earlier one; neither is ordered against
 the unknown `dev` version of a plain build. Version comparison uses semver, with
 nightly commit counts in build metadata compared separately. Each canonical root
-configuration path gets a daemon in its own hashed runtime directory; protocol
+configuration path gets a daemon in its own hashed runtime and state directories
+([ADR 0037](../adr/0037-state-per-configuration.md)); protocol
 numbers and executable-content fingerprints are unnecessary before the first release.
 
 `cmd/agx` links the CLI and RPC client; it must not link the daemon, database/sql,

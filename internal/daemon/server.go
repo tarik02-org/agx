@@ -215,6 +215,14 @@ func Serve(
 	if err := removeDiscovery(discoveryPath); err != nil {
 		return err
 	}
+	// Holding the startup lock, no other daemon of this configuration adopts it at the same time.
+	adopted, err := storage.AdoptShared(ctx, paths.StateRoot, paths.State, paths.Config, paths.IsDefaultConfig())
+	if err != nil {
+		return fmt.Errorf("adopt the state database configurations shared: %w", err)
+	}
+	if adopted {
+		slog.Info("copied the state database configurations shared", "from", storage.State(paths.StateRoot))
+	}
 	// The databases stay open until the daemon exits: the last writes, such as OAuth credentials
 	// stored by s.manager.Close, come at the end of shutdown.
 	stateDB, err := storage.Open(ctx, storage.State(paths.State))
@@ -313,7 +321,7 @@ func Serve(
 	})
 	defer sweep.Stop()
 	slog.Info("daemon started", "version", control.Version, "pid", os.Getpid(), "url", discovery.URL)
-	s.manager = auth.New(discovery.URL+"/oauth/callback", secretstore.New(stateDB, paths.State))
+	s.manager = auth.New(discovery.URL+"/oauth/callback", secretstore.New(stateDB, paths.State, paths.ConfigID()))
 	go s.reconcileLaunches()
 	mux := http.NewServeMux()
 	s.handle(mux, discovery.Token)

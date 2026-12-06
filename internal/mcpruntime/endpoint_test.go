@@ -349,5 +349,5 @@ func TestRemoteSessionless(t *testing.T) {
 // secretStore keeps secrets in the state database in dir, open until the test ends.
 func secretStore(t testing.TB, dir string) *secretstore.Store {
 	t.Helper()
-	return secretstore.New(storagetest.State(t, dir), dir)
+	return secretstore.New(storagetest.State(t, dir), dir, "test")
 }
