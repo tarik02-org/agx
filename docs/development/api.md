@@ -137,8 +137,9 @@ The returned `Launch` has kind `RESOURCES` and starts running immediately. Renew
 it using its lifecycle credential; no PID or session ID is required. Release it
 with `FinishLaunch.resources_released`. After daemon replacement, `AttachLaunch`
 takes that launch, its credentials, original environment inputs and `mcp_directory`,
-with no executable, native arguments or thread launches. A changed snapshot leaves
-MCP unavailable until fresh preparation, as for process launches.
+with no executable, native arguments or thread launches. The attached lease takes
+its directory's current configuration, content and MCP servers included, under its
+original ID and credentials; a changed snapshot does not require fresh preparation.
 
 Local integrations can run `agx --json daemon connect` to locate the private
 discovery file through the CLI's normal startup/version handling. Its JSON contains

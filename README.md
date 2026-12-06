@@ -73,7 +73,7 @@ Add or remove anything for a folder and everything below it. Work repos get work
 <td width="33%" valign="top">
 
 **🔌 MCP for every harness**<br>
-HTTP and stdio servers, defined once and served to Codex, Claude Code, Pi, and OpenCode 2.
+HTTP and stdio servers, defined once and served to Codex, Claude Code, Pi, OpenCode 2, and ACP agents.
 
 </td>
 </tr>
@@ -191,7 +191,7 @@ Commands save local configuration through the daemon in SQLite; YAML overlays re
 OpenCode 2 uses a [native Effect plugin](packages/opencode/README.md), which
 connects its server directly to AGX for directory-scoped configuration.
 
-Any tool that starts Codex, Claude Code, or Pi can run them through agx: point it at a [shim](docs/harnesses.md#shims) instead of the agent's own binary. See [Integrations](docs/integrations.md) for [T3 Code](docs/integrations.md#t3-code).
+Any tool that starts Codex, Claude Code, Pi, or an ACP agent can run them through agx: point it at a [shim](docs/harnesses.md#shims) instead of the agent's own binary. See [Integrations](docs/integrations.md) for [T3 Code](docs/integrations.md#t3-code).
 
 Editors and other [Agent Client Protocol](https://agentclientprotocol.com) clients can run any ACP agent through agx, with each session scoped to its own directory: see [ACP clients](docs/integrations.md#acp-clients).
 
