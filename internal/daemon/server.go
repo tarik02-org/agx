@@ -225,6 +225,9 @@ func Serve(
 		return errors.Join(fmt.Errorf("state directory %s is in use by another daemon", paths.State), err)
 	}
 	defer func() { _ = stateLock.Unlock() }()
+	if err := stopEarlierDaemon(ctx, paths); err != nil {
+		return err
+	}
 	// The databases stay open until the daemon exits: the last writes, such as OAuth credentials
 	// stored by s.manager.Close, come at the end of shutdown.
 	stateDB, err := storage.Open(ctx, storage.State(paths.State), paths.Config)

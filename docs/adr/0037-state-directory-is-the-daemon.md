@@ -56,9 +56,17 @@ binding already rules out other roots.
 
 ## Consequences
 
-A daemon of an earlier agx is found under the configuration's runtime directory, which newer
-clients no longer read; stop it before upgrading, or it keeps running beside the new one until it
-exits. Of a shared database, only the default configuration's local configuration survives;
+A daemon of an earlier agx runs in the runtime directory named after its configuration, which
+newer clients no longer read, and must not use the state database while a newer daemon migrates
+it. Before it opens the state database, a starting daemon finds the earlier one of its
+configuration by that directory's startup lock, stops it through its discovery as
+`agx daemon stop` would (the discovery format and `Stop` request are unchanged), and waits up to
+five seconds for it to exit. One that does not exit keeps the new daemon from starting, with an
+error saying to stop it with that version's `agx daemon stop`. The earlier daemon removes its own
+discovery as it stops; nothing else in its runtime directory needs removing, as it lives in the
+cache. This one-time upgrade path goes once no installation predates this record.
+
+Of a shared database, only the default configuration's local configuration survives;
 another configuration that used it starts over in a state directory of its own. A database one
 root used belongs to it even when it is not the default, and the default root then needs a state
 directory of its own.
