@@ -18,13 +18,6 @@ import (
 	"github.com/tarik02-org/agx/internal/packages"
 )
 
-// progress reports a long step on stderr, only for a person watching a terminal.
-func progress(text string) {
-	if ui.Stderr.Terminal() {
-		ui.Note(text + "…")
-	}
-}
-
 func printValid(c *config.Config) error {
 	out := ui.Stdout
 	secrets := 0

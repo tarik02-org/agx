@@ -121,71 +121,42 @@ func TestHarnessBaseChain(t *testing.T) {
 	}
 }
 
-func TestHarnessHidden(t *testing.T) {
+// Hidden, display_name, and enabled are each the definition's own: a base that is hidden,
+// renamed, or disabled leaves the definitions based on it as they are, and every one stays in the
+// harness names.
+func TestHarnessPresentation(t *testing.T) {
 	dir := t.TempDir()
 	write(t, filepath.Join(dir, "more.yaml"), "harnesses:\n  claude: {hidden: false}\n")
 	root := fragment(t, dir, `harnesses:
-  codex: {hidden: true}
-  codex-cpa: {base: codex}
-  codex-old: {base: codex, hidden: true}
+  codex: {hidden: true, enabled: false, display_name: OpenAI Codex}
+  codex-cpa: {base: codex, display_name: Codex CPA}
+  codex-old: {base: codex-cpa, hidden: true, enabled: false}
+  claude: {enabled: true}
 `, "more.yaml")
 	c := read(t, root)
-	for name, want := range map[string]bool{
-		"codex":     true,
-		"codex-cpa": false, // hiding a base does not hide definitions based on it
-		"codex-old": true,
-		"claude":    false,
-		"pi":        false,
-	} {
-		h, err := c.Harness(name)
-		if err != nil {
-			t.Fatal(err)
-		}
-		if h.Hidden != want {
-			t.Errorf("%s hidden = %v, want %v", name, h.Hidden, want)
-		}
-	}
-	if got := c.HarnessNames(); !slices.Contains(got, "codex") {
-		t.Errorf("hidden harness left the harness names: %v", got)
-	}
-}
-
-func TestHarnessDisplayNameAndEnabled(t *testing.T) {
-	root := fragment(t, t.TempDir(), `harnesses:
-  codex: {enabled: false, display_name: OpenAI Codex}
-  codex-cpa: {base: codex, display_name: Codex CPA}
-  codex-old: {base: codex-cpa, enabled: false}
-  claude: {enabled: true}
-`)
-	c := read(t, root)
 	for name, want := range map[string]struct {
-		display string
-		enabled bool
+		display         string
+		hidden, enabled bool
 	}{
-		"codex": {"OpenAI Codex", false},
-		// Neither field comes from the base: a disabled or renamed base leaves its variants as they are.
-		"codex-cpa": {"Codex CPA", true},
-		"codex-old": {"codex-old", false},
-		"claude":    {"claude", true},
-		"pi":        {"pi", true},
+		"codex":     {"OpenAI Codex", true, false},
+		"codex-cpa": {"Codex CPA", false, true},
+		"codex-old": {"codex-old", true, false},
+		"claude":    {"claude", false, true},
+		"pi":        {"pi", false, true},
 	} {
 		h, err := c.Harness(name)
 		if err != nil {
 			t.Fatal(err)
 		}
-		if h.DisplayName != want.display || h.Enabled != want.enabled {
+		if h.DisplayName != want.display || h.Hidden != want.hidden || h.Enabled != want.enabled {
 			t.Errorf(
-				"%s = %q enabled %v, want %q enabled %v",
-				name,
-				h.DisplayName,
-				h.Enabled,
-				want.display,
-				want.enabled,
+				"%s = %q hidden %v enabled %v, want %q hidden %v enabled %v",
+				name, h.DisplayName, h.Hidden, h.Enabled, want.display, want.hidden, want.enabled,
 			)
 		}
 	}
 	if got := c.HarnessNames(); !slices.Contains(got, "codex") {
-		t.Errorf("disabled harness left the harness names: %v", got)
+		t.Errorf("a hidden, disabled harness left the harness names: %v", got)
 	}
 }
 

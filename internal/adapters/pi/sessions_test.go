@@ -12,15 +12,15 @@ import (
 	"github.com/tarik02-org/agx/internal/adapters/pi"
 	"github.com/tarik02-org/agx/internal/sessions"
 	"github.com/tarik02-org/agx/internal/sessionstore"
+	"github.com/tarik02-org/agx/internal/storage/storagetest"
 )
 
 func list(t *testing.T) (map[string]adapters.Session, sessions.Stats) {
 	t.Helper()
-	index, err := sessionstore.OpenIndex(t.Context(), filepath.Join(t.TempDir(), "cache.db"), "pi")
+	index, err := sessionstore.LoadIndex(t.Context(), storagetest.Cache(t, t.TempDir()), "pi")
 	if err != nil {
 		t.Fatal(err)
 	}
-	t.Cleanup(func() { _ = index.Close() })
 	root, err := (pi.Adapter{}).SessionRoot(".", os.Getenv)
 	if err != nil {
 		t.Fatal(err)

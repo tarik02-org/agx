@@ -75,7 +75,7 @@ command; and other failures of the server `FailedPrecondition`. A request withou
 a deadline gets one: 45 seconds for listing, 10 minutes for a call.
 
 The daemon keeps one client session per launch, or per CLI scope, and server
-(`clientPool`), opened over in-memory connections to the endpoint so nothing
+(`mcpclient.Pool`), opened over in-memory connections to the endpoint so nothing
 else can reach it. Sessions close after five idle minutes, when their launch
 ends, and when the daemon stops; a call whose session broke, as after a login
 reset the endpoint, opens a new one once.

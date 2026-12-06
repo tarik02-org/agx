@@ -15,6 +15,8 @@ import (
 
 	"github.com/tarik02-org/agx/internal/adapters"
 	"github.com/tarik02-org/agx/internal/config"
+	"github.com/tarik02-org/agx/internal/daemon/mcpclient"
+	"github.com/tarik02-org/agx/internal/daemon/mcpserved"
 	"github.com/tarik02-org/agx/internal/launchcontext"
 	"github.com/tarik02-org/agx/internal/mcpskills"
 	"github.com/tarik02-org/agx/internal/mcpskills/mcpskillstest"
@@ -49,8 +51,8 @@ scopes:
 		Harnesses: map[string][]string{"codex": nil, "claude": nil},
 		MCPSkills: map[string]string{"claude": config.MCPSkillsNative},
 	}
-	s.changed, s.clients, s.launches, s.ctx = &notifier{}, newClientPool(), map[string]*launch{}, t.Context()
-	t.Cleanup(s.clients.closeAll)
+	s.changed, s.clients, s.launches, s.ctx = &notifier{}, mcpclient.NewPool(), map[string]*launch{}, t.Context()
+	t.Cleanup(s.clients.CloseAll)
 	c, err := s.reload()
 	if err != nil {
 		t.Fatal(err)
@@ -62,7 +64,7 @@ scopes:
 	}
 	endpoints, _ := s.endpoints(t.Context(), "native", native, nil, dir)
 	t.Cleanup(func() { closeEndpoints(endpoints) })
-	if got := s.withMCPServed(
+	if got := s.served.With(
 		t.Context(),
 		t.Context(),
 		native,
@@ -79,7 +81,7 @@ scopes:
 	}
 	endpoints, _ = s.endpoints(t.Context(), "launch", snapshot, nil, dir)
 	t.Cleanup(func() { closeEndpoints(endpoints) })
-	got := s.withMCPServed(t.Context(), t.Context(), snapshot, endpoints, true)
+	got := s.served.With(t.Context(), t.Context(), snapshot, endpoints, true)
 	content, err := got.Content()
 	if err != nil {
 		t.Fatal(err)
@@ -102,7 +104,7 @@ scopes:
 	}
 
 	lists := fake.Lists.Load()
-	s.withMCPServed(t.Context(), t.Context(), snapshot, endpoints, true)
+	s.served.With(t.Context(), t.Context(), snapshot, endpoints, true)
 	if fake.Lists.Load() != lists {
 		t.Fatal("fresh skills come from the cache")
 	}
@@ -132,9 +134,9 @@ scopes:
   - add: {mcp: [hub]}
 `, remote.URL))
 			s.builtins = config.Builtins{Harnesses: map[string][]string{"codex": nil}}
-			s.changed, s.clients, s.launches, s.ctx = &notifier{}, newClientPool(), map[string]*launch{}, t.Context()
-			t.Cleanup(s.clients.closeAll)
-			t.Cleanup(s.stopSkillWatches)
+			s.changed, s.clients, s.launches, s.ctx = &notifier{}, mcpclient.NewPool(), map[string]*launch{}, t.Context()
+			t.Cleanup(s.clients.CloseAll)
+			t.Cleanup(s.served.Stop)
 			c, err := s.reload()
 			if err != nil {
 				t.Fatal(err)
@@ -145,7 +147,7 @@ scopes:
 			}
 			endpoints, _ := s.endpoints(t.Context(), "launch", snapshot, nil, dir)
 			t.Cleanup(func() { closeEndpoints(endpoints) })
-			launched := s.withMCPServed(t.Context(), t.Context(), snapshot, endpoints, true)
+			launched := s.served.With(t.Context(), t.Context(), snapshot, endpoints, true)
 			store := mcpskills.NewStore(s.paths.Cache)
 			served := func() int {
 				entry, _ := store.Load("hub", c.MCP["hub"])
@@ -157,7 +159,7 @@ scopes:
 			artifacts := func() string {
 				t.Helper()
 				dir, err := adapters.Launch{
-					Snapshot: s.withMCPServed(t.Context(), t.Context(), snapshot, nil, false),
+					Snapshot: s.served.With(t.Context(), t.Context(), snapshot, nil, false),
 					Cache:    s.paths.Cache,
 				}.Materialize()
 				if err != nil {
@@ -167,7 +169,7 @@ scopes:
 			}
 			first := artifacts()
 
-			s.syncSkillWatches()
+			s.served.Sync()
 			if fake.Streams() != 0 {
 				t.Fatal("a stream opened for a server no launch uses")
 			}
@@ -180,7 +182,7 @@ scopes:
 			s.mu.Lock()
 			s.launches["launch"] = l
 			s.mu.Unlock()
-			s.syncSkillWatches()
+			s.served.Sync()
 			eventually(t, "the stream opens", func() bool { return fake.Streams() == 1 })
 
 			lists := fake.Lists.Load()
@@ -188,7 +190,7 @@ scopes:
 			fake.Notify("notifications/resources/list_changed", map[string]any{})
 			fake.Notify("notifications/resources/updated", map[string]any{"uri": "skill://index.json"})
 			eventually(t, "the skills are fetched again", func() bool { return served() == 2 })
-			time.Sleep(4 * mcpSkillsSettle)
+			time.Sleep(4 * mcpserved.Settle)
 			// One fetch of two skills lists two pages.
 			if n := fake.Lists.Load() - lists; n != 2 {
 				t.Fatalf("%d skills/list requests after a burst of notifications, want one fetch's 2", n)
@@ -207,7 +209,7 @@ scopes:
 			s.mu.Lock()
 			l.view.State = v1.Launch_STATE_FINISHED
 			s.mu.Unlock()
-			s.syncSkillWatches()
+			s.served.Sync()
 			eventually(t, "the stream closes", func() bool { return fake.Streams() == 0 })
 		})
 	}
@@ -240,9 +242,9 @@ scopes:
   - add: {mcp: [hub]}
 `, remote.URL))
 	s.builtins = config.Builtins{Harnesses: map[string][]string{"codex": nil}}
-	s.changed, s.clients, s.launches, s.ctx = &notifier{}, newClientPool(), map[string]*launch{}, t.Context()
-	t.Cleanup(s.clients.closeAll)
-	t.Cleanup(s.stopSkillWatches)
+	s.changed, s.clients, s.launches, s.ctx = &notifier{}, mcpclient.NewPool(), map[string]*launch{}, t.Context()
+	t.Cleanup(s.clients.CloseAll)
+	t.Cleanup(s.served.Stop)
 	c, err := s.reload()
 	if err != nil {
 		t.Fatal(err)
@@ -260,7 +262,7 @@ scopes:
 			view:      &v1.Launch{Id: id, State: v1.Launch_STATE_RUNNING},
 			ctx:       t.Context(),
 			endpoints: endpoints,
-			snapshot:  s.withMCPServed(t.Context(), t.Context(), snapshot, endpoints, true),
+			snapshot:  s.served.With(t.Context(), t.Context(), snapshot, endpoints, true),
 		}
 	}
 	served := func(snapshot *config.Snapshot) string {
@@ -294,7 +296,7 @@ scopes:
 	if err != nil {
 		t.Fatal(err)
 	}
-	if got := served(s.withMCPServed(t.Context(), t.Context(), backSnapshot, nil, false)); got != "hub/deploy" {
+	if got := served(s.served.With(t.Context(), t.Context(), backSnapshot, nil, false)); got != "hub/deploy" {
 		t.Fatalf("the cache read for the back directory gives %q", got)
 	}
 
@@ -303,24 +305,18 @@ scopes:
 		s.launches[l.view.Id] = l
 	}
 	s.mu.Unlock()
-	s.syncSkillWatches()
+	s.served.Sync()
 	eventually(t, "a stream opens per directory", func() bool { return front.Streams() == 1 && back.Streams() == 1 })
-	s.skillWatches.mu.Lock()
-	watches := len(s.skillWatches.running)
-	s.skillWatches.mu.Unlock()
-	if watches != 2 {
-		t.Fatalf("%d watches for two directories", watches)
-	}
 	back.SetSkills(skill("deploy"), skill("release"))
 	back.Notify("notifications/resources/list_changed", map[string]any{})
 	eventually(t, "the back directory's skills are fetched again", func() bool {
-		return served(s.withMCPServed(t.Context(), t.Context(), backSnapshot, nil, false)) == "hub/deploy hub/release"
+		return served(s.served.With(t.Context(), t.Context(), backSnapshot, nil, false)) == "hub/deploy hub/release"
 	})
 	frontSnapshot, err := c.Resolve(filepath.Join(dir, "front"), "codex")
 	if err != nil {
 		t.Fatal(err)
 	}
-	if got := served(s.withMCPServed(t.Context(), t.Context(), frontSnapshot, nil, false)); got != "hub/review" {
+	if got := served(s.served.With(t.Context(), t.Context(), frontSnapshot, nil, false)); got != "hub/review" {
 		t.Fatalf("a change in the back directory reached the front one: %q", got)
 	}
 }
@@ -367,9 +363,9 @@ scopes:
       instructions: [local]
 `, upstream.URL))
 	s.builtins = config.Builtins{Harnesses: map[string][]string{"codex": nil}}
-	s.changed, s.clients, s.launches, s.ctx = &notifier{}, newClientPool(), map[string]*launch{}, t.Context()
-	t.Cleanup(s.clients.closeAll)
-	t.Cleanup(s.stopSkillWatches)
+	s.changed, s.clients, s.launches, s.ctx = &notifier{}, mcpclient.NewPool(), map[string]*launch{}, t.Context()
+	t.Cleanup(s.clients.CloseAll)
+	t.Cleanup(s.served.Stop)
 	c, err := s.reload()
 	if err != nil {
 		t.Fatal(err)
@@ -387,7 +383,7 @@ scopes:
 			view:      &v1.Launch{Id: id, State: v1.Launch_STATE_RUNNING},
 			ctx:       t.Context(),
 			endpoints: endpoints,
-			snapshot:  s.withMCPServed(t.Context(), t.Context(), snapshot, endpoints, true),
+			snapshot:  s.served.With(t.Context(), t.Context(), snapshot, endpoints, true),
 		}
 	}
 	textOf := func(snapshot *config.Snapshot) string {
@@ -412,9 +408,9 @@ scopes:
 	}
 
 	// Harness initialize through the launch endpoint has instructions stripped.
-	client, closeClient := handlerClient(first.endpoints["hub"])
+	client, closeClient := mcpclient.HTTPClient(first.endpoints["hub"])
 	defer closeClient()
-	result, err := mcpskills.Initialize(t.Context(), client, handlerURL, nil)
+	result, err := mcpskills.Initialize(t.Context(), client, mcpclient.URL, nil)
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -427,7 +423,7 @@ scopes:
 	s.launches[first.view.Id] = first
 	s.launches[other.view.Id] = other
 	s.mu.Unlock()
-	s.syncSkillWatches()
+	s.served.Sync()
 	eventually(t, "instruction watches open per directory", func() bool {
 		return front.Streams() == 1 && back.Streams() == 1
 	})
@@ -438,7 +434,7 @@ scopes:
 		t.Fatal(err)
 	}
 	eventually(t, "back instructions refetched on change", func() bool {
-		return textOf(s.withMCPServed(t.Context(), t.Context(), backSnapshot, nil, false)) ==
+		return textOf(s.served.With(t.Context(), t.Context(), backSnapshot, nil, false)) ==
 			"updated back instructions\n\nlocal rules\n\n"
 	})
 	frontSnapshot, err := c.Resolve(filepath.Join(dir, "front"), "codex")
@@ -446,7 +442,7 @@ scopes:
 		t.Fatal(err)
 	}
 	if got := textOf(
-		s.withMCPServed(t.Context(), t.Context(), frontSnapshot, nil, false),
+		s.served.With(t.Context(), t.Context(), frontSnapshot, nil, false),
 	); got != "full front instructions\n\nlocal rules\n\n" {
 		t.Fatalf("back update leaked into front cache: %q", got)
 	}

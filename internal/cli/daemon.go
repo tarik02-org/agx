@@ -1,126 +1,176 @@
 package cli
 
 import (
-	"context"
-	"errors"
 	"fmt"
-	"net"
+	"path/filepath"
 	"time"
 
 	"connectrpc.com/connect"
-	"google.golang.org/protobuf/types/known/durationpb"
+	"github.com/spf13/cobra"
 
 	v1 "github.com/tarik02-org/agx/gen/agx/v1"
+	"github.com/tarik02-org/agx/internal/cli/daemonclient"
 	"github.com/tarik02-org/agx/internal/cli/ui"
-	"github.com/tarik02-org/agx/internal/config"
 	"github.com/tarik02-org/agx/internal/control"
-	"github.com/tarik02-org/agx/internal/platform"
 )
 
-var errManagedDaemon = errors.New("daemon is externally managed; start it with its service manager")
-
-// externallyManaged checks both the running daemon's ownership and root bootstrap policy.
-// Checking at the spawn itself also covers recovery and explicit lifecycle commands.
-func externallyManaged(paths platform.Paths) (bool, error) {
-	if d, err := control.ReadDiscovery(paths); err == nil && d.Managed {
-		return true, nil
-	}
-	root, err := config.ReadRoot(paths.Config, config.Builtins{})
-	return root.Daemon.Managed, err
-}
-
-// awaitManaged waits for a ready daemon other than previous, without spawning or waiting for a
-// free startup lock: a supervisor may acquire that lock again before the client observes it.
-func awaitManaged(ctx context.Context, paths platform.Paths, previous string, timeout time.Duration) (*client, error) {
-	ctx, cancel := context.WithTimeout(ctx, timeout)
-	defer cancel()
-	for {
-		c, err := newClient(paths)
-		if err == nil && c.discovery.Managed && c.discovery.InstanceID != previous {
-			probe, stop := context.WithTimeout(ctx, probeTimeout)
-			_, err = c.runtime.GetRuntime(probe, connect.NewRequest(&v1.GetRuntimeRequest{ProbeOnly: true}))
-			stop()
-			if err == nil {
-				return c, nil
+func daemonCommand(a *app) *cobra.Command {
+	command := &cobra.Command{Use: "daemon", Short: "Manage the background daemon", GroupID: "runtime"}
+	start := &cobra.Command{
+		Use:   "start",
+		Short: "Start the daemon in the background",
+		Args:  cobra.NoArgs,
+		RunE: func(cmd *cobra.Command, args []string) error {
+			started, logPath, version, err := daemonclient.EnsureRunning(cmd.Context(), a.paths)
+			if err != nil {
+				return err
 			}
-		}
-		if err := pause(ctx, 100*time.Millisecond); err != nil {
-			return nil, fmt.Errorf("external service manager did not provide a ready daemon: %w", err)
-		}
+			return printDaemonStarted(started, logPath, version)
+		},
 	}
-}
-
-// daemonGone reports whether err says no daemon answers: none runs, or it just exited.
-func daemonGone(err error) bool {
-	var dial *net.OpError
-	return errors.Is(err, control.ErrUnavailable) || errors.As(err, &dial) && dial.Op == "dial"
-}
-
-// daemonRestarted is the daemon restart document.
-type daemonRestarted struct {
-	// Stopped says whether a daemon was running and stopped.
-	Stopped bool   `json:"stopped"`
-	Started bool   `json:"started"`
-	Version string `json:"version"`
-	// KeptLaunches counts the active launches that attach to the new daemon.
-	KeptLaunches int `json:"kept_launches"`
-}
-
-// restartDaemon stops the running daemon, if any, of any version, waits until it exited, and
-// starts one of this agx for the selected configuration. grace replaces the daemon's
-// shutdown grace period when positive.
-func restartDaemon(
-	ctx context.Context,
-	paths platform.Paths,
-	force bool,
-	grace time.Duration,
-) (daemonRestarted, error) {
-	result := daemonRestarted{Version: control.Version}
-	managed, err := externallyManaged(paths)
-	if err != nil {
-		return result, err
+	command.AddCommand(start)
+	recoverInstance := ""
+	connectCommand := &cobra.Command{
+		Use:   "connect",
+		Short: "Locate the authenticated daemon for a configuration consumer",
+		Args:  cobra.NoArgs,
+		RunE: func(cmd *cobra.Command, args []string) error {
+			if recoverInstance == "" {
+				if _, err := a.client(cmd.Context()); err != nil {
+					return err
+				}
+			} else {
+				if daemonclient.Crashed(a.paths, recoverInstance) {
+					managed, err := daemonclient.ExternallyManaged(a.paths)
+					if err != nil {
+						return err
+					}
+					if managed {
+						_, err = daemonclient.AwaitManaged(
+							cmd.Context(),
+							a.paths,
+							recoverInstance,
+							daemonclient.RestartWait,
+						)
+					} else {
+						_, err = daemonclient.Start(cmd.Context(), a.paths)
+					}
+					if err != nil {
+						return err
+					}
+				}
+				if _, err := control.ReadDiscovery(a.paths); err != nil {
+					return err
+				}
+			}
+			path, err := filepath.Abs(filepath.Join(a.paths.Runtime, "daemon.json"))
+			if err != nil {
+				return err
+			}
+			document := struct {
+				Discovery string `json:"discovery"`
+			}{path}
+			return emit(document, func() error { _, err := fmt.Fprintln(ui.Stdout, path); return err })
+		},
 	}
-	c, err := newClient(paths)
-	if managed {
-		if err != nil {
-			return result, errManagedDaemon
-		}
-		request := &v1.StopRequest{Force: force, Restart: true}
-		if grace > 0 {
-			request.Grace = durationpb.New(grace)
-		}
-		response, err := c.runtime.Stop(ctx, connect.NewRequest(request))
-		if err != nil {
-			return result, err
-		}
-		result.Stopped, result.KeptLaunches = true, int(response.Msg.KeptLaunches)
-		next, err := awaitManaged(ctx, paths, c.discovery.InstanceID, exitTimeout(grace)+restartWait)
-		if err != nil {
-			return result, err
-		}
-		result.Started, result.Version = true, next.discovery.Version
-		return result, nil
+	connectCommand.Flags().
+		StringVar(&recoverInstance, "recover-instance", "", "Replace this daemon instance only if it crashed")
+	command.AddCommand(connectCommand)
+	status := &cobra.Command{
+		Use:   "status",
+		Short: "Show daemon version and launch count",
+		Args:  cobra.NoArgs,
+		RunE: func(cmd *cobra.Command, args []string) error {
+			// A daemon of another build, such as one started before agx was upgraded, still reports.
+			c, err := daemonclient.New(a.paths)
+			var view *connect.Response[v1.GetRuntimeResponse]
+			if err == nil {
+				view, err = c.Runtime.GetRuntime(cmd.Context(), connect.NewRequest(&v1.GetRuntimeRequest{}))
+			}
+			// Without a daemon, the document's data is null.
+			if daemonclient.Gone(err) {
+				return emit(nil, done("Daemon is not running."))
+			}
+			if err != nil {
+				return err
+			}
+			return emit(view.Msg.Runtime, func() error { return printDaemonStatus(view.Msg.Runtime) })
+		},
 	}
-	if err == nil {
-		result.KeptLaunches, err = stopDaemon(ctx, c, force, grace)
+	command.AddCommand(status)
+	force := false
+	var grace time.Duration
+	stop := &cobra.Command{
+		Use:   "stop",
+		Short: "Stop the daemon",
+		Args:  cobra.NoArgs,
+		RunE: func(cmd *cobra.Command, args []string) error {
+			c, err := daemonclient.New(a.paths)
+			kept := 0
+			if err == nil {
+				kept, err = daemonclient.Stop(cmd.Context(), c, force, grace)
+			}
+			type stopped struct {
+				Running      bool `json:"running"`
+				KeptLaunches int  `json:"kept_launches"`
+			}
+			// Stopping a daemon that is not there leaves the state asked for.
+			if daemonclient.Gone(err) {
+				return emit(stopped{}, done("Daemon is not running."))
+			}
+			if err != nil {
+				return err
+			}
+			message := "Daemon stopping."
+			switch {
+			case kept == 1:
+				message = "Daemon stopping; its active launch attaches to the next daemon."
+			case kept > 1:
+				message = fmt.Sprintf("Daemon stopping; its %d active launches attach to the next daemon.", kept)
+			}
+			return emit(stopped{Running: true, KeptLaunches: kept}, done(message))
+		},
 	}
-	switch {
-	case err == nil:
-		result.Stopped = true
-
-	case !daemonGone(err):
-		return result, err
+	restart := &cobra.Command{
+		Use:   "restart",
+		Short: "Restart the daemon, through its service manager when externally managed",
+		Args:  cobra.NoArgs,
+		RunE: func(cmd *cobra.Command, args []string) error {
+			result, err := daemonclient.Restart(cmd.Context(), a.paths, force, grace)
+			if err != nil {
+				return err
+			}
+			message := "Daemon started"
+			if result.Stopped {
+				message = "Daemon restarted"
+			}
+			switch {
+			case result.KeptLaunches == 1:
+				message += "; 1 active launch attaches to it."
+			case result.KeptLaunches > 1:
+				message += fmt.Sprintf("; %d active launches attach to it.", result.KeptLaunches)
+			default:
+				message += "."
+			}
+			return emit(result, done(message))
+		},
 	}
-	if result.Stopped {
-		if err := awaitExit(ctx, paths, exitTimeout(grace)); err != nil {
-			return result, err
-		}
+	for _, sub := range []*cobra.Command{stop, restart} {
+		sub.Flags().BoolVar(
+			&force,
+			"force",
+			false,
+			"revoke the MCP access of active launches instead of keeping them for the next daemon",
+		)
+		sub.Flags().DurationVar(
+			&grace,
+			"timeout",
+			0,
+			"how long requests in flight may finish (default 10s)",
+		)
+		command.AddCommand(sub)
 	}
-	if _, err := startDaemon(ctx, paths); err != nil {
-		return result, err
-	}
-	result.Started = true
-	return result, nil
+	return command
 }
 
 // printDaemonStarted reports daemon start; started is false when a daemon already ran.

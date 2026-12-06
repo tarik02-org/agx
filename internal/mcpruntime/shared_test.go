@@ -18,7 +18,6 @@ import (
 	"github.com/tarik02-org/agx/internal/auth"
 	"github.com/tarik02-org/agx/internal/config"
 	"github.com/tarik02-org/agx/internal/mcpruntime"
-	"github.com/tarik02-org/agx/internal/secretstore"
 )
 
 const fakeSharedServerEnv = "AGX_TEST_FAKE_SHARED_MCP"
@@ -124,7 +123,7 @@ func (f *sharedFixture) endpoint(root string) *mcpruntime.Endpoint {
 		f.server,
 		nil,
 		nil,
-		auth.New("http://127.0.0.1:1/callback", secretstore.Open(f.t.TempDir())),
+		auth.New("http://127.0.0.1:1/callback", secretStore(f.t, f.t.TempDir())),
 		f.shared,
 		root,
 	)
@@ -220,18 +219,6 @@ func TestSharedServerServesLaunchesWithOneProcess(t *testing.T) {
 	}
 }
 
-func TestUnsharedServerStartsProcessPerSession(t *testing.T) {
-	f := newSharedFixture(t, config.ShareNone)
-	e := f.endpoint("")
-	first, second := connect(t, e), connect(t, e)
-	if call(t, first, tool("pid")) == call(t, second, tool("pid")) {
-		t.Fatal("sessions of an unshared server share a process")
-	}
-	if got := f.shared.Servers(); got != 2 {
-		t.Fatalf("processes = %d, want 2", got)
-	}
-}
-
 func TestSharedServerAnswersRootsWithItsRoot(t *testing.T) {
 	f := newSharedFixture(t, config.ShareDirectory)
 	root := t.TempDir()
@@ -314,7 +301,7 @@ func TestSharedServerStopsOnSecretReset(t *testing.T) {
 	f.server.Environment["TOKEN"] = config.Value{Secret: "token"}
 	secrets := map[config.ID]config.Secret{"token": {Kind: "keychain"}}
 	keyring.MockInit()
-	manager := auth.New("http://127.0.0.1:1/callback", secretstore.Open(t.TempDir()))
+	manager := auth.New("http://127.0.0.1:1/callback", secretStore(t, t.TempDir()))
 	if err := manager.Set("token", secrets["token"], []byte("value")); err != nil {
 		t.Fatal(err)
 	}

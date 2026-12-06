@@ -25,19 +25,23 @@ import (
 // masterKeyItem names the OS keychain item holding the secret store's key.
 const masterKeyItem = "master-key"
 
-// Store keeps encrypted secrets under a master key held by the OS keychain.
-// Opening is lazy: unrelated commands never open the database or ask the keychain.
+// Store keeps encrypted secrets under a master key held by the OS keychain, which it asks only
+// once a secret is used.
 type Store struct {
-	path string
-	mu   sync.Mutex
-	key  []byte
+	db *sql.DB
+	// dir is the state directory, which holds the credential locks shared with other processes.
+	dir string
+	// mu guards key; concurrent first uses ask the keychain once.
+	mu  sync.Mutex
+	key []byte
 }
 
-func Open(dir string) *Store { return &Store{path: storage.State(dir)} }
+// New keeps secrets in db, the state database in dir.
+func New(db *sql.DB, dir string) *Store { return &Store{db: db, dir: dir} }
 
 func (s *Store) Get(k string) (string, error) {
 	var value string
-	err := s.locked(true, func(tx *sql.Tx) error {
+	err := s.transaction(true, func(tx *sql.Tx) error {
 		sealed, err := statedb.New(tx).GetSecret(context.Background(), k)
 		if err != nil {
 			if errors.Is(err, sql.ErrNoRows) {
@@ -56,7 +60,7 @@ func (s *Store) Get(k string) (string, error) {
 }
 
 func (s *Store) Set(k, value string) error {
-	return s.locked(false, func(tx *sql.Tx) error {
+	return s.transaction(false, func(tx *sql.Tx) error {
 		key, err := s.masterKey(tx)
 		if err != nil {
 			return err
@@ -71,7 +75,7 @@ func (s *Store) Set(k, value string) error {
 }
 
 func (s *Store) Delete(k string) error {
-	return s.locked(false, func(tx *sql.Tx) error {
+	return s.transaction(false, func(tx *sql.Tx) error {
 		return statedb.New(tx).DeleteSecret(context.Background(), k)
 	})
 }
@@ -80,7 +84,7 @@ func (s *Store) Delete(k string) error {
 // of other configurations, until the returned function runs.
 func (s *Store) Lock(k string) (func(), error) {
 	name := sha256.Sum256([]byte(k))
-	lock := flock.New(filepath.Join(filepath.Dir(s.path), "credential-"+hex.EncodeToString(name[:8])+".lock"))
+	lock := flock.New(filepath.Join(s.dir, "credential-"+hex.EncodeToString(name[:8])+".lock"))
 	if err := lock.Lock(); err != nil {
 		return nil, err
 	}
@@ -89,25 +93,20 @@ func (s *Store) Lock(k string) (func(), error) {
 
 // Reset removes credentials without touching configuration or other durable state.
 func (s *Store) Reset() error {
-	return s.locked(false, func(tx *sql.Tx) error {
+	return s.transaction(false, func(tx *sql.Tx) error {
 		err := statedb.New(tx).ResetSecrets(context.Background())
 		if err == nil {
+			s.mu.Lock()
 			s.key = nil
+			s.mu.Unlock()
 		}
 		return err
 	})
 }
 
-// locked runs op in a transaction; a read-only one waits for no writer.
-func (s *Store) locked(readOnly bool, op func(*sql.Tx) error) error {
-	s.mu.Lock()
-	defer s.mu.Unlock()
-	db, err := storage.Open(context.Background(), s.path)
-	if err != nil {
-		return err
-	}
-	defer func() { _ = db.Close() }()
-	tx, err := db.BeginTx(context.Background(), &sql.TxOptions{ReadOnly: readOnly})
+// transaction runs op in a transaction; a read-only one waits for no writer.
+func (s *Store) transaction(readOnly bool, op func(*sql.Tx) error) error {
+	tx, err := s.db.BeginTx(context.Background(), &sql.TxOptions{ReadOnly: readOnly})
 	if err != nil {
 		return err
 	}
@@ -119,8 +118,10 @@ func (s *Store) locked(readOnly bool, op func(*sql.Tx) error) error {
 }
 
 // masterKey returns the store's key, asking the keychain only the first time, and creates it for
-// a store that holds nothing yet. s.mu must be held.
+// a store that holds nothing yet.
 func (s *Store) masterKey(tx *sql.Tx) ([]byte, error) {
+	s.mu.Lock()
+	defer s.mu.Unlock()
 	if s.key != nil {
 		return s.key, nil
 	}
@@ -142,7 +143,7 @@ func (s *Store) masterKey(tx *sql.Tx) ([]byte, error) {
 	case populated:
 		return nil, fmt.Errorf(
 			"the OS keychain has no master key for %s, so its secrets cannot be read; remove the stored credentials with agx secret logout --all, then store or log in again",
-			s.path,
+			storage.State(s.dir),
 		)
 	}
 	key := make([]byte, 32)

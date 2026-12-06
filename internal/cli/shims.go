@@ -1,17 +1,16 @@
 package cli
 
 import (
-	"context"
 	"errors"
 	"fmt"
 	"io"
 	"os"
-	"os/exec"
 	"strings"
 
 	"github.com/spf13/cobra"
 
 	"github.com/tarik02-org/agx/internal/cli/ui"
+	"github.com/tarik02-org/agx/internal/cli/wrapper"
 	"github.com/tarik02-org/agx/internal/config"
 	"github.com/tarik02-org/agx/internal/shims"
 )
@@ -33,11 +32,11 @@ func shimsCommand(a *app) *cobra.Command {
 		}
 		c, err := a.fragmentConfig()
 		complete = true
-		var localErr *localConfigError
+		var localErr *wrapper.LocalConfigError
 		if partial && errors.As(err, &localErr) && !a.autostart() {
 			// Local configuration lives in the daemon's database, which only a daemon opens.
-			harnesses := loadHarnesses(a.paths, a.builtins, config.EmptyLocal())
-			c, err, complete = harnesses.config, harnesses.err, false
+			harnesses := wrapper.Load(a.paths, a.builtins, config.EmptyLocal())
+			c, err, complete = harnesses.Config, harnesses.Err, false
 		}
 		if err != nil {
 			return "", "", nil, false, err
@@ -212,12 +211,4 @@ func warnShims(dir, target string, names []string) {
 			ui.Diagnose(ui.Warn, "%s; %s", finding.Detail, finding.Hint)
 		}
 	}
-}
-
-// handOff runs a harness definition through the agx a Windows shim records rather than the
-// shim's own copy, and returns its exit status.
-func handOff(current, name string, args []string) int {
-	cmd := exec.CommandContext(context.Background(), current, append([]string{name}, args...)...)
-	cmd.Stdin, cmd.Stdout, cmd.Stderr, cmd.Env = os.Stdin, os.Stdout, os.Stderr, os.Environ()
-	return exitCode(passthrough(cmd))
 }

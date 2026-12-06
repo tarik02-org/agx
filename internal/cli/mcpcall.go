@@ -24,7 +24,9 @@ import (
 
 	v1 "github.com/tarik02-org/agx/gen/agx/v1"
 	"github.com/tarik02-org/agx/internal/adapters"
+	"github.com/tarik02-org/agx/internal/cli/daemonclient"
 	"github.com/tarik02-org/agx/internal/cli/ui"
+	"github.com/tarik02-org/agx/internal/cli/wrapper"
 	"github.com/tarik02-org/agx/internal/config"
 	"github.com/tarik02-org/agx/internal/mcptools"
 )
@@ -33,7 +35,7 @@ import (
 // --all asks for every server, and otherwise with the management token for the current
 // directory's scopes or every server.
 type toolTarget struct {
-	client *client
+	client *daemonclient.Client
 	token  string
 	scope  *v1.McpCallScope
 	// config is set outside a launch; inside one it may be nil.
@@ -75,7 +77,7 @@ func (a *app) newToolTarget(
 	if launchScoped(all) {
 		// The launch's daemon runs while its harness does.
 		launchID, grant, _ := inLaunch()
-		client, err := newClient(a.paths)
+		client, err := daemonclient.New(a.paths)
 		if err != nil {
 			return nil, err
 		}
@@ -109,7 +111,7 @@ func (a *app) newToolTarget(
 	}
 	return &toolTarget{
 		client: client,
-		token:  client.discovery.Token,
+		token:  client.Discovery.Token,
 		scope:  &v1.McpCallScope{Directory: directory, All: all, EnvironmentInputs: inputs},
 		config: c,
 	}, nil
@@ -136,9 +138,9 @@ func environmentInputs(names []string) map[string]string {
 }
 
 func (t *toolTarget) listTools(ctx context.Context, server string) ([]*v1.McpTools, error) {
-	response, err := t.client.runtime.ListTools(
+	response, err := t.client.Runtime.ListTools(
 		ctx,
-		withToken(&v1.ListToolsRequest{Scope: t.scope, McpId: server}, t.token),
+		daemonclient.WithToken(&v1.ListToolsRequest{Scope: t.scope, McpId: server}, t.token),
 	)
 	if err != nil {
 		return nil, err
@@ -175,9 +177,9 @@ func mcpToolsCommand(a *app) *cobra.Command {
 			ctx, cancel := context.WithTimeout(cmd.Context(), time.Minute)
 			defer cancel()
 			if server == "" {
-				progress("Listing tools")
+				ui.Progress("Listing tools")
 			} else {
-				progress("Connecting to " + server)
+				ui.Progress("Connecting to " + server)
 			}
 			servers, err := target.listTools(ctx, server)
 			if err != nil {
@@ -387,7 +389,7 @@ func mcpCallCommand(a *app) *cobra.Command {
 			if err != nil {
 				return err
 			}
-			response, err := target.client.runtime.CallTool(ctx, withToken(&v1.CallToolRequest{
+			response, err := target.client.Runtime.CallTool(ctx, daemonclient.WithToken(&v1.CallToolRequest{
 				Scope:         target.scope,
 				McpId:         server,
 				Tool:          tool,
@@ -621,7 +623,7 @@ func printCallResult(server, tool string, msg *v1.CallToolResponse, saveDir stri
 	}
 	if msg.IsError {
 		ui.Diagnose(ui.Error, "%s.%s reported an error", server, tool)
-		return &ExitError{Code: 1}
+		return &wrapper.ExitError{Code: 1}
 	}
 	return nil
 }

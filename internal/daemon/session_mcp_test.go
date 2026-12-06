@@ -20,9 +20,11 @@ import (
 	"github.com/tarik02-org/agx/internal/auth"
 	"github.com/tarik02-org/agx/internal/config"
 	"github.com/tarik02-org/agx/internal/configstore"
+	"github.com/tarik02-org/agx/internal/daemon/mcpclient"
 	"github.com/tarik02-org/agx/internal/mcpruntime"
 	"github.com/tarik02-org/agx/internal/secretstore"
 	"github.com/tarik02-org/agx/internal/storage/statedb"
+	"github.com/tarik02-org/agx/internal/storage/storagetest"
 )
 
 func sessionLaunch(t *testing.T, s *Server, dir, id string) (*launch, *mcp.ClientSession) {
@@ -43,7 +45,7 @@ func sessionLaunch(t *testing.T, s *Server, dir, id string) (*launch, *mcp.Clien
 	}
 	l.extend(time.Now().Add(time.Hour))
 	s.launches[id] = l
-	session, close, err := connectHandler(t.Context(), s.sessionHandler(l))
+	session, close, err := mcpclient.Connect(t.Context(), s.sessionHandler(l))
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -113,8 +115,8 @@ func TestSessionMCP(t *testing.T) {
 			remote.URL,
 		),
 	)
-	s.changed, s.clients, s.launches, s.ctx = &notifier{}, newClientPool(), map[string]*launch{}, t.Context()
-	t.Cleanup(s.clients.closeAll)
+	s.changed, s.clients, s.launches, s.ctx = &notifier{}, mcpclient.NewPool(), map[string]*launch{}, t.Context()
+	t.Cleanup(s.clients.CloseAll)
 	l, client := sessionLaunch(t, s, dir, "first")
 	_, other := sessionLaunch(t, s, dir, "other")
 	tools, err := client.ListTools(t.Context(), nil)
@@ -205,7 +207,7 @@ func TestSessionMCP(t *testing.T) {
 	eventually(t, "session configuration cleanup", func() bool {
 		return len(savedAttachments(t, s, "first")) == 0
 	})
-	local, err := configstore.Read(t.Context(), s.paths.State, s.paths.Config)
+	local, err := configstore.Read(t.Context(), s.state, s.paths.Config)
 	if err != nil || len(local.Document) != 0 {
 		t.Fatalf("attachment changed local configuration: %v, %v", local, err)
 	}
@@ -213,8 +215,8 @@ func TestSessionMCP(t *testing.T) {
 
 func TestSessionConfigurationEdits(t *testing.T) {
 	s, dir := editorServer(t, "{}\n")
-	s.changed, s.clients, s.launches, s.ctx = &notifier{}, newClientPool(), map[string]*launch{}, t.Context()
-	t.Cleanup(s.clients.closeAll)
+	s.changed, s.clients, s.launches, s.ctx = &notifier{}, mcpclient.NewPool(), map[string]*launch{}, t.Context()
+	t.Cleanup(s.clients.CloseAll)
 	l, client := sessionLaunch(t, s, dir, "editor")
 	change := map[string]any{"expected_revision": 0, "changes": []any{
 		map[string]any{
@@ -277,7 +279,7 @@ func TestSessionRestoresInlineCredentials(t *testing.T) {
 			remote.URL,
 		),
 	)
-	s.changed, s.clients, s.launches, s.ctx = &notifier{}, newClientPool(), map[string]*launch{}, t.Context()
+	s.changed, s.clients, s.launches, s.ctx = &notifier{}, mcpclient.NewPool(), map[string]*launch{}, t.Context()
 	writeFile(t, filepath.Join(dir, "agx.d", "sealed.json"), "{}")
 	writeFile(
 		t,
@@ -289,8 +291,8 @@ func TestSessionRestoresInlineCredentials(t *testing.T) {
 	)
 	s.shared = mcpruntime.NewShared(t.Context(), "test", nil)
 	t.Cleanup(s.shared.Close)
-	s.manager = auth.New("", secretstore.Open(s.paths.State))
-	t.Cleanup(s.clients.closeAll)
+	s.manager = auth.New("", secretstore.New(s.state, s.paths.State))
+	t.Cleanup(s.clients.CloseAll)
 	l, client := sessionLaunch(t, s, dir, "inline")
 	secret := l.snapshot.Config.Secrets["pkg/private"]
 	if err := s.manager.Set("pkg/private", secret, []byte("inline-token")); err != nil {
@@ -346,20 +348,22 @@ func TestSessionRestoresInlineCredentials(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
+	state := storagetest.State(t, s.paths.State)
 	replacement := &Server{
 		paths:    s.paths,
 		builtins: s.builtins,
-		manager:  auth.New("", secretstore.Open(s.paths.State)),
-		clients:  newClientPool(),
+		state:    state,
+		manager:  auth.New("", secretstore.New(state, s.paths.State)),
+		clients:  mcpclient.NewPool(),
 		changed:  &notifier{},
 		ctx:      t.Context(),
 	}
-	t.Cleanup(replacement.clients.closeAll)
+	t.Cleanup(replacement.clients.CloseAll)
 	next := replacement.newLaunch(l.view, launchBasis{config: c, snapshot: snapshot}, "inline", "", nil)
 	if err := replacement.restoreAttachments(t.Context(), next); err != nil {
 		t.Fatal(err)
 	}
-	restored, close, err := connectHandler(t.Context(), replacement.sessionHandler(next))
+	restored, close, err := mcpclient.Connect(t.Context(), replacement.sessionHandler(next))
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -377,8 +381,8 @@ func TestSessionResourcePagination(t *testing.T) {
 		fmt.Fprintf(&document, "  item%03d: {text: Item.}\n", i)
 	}
 	s, dir := editorServer(t, document.String())
-	s.changed, s.clients, s.launches, s.ctx = &notifier{}, newClientPool(), map[string]*launch{}, t.Context()
-	t.Cleanup(s.clients.closeAll)
+	s.changed, s.clients, s.launches, s.ctx = &notifier{}, mcpclient.NewPool(), map[string]*launch{}, t.Context()
+	t.Cleanup(s.clients.CloseAll)
 	_, client := sessionLaunch(t, s, dir, "pages")
 	first := sessionObject(
 		t,
@@ -406,14 +410,10 @@ func TestSessionResourcePagination(t *testing.T) {
 
 func savedAttachments(t *testing.T, s *Server, launch string) []statedb.ListLaunchAttachmentsRow {
 	t.Helper()
-	var rows []statedb.ListLaunchAttachmentsRow
-	if err := s.attachmentsQuery(t.Context(), func(q *statedb.Queries) error {
-		var err error
-		rows, err = q.ListLaunchAttachments(t.Context(), statedb.ListLaunchAttachmentsParams{
-			Configuration: s.paths.Config, Launch: launch,
-		})
-		return err
-	}); err != nil {
+	rows, err := statedb.New(s.state).ListLaunchAttachments(t.Context(), statedb.ListLaunchAttachmentsParams{
+		Configuration: s.paths.Config, Launch: launch,
+	})
+	if err != nil {
 		t.Fatal(err)
 	}
 	return rows

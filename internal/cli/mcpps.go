@@ -43,7 +43,7 @@ func mcpProcessesCommand(a *app) *cobra.Command {
 			if err != nil {
 				return err
 			}
-			response, err := c.runtime.ListMcpProcesses(
+			response, err := c.Runtime.ListMcpProcesses(
 				cmd.Context(),
 				connect.NewRequest(filter),
 			)
@@ -105,7 +105,7 @@ func mcpStopCommand(a *app) *cobra.Command {
 			if err != nil {
 				return err
 			}
-			response, err := c.runtime.StopMcpProcess(
+			response, err := c.Runtime.StopMcpProcess(
 				cmd.Context(),
 				connect.NewRequest(&v1.StopMcpProcessRequest{Pid: pid}),
 			)

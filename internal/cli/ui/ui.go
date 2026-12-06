@@ -3,8 +3,10 @@
 package ui
 
 import (
+	"errors"
 	"fmt"
 	"io"
+	"io/fs"
 	"os"
 	"path/filepath"
 	"slices"
@@ -217,6 +219,25 @@ func Diagnose(level Level, format string, args ...any) {
 // Note writes a muted single line to stderr, such as a hint or progress.
 func Note(text string) {
 	_, _ = fmt.Fprintln(Stderr, Stderr.Muted(text))
+}
+
+// Progress reports a long step on stderr, only for a person watching a terminal.
+func Progress(text string) {
+	if Stderr.Terminal() {
+		Note(text + "…")
+	}
+}
+
+// StatError describes a failure to stat a path the user named, without Go's "stat" framing.
+func StatError(what, path string, err error) error {
+	var pathErr *fs.PathError
+	if errors.As(err, &pathErr) {
+		err = pathErr.Err
+	}
+	if errors.Is(err, fs.ErrNotExist) {
+		return fmt.Errorf("%s %s does not exist", what, path)
+	}
+	return fmt.Errorf("cannot read %s %s: %w", what, path, err)
 }
 
 // ShortPath writes a directory relative to cwd or the home directory.

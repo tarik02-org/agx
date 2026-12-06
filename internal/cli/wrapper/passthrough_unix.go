@@ -1,6 +1,6 @@
 //go:build !windows
 
-package cli
+package wrapper
 
 import (
 	"os/exec"
@@ -13,8 +13,9 @@ func passthrough(cmd *exec.Cmd) error {
 	if cmd.Err != nil {
 		return cmd.Err
 	}
-	return replaceProcess(cmd.Path, cmd.Args, cmd.Env)
+	return ReplaceProcess(cmd.Path, cmd.Args, cmd.Env)
 }
 
-// replaceProcess is a variable for tests, whose process must go on to report their results.
-var replaceProcess = syscall.Exec
+// ReplaceProcess is a variable for tests, including those of packages that launch harnesses
+// through this one, whose process must go on to report their results.
+var ReplaceProcess = syscall.Exec

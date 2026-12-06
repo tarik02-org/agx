@@ -2,10 +2,7 @@ package daemon
 
 import (
 	"context"
-	"encoding/json"
-	"errors"
 	"fmt"
-	"io/fs"
 	"log/slog"
 	"maps"
 	"slices"
@@ -13,35 +10,17 @@ import (
 
 	v1 "github.com/tarik02-org/agx/gen/agx/v1"
 	"github.com/tarik02-org/agx/internal/config"
+	"github.com/tarik02-org/agx/internal/daemon/daemonstate"
 	"github.com/tarik02-org/agx/internal/launchcontext"
 	"github.com/tarik02-org/agx/internal/mcpruntime"
-	"github.com/tarik02-org/agx/internal/secretstore"
-	"github.com/tarik02-org/agx/internal/storage"
-	"github.com/tarik02-org/agx/internal/storage/statedb"
 )
 
-// attachment is an MCP server attached to one launch alone through its agx server. It keeps the
-// server and secret definitions it was attached with, so removing them from the configuration
-// leaves it working, and the environment inputs it reads.
-//
-// A launch's attachments are saved with the daemon's state, sealed under the launch grant's hash,
-// so they survive daemon replacement with the launch. Finishing or revoking the launch removes
-// them. The reconciler leaves them alone: they are not the configuration's to change.
+// attachment is an MCP server attached to one launch alone, with the endpoint serving it.
+// Finishing or revoking the launch removes it. The reconciler leaves it alone: it is not the
+// configuration's to change.
 type attachment struct {
-	Server   config.MCPServer            `json:"server"`
-	Secrets  map[config.ID]config.Secret `json:"secrets"`
-	Inputs   map[string]string           `json:"inputs"`
+	daemonstate.Attachment
 	endpoint *mcpruntime.Endpoint
-}
-
-// definition is the server as it was attached. JSON leaves out an inline secret, which Secrets
-// keeps under the ID the server's auth names.
-func (a *attachment) definition() config.MCPServer {
-	server := a.Server
-	if secret, inline := a.Secrets[server.Auth.Secret]; inline && secret.Owner != "" {
-		server.Auth.Inline = &secret
-	}
-	return server
 }
 
 // allEndpoints are the endpoints the launch serves, its attachments' included; s.mu must be held.
@@ -111,7 +90,9 @@ func (s *Server) attach(ctx context.Context, l *launch, input attachMCPInput) (a
 	if !ok {
 		return nil, fmt.Errorf("unknown configured MCP server %s", id)
 	}
-	a := &attachment{Server: server, Secrets: usedSecrets(source, server), Inputs: map[string]string{}}
+	a := &attachment{Attachment: daemonstate.Attachment{
+		Server: server, Secrets: usedSecrets(source, server), Inputs: map[string]string{},
+	}}
 	allowed := scopeSnapshot(source, []config.ID{id}).MCPEnvironment()
 	for name := range input.Environment {
 		if !slices.Contains(allowed, name) {
@@ -130,10 +111,10 @@ func (s *Server) attach(ctx context.Context, l *launch, input attachMCPInput) (a
 		}
 		a.Inputs[name] = value
 	}
-	if a.endpoint, err = s.attachmentEndpoint(l, id, a); err != nil {
+	if a.endpoint, err = s.attachmentEndpoint(l, id, a.Attachment); err != nil {
 		return nil, err
 	}
-	if err := s.saveAttachment(ctx, l, id, a); err != nil {
+	if err := s.store().SaveAttachment(ctx, l.view.Id, l.grant[:], id, a.Attachment); err != nil {
 		a.endpoint.Close()
 		return nil, err
 	}
@@ -172,11 +153,7 @@ func (s *Server) detach(ctx context.Context, l *launch, id string) (any, error) 
 	if a == nil {
 		return nil, fmt.Errorf("MCP server %s is not a temporary attachment", id)
 	}
-	if err := s.attachmentsQuery(ctx, func(q *statedb.Queries) error {
-		return q.DeleteLaunchAttachment(ctx, statedb.DeleteLaunchAttachmentParams{
-			Configuration: s.paths.Config, Launch: l.view.Id, Mcp: id,
-		})
-	}); err != nil {
+	if err := s.store().DeleteAttachment(ctx, l.view.Id, config.ID(id)); err != nil {
 		return nil, err
 	}
 	s.mu.Lock()
@@ -185,45 +162,25 @@ func (s *Server) detach(ctx context.Context, l *launch, id string) (any, error) 
 	l.attachments = attachments
 	s.changed.notify()
 	s.mu.Unlock()
-	s.clients.closeServer(l.view.Id, id)
+	s.clients.Close(launchClientKey(l.view.Id, config.ID(id)))
 	a.endpoint.Close()
 	return map[string]any{"id": id, "detached": true}, nil
 }
 
 // restoreAttachments gives launch l, being attached to this daemon, the attachments it had.
 func (s *Server) restoreAttachments(ctx context.Context, l *launch) error {
-	db, err := storage.OpenExisting(ctx, storage.State(s.paths.State))
-	if errors.Is(err, fs.ErrNotExist) {
-		return nil
-	}
-	if err != nil {
-		return err
-	}
-	defer func() { _ = db.Close() }()
-	rows, err := statedb.New(db).ListLaunchAttachments(ctx, statedb.ListLaunchAttachmentsParams{
-		Configuration: s.paths.Config, Launch: l.view.Id,
-	})
-	if err != nil || len(rows) == 0 {
+	saved, err := s.store().Attachments(ctx, l.view.Id, l.grant[:])
+	if err != nil || len(saved) == 0 {
 		return err
 	}
 	attachments := map[config.ID]*attachment{}
-	for _, row := range rows {
-		id := config.ID(row.Mcp)
-		data, err := secretstore.Unseal(l.grant[:], attachmentKey(s.paths.Config, l.view.Id, id), row.Sealed)
+	for id, a := range saved {
+		endpoint, err := s.attachmentEndpoint(l, id, a)
 		if err != nil {
 			closeAttachments(attachments)
 			return err
 		}
-		a := &attachment{}
-		if err := json.Unmarshal([]byte(data), a); err != nil {
-			closeAttachments(attachments)
-			return err
-		}
-		if a.endpoint, err = s.attachmentEndpoint(l, id, a); err != nil {
-			closeAttachments(attachments)
-			return err
-		}
-		attachments[id] = a
+		attachments[id] = &attachment{Attachment: a, endpoint: endpoint}
 	}
 	l.attachments = attachments
 	return nil
@@ -231,45 +188,9 @@ func (s *Server) restoreAttachments(ctx context.Context, l *launch) error {
 
 // discardAttachments removes the saved attachments of a launch that finished or was revoked.
 func (s *Server) discardAttachments(launch string) {
-	ctx := context.Background()
-	if err := s.attachmentsQuery(ctx, func(q *statedb.Queries) error {
-		return q.DeleteLaunchAttachments(ctx, statedb.DeleteLaunchAttachmentsParams{
-			Configuration: s.paths.Config, Launch: launch,
-		})
-	}); err != nil {
+	if err := s.store().DeleteAttachments(context.Background(), launch); err != nil {
 		slog.Error("cannot remove launch attachments", "launch", shortID(launch), "error", err)
 	}
-}
-
-func (s *Server) saveAttachment(ctx context.Context, l *launch, id config.ID, a *attachment) error {
-	data, err := json.Marshal(a)
-	if err != nil {
-		return err
-	}
-	sealed, err := secretstore.Seal(l.grant[:], attachmentKey(s.paths.Config, l.view.Id, id), string(data))
-	if err != nil {
-		return err
-	}
-	return s.attachmentsQuery(ctx, func(q *statedb.Queries) error {
-		return q.PutLaunchAttachment(ctx, statedb.PutLaunchAttachmentParams{
-			Configuration: s.paths.Config, Launch: l.view.Id, Mcp: string(id), Sealed: sealed,
-		})
-	})
-}
-
-func (s *Server) attachmentsQuery(ctx context.Context, run func(*statedb.Queries) error) error {
-	db, err := storage.Open(ctx, storage.State(s.paths.State))
-	if err != nil {
-		return err
-	}
-	defer func() { _ = db.Close() }()
-	return run(statedb.New(db))
-}
-
-// attachmentKey binds a sealed attachment to its configuration, launch and server, so a row
-// copied to another cannot be opened there. NUL separates parts no path or ID contains.
-func attachmentKey(configuration, launch string, id config.ID) string {
-	return configuration + "\x00" + launch + "\x00" + string(id)
 }
 
 // attachable reports whether launch l still takes attachments; s.mu must be held.
@@ -279,7 +200,11 @@ func attachable(l *launch) bool {
 
 // attachmentEndpoint starts the endpoint of attachment a for launch l, in the launch's directory,
 // or the daemon-side directory a resource lease was given.
-func (s *Server) attachmentEndpoint(l *launch, id config.ID, a *attachment) (*mcpruntime.Endpoint, error) {
+func (s *Server) attachmentEndpoint(
+	l *launch,
+	id config.ID,
+	a daemonstate.Attachment,
+) (*mcpruntime.Endpoint, error) {
 	directory := l.view.Directory
 	if l.view.Kind == v1.Launch_KIND_RESOURCES {
 		own := &config.Config{MCP: map[config.ID]config.MCPServer{id: a.Server}, Secrets: a.Secrets}

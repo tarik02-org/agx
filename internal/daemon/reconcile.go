@@ -1,10 +1,12 @@
 package daemon
 
 import (
+	"maps"
 	"time"
 
 	v1 "github.com/tarik02-org/agx/gen/agx/v1"
 	"github.com/tarik02-org/agx/internal/config"
+	"github.com/tarik02-org/agx/internal/daemon/mcpserved"
 	"github.com/tarik02-org/agx/internal/mcpruntime"
 	"github.com/tarik02-org/agx/internal/resources"
 )
@@ -20,7 +22,7 @@ const invalidRevision = "invalid"
 func (s *Server) reconcileLaunches() {
 	ticker := time.NewTicker(reconcileInterval)
 	defer ticker.Stop()
-	defer s.stopSkillWatches()
+	defer s.served.Stop()
 	for {
 		// Taken before reconciling, so an edit committed meanwhile is not missed.
 		edited := s.edited.next()
@@ -35,7 +37,7 @@ func (s *Server) reconcileLaunches() {
 		for _, l := range launches {
 			s.reconcileLaunch(l)
 		}
-		s.syncSkillWatches()
+		s.served.Sync()
 		select {
 		case <-s.ctx.Done():
 			return
@@ -113,7 +115,7 @@ func (s *Server) reconcileLaunch(l *launch) {
 	revision := ""
 	if resource {
 		// The cache only: a lease takes what is fetched later at the reconciliation it wakes.
-		snapshot = s.withMCPServed(l.ctx, l.ctx, snapshot, endpoints, false)
+		snapshot = s.served.With(l.ctx, l.ctx, snapshot, endpoints, false)
 		var content resources.Set
 		if content, err = snapshot.Content(); err != nil {
 			closeEndpoints(fresh)
@@ -132,7 +134,7 @@ func (s *Server) reconcileLaunch(l *launch) {
 			changed = true
 		}
 		if len(stale) > 0 {
-			s.clients.closeLaunch(l.view.Id)
+			s.clients.CloseLaunch(l.view.Id)
 		}
 		if resource && revision != l.revision {
 			l.snapshot, l.resources, l.revision = snapshot, leased, revision
@@ -162,4 +164,17 @@ func (s *Server) invalidate(l *launch, resource bool) {
 		l.revision = invalidRevision
 		s.changed.notify()
 	}
+}
+
+// servedUses lists the running launches whose MCP servers may serve agx.
+func (s *Server) servedUses() []mcpserved.Use {
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	uses := []mcpserved.Use{}
+	for _, l := range s.launches {
+		if active(l.view.State) && l.snapshot != nil {
+			uses = append(uses, mcpserved.Use{Snapshot: l.snapshot, Endpoints: maps.Clone(l.endpoints), Life: l.ctx})
+		}
+	}
+	return uses
 }
