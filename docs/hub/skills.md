@@ -44,17 +44,17 @@ Skill resources name a source and a skill. Importing a source makes a resource p
 Selected skills are served through:
 
 - the MCP Skills extension: `skills/list`, `skills/get`, `skill://<name>/<path>` resources, `skill://index.json`;
-- the `list_skills`, `get_skill` and `get_skill_file` tools, for clients without it;
+- the `hub_list_skills`, `hub_get_skill` and `hub_get_skill_file` tools, for harnesses without it;
 - a short index in the server instructions, unless it does not fit their budget ([harnesses.md](harnesses.md#server-instructions)).
 
 Instructions that do not fit the server instructions are served as agx hub's own `instructions` skill; a selected skill served under that name is not served.
 
 ### Change notifications
 
-The Skills extension defines no notification of its own; its SDK and clients use `notifications/resources/list_changed`, so agx hub sends that whenever the skills a connection is served may have changed:
+The Skills extension defines no notification of its own; its SDK and clients use `notifications/resources/list_changed`, so agx hub sends that whenever the skills a session is served may have changed:
 
 - a skill source imports a new version, or a local skill is created, saved, restored, forked or removed;
-- a rule, bundle, resource, team or `set_context` changes the selection, adding, removing or renaming skills.
+- a rule, bundle, resource, team, client or `hub_set_context` changes the selection, adding, removing or renaming skills.
 
 With it, a 2026-07-28 listen stream that names `skill://` URIs in `resourceSubscriptions` gets `notifications/resources/updated` for them: `skill://index.json` on every such change, a skill's files when its source changes, and every skill's files when the selection changes. 2025-era clients get only `list_changed`, on their GET stream.
 
@@ -62,4 +62,4 @@ With it, a 2026-07-28 listen stream that names `skill://` URIs in `resourceSubsc
 
 Skills are addressed by name. Each skill resource serves its skill under its served name: the skill's own by default; otherwise its `SKILL.md` frontmatter is renamed to match.
 
-When two selected resources serve different skills under one name, only one is served: the one a more specific rule turned on, then the older one. My setup and `get_context` report the conflict as an issue.
+When two selected resources serve different skills under one name, only one is served: the one a more specific rule turned on, then the older one. My setup and `hub_get_context` report the conflict as an issue.

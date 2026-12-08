@@ -382,8 +382,8 @@ const SetContextParameters = Schema.Struct({
   tags: Schema.optionalKey(
     ContextTag.ContextTags.annotate({
       description:
-        "Context tags for this connection, replacing the ones set before (e.g. project:foo); [] clears them. " +
-        "Rules match them beside the client's, the harness's, the credential's and the launcher's",
+        "Context tags for this session, replacing the ones set before (e.g. project:foo); [] clears them. " +
+        "Rules match them beside the client's, the harness's and the launcher's",
     }),
   ),
 });

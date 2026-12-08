@@ -7,27 +7,24 @@ Next to the web app, a harness can manage agx hub itself: add and connect MCP se
 
 ## Permission
 
-Only credentials allowed to manage agx hub get the management tools. Others see just `whoami`, `get_context`, `set_context` and what they are served.
+Only sessions of a client allowed to manage agx hub get the management tools. Others see just agx hub's [own tools](harnesses.md#agx-hubs-own-tools) and what they are served.
 
-- **API token**: choose **Use agx hub** or **Use and manage agx hub** when creating it. Tokens made before this choice existed are read-only.
-- **MCP OAuth grant**: carries the `agx-hub:manage` scope. agx hub lists it in `scopes_supported`, and a client that asks for no scopes gets every scope, so the consent page shows **Let it manage agx hub**, on by default; the user can turn it off.
-
-It is on by default for OAuth because the user consents interactively for their own harness, the tools can do nothing the user could not do in the web app, and destructive changes still ask first.
+Manage is the client's setting: **Let its harnesses manage agx hub** on the Clients page, off for a new client. It holds for every credential of the client, API tokens and OAuth grants alike, so signing a harness in for a client gives it what the client allows. The tools can do nothing the user could not do in the web app, and destructive changes still ask first.
 
 ## Tools
 
-| Tool                 | Purpose                                                                                                                                                                                                                                                                                                              |
-| -------------------- | -------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
-| `hub_list`           | Resources (by kind, tag, query), bundles, rules, skill sources, connections, credentials, teams or machines, paged; answers the configuration revision                                                                                                                                                               |
-| `hub_get`            | One resource, bundle, rule, skill source, skill (with its files) or connection in full, with why it is on or off; never a secret                                                                                                                                                                                     |
-| `hub_apply`          | A batch of changes in one transaction, against `expected_revision`: create, update, tag, delete resources; enable or disable targets for me, a team or the org, `when` conditions hold (`"here"`: this context), in the owner's one rule for them; `update_rule`; share; bundles; machine names and tags; disconnect |
-| `hub_add_mcp_server` | Probes a URL, adds the server as yours with the auth the probe suggests, turns it on, and answers the sign-in link                                                                                                                                                                                                   |
-| `hub_connect`        | Starts your connection to a server (`connection`: its name, `default` unless given; a new name adds one): an OAuth link, or a one-time link to paste a token or headers; a URL-mode elicitation where the harness supports one                                                                                       |
-| `hub_import_skills`  | Previews or imports a Git repository's skills as a skill source: a member's own, or the organization's from owners and admins                                                                                                                                                                                        |
-| `hub_edit_skill`     | Creates, edits (changed files only, with a message) or deletes a skill of a local source: members in their own sources                                                                                                                                                                                               |
-| `hub_explain`        | Why each resource, or one, is on or off on this machine, here or for another path or remote                                                                                                                                                                                                                          |
+| Tool                 | Purpose                                                                                                                                                                                                                                                                                                                                  |
+| -------------------- | ---------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| `hub_list`           | Resources (by kind, tag, query), bundles, rules, skill sources, connections, credentials, teams or clients, paged; answers the configuration revision                                                                                                                                                                                    |
+| `hub_get`            | One resource, bundle, rule, skill source, skill (with its files) or connection in full, with why it is on or off; never a secret                                                                                                                                                                                                         |
+| `hub_apply`          | A batch of changes in one transaction, against `expected_revision`: create, update, tag, delete resources; enable or disable targets for me, a team or the org, `when` conditions hold (`"here"`: this context), in the owner's one rule for them; `update_rule`; share; bundles; `update_client` (a client's name and tags); disconnect |
+| `hub_add_mcp_server` | Probes a URL, adds the server as yours with the auth the probe suggests, turns it on, and answers the sign-in link                                                                                                                                                                                                                       |
+| `hub_connect`        | Starts your connection to a server (`connection`: its name, `default` unless given; a new name adds one): an OAuth link, or a one-time link to paste a token or headers; a URL-mode elicitation where the harness supports one                                                                                                           |
+| `hub_import_skills`  | Previews or imports a Git repository's skills as a skill source: a member's own, or the organization's from owners and admins                                                                                                                                                                                                            |
+| `hub_edit_skill`     | Creates, edits (changed files only, with a message) or deletes a skill of a local source: members in their own sources                                                                                                                                                                                                                   |
+| `hub_explain`        | Why each resource, or one, is on or off on this client, here or for another path or remote                                                                                                                                                                                                                                               |
 
-The server instructions tell a managing harness about the tools, and each tool's description carries short examples.
+Arguments and results are snake_case (`expected_revision`, `resource_id`, `served_name`). In `when` conditions, `"here"` is this session's path or remote, and the tags `harness:this` and `client:this` stand for this session's harness and client. The server instructions tell a managing harness about the tools, and each tool's description carries short examples.
 
 ## Guarantees
 
@@ -38,11 +35,11 @@ The server instructions tell a managing harness about the tools, and each tool's
 
 ## Example session
 
-With a harness whose token may manage agx hub:
+With a harness on a client that may manage agx hub:
 
-> **You**: Add the Linear MCP server and turn it on only on this machine.
+> **You**: Add the Linear MCP server and turn it on only on this client.
 >
-> **Agent** calls `hub_add_mcp_server {"url": "https://mcp.linear.app/mcp", "enable": "machine"}` and gets `{"id": "linear", "sign_in": "oauth at https://mcp.linear.app", "link": "https://mcp.linear.app/authorize?…"}`.
+> **Agent** calls `hub_add_mcp_server {"url": "https://mcp.linear.app/mcp", "enable": "client"}` and gets `{"id": "linear", "sign_in": "oauth at https://mcp.linear.app", "link": "https://mcp.linear.app/authorize?…"}`.
 >
 > **Agent**: I added Linear. Sign in here: https://mcp.linear.app/authorize?…
 >

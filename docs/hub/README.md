@@ -1,12 +1,12 @@
 # agx hub
 
-agx hub is a self-hosted hub that gives every coding agent on every machine one MCP endpoint. Behind it sit your upstream MCP servers, skills, instructions and prompts. Logins to upstream servers are kept once, on the hub. Rules per organization, team, person, machine and project decide what each connection gets.
+agx hub is a self-hosted hub that gives every coding agent on every machine one MCP endpoint. Behind it sit your upstream MCP servers, skills, instructions and prompts. Logins to upstream servers are kept once, on the hub. Rules per organization, team, person, client and project decide what each session gets.
 
 It lives in the agx repository and is released with it: every release has the agx binaries and the hub's image, `ghcr.io/tarik02-org/agx-hub`. Early development; see [REQUIREMENTS.md](REQUIREMENTS.md).
 
 ## Features
 
-- One `/mcp` endpoint per harness, signed in with MCP OAuth or an API token bound to a machine.
+- One `/mcp` endpoint per harness, signed in with MCP OAuth or an API token of a client: a laptop, a CI job, an agent host.
 - Upstream MCP servers proxied under namespaced names: tools, prompts, resources, progress, logs and cancellation.
 - Connections and shared credentials kept on the hub, encrypted; secrets never pass through the agent.
 - Skills imported from Git (pinned, branch or semver) or written in the browser, served over the MCP Skills extension.
@@ -33,10 +33,11 @@ Open http://localhost:4380, choose **Continue with Mock OIDC** and sign in with 
 
 ## Docs
 
-- [deploying.md](deploying.md): run the image in production, TLS, the first owner, keeping the master key safe.
+- [deploying.md](deploying.md): run the image in production, TLS, the first owner, keeping the secret safe.
+- [upgrading-0.3.md](upgrading-0.3.md): upgrading a database of before 0.3, once, with a script.
 - [configuration.md](configuration.md): every environment variable, blob storage, the cleanup worker.
 - [users.md](users.md): sign-in, invitations, passwords, two-factor authentication, rate limits.
-- [harnesses.md](harnesses.md): connecting a harness, machines, tool loading, context and context tags.
+- [harnesses.md](harnesses.md): connecting a harness, clients, tool loading, context and context tags.
 - [upstream-servers.md](upstream-servers.md): auth methods, connections, OAuth, approvals, proxying, change notifications.
 - [skills.md](skills.md): skill sources, private repositories, local skills and forks, serving.
 - [management.md](management.md): managing agx hub from an agent with the management tools.

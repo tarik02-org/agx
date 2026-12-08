@@ -1,6 +1,6 @@
 # Requirements
 
-agx hub is a self-hosted hub for coding-agent harnesses on many machines. Each harness connects to one MCP endpoint and gets the upstream MCP servers, skills, instructions and prompts selected for its org, team, user, machine and project. Logins and credentials live once, on the hub.
+agx hub is a self-hosted hub for coding-agent harnesses on many machines. Each harness connects to one MCP endpoint and gets the upstream MCP servers, skills, instructions and prompts selected for its org, team, user, client and project. Logins and credentials live once, on the hub.
 
 Out of scope: running stdio MCP servers (external HTTP servers only; a stdio server can later run beside the hub in the cluster), YAML or GitOps configuration, a first-party agx integration (agx treats the hub as an ordinary MCP server), per-user encryption keys.
 
@@ -12,17 +12,18 @@ Out of scope: running stdio MCP servers (external HTTP servers only; a stdio ser
 - The hub is an OAuth 2.1 authorization server (with dynamic client registration) for harnesses connecting to its MCP endpoint.
 - Better Auth migrates its own tables; everything else uses the `@effect/sql` Migrator.
 
-## 2. Machines
+## 2. Clients
 
-- Every harness credential is bound to a machine.
-- MCP OAuth: the consent page asks to pick an existing machine or create one.
-- API tokens: creating one asks the same.
+- A client is where a user runs harnesses (a laptop, a CI job, an agent host), with a name, a stable slug made from it, its own context tags, tool loading and manage permission.
+- Every client credential belongs to a client and carries no settings of its own.
+- MCP OAuth: the consent page asks to pick an existing client or create one.
+- API tokens: created per client.
 - No separate device flow.
 
 ## 3. Context and scoping
 
-- A context is typed: `{ machine, path, gitRemote? }` or `{ gitRemote }`, plus context tags: agx hub's own (`harness:<name>` from the launcher's `X-Agx-Harness` header, else the MCP client name, normalized; `harness-name:<name>` from `X-Agx-Harness-Name`; `machine:<name>`; the machine's tags), the harness credential's (editable on API tokens and OAuth grants) and the client's (`set_context`, or per request in headers or `_meta`).
-- The context is trusted. A launcher sends it in request headers; the agent changes it with a `set_context` tool, which wins over them; the hub then recomputes the selection and sends `tools/list_changed`.
+- A context is typed: `{ path, gitRemote? }` on the session's client or `{ gitRemote }`, plus context tags from three sources: the harness (`harness:<name>` from the launcher's `X-Agx-Harness` header, else the MCP client name, normalized; `harness-def:<definition>` from `X-Agx-Harness-Definition`), the client (`client:<slug>` and its own tags) and the request (`X-Agx-Tags`, `hub_set_context`, or per request in `_meta`).
+- The context is trusted. A launcher sends it in request headers; the agent changes it with a `hub_set_context` tool, which wins over them; the hub then recomputes the selection and sends `tools/list_changed`. A context is kept per session: a client credential, plus the launch a launcher names in `X-Agx-Launch`.
 - A rule has an owner (org, team or the user), conditions and a batch of targets (resources, bundles, tags). Conditions: context tags, grouped by key (`harness:`, `project:`; tags without a key are one group), a group holding when any of its tags is in the context; path globs; Git remote globs (`github.com/org/*`). All conditions and groups must hold, any value of one may match, none means always. No nested boolean expressions. An owner has one rule per conditions, action and mode.
 - Order: org → team → the user's own rules; within an owner, more conditions (tag groups, path, remote) win, then the deeper pattern, then the newer rule. Rules add resources or `remove` them; every inclusion and removal keeps its provenance (owner and the tags and patterns that matched), so the hub can explain why a resource is present.
 - What a team assigns cascades with a mode:
@@ -47,7 +48,7 @@ Out of scope: running stdio MCP servers (external HTTP servers only; a stdio ser
 
 ## 6. Tool aggregation
 
-- Two tool loading modes per harness credential (API token, OAuth grant), not per server: native (tools listed under a namespaced name, the default; harnesses may load them on demand themselves) and search (`search_tools` and `call_tool`). Code mode later.
+- Two tool loading modes per client, not per server: native (tools listed under a namespaced name, the default; harnesses may load them on demand themselves) and search (`hub_search_tools` and `hub_call_tool`). Code mode later.
 - Per-tool policy allow / ask / block, and an audit log of calls (kept 90 days by default). Kept minimal.
 
 ## 7. Skills
@@ -66,7 +67,8 @@ Out of scope: running stdio MCP servers (external HTTP servers only; a stdio ser
 
 ## 9. Encryption
 
-- One master key from the environment; AES-256-GCM; the record's ID as associated data.
+- One root secret from the environment, from which every key is derived (HKDF-SHA-256, one per purpose): the master key, and Better Auth's secret.
+- The master key seals with AES-256-GCM, the record's ID as associated data.
 - Every encrypted value stores its `key_version`, so rotation can come later without migrating data.
 - Encrypted: upstream tokens, refresh tokens, secrets. Instructions are not secrets and stay plain.
 

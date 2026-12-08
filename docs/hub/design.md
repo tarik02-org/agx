@@ -6,7 +6,7 @@ How agx hub is put together, for someone new to it. Terms in **bold** are define
 
 ```mermaid
 flowchart LR
-  subgraph machines["Machines"]
+  subgraph clients["Clients"]
     H1["Harness<br/>(API token)"]
     H2["Harness<br/>(OAuth grant)"]
   end
@@ -26,20 +26,20 @@ flowchart LR
 ```
 
 - A hub serves **one organization**, a person or a small team, made with the first owner; nobody creates, deletes or leaves one. Every table stays organization-scoped all the same, so the queries need no rewrite should that ever change. Each person in it is an owner, admin or member ([docs/users.md](users.md#roles)).
-- A **harness** connects to one endpoint, `/mcp`, with a harness credential (an API token or an OAuth grant) bound to a **machine**. agx hub computes what that connection gets (its **selection**) and serves it: upstream tools, prompts and resources under namespaced names, skills, the selected instructions as server instructions, and agx hub's own prompts.
-- The endpoint keeps no MCP session. A connection's **context** is stored in PostgreSQL, keyed by its credential (plus `X-Agx-Session` when the harness sends one), so any replica can answer any request.
+- A **harness** connects to one endpoint, `/mcp`, with a **client credential** (an API token or an OAuth grant) of a **client**. agx hub computes what that **session** gets (its **selection**) and serves it: upstream tools, prompts and resources under namespaced names, skills, the selected instructions as server instructions, agx hub's own `hub_*` tools and its prompts.
+- The endpoint keeps no MCP session. A session's **context** is stored in PostgreSQL (`mcp_contexts`), keyed by its user, client and credential (the API token, or the OAuth client of the grant) and the **launch** its launcher names in `X-Agx-Launch`, if any, so any replica can answer any request.
 - Replicas share one database. Changes travel as **events** (`NOTIFY` on `agx_hub_events`, also logged in `bus_events` so a replica that reconnects replays what it missed), and every replica tells its harnesses `list_changed`.
-- The web app (TanStack Start SPA) and the public API share one `HttpApi` contract (`packages/hub-domain/src/HubApi.ts`). A harness with **manage permission** also gets the **management tools**, which make the same changes the web app makes.
+- The web app (TanStack Start SPA) and the public API share one `HttpApi` contract (`packages/hub-domain/src/HubApi.ts`), under `/api`, grouped by what they act on: `/clients` (with their `api-tokens` and `oauth-grants`), `/organization`, `/invitations`, `/resources` (with a server's `connections`, `tools` and `client-secret`), `/credentials`, `/rules`, `/bundles`, `/teams`, `/approvals`, `/audit-events`, `/skill-sources`. PATCH changes the fields it is given; PUT writes a whole value. A session whose client has **manage permission** also gets the **management tools**, which make the same changes the web app makes.
 
 ## 2. Three layers per resource
 
 Every **resource** goes through three layers: what it is, how agx hub reaches it, and who gets it where.
 
-| Layer         | Question                   | Lives in                                                                                                                                                                                                                                                                                              |
-| ------------- | -------------------------- | ----------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
-| Definition    | What is it?                | `Resource`: ID, kind (`McpServer`, `Skill`, `Instructions`, `Prompt`), the organization's or personal (`ownerId`; a `draft` goes to nobody), **tags** (people's plus agx hub's `host:`, `repo:`, `source:`), an MCP server's **tool policy**: the only place it is loosened, and its `block` is final |
-| Configuration | How does agx hub reach it? | An MCP server's **auth methods**; each user's **connections** (which account, nothing about access); shared **credentials** of the org or a team. A skill's **skill source**, its update policy and the credential it is fetched with                                                                 |
-| Inclusion     | Who gets it, and where?    | **Rules** (owner, conditions, action `add` / `request` / `remove`, mode, expiry, targets, **tightenings**), **bundles**, tags as targets, **cascade modes**; per session, **grants**                                                                                                                  |
+| Layer         | Question                   | Lives in                                                                                                                                                                                                                                                                                               |
+| ------------- | -------------------------- | ------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------ |
+| Definition    | What is it?                | `Resource`: ID, kind (`mcp_server`, `skill`, `instructions`, `prompt`), the organization's or personal (`ownerId`; a `draft` goes to nobody), **tags** (people's plus agx hub's `host:`, `repo:`, `source:`), an MCP server's **tool policy**: the only place it is loosened, and its `block` is final |
+| Configuration | How does agx hub reach it? | An MCP server's **auth methods**; each user's **connections** (which account, nothing about access); shared **credentials** of the org or a team. A skill's **skill source**, its update policy and the credential it is fetched with                                                                  |
+| Inclusion     | Who gets it, and where?    | **Rules** (owner, conditions, action `add` / `request` / `remove`, mode, expiry, targets, **tightenings**), **bundles**, tags as targets, **cascade modes**; per session, **grants**                                                                                                                   |
 
 ```mermaid
 erDiagram
@@ -47,16 +47,16 @@ erDiagram
   ORGANIZATION ||--o{ RESOURCE : defines
   ORGANIZATION ||--o{ BUNDLE : defines
   TEAM }o--o{ USER : members
-  USER ||--o{ MACHINE : owns
-  MACHINE ||--o{ HARNESS_CREDENTIAL : "API token / OAuth grant"
-  HARNESS_CREDENTIAL ||--o{ CONTEXT : "one per X-Agx-Session"
+  USER ||--o{ CLIENT : owns
+  CLIENT ||--o{ CLIENT_CREDENTIAL : "API token / OAuth grant"
+  CLIENT_CREDENTIAL ||--o{ CONTEXT : "one per session (launch)"
   CONTEXT ||--|| SELECTION : "resolved into"
   RESOURCE }o--o{ TAG : tagged
+  USER ||--o{ CONNECTION : "signs in"
   RESOURCE ||--o{ CONNECTION : "MCP server: per user, by name"
-  CONNECTION ||--|| CREDENTIAL : "personal credential"
   RESOURCE }o--o{ CREDENTIAL : "auth method Shared (org / team)"
   RESOURCE }o--o| SKILL_SOURCE : "Skill: source + skill name"
-  SKILL_SOURCE }o--o| CREDENTIAL : "private repo"
+  SKILL_SOURCE }o--o| CREDENTIAL : "private repo (shared or personal Git)"
   RULE }o--|| OWNER : "org / team / me"
   RULE ||--|{ TARGET : "batch"
   TARGET }o--o| RESOURCE : "resource (+ connection)"
@@ -68,38 +68,38 @@ erDiagram
 
 - **Definition.** A member's own resource is personal: only they get it until an owner or admin shares it with a team or everyone, which makes it the organization's and adds it with a cascade mode (`ShareResource`). The tool policy is `{ default, tools: { <tool>: policy } }`.
 - **Configuration.** An MCP server lists one or more auth methods: `None`, `OAuth` (several, by key), `Bearer`, `Headers`, `Shared` (names a credential). A call uses the user's own connection first, else the first shared credential that applies to them (a team's only for its members), else none if `None` is allowed; otherwise the user is asked to connect. A non-`default` connection named by a rule must be the user's own; no shared credential stands in.
-- **Inclusion.** An owner has one rule per (conditions, action, mode, expiry); turning something on where that rule exists adds a target to its batch. My setup's switches, the management tools, sharing and access grants all set a state through one transaction (`Configuration.setState`): the targets leave the owner's lasting rules with the same conditions that do otherwise, then join the rule for the new state (an expiring rule leaves the lasting ones alone); given the place it acts for, it adds no rule where the state already holds. A target is a resource (an MCP server optionally with a connection), a bundle (expanded recursively) or a tag (every resource with it at resolve time, including ones tagged later). An `add` or `request` rule may tighten the tool policy of MCP servers it names as targets (`tighten`: by resource, a floor and per-tool policies), never loosen it: a tightening rides on the rule's batch rather than being a fourth action, so it applies exactly where the rule does, and a pure tightening is an `add` of what is on there anyway.
+- **Inclusion.** An owner has one rule per (conditions, action, mode, expiry); turning something on where that rule exists adds a target to its batch. My setup's switches, the management tools, sharing and access grants all set a state through one transaction (`Configuration.setState`): the targets leave the owner's lasting rules with the same conditions that do otherwise, then join the rule for the new state (an expiring rule leaves the lasting ones alone); given the place it acts for, it adds no rule where the state already holds. The API offers it as `POST /api/rules/state` rather than as a change to one rule: it is a command that may touch several of the owner's rules at once. A target is a resource (an MCP server optionally with a connection), a bundle (expanded recursively) or a tag (every resource with it at resolve time, including ones tagged later). An `add` or `request` rule may tighten the tool policy of MCP servers it names as targets (`tighten`: by resource, a floor and per-tool policies), never loosen it: a tightening rides on the rule's batch rather than being a fourth action, so it applies exactly where the rule does, and a pure tightening is an `add` of what is on there anyway.
 
 ## 3. Computing a selection
 
 ```mermaid
 flowchart TD
-  A["Request on /mcp"] --> B["Context: set_context's, else the X-Agx-* headers'<br/>path on machine (+ its Git remote) | Git remote | none"]
-  A --> C["Context tags:<br/>harness:#lt;name#gt; (X-Agx-Harness, else clientInfo) · harness-name:#lt;name#gt;<br/>· machine:#lt;name#gt; + machine tags<br/>· credential's tags · client's (X-Agx-Tags, set_context, _meta agx-hub/tags)"]
+  A["Request on /mcp"] --> B["Context: hub_set_context's, else the X-Agx-* headers'<br/>path on the client (+ its Git remote) | Git remote | none"]
+  A --> C["Context tags:<br/>harness: harness:#lt;name#gt; (X-Agx-Harness, else clientInfo) · harness-def:#lt;definition#gt;<br/>· client: client:#lt;slug#gt; + the client's tags<br/>· request: X-Agx-Tags, hub_set_context, _meta agx-hub/tags"]
   B & C --> D["Matching rules:<br/>every tag group (by key) has a hit,<br/>any path glob matches path or an ancestor,<br/>any remote glob matches host/owner/repo"]
   D --> E["Order:<br/>owner tier (org → teams by name → me)<br/>→ fewer conditions first<br/>→ shallower matched pattern first<br/>→ older first"]
   E --> F["Apply in order, target by target:<br/>add (default / enforce / optional) · request · remove<br/>request or remove of an enforced one → blocked"]
   F --> F2["Session grants turn what ended on request on;<br/>policy = strictest of the server's and every applying rule's tightening"]
   F2 --> G["Selection: selected + requestable + excluded,<br/>each with its steps (provenance), issues"]
   G --> H["Served"]
-  H --> H1["MCP servers: tools #lt;id#gt;__tool or search_tools/call_tool,<br/>second connection as #lt;id#gt;-#lt;connection#gt;__tool"]
+  H --> H1["MCP servers: tools #lt;id#gt;__tool or hub_search_tools/hub_call_tool,<br/>second connection as #lt;id#gt;-#lt;connection#gt;__tool"]
   H --> H2["Skills: by served name,<br/>name conflicts keep the more specific"]
   H --> H3["Instructions: by order (default 500), then ID;<br/>past the budget, the instructions skill"]
   H --> H4["Prompts: by resource ID"]
-  H --> H5["On request: named in the server instructions,<br/>request_access; search_tools/call_tool even for native"]
+  H --> H5["On request: named in the server instructions,<br/>hub_request_access; hub_search_tools/hub_call_tool even for native"]
 ```
 
-A rule's conditions are `tags` (context tags), `path` (globs matched against the context's path and its ancestors) and `gitRemote` (globs over `host/owner/repo`; a path context matches them with the remote of its repository, when the client sent one). Tags group by their key, the part before the first `:`; tags without a key form one group. A group holds when the context has any of its tags, and every group must hold, so `[harness:codex, harness:opencode, work]` means "from Codex or OpenCode, on a machine tagged work". Any path or remote pattern may match. A rule without conditions always applies. For ordering, each tag group, the path and the remote count as one condition.
+A rule's conditions are `tags` (context tags), `path` (globs matched against the context's path and its ancestors) and `gitRemote` (globs over `host/owner/repo`; a path context matches them with the remote of its repository, when the harness sent one). Tags group by their key, the part before the first `:`; tags without a key form one group. A group holds when the context has any of its tags, and every group must hold, so `[harness:codex, harness:opencode, work]` means "from Codex or OpenCode, on a client tagged work". Any path or remote pattern may match. A rule without conditions always applies. For ordering, each tag group, the path and the remote count as one condition.
 
-Later rules win, so the order above is precedence from weakest to strongest (`SelectionEngine.placeRules`); rules past their expiry do not take part. The cascade mode counts only on org and team additions; a person's own rules and every removal are `default`. Each step records the owner, the condition values that matched, the bundles and tag it came through, the connection, and the outcome (`included`, `enforced`, `offered`, `removed`, `blocked`). Explain, My setup and `get_context` show these steps.
+Later rules win, so the order above is precedence from weakest to strongest (`SelectionEngine.placeRules`); rules past their expiry do not take part. The cascade mode counts only on org and team additions; a person's own rules and every removal are `default`. Each step records the owner, the condition values that matched, the bundles and tag it came through, the connection, and the outcome (`included`, `enforced`, `offered`, `removed`, `blocked`). Explain, My setup and `hub_get_context` show these steps.
 
-My setup's switches add a resource to, or take it out of, the person's rule for one place: everywhere, this machine, machines with a tag, this project or a context tag (a harness, say). Renaming a machine renames its `machine:` tag in its owner's own rules; deleting it drops it from them, and a rule it was the only machine of.
+My setup's switches add a resource to, or take it out of, the person's rule for one place: everywhere, this client, clients with a tag, this project or a context tag (a harness, say). A rule names a client by its slug (`client:work-laptop`), which renaming the client keeps, so no rule changes; deleting the client drops its tag from its owner's rules, and a rule whose client group held only it.
 
-What is served then depends on the harness credential's **tool loading** (`native` or `search`), on the policy (`block`ed tools are hidden), and on each upstream server being reachable (`get_context` reports failing servers and ones waiting for the user to connect).
+What is served then depends on the client's **tool loading** (`native` or `search`), on the policy (`block`ed tools are hidden), and on each upstream server being reachable (`hub_get_context` reports failing servers and ones waiting for the user to connect).
 
 ### Worked example
 
-Olivia runs Codex on her machine `Work Laptop` (tags: `work`) in `/work/acme/api`. Context tags: `harness:codex`, `machine:work-laptop`, `work`. She is in team Backend.
+Olivia runs Codex on her client `Work Laptop` (tags: `work`) in `/work/acme/api`. Context tags: `client:work-laptop`, `harness:codex`, `work`. She is in team Backend.
 
 | #   | Owner        | Conditions                         | Action (mode) | Targets                            |
 | --- | ------------ | ---------------------------------- | ------------- | ---------------------------------- |
@@ -120,13 +120,13 @@ sentry  team Backend when path /work/acme/*: add (enforce) -> enforced
         me: remove -> blocked                                                 → still on
 ```
 
-Served with `native` tool loading: `github__*` (default connection), `github-work__*` (connection `work`), `sentry__*`. In OpenCode on the same machine r4 does not match, so `linear__*` is served too.
+Served with `native` tool loading: `github__*` (default connection), `github-work__*` (connection `work`), `sentry__*`. In OpenCode on the same client r4 does not match, so `linear__*` is served too.
 
 ## 4. Tool calls
 
 ```mermaid
 flowchart TD
-  C["tools/call #lt;id#gt;__tool<br/>(or call_tool)"] --> P{"effective tool policy<br/>(strictest of server + tightenings)"}
+  C["tools/call #lt;id#gt;__tool<br/>(or hub_call_tool)"] --> P{"effective tool policy<br/>(strictest of server + tightenings)"}
   P -- block --> X["hidden; refused, logged blocked"]
   P -- allow --> U["forward upstream"]
   P -- ask --> S{"tool granted<br/>for this session?"}
@@ -139,10 +139,10 @@ flowchart TD
   Q -- "cancelled (not shown)" --> A
   A -- "user approves in web app (once / session)" --> U
   A -- "user denies" --> D
-  A -- "no decision in time / client cancels" --> F["call fails with the link"]
-  F -- "user approves later" --> R["one identical retry passes:<br/>same user, machine, server, tool, arguments hash,<br/>within the window; session: any arguments"]
+  A -- "no decision in time / harness cancels" --> F["call fails with the link"]
+  F -- "user approves later" --> R["one identical retry passes:<br/>same user, client, server, tool, arguments hash,<br/>within the window; session: any arguments"]
   R --> U
-  U --> L["audit log (Tool calls page):<br/>who, machine, server, tool, outcome, duration;<br/>never the arguments"]
+  U --> L["audit log (Tool calls page):<br/>who, client, harness, launch, server, tool,<br/>outcome, duration;<br/>never the arguments"]
   X & D & F --> L
 ```
 
@@ -150,19 +150,19 @@ Access requests take the same two paths:
 
 ```mermaid
 flowchart TD
-  RA["request_access {resource, reason}"] --> RE{"harness answers<br/>elicitations?"}
+  RA["hub_request_access {resource, reason}"] --> RE{"harness answers<br/>elicitations?"}
   RE -- yes --> RF["form: deny · session · N hours · always"]
   RE -- "no, or form cancelled" --> RW["access request on Approvals;<br/>the call waits for the decision,<br/>then answers a link for the user"]
   RW -- "user decides" --> RF
   RF -- session --> GS["grant kept with the session's context"]
   RF -- "hours / always" --> GR["the same grant + the user's add rule<br/>in the current place (expiring for hours)"]
-  GS & GR --> N["ContextChanged → tools/list_changed;<br/>reachable through call_tool meanwhile"]
+  GS & GR --> N["ContextChanged → tools/list_changed;<br/>reachable through hub_call_tool meanwhile"]
 ```
 
 - An `ask` tool is granted once or for the session, never by a rule: rules only tighten, and loosening is the server's own policy.
 - Calls forward progress and log messages, are cancelled upstream when the harness cancels (from any replica), and time out after the server's `callTimeoutSeconds` (default 120).
-- A call waiting for a decision keeps its request open (the 2025 response stream or the 2026-07-28 POST's SSE response) and tells the client `Waiting for approval: <link>` as a log message, and as progress every 10 seconds when the client sent a progress token, which also keeps the connection busy. Deciding publishes `ApprovalDecided` on the `EventBus`, which wakes the call on whichever replica serves it; the call also reads the approval again every 10 seconds, in case the event was lost. An approved call uses its approval up itself (the Approvals page shows it `approved · done`), so it runs once. `AGX_HUB_APPROVAL_WAIT` (default 5 minutes) bounds the wait: it must stay below the tool-call timeout of the clients in use (Claude Code's `MCP_TOOL_TIMEOUT`, for one), or the client gives up first and the approval waits for a retry.
-- An elicitation the client cancelled (rather than declined) is no answer: some clients dismiss forms they do not show. The call falls back to waiting for the web app.
+- A call waiting for a decision keeps its request open (the 2025 response stream or the 2026-07-28 POST's SSE response) and tells the harness `Waiting for approval: <link>` as a log message, and as progress every 10 seconds when the harness sent a progress token, which also keeps the request busy. Deciding publishes `ApprovalDecided` on the `EventBus`, which wakes the call on whichever replica serves it; the call also reads the approval again every 10 seconds, in case the event was lost. An approved call uses its approval up itself (the Approvals page shows it `approved · done`), so it runs once. `AGX_HUB_APPROVAL_WAIT` (default 5 minutes) bounds the wait: it must stay below the tool-call timeout of the harnesses in use (Claude Code's `MCP_TOOL_TIMEOUT`, for one), or the harness gives up first and the approval waits for a retry.
+- An elicitation the harness cancelled (rather than declined) is no answer: some harnesses dismiss forms they do not show. The call falls back to waiting for the web app.
 - An approval stores a preview of the arguments, secret-looking values hidden, sealed with the master key.
 - Destructive management changes (deleting a resource, bundle or skill; dropping a connection) take the same `ask` path; management calls that change something are logged as `agx hub / <tool>`.
 - `hub_apply` runs a batch in one transaction against the **configuration revision** it read; a stale or failing batch applies nothing.
@@ -183,30 +183,32 @@ skill source (org's, or personal: ownerId)
 - A **skill version** is immutable and addressed by its manifest's hash; files are blobs by SHA-256, shared across versions. The cleanup worker deletes blobs nothing references once older than `AGX_HUB_BLOB_GRACE`.
 - A **fork** copies a version of any source's skill into a local source and records its origin; agx hub shows when the origin's served version moves on, and merging upstream is manual in the editor.
 - A skill resource names a source and skill name, and optionally a served name. Importing creates one resource per skill (ID = skill name, else `<sourceId>-<name>`); a personal source creates personal resources.
-- Served through the MCP Skills extension (`skills/list`, `skills/get`, `skill://<name>/<path>`), the `list_skills` / `get_skill` / `get_skill_file` tools for clients without it, and a short index appended to the server instructions. Server instructions stay within `AGX_HUB_INSTRUCTIONS_BUDGET`; whole parts that do not fit are served as the synthetic `instructions` skill, which a pointer at their end tells the model to read with `get_skill` (`ServerInstructions`).
+- Served through the MCP Skills extension (`skills/list`, `skills/get`, `skill://<name>/<path>`), the `hub_list_skills` / `hub_get_skill` / `hub_get_skill_file` tools for harnesses without it, and a short index appended to the server instructions. Server instructions stay within `AGX_HUB_INSTRUCTIONS_BUDGET`; whole parts that do not fit are served as the synthetic `instructions` skill, which a pointer at their end tells the model to read with `hub_get_skill` (`ServerInstructions`).
 
 ## 6. Security notes
 
 - **Organization changes go through agx hub.** Better Auth (sign-in, organizations, the OAuth authorization server) answers its routes under `/api/auth`, except every organization and team route: agx hub's API makes those changes through `auth.api` after its own checks, so nobody deletes or leaves the organization and only owners and admins rename it. Organization deletion is also off in Better Auth itself.
-- **A removed member keeps nothing.** Removing a member deletes their machines in the organization and revokes every API token and OAuth grant bound to one, so no credential of theirs authenticates again should they be invited back. The cleanup worker catches what a removal interrupted between Better Auth and agx hub left.
-- **Master key.** One key from the environment (`AGX_HUB_MASTER_KEY`) seals credentials, OAuth tokens and approval previews with AES-256-GCM, the record's ID as associated data, and a `key_version` in every envelope for later rotation. Instructions are not secrets and stay plain. The API never reads a secret back.
+- **A removed member keeps nothing.** Removing a member deletes their clients in the organization, and with them every API token and OAuth grant of one, so no client credential of theirs authenticates again should they be invited back. The cleanup worker catches what a removal interrupted between Better Auth and agx hub left.
+- **One root secret.** The environment holds one secret, `AGX_HUB_SECRET` (`RootSecret`). agx hub derives every key from it with HKDF-SHA-256 (salt `agx-hub`, info `agx-hub:<purpose>`), so a key of one purpose tells nothing of another's and a new purpose needs no new setting: `encryption` is the **master key**, `better-auth` Better Auth's secret (sessions, OAuth state, second factors). Changing the secret ends every session and leaves what was sealed unreadable.
+- **Master key.** It seals credentials, connections, OAuth tokens and approval previews with AES-256-GCM, the record's ID as associated data, and a `key_version` in every envelope for later rotation. Instructions are not secrets and stay plain. The API never reads a secret back.
 - **Secrets never pass through the agent.** No tool takes a token, header or client secret. `hub_connect` / `hub_add_mcp_server` answer an OAuth sign-in link or a **secret request**: a one-time link (`/secrets/<id>`) bound to the user, server and organization, expiring after 15 minutes, where the user pastes the secret in the browser. Git secrets reach `git` through its environment, never its arguments, and are redacted from errors.
 - **Personal vs shared credentials.** Shared credentials (org or team) are managed by owners and admins and used for everyone they apply to; a team's only for its members. A connection is one user's own for one server. A **personal Git credential** is bound to no server and fetches only for its owner's personal sources.
 - **Why a personal credential makes a source personal.** What a personal token can read is what its owner may read. A source fetched with it is created personal whatever was asked (`SkillSources.create`), so its skills reach others only when an owner or admin deliberately shares a resource. An organization's source never takes a personal credential: that token's reach would silently become everyone's.
-- **Git runs bare.** Members name repositories, so `git` fetches over HTTPS only (`protocol.allow=never`; `AGX_HUB_GIT_PROTOCOLS` adds `http` and `file` for local test servers): no `file://` reads of the host's repositories, no SSH with its keys. It gets none of agx hub's environment (the master key, the auth secret, database and S3 credentials) beyond `PATH`, the CA bundle and proxy settings, and no system or global Git config: an empty temporary `HOME`.
+- **Git runs bare.** Members name repositories, so `git` fetches over HTTPS only (`protocol.allow=never`; `AGX_HUB_GIT_PROTOCOLS` adds `http` and `file` for local test servers): no `file://` reads of the host's repositories, no SSH with its keys. It gets none of agx hub's environment (the root secret, database credentials) beyond `PATH`, the CA bundle and proxy settings, and no system or global Git config: an empty temporary `HOME`.
 - **Member-named URLs stay off agx hub's network.** Probing a server and OAuth (discovery, registration, tokens, revocation) refuse loopback, private and link-local addresses, by the URL's host and what its name resolves to, on every redirect (`NetworkGuard`); `AGX_HUB_ALLOWED_NETWORKS` lists exceptions, networks and host names, for upstream servers on agx hub's own network, for tests, and for hosts whose fake-IP DNS proxy answers public names in a reserved range; it is a list rather than an off switch so the rest stays refused. Allowing a fake-IP range lets every name through, because the proxy, not agx hub, picks the real destination; allowing names keeps the guard meaningful. Discovery also refuses protected resource metadata naming another resource (RFC 9728 section 3.3).
-- **Manage permission** is opt-in per credential (`manage` API token, `agx-hub:manage` OAuth scope), and the management tools check permissions as the user, like the web app.
+- **Manage permission** is opt-in per client (its `manage` setting), whichever credential its harness uses, and the management tools check permissions as the user, like the web app.
 
 ## 7. Data model
 
-PostgreSQL holds everything (`packages/hub-server/src/migrations`: `0001_Baseline` describes every table; each later change is a file of its own). Better Auth keeps its own tables (users, sessions, accounts, organizations, members, invitations, teams, passkeys, second factors, the OAuth authorization server's clients, tokens and consents) and migrates them itself before the Effect migrations run (`Auth.migrate`).
+PostgreSQL holds everything (`packages/hub-server/src/migrations`: `0001_Baseline`, migration 1, describes every table; each later change is a file of its own). A database of before 0.3 is upgraded once by a script ([upgrading-0.3.md](upgrading-0.3.md)). Better Auth keeps its own tables (users, sessions, accounts, organizations, members, invitations, teams, passkeys, second factors, the OAuth authorization server's clients, tokens and consents) and migrates them itself before the Effect migrations run (`Auth.migrate`).
 
 - **Naming.** Tables are plural snake_case, columns snake_case (`oauth_access_tokens.reference_id`), Better Auth's included: `Auth` maps its models and fields to these names.
-- **Keys.** Most rows have a random ID with a prefix (`mch_`, `rul_`, `crd_`). Resources, bundles and skill sources have the slug people chose, unique in the organization; what references one names it by `(organization_id, <parent>_id)`.
+- **Keys.** Most rows have a generated ID: a four-character prefix naming what it is for (`apv_`, `cli_`, `crd_`, `ctx_`, `ofl_`, `rul_`, `sec_`, `tok_`, `upl_`) and 16 random bytes in base64url. Contexts are found by their real columns (user, client, credential kind, API token or OAuth client, launch), not by a key string.
+- **Values.** Enum values stored or sent are lowercase (`mcp_server`, `org`, `api_token`); a tagged union in the API keeps its PascalCase `_tag`, a type's name rather than a value. Resources, bundles and skill sources have the slug people chose, unique in the organization; what references one names it by `(organization_id, <parent>_id)`.
 - **`updated_at`.** Every table whose rows change has one, kept by a `BEFORE UPDATE` trigger (`set_updated_at`), not by the statements: Better Auth writes its tables without agx hub's code.
 
 ### Deletion
 
-Deleting a row deletes it; there is no restore. Foreign keys cascade to what cannot stand without its parent: a rule's targets and a bundle's items naming a deleted resource or bundle, a resource's connections, server secrets and approvals, a machine's API tokens, grant settings, contexts and approvals, a team's rules and shared credentials, a skill source's imports and versions. A skill source whose credential is deleted keeps none. A rule left without targets goes in the same change (`RuleStore.dropEmptyRules`). Deleting a machine also deletes the OAuth grants recorded for it in Better Auth's tables, so its credentials stop authenticating at once.
+Deleting a row deletes it; there is no restore. Foreign keys cascade to what cannot stand without its parent: a rule's targets and a bundle's items naming a deleted resource or bundle, a resource's connections, server secrets and approvals, a client's API tokens, contexts and approvals, a team's rules and shared credentials, a skill source's imports and versions. A skill source whose credential is deleted keeps none. A rule left without targets goes in the same change (`RuleStore.dropEmptyRules`). Deleting a client also deletes the OAuth grants recorded for it in Better Auth's tables, so its client credentials stop authenticating at once, and drops its `client:` tag from its user's rules.
 
-The audit log is the one table that outlives what it names: it keeps the IDs of machines and servers without a foreign key.
+The audit log (`audit_events`) is the one table that outlives what it names: it keeps the IDs of clients and resources without a foreign key, and the client's name at the time.

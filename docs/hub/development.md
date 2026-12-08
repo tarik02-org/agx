@@ -40,5 +40,5 @@ pnpm --filter @agx-hub/server seed       # fills the database through AGX_HUB_PU
 ```
 
 - The demo server ([`demo-mcp-server.ts`](../../packages/hub-server/scripts/demo-mcp-server.ts)) serves a prompt, handbook resources, a `build_report` tool that reports progress, and `POST /demo/freeze`, which changes its tools and announces it.
-- The seed ([`seed.ts`](../../packages/hub-server/scripts/seed.ts) lists its settings) signs in a few people through the mock provider. It creates members, teams, machines, an API token, MCP servers, a shared credential, instructions, a prompt, bundles, rules of every owner with each kind of condition, tagged machines, skills imported from [mattpocock/skills](https://github.com/mattpocock/skills), and some tool calls and approvals.
+- The seed ([`seed.ts`](../../packages/hub-server/scripts/seed.ts) lists its settings) signs in a few people through the mock provider. It creates members, teams, clients (some tagged) with an API token, MCP servers, a shared credential, instructions, a prompt, bundles, rules of every owner with each kind of condition, skills imported from [mattpocock/skills](https://github.com/mattpocock/skills), and some tool calls and approvals.
 - The seed expects an organization without resources.

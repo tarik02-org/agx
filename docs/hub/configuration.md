@@ -49,11 +49,11 @@ Every replica runs the cleanup worker every `AGX_HUB_CLEANUP_INTERVAL`. A round 
 - upstream OAuth sign-ins that expired unfinished;
 - links to paste a connection's secret that expired or were used;
 - approvals a day after they were used, denied or expired;
-- the contexts of MCP OAuth grants that lapsed (revoking an API token or deleting a machine deletes its contexts at once);
+- the contexts of MCP OAuth grants that lapsed (revoking an API token or deleting a client deletes its contexts at once);
 - the event log past an hour;
 - audit entries older than `AGX_HUB_AUDIT_RETENTION`;
 - blobs no skill version references (its manifest and every file in it), once older than `AGX_HUB_BLOB_GRACE`.
 
-It also deletes, like anyone deleting them would, rules past their expiry, rules left without a target, and the rules, personal resources and machines of people no longer in the organization.
+It also deletes, like anyone deleting them would, rules past their expiry, rules left without a target, and the rules, personal resources and clients (with their credentials) of people no longer in the organization.
 
 Putting bytes the store already has renews their stored time, so an import between its put and its reference never loses them. When a manifest cannot be read, the round removes no blob and logs a warning, since the files it names are unknown.

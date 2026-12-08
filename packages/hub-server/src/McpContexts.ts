@@ -41,7 +41,7 @@ const LaunchId = Schema.Trimmed.check(
 );
 const decodeLaunchId = Schema.decodeUnknownOption(LaunchId);
 
-/** Where a connection's context is kept: its credential, and the session it named, if any. */
+/** Where a session's context is kept: its client credential, and the launch its launcher named, if any. */
 export type Key = EventBus.ContextKey;
 
 export const keyOf = (principal: HarnessAuth.Principal, headers: Headers.Headers): Key => {
@@ -65,7 +65,7 @@ export const tagsHeader = "x-agx-tags";
 
 /**
  * The headers in which the launcher names the harness it started, as plain tokens: its built-in harness type
- * (`claude`, `codex`, `pi`, `opencode`, `acp`), and the name of the harness definition launched (`codex-lb`).
+ * as agx hub names it (`claude-code`, `codex`, `pi`, `opencode`, `acp`), and the harness definition launched (`codex-lb`).
  */
 export const harnessHeader = "x-agx-harness";
 export const harnessDefinitionHeader = "x-agx-harness-definition";

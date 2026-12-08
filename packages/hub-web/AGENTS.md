@@ -14,7 +14,7 @@ The app calls the API through `HttpApiClient` on one `ManagedRuntime` (`src/api`
 
 ## UI components
 
-- shadcn on Base UI only (`components.json`, style `base-nova`); no native form controls: no `<select>`, `<input type="checkbox">` or `<input type="radio">`. A short fixed list is `SelectControl` / `field.SelectField`; a list worth searching (resources, people, machines, teams, credentials) is `ComboboxControl` / `field.ComboboxField` (`src/components/choice.tsx`).
+- shadcn on Base UI only (`components.json`, style `base-nova`); no native form controls: no `<select>`, `<input type="checkbox">` or `<input type="radio">`. A short fixed list is `SelectControl` / `field.SelectField`; a list worth searching (resources, people, clients, teams, credentials) is `ComboboxControl` / `field.ComboboxField` (`src/components/choice.tsx`).
 - Never put a text input in a select's trigger. A searchable select shows a plain trigger button with the chosen label (`placeholder` when none); its search box (`searchPlaceholder`) is the first row of the dropdown popup.
 - The same holds for every multi-value (chip) control: the box shows the chosen values as chips (each with its ×, unless locked) and an add button; the button opens a popup whose first row is the search box, listing what exists filtered by the query and, where new values are allowed, "Create <query>". No text input inside the box itself.
 - Tags are edited with `field.TagsField` (`TagInput`, `src/components/tag-input.tsx`), such a chip control: existing tags come from `tagSuggestions(resources)` (`src/components/tags.tsx`); agx hub's own tags are passed as `fixed` and show locked.

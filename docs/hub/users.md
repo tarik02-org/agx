@@ -20,7 +20,7 @@ An agx hub serves one organization: a person or a small team. The first owner cr
 
 Owners and admins remove members on the Members page. The member loses access at once:
 
-- their machines in the organization are deleted, with every API token and signed-in harness (OAuth grant) bound to them revoked;
+- their clients in the organization are deleted, revoking every API token and signed-in harness (OAuth grant) of them;
 - their own rules, personal resources and team memberships go.
 
 Inviting them again starts them afresh: nothing of before authenticates again.
@@ -56,5 +56,5 @@ Two-factor authentication (Account page) adds a TOTP authenticator app to passwo
 
 ## Rate limits
 
-- Sign-in, sign-up and second-factor routes are rate-limited per client address: a few requests per 10 seconds, per replica. Behind a proxy, set `AGX_HUB_TRUSTED_PROXIES` ([deploying.md](deploying.md#tls-proxy)).
+- Sign-in, sign-up and second-factor routes are rate-limited per IP address: a few requests per 10 seconds, per replica. Behind a proxy, set `AGX_HUB_TRUSTED_PROXIES` ([deploying.md](deploying.md#tls-proxy)).
 - After 10 wrong codes in a row, an account's second factor locks for 15 minutes.
