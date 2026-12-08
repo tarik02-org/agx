@@ -26,7 +26,7 @@ export const make = Effect.fn("CredentialManagement.make")(function* (
     if (
       Option.isNone(found) ||
       found.value.organization_id !== member.membership.id ||
-      (found.value.owner === "User" && found.value.user_id !== member.userId)
+      (found.value.owner === "user" && found.value.user_id !== member.userId)
     ) {
       return yield* new Credential.CredentialNotFound({ credentialId });
     }
@@ -36,7 +36,7 @@ export const make = Effect.fn("CredentialManagement.make")(function* (
   /** Shared credentials are the managers'; personal ones their owner's. */
   const manageable = Effect.fn("UpstreamCredentials.manageable")(function* (member: Member, credentialId: string) {
     const row = yield* visible(member, credentialId);
-    if (row.owner !== "User" && !Configuration.isManager(member.membership)) {
+    if (row.owner !== "user" && !Configuration.isManager(member.membership)) {
       return yield* forbidden("Only owners and admins change shared credentials");
     }
     return row;
@@ -82,11 +82,11 @@ export const make = Effect.fn("CredentialManagement.make")(function* (
     if (request.secret === null) {
       return CredentialStore.toCredential(yield* store.rename(row.id, request.name));
     }
-    if (row.owner === "User" && Credential.SecretInput.guards.OAuth(request.secret)) {
+    if (row.owner === "user" && Credential.SecretInput.guards.OAuth(request.secret)) {
       return yield* invalid("A personal OAuth connection takes its settings from its server");
     }
     if (
-      row.owner === "User" &&
+      row.owner === "user" &&
       row.resource_id === null &&
       !Credential.SecretInput.guards.Bearer(request.secret) &&
       !Credential.SecretInput.guards.Headers(request.secret)
@@ -124,7 +124,7 @@ export const make = Effect.fn("CredentialManagement.make")(function* (
   ) {
     const row = yield* manageable(member, credentialId);
     const state = row.oauth_state;
-    if (row.owner === "User") {
+    if (row.owner === "user") {
       return yield* invalid("Sign in to a personal connection from its server");
     }
     if (state === null) {

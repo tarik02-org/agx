@@ -49,7 +49,7 @@ export const openSecret = (encryption: Encryption.Encryption["Service"], id: str
 const Row = Schema.Struct({
   id: Credential.CredentialId,
   organization_id: Session.OrganizationId,
-  owner: Schema.Literals(["User", "Org", "Team"]),
+  owner: Schema.Literals(["user", "org", "team"]),
   user_id: Schema.NullOr(Session.UserId),
   team_id: Schema.NullOr(Team.TeamId),
   resource_id: Schema.NullOr(Resource.ResourceId),
@@ -85,10 +85,10 @@ export const deleteWhere = Effect.fn("CredentialStore.deleteWhere")(function* (
 });
 
 const ownerOf = (row: Row): Credential.Owner => {
-  if (row.owner === "User" && row.user_id !== null) {
+  if (row.owner === "user" && row.user_id !== null) {
     return Credential.Owner.cases.User.make({ userId: row.user_id });
   }
-  if (row.owner === "Team" && row.team_id !== null) {
+  if (row.owner === "team" && row.team_id !== null) {
     return Credential.Owner.cases.Team.make({ teamId: row.team_id });
   }
   return Credential.Owner.cases.Org.make({});
@@ -182,8 +182,8 @@ export const make = Effect.fn("CredentialStore.make")(function* () {
     Result: Row,
     execute: ({ organizationId, userId }) => sql`
       SELECT ${sql.literal(columns)} FROM upstream_credentials c
-      WHERE organization_id = ${organizationId} AND (owner <> 'User' OR user_id = ${userId})
-      ORDER BY owner = 'User', lower(name), created_at
+      WHERE organization_id = ${organizationId} AND (owner <> 'user' OR user_id = ${userId})
+      ORDER BY owner = 'user', lower(name), created_at
     `,
   });
 
@@ -192,7 +192,7 @@ export const make = Effect.fn("CredentialStore.make")(function* () {
     Result: Row,
     execute: ({ organizationId, userId, resourceId, connection }) => sql`
       SELECT ${sql.literal(columns)} FROM upstream_credentials c
-      WHERE owner = 'User' AND organization_id = ${organizationId} AND user_id = ${userId}
+      WHERE owner = 'user' AND organization_id = ${organizationId} AND user_id = ${userId}
         AND resource_id = ${resourceId} AND connection_name = ${connection}
     `,
   });
@@ -202,7 +202,7 @@ export const make = Effect.fn("CredentialStore.make")(function* () {
     Result: Row,
     execute: ({ organizationId, ids }) => sql`
       SELECT ${sql.literal(columns)} FROM upstream_credentials c
-      WHERE organization_id = ${organizationId} AND owner <> 'User' AND id IN ${sql.in(ids)}
+      WHERE organization_id = ${organizationId} AND owner <> 'user' AND id IN ${sql.in(ids)}
     `,
   });
 
@@ -211,7 +211,7 @@ export const make = Effect.fn("CredentialStore.make")(function* () {
   const deletePersonal = ({ organizationId, userId, resourceId, connection }: typeof PersonalKey.Type) =>
     deleteWhere(
       sql,
-      sql`owner = 'User' AND organization_id = ${organizationId} AND user_id = ${userId}
+      sql`owner = 'user' AND organization_id = ${organizationId} AND user_id = ${userId}
         AND resource_id = ${resourceId} AND connection_name = ${connection}`,
     );
 
@@ -247,9 +247,9 @@ export const make = Effect.fn("CredentialStore.make")(function* () {
     const id = yield* RandomId.make("crd_").pipe(Effect.provideService(SecureRandom.SecureRandom, random));
     const sealed = yield* seal(id, write.secret);
     const ownerColumns = Credential.Owner.match(owner, {
-      User: ({ userId }) => ({ owner: "User", userId, teamId: null }),
-      Org: () => ({ owner: "Org", userId: null, teamId: null }),
-      Team: ({ teamId }) => ({ owner: "Team", userId: null, teamId }),
+      User: ({ userId }) => ({ owner: "user", userId, teamId: null }),
+      Org: () => ({ owner: "org", userId: null, teamId: null }),
+      Team: ({ teamId }) => ({ owner: "team", userId: null, teamId }),
     });
     const headerNames = yield* Schema.encodeEffect(HeaderNamesJson)(write.headerNames);
     const state = write.oauth === null ? null : yield* encodeState(write.oauth);
@@ -311,7 +311,7 @@ export const make = Effect.fn("CredentialStore.make")(function* () {
         FROM jsonb_array_elements_text(${order}::jsonb) WITH ORDINALITY AS t(name, ordinality)
         WHERE t.name = connection_name
       )
-      WHERE owner = 'User' AND organization_id = ${organizationId} AND user_id = ${userId}
+      WHERE owner = 'user' AND organization_id = ${organizationId} AND user_id = ${userId}
         AND resource_id = ${resourceId}
     `;
   });

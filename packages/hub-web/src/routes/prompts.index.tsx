@@ -36,7 +36,7 @@ function List() {
         {add}
       </PageHeader>
       <CatalogList
-        kind="Prompt"
+        kind="prompt"
         query={search.q}
         tag={search.tag}
         onList={(patch) => void navigate({ search: (prev) => ({ ...prev, ...patch }), replace: true })}

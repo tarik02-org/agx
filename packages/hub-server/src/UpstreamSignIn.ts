@@ -140,7 +140,7 @@ export const make = Effect.fn("UpstreamSignIn.make")(function* (store: Credentia
     row: CredentialStore.Row,
     client: McpOAuth.Client,
   ) {
-    if (row.owner !== "User" || row.user_id === null || row.resource_id === null) {
+    if (row.owner !== "user" || row.user_id === null || row.resource_id === null) {
       return;
     }
     const key = { organizationId: row.organization_id, userId: row.user_id, resourceId: row.resource_id };
@@ -163,7 +163,7 @@ export const make = Effect.fn("UpstreamSignIn.make")(function* (store: Credentia
 
   /** Drops a personal connection's kept registration (see `registeredClient`), so its next sign-in registers again. */
   const forgetClient = (row: CredentialStore.Row) =>
-    row.owner === "User" && row.user_id !== null && row.resource_id !== null
+    row.owner === "user" && row.user_id !== null && row.resource_id !== null
       ? sql`
           DELETE FROM upstream_oauth_clients
           WHERE user_id = ${row.user_id} AND organization_id = ${row.organization_id} AND resource_id = ${row.resource_id}
@@ -193,7 +193,7 @@ export const make = Effect.fn("UpstreamSignIn.make")(function* (store: Credentia
     scope: string,
   ) {
     const register = withPlatform(McpOAuth.register(discovery, { redirectUri, clientName: "agx hub", scope }));
-    if (row.owner !== "User" || row.user_id === null || row.resource_id === null) {
+    if (row.owner !== "user" || row.user_id === null || row.resource_id === null) {
       return yield* register;
     }
     const key = { organizationId: row.organization_id, userId: row.user_id, resourceId: row.resource_id };
@@ -239,7 +239,7 @@ export const make = Effect.fn("UpstreamSignIn.make")(function* (store: Credentia
         settings.clientId === null
           ? yield* registeredClient(row, discovery, redirectUri, scope)
           : McpOAuth.staticClient(discovery, settings.clientId, clientSecret);
-      const state = yield* RandomId.make("", 24).pipe(Effect.provideService(SecureRandom.SecureRandom, random));
+      const state = yield* RandomId.make("ofl_").pipe(Effect.provideService(SecureRandom.SecureRandom, random));
       const signIn = yield* McpOAuth.startSignIn({ discovery, client, redirectUri, scope, state });
       const flow = yield* Schema.encodeEffect(FlowJson)({
         verifier: signIn.verifier,

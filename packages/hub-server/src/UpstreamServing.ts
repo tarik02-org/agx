@@ -22,7 +22,7 @@
  * was granted.
  */
 import { Resource } from "@agx-hub/domain";
-import type { Selection, Session, ToolCall } from "@agx-hub/domain";
+import type { Selection, Session, Audit } from "@agx-hub/domain";
 import { McpError, McpSchema, McpServer } from "@agx-hub/mcp";
 import * as Effect from "effect/Effect";
 import * as Hash from "effect/Hash";
@@ -135,7 +135,7 @@ interface ServerEntry {
 export interface ContextGrants {
   readonly key: McpContexts.Key;
   readonly grants: McpContexts.Grants;
-  readonly agent: ToolCall.Agent;
+  readonly agent: Audit.Agent;
 }
 
 /**

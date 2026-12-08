@@ -20,8 +20,14 @@ export const Owner = Schema.TaggedUnion({
 });
 export type Owner = typeof Owner.Type;
 
-export const OwnerKind = Schema.Literals(["Org", "Team", "User"]);
+/** Whose a rule is, as a value (stored, reported): lowercase like every enum agx hub keeps (`ownerKindOf`). */
+export const OwnerKind = Schema.Literals(["org", "team", "user"]);
 export type OwnerKind = typeof OwnerKind.Type;
+
+const ownerKinds: Readonly<Record<Owner["_tag"], OwnerKind>> = { Org: "org", Team: "team", User: "user" };
+
+/** The kind of an owner. */
+export const ownerKindOf = (owner: { readonly _tag: Owner["_tag"] }): OwnerKind => ownerKinds[owner._tag];
 
 const Pattern = Schema.Trimmed.check(Schema.isMinLength(1), Schema.isMaxLength(1000));
 

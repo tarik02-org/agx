@@ -12,7 +12,7 @@
  *   (revoking a token or deleting a client deletes its contexts by cascade; this catches grants that expired or were
  *   revoked by Better Auth);
  * - the event bus's log past `EventBus.logRetention`;
- * - audit log entries (`tool_calls`) older than the audit retention;
+ * - audit log entries (`audit_events`) older than the audit retention;
  * - blobs no skill version references, by mark and sweep: every manifest a `skill_versions` row names, and every
  *   file that manifest lists, is marked; an unmarked blob stored longer ago than the grace period is removed. A put of
  *   bytes the store has already renews their stored time (`BlobStore.touchAfter`), so a writer between its put and
@@ -146,7 +146,7 @@ export const make = Effect.fn("Cleanup.make")(function* (options: Options) {
     const dayAgo = yield* since(Duration.days(1));
     const approvals = count(
       yield* sql`
-        DELETE FROM tool_approvals
+        DELETE FROM approvals
         WHERE (status IN ('used', 'denied') AND coalesce(decided_at, created_at) < ${dayAgo}) OR expires_at < ${dayAgo}
         RETURNING id
       `,
@@ -205,7 +205,7 @@ export const make = Effect.fn("Cleanup.make")(function* (options: Options) {
       yield* sql`DELETE FROM bus_events WHERE created_at < ${yield* since(EventBus.logRetention)} RETURNING id`,
     );
     const auditEntries = count(
-      yield* sql`DELETE FROM tool_calls WHERE created_at < ${yield* since(options.auditRetention)} RETURNING id`,
+      yield* sql`DELETE FROM audit_events WHERE created_at < ${yield* since(options.auditRetention)} RETURNING id`,
     );
     // A sweep that cannot run removes no blob; it must not roll back what the other steps removed.
     const swept = yield* sweepBlobs.pipe(

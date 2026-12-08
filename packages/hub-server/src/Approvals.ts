@@ -1,7 +1,6 @@
 /**
- * Calls of upstream tools: the approvals `ask` tools wait for when the harness cannot ask the user itself, and the
- * audit log of every call (who, from which client and agent, which server and tool, how it ended, how long it took;
- * never the arguments), read a page at a time, filtered by any of those (`ToolCall.AuditFilter`).
+ * The approvals (`approvals`) `ask` tool calls and access requests wait for when the harness cannot ask the user
+ * itself.
  *
  * An approval is for one exact call: the same user and client calling the same server and tool with the same
  * arguments, which `argumentsHash` stands for. A call finds an approved, unused approval of its hash within its window
@@ -16,9 +15,10 @@
  *
  * An approval keeps a preview of the call's arguments for the Approvals page (`preview`: secret-looking values
  * replaced, cut to `previewChars`), sealed with `Encryption` under `approval:<id>`, since arguments may hold secrets
- * all the same. The audit log keeps none.
+ * all the same. The audit log keeps none (`AuditLog`).
  */
-import { Client, Resource, Rule, Session, ToolCall } from "@agx-hub/domain";
+import { Approval, Client, Resource, Rule, Session } from "@agx-hub/domain";
+import type { Audit } from "@agx-hub/domain";
 import { McpError, McpServer } from "@agx-hub/mcp";
 import type { McpSchema } from "@agx-hub/mcp";
 import * as Clock from "effect/Clock";
@@ -36,13 +36,12 @@ import * as PubSub from "effect/PubSub";
 import * as Schema from "effect/Schema";
 import * as SqlClient from "effect/sql/SqlClient";
 import * as SqlSchema from "effect/sql/SqlSchema";
-import type * as Statement from "effect/sql/Statement";
-import * as Configuration from "./Configuration.ts";
 import * as Encryption from "./Encryption.ts";
 import * as EventBus from "./EventBus.ts";
 import * as RandomId from "./RandomId.ts";
 import * as ServerConfig from "./ServerConfig.ts";
 import * as McpContexts from "./McpContexts.ts";
+import type * as AuditLog from "./AuditLog.ts";
 import type * as UpstreamCredentials from "./UpstreamCredentials.ts";
 import type * as Database from "./Database.ts";
 
@@ -145,7 +144,7 @@ const redact = (value: Schema.Json): Schema.Json => {
 export const preview = (
   args: McpSchema.ToolArguments,
   maxChars: number,
-): Effect.Effect<ToolCall.ArgumentsPreview, Schema.SchemaError> =>
+): Effect.Effect<Approval.ArgumentsPreview, Schema.SchemaError> =>
   Effect.map(encodePrettyJson(redact(args)), (text) => {
     const chars = Array.from(text);
     return chars.length <= maxChars
@@ -153,28 +152,9 @@ export const preview = (
       : { text: `${chars.slice(0, maxChars).join("")}\n…`, truncated: true };
   });
 
-const PreviewJson = Schema.fromJsonString(ToolCall.ArgumentsPreview);
+const PreviewJson = Schema.fromJsonString(Approval.ArgumentsPreview);
 const PlaceJson = Schema.fromJsonString(Rule.Conditions);
 const approvalRecord = (id: string) => `approval:${id}`;
-
-/** The client a call came through, by its name then. */
-export interface CallClient {
-  readonly id: Client.ClientId;
-  readonly name: string;
-}
-
-/** One call, for the audit log. */
-export interface Call {
-  readonly organizationId: Session.OrganizationId;
-  readonly userId: Session.UserId;
-  /** The client it came through; `null` for a change made in the web app. */
-  readonly client: CallClient | null;
-  /** The upstream server; `null` for agx hub's own management tools. */
-  readonly resourceId: Resource.ResourceId | null;
-  readonly tool: string;
-  /** The agent that made it; unknown for a change made in the web app. */
-  readonly agent?: ToolCall.Agent | undefined;
-}
 
 const approvalElicitation = "approve";
 /** The form an `ask` call's elicitation requests: one required boolean, and for how long when it may be remembered. */
@@ -208,19 +188,19 @@ export const messagePreviewChars = 1000;
 
 /** One `ask` call to let through only once the user allows it. */
 export interface Ask {
-  readonly call: Call & { readonly client: CallClient };
+  readonly call: AuditLog.Call & { readonly client: AuditLog.CallClient };
   readonly args: McpSchema.ToolArguments;
   readonly toolCall: McpServer.ToolCall;
   /** The question an elicitation shows, with a preview of the arguments (`null`: there are none). */
-  readonly question: (args: ToolCall.ArgumentsPreview | null) => string;
+  readonly question: (args: Approval.ArgumentsPreview | null) => string;
   /** What needs approval, for the refusal that links to the Approvals page: `The tool echo of GitHub`. */
   readonly subject: string;
   /** The Approvals page of one approval. */
-  readonly approvalUrl: (approvalId: ToolCall.ApprovalId) => string;
+  readonly approvalUrl: (approvalId: Approval.ApprovalId) => string;
   /** Records how the call ended when it ends here (`denied`, `approval_required`). */
-  readonly finish: (outcome: ToolCall.Outcome) => Effect.Effect<void>;
+  readonly finish: (outcome: Audit.Outcome) => Effect.Effect<void>;
   /**
-   * The session the call comes from, when the tool may be allowed for it (`ToolCall.GrantKind` `session`): its context
+   * The session the call comes from, when the tool may be allowed for it (`Approval.GrantKind` `session`): its context
    * key, whether it is allowed already, and how to allow it.
    */
   readonly session?:
@@ -246,23 +226,23 @@ const durationInWords = (duration: Duration.Duration): string => {
  * stays as it is, for a retry.
  */
 export const waitForApproval = (
-  toolCalls: ToolCalls["Service"],
+  approvals: Approvals["Service"],
   toolCall: McpServer.ToolCall,
-  approvalId: ToolCall.ApprovalId,
+  approvalId: Approval.ApprovalId,
   url: string,
 ): Effect.Effect<Option.Option<Settled>> =>
   Effect.gen(function* () {
-    if (Duration.isZero(toolCalls.approvalWait)) {
+    if (Duration.isZero(approvals.approvalWait)) {
       return Option.none();
     }
     const message = `Waiting for approval: ${url}`;
     const started = yield* Clock.currentTimeMillis;
-    const total = Duration.toSeconds(toolCalls.approvalWait);
+    const total = Duration.toSeconds(approvals.approvalWait);
     yield* toolCall.log({ level: "notice", logger: "agx-hub", data: message });
     const tick = Effect.flatMap(Clock.currentTimeMillis, (now) =>
       toolCall.progress({ progress: (now - started) / 1000, total, message }),
     );
-    return yield* toolCalls
+    return yield* approvals
       .awaitDecision(approvalId, tick)
       .pipe(
         Effect.catchCause((cause) =>
@@ -279,7 +259,7 @@ export const waitForApproval = (
  * error to answer.
  */
 export const ask = (
-  toolCalls: ToolCalls["Service"],
+  approvals: Approvals["Service"],
   request: Ask,
 ): Effect.Effect<Option.Option<McpServer.InputRequired>, McpError.McpToolError, never> =>
   Effect.gen(function* () {
@@ -326,12 +306,12 @@ export const ask = (
       }
       return Option.none();
     }
-    const check = yield* toolCalls.check(call, args, session?.contextId ?? null).pipe(Effect.orDie);
+    const check = yield* approvals.check(call, args, session?.contextId ?? null).pipe(Effect.orDie);
     if (Check.guards.Approved(check)) {
       return Option.none();
     }
     const url = request.approvalUrl(check.approvalId);
-    const waited = yield* waitForApproval(toolCalls, toolCall, check.approvalId, url).pipe(
+    const waited = yield* waitForApproval(approvals, toolCall, check.approvalId, url).pipe(
       Effect.onInterrupt(() => finish("cancelled")),
     );
     if (Option.isSome(waited)) {
@@ -340,7 +320,7 @@ export const ask = (
         yield* finish("denied");
         return yield* refuse(`The user denied the call of ${tool}`);
       }
-      if (decision.status === "approved" && (yield* toolCalls.use(check.approvalId).pipe(Effect.orDie))) {
+      if (decision.status === "approved" && (yield* approvals.use(check.approvalId).pipe(Effect.orDie))) {
         return Option.none();
       }
     }
@@ -349,9 +329,9 @@ export const ask = (
       Option.match(waited, {
         onNone: () =>
           `${request.subject} needs your approval` +
-          (Duration.isZero(toolCalls.approvalWait)
+          (Duration.isZero(approvals.approvalWait)
             ? ""
-            : `, which did not come within ${durationInWords(toolCalls.approvalWait)}`) +
+            : `, which did not come within ${durationInWords(approvals.approvalWait)}`) +
           `. Approve it at ${url}, then call it again with the same arguments within ${approvedMillis / 60_000} ` +
           `minutes.`,
         // Used by an identical call in between, or run out: this one does not run on it.
@@ -366,19 +346,19 @@ export const ask = (
 export interface Settled {
   /** `used`: an identical call used it up; `expired`: it ran out before it was decided or used. */
   readonly status: "approved" | "denied" | "used" | "expired";
-  readonly grant: ToolCall.GrantKind | null;
+  readonly grant: Approval.GrantKind | null;
 }
 
 /** What an `ask` call may do: run (an approval was used up), or wait for the pending approval. */
 export const Check = Schema.TaggedUnion({
-  Approved: { approvalId: ToolCall.ApprovalId },
-  Pending: { approvalId: ToolCall.ApprovalId },
+  Approved: { approvalId: Approval.ApprovalId },
+  Pending: { approvalId: Approval.ApprovalId },
 });
 export type Check = typeof Check.Type;
 
 const ApprovalRow = Schema.Struct({
-  id: ToolCall.ApprovalId,
-  kind: ToolCall.ApprovalKind,
+  id: Approval.ApprovalId,
+  kind: Approval.ApprovalKind,
   client_id: Client.ClientId,
   client_name: Schema.String,
   resource_id: Schema.NullOr(Resource.ResourceId),
@@ -390,7 +370,7 @@ const ApprovalRow = Schema.Struct({
   reason: Schema.NullOr(Schema.String),
   place: Schema.NullOr(Rule.Conditions),
   context_id: Schema.NullOr(McpContexts.ContextId),
-  granted: Schema.NullOr(ToolCall.GrantKind),
+  granted: Schema.NullOr(Approval.GrantKind),
   created_at: Schema.DateTimeUtcFromDate,
   decided_at: Schema.NullOr(Schema.DateTimeUtcFromDate),
   expires_at: Schema.DateTimeUtcFromDate,
@@ -398,37 +378,10 @@ const ApprovalRow = Schema.Struct({
 type ApprovalRow = typeof ApprovalRow.Type;
 
 const StateRow = Schema.Struct({
-  kind: ToolCall.ApprovalKind,
+  kind: Approval.ApprovalKind,
   status: Schema.Literals(["pending", "approved", "denied", "used"]),
-  granted: Schema.NullOr(ToolCall.GrantKind),
+  granted: Schema.NullOr(Approval.GrantKind),
   expires_at: Schema.DateTimeUtcFromDate,
-});
-
-const AuditRow = Schema.Struct({
-  id: Schema.String,
-  user_id: Schema.String,
-  user_name: Schema.String,
-  user_email: Schema.String,
-  client_id: Schema.NullOr(Schema.String),
-  client_name: Schema.NullOr(Schema.String),
-  harness: Schema.NullOr(Schema.String),
-  harness_name: Schema.NullOr(Schema.String),
-  agent_version: Schema.NullOr(Schema.String),
-  session: Schema.NullOr(Schema.String),
-  resource_id: Schema.NullOr(Schema.String),
-  tool: Schema.String,
-  outcome: ToolCall.Outcome,
-  duration_ms: Schema.Int,
-  created_at: Schema.DateTimeUtcFromDate,
-  cursor: ToolCall.AuditCursor,
-});
-
-/** The calls a member may see: owners and admins the organization's, members their own (`userId`). */
-const Visible = Schema.Struct({ organizationId: Session.OrganizationId, userId: Schema.NullOr(Session.UserId) });
-
-const visibleTo = (member: UpstreamCredentials.Member): typeof Visible.Type => ({
-  organizationId: member.membership.id,
-  userId: Configuration.isManager(member.membership) ? null : member.userId,
 });
 
 const later = (from: DateTime.Utc, milliseconds: number) => DateTime.toDateUtc(DateTime.add(from, { milliseconds }));
@@ -436,8 +389,8 @@ const later = (from: DateTime.Utc, milliseconds: number) => DateTime.toDateUtc(D
 const toApproval = (
   now: DateTime.Utc,
   row: ApprovalRow,
-  args: ToolCall.ArgumentsPreview | null,
-): ToolCall.Approval => ({
+  args: Approval.ArgumentsPreview | null,
+): Approval.Approval => ({
   id: row.id,
   kind: row.kind,
   client: { id: row.client_id, name: row.client_name },
@@ -460,46 +413,31 @@ const toApproval = (
   expiresAt: row.expires_at,
 });
 
-export class ToolCalls extends Context.Service<
-  ToolCalls,
+export class Approvals extends Context.Service<
+  Approvals,
   {
-    /** Appends a call to the audit log. */
-    readonly record: (call: Call, outcome: ToolCall.Outcome, durationMs: number) => Effect.Effect<void, Failure>;
-    /**
-     * Up to `limit` calls passing `filter`, newest first. Owners and admins see the organization's calls; members
-     * their own.
-     */
-    readonly audit: (
-      member: UpstreamCredentials.Member,
-      limit: number,
-      filter?: ToolCall.AuditFilter,
-    ) => Effect.Effect<ReadonlyArray<ToolCall.AuditEntry>, Failure>;
-    /** The values the calls the member may see hold, for the audit log's filters. */
-    readonly facets: (member: UpstreamCredentials.Member) => Effect.Effect<ToolCall.AuditFacets, Failure>;
     /**
      * Uses up an approval of this exact call (same arguments), or answers the pending one it waits for (asking for it
      * on first need).
      */
     readonly check: (
-      call: Call & { readonly client: CallClient },
+      call: AuditLog.Call & { readonly client: AuditLog.CallClient },
       args: McpSchema.ToolArguments,
       contextId: McpContexts.ContextId | null,
     ) => Effect.Effect<Check, Failure>;
     /** The pending access request of this session for this resource, asking for it on first need. */
-    readonly requestAccess: (request: AccessRequest) => Effect.Effect<ToolCall.ApprovalId, Failure>;
+    readonly requestAccess: (request: AccessRequest) => Effect.Effect<Approval.ApprovalId, Failure>;
     /** The user's approvals, newest first. */
-    readonly approvals: (
-      member: UpstreamCredentials.Member,
-    ) => Effect.Effect<ReadonlyArray<ToolCall.Approval>, Failure>;
+    readonly list: (member: UpstreamCredentials.Member) => Effect.Effect<ReadonlyArray<Approval.Approval>, Failure>;
     /**
      * Records the user's decision on a pending approval. It grants nothing itself: `AccessGrants.decide` applies what
      * was granted (a session grant, a rule).
      */
     readonly decide: (
       member: UpstreamCredentials.Member,
-      approvalId: ToolCall.ApprovalId,
-      decision: ToolCall.Decision,
-    ) => Effect.Effect<Decided, ToolCall.ApprovalNotFound | Session.InvalidRequest | Failure>;
+      approvalId: Approval.ApprovalId,
+      decision: Approval.Decision,
+    ) => Effect.Effect<Decided, Approval.ApprovalNotFound | Session.InvalidRequest | Failure>;
     /** How long a call waits for a decision (`ServerConfig.approvalWait`). */
     readonly approvalWait: Duration.Duration;
     /**
@@ -507,13 +445,13 @@ export class ToolCalls extends Context.Service<
      * at the start and every `waitTickMillis` while it waits.
      */
     readonly awaitDecision: (
-      approvalId: ToolCall.ApprovalId,
+      approvalId: Approval.ApprovalId,
       tick: Effect.Effect<void>,
     ) => Effect.Effect<Option.Option<Settled>, Failure>;
     /** Uses up this approved call's approval while it is valid; `false` when it is not (used already, run out). */
-    readonly use: (approvalId: ToolCall.ApprovalId) => Effect.Effect<boolean, Failure>;
+    readonly use: (approvalId: Approval.ApprovalId) => Effect.Effect<boolean, Failure>;
   }
->()("@agx-hub/server/ToolCalls") {}
+>()("@agx-hub/server/Approvals") {}
 
 /** A session asking the user to turn on a resource that is on request for it. */
 export interface AccessRequest {
@@ -530,14 +468,14 @@ export interface AccessRequest {
 
 /** A decision as recorded, with what applying its grant needs. */
 export interface Decided {
-  readonly approval: ToolCall.Approval;
+  readonly approval: Approval.Approval;
   /** The session that asked; `null` for a change to agx hub, which no session grant covers. */
   readonly contextId: McpContexts.ContextId | null;
   /** How many hours an `hours` grant lasts. */
   readonly hours: number | null;
 }
 
-export const make = Effect.fn("ToolCalls.make")(function* () {
+export const make = Effect.fn("Approvals.make")(function* () {
   const sql = yield* SqlClient.SqlClient;
   const random = yield* SecureRandom.SecureRandom;
   const digest = yield* Digest.Digest;
@@ -546,7 +484,7 @@ export const make = Effect.fn("ToolCalls.make")(function* () {
   const { approvalWait } = yield* ServerConfig.ServerConfig;
 
   /** Seals a preview under its approval's ID. */
-  const seal = (id: string, shown: ToolCall.ArgumentsPreview) =>
+  const seal = (id: string, shown: Approval.ArgumentsPreview) =>
     Effect.flatMap(Schema.encodeEffect(PreviewJson)(shown), (json) =>
       encryption.encryptString(json, approvalRecord(id)).pipe(Effect.orDie),
     );
@@ -561,157 +499,11 @@ export const make = Effect.fn("ToolCalls.make")(function* () {
 
   const now = Effect.map(Clock.currentTimeMillis, (millis) => DateTime.toUtc(DateTime.makeUnsafe(millis)));
 
-  const record = Effect.fn("ToolCalls.record")(function* (call: Call, outcome: ToolCall.Outcome, durationMs: number) {
-    const agent = call.agent ?? ToolCall.unknownAgent;
-    yield* sql`
-      INSERT INTO tool_calls
-        (organization_id, user_id, client_id, client_name, harness, harness_name, agent_version, session, resource_id,
-         tool, outcome, duration_ms)
-      VALUES (${call.organizationId}, ${call.userId}, ${call.client?.id ?? null}, ${call.client?.name ?? null},
-              ${agent.harness}, ${agent.name}, ${agent.version}, ${agent.session}, ${call.resourceId}, ${call.tool},
-              ${outcome}, ${Math.max(0, Math.round(durationMs))})
-    `;
-  });
-
-  const visible = ({ organizationId, userId }: typeof Visible.Encoded) =>
-    userId === null
-      ? sql`c.organization_id = ${organizationId}`
-      : sql`c.organization_id = ${organizationId} AND c.user_id = ${userId}`;
-
-  /** The conditions of a filter; an empty list of values filters nothing, as one left out does. */
-  const filtered = (filter: ToolCall.AuditFilter) => {
-    const any = (column: string, values: ReadonlyArray<string> | undefined) =>
-      values === undefined || values.length === 0 ? [] : [sql`${sql.literal(column)} IN ${sql.in(values)}`];
-    const servers = filter.server ?? [];
-    const resourceIds = servers.filter((server) => server !== ToolCall.hubServer);
-    const cursor = filter.before?.split(".");
-    return [
-      ...any("c.user_id", filter.user),
-      ...any("c.client_id", filter.client),
-      ...(servers.length === 0
-        ? []
-        : [
-            sql.or([
-              ...any("c.resource_id", resourceIds),
-              ...(servers.includes(ToolCall.hubServer) ? [sql`c.resource_id IS NULL`] : []),
-            ]),
-          ]),
-      ...any("c.tool", filter.tool),
-      ...any("coalesce(c.harness_name, c.harness)", filter.harness),
-      ...any("c.outcome", filter.outcome),
-      // A cursor is `<microseconds since the epoch>.<id>`: exact, where a JavaScript date would drop the microseconds.
-      ...(cursor === undefined
-        ? []
-        : [
-            sql`(c.created_at, c.id) < (timestamptz 'epoch' + ${cursor[0] ?? "0"}::bigint * interval '1 microsecond',
-                                        ${cursor[1] ?? "0"}::bigint)`,
-          ]),
-    ];
-  };
-
-  const findAudit = SqlSchema.findAll({
-    Request: Schema.Struct({ ...Visible.fields, limit: Schema.Int, filter: ToolCall.AuditFilter }),
-    Result: AuditRow,
-    execute: ({ limit, filter, ...scope }) => sql`
-      SELECT c.id::text AS id, c.user_id, u.name AS user_name, u.email AS user_email, c.client_id, c.client_name,
-             c.harness, c.harness_name, c.agent_version, c.session, c.resource_id, c.tool,
-             c.outcome, c.duration_ms, c.created_at,
-             (extract(epoch FROM c.created_at) * 1000000)::bigint::text || '.' || c.id::text AS cursor
-      FROM tool_calls c
-      JOIN users u ON u.id = c.user_id
-      WHERE ${sql.and([visible(scope), ...filtered(filter)])}
-      ORDER BY c.created_at DESC, c.id DESC
-      LIMIT ${limit}
-    `,
-  });
-
-  const audit = Effect.fn("ToolCalls.audit")(function* (
-    member: UpstreamCredentials.Member,
-    limit: number,
-    filter: ToolCall.AuditFilter = {},
-  ) {
-    const rows = yield* findAudit({ ...visibleTo(member), limit, filter });
-    return rows.map((row): ToolCall.AuditEntry => ({
-      id: row.id,
-      user: { id: row.user_id, name: row.user_name, email: row.user_email },
-      client: row.client_id === null ? null : { id: row.client_id, name: row.client_name ?? row.client_id },
-      agent: { harness: row.harness, name: row.harness_name, version: row.agent_version, session: row.session },
-      resourceId: row.resource_id,
-      tool: row.tool,
-      outcome: row.outcome,
-      durationMs: row.duration_ms,
-      createdAt: row.created_at,
-      cursor: row.cursor,
-    }));
-  });
-
-  const facetsOf = <A extends Schema.Top>(
-    Result: A,
-    select: (scope: typeof Visible.Encoded) => Statement.Statement<object>,
-  ) => SqlSchema.findAll({ Request: Visible, Result, execute: select });
-
-  const findUsers = facetsOf(
-    Schema.Struct({ id: Schema.String, name: Schema.String, email: Schema.String }),
-    (scope) => sql`
-      SELECT u.id, u.name, u.email FROM users u
-      WHERE u.id IN (SELECT DISTINCT c.user_id FROM tool_calls c WHERE ${visible(scope)})
-      ORDER BY u.name, u.email
-    `,
-  );
-  // A client renamed or deleted since keeps the name of its last call.
-  const findClients = facetsOf(
-    Schema.Struct({ id: Schema.String, name: Schema.NullOr(Schema.String) }),
-    (scope) => sql`
-      SELECT DISTINCT ON (c.client_id) c.client_id AS id, c.client_name AS name
-      FROM tool_calls c WHERE ${visible(scope)} AND c.client_id IS NOT NULL
-      ORDER BY c.client_id, c.created_at DESC
-    `,
-  );
-  const findTools = facetsOf(
-    Schema.Struct({ server: Schema.String, tool: Schema.String }),
-    (scope) => sql`
-      SELECT DISTINCT coalesce(c.resource_id, ${ToolCall.hubServer}) AS server, c.tool
-      FROM tool_calls c WHERE ${visible(scope)}
-      ORDER BY server, c.tool
-    `,
-  );
-  const findHarnesses = facetsOf(
-    Schema.Struct({ name: Schema.String, harness: Schema.NullOr(Schema.String) }),
-    (scope) => sql`
-      SELECT coalesce(c.harness_name, c.harness) AS name, max(c.harness) AS harness
-      FROM tool_calls c WHERE ${visible(scope)} AND coalesce(c.harness_name, c.harness) IS NOT NULL
-      GROUP BY 1
-      ORDER BY 1
-    `,
-  );
-  const findOutcomes = facetsOf(
-    Schema.Struct({ outcome: ToolCall.Outcome }),
-    (scope) => sql`SELECT DISTINCT c.outcome FROM tool_calls c WHERE ${visible(scope)}`,
-  );
-
-  const facets = Effect.fn("ToolCalls.facets")(function* (member: UpstreamCredentials.Member) {
-    const scope = visibleTo(member);
-    const tools = yield* findTools(scope);
-    const outcomes = new Set((yield* findOutcomes(scope)).map((row) => row.outcome));
-    const result: ToolCall.AuditFacets = {
-      users: yield* findUsers(scope),
-      clients: (yield* findClients(scope))
-        .map((row) => ({ id: row.id, name: row.name ?? row.id }))
-        .toSorted((a, b) => a.name.localeCompare(b.name)),
-      servers: [...new Set(tools.map((row) => row.server))],
-      tools,
-      harnesses: yield* findHarnesses(scope),
-      // In the order `Outcome` lists them, from fine to worst.
-      outcomes: ToolCall.Outcome.literals.filter((outcome) => outcomes.has(outcome)),
-    };
-    return result;
-  });
-
   const selectApprovals = sql`
     SELECT a.id, a.kind, a.client_id, m.name AS client_name, a.resource_id, coalesce(r.name, 'agx hub') AS server_name,
            a.tool, a.sealed_arguments, a.status, a.connection_name, a.reason, a.place, a.context_id, a.granted,
            a.created_at, a.decided_at, a.expires_at
-    FROM tool_approvals a
+    FROM approvals a
     JOIN clients m ON m.id = a.client_id
     LEFT JOIN resources r ON r.organization_id = a.organization_id AND r.id = a.resource_id
   `;
@@ -733,8 +525,8 @@ export const make = Effect.fn("ToolCalls.make")(function* () {
     execute: ({ userId, approvalId }) => sql`${selectApprovals} WHERE a.user_id = ${userId} AND a.id = ${approvalId}`,
   });
 
-  const check = Effect.fn("ToolCalls.check")(function* (
-    call: Call & { readonly client: CallClient },
+  const check = Effect.fn("Approvals.check")(function* (
+    call: AuditLog.Call & { readonly client: AuditLog.CallClient },
     args: McpSchema.ToolArguments,
     contextId: McpContexts.ContextId | null,
   ) {
@@ -744,9 +536,9 @@ export const make = Effect.fn("ToolCalls.make")(function* () {
       Effect.provideService(Digest.Digest, digest),
     );
     const used = yield* sql<{ id: string }>`
-      UPDATE tool_approvals SET status = 'used'
+      UPDATE approvals SET status = 'used'
       WHERE id = (
-        SELECT id FROM tool_approvals a
+        SELECT id FROM approvals a
         WHERE user_id = ${call.userId} AND client_id = ${call.client.id} AND organization_id = ${call.organizationId}
           AND resource_id IS NOT DISTINCT FROM ${call.resourceId} AND tool = ${call.tool} AND arguments_hash = ${hash}
           AND kind = 'call' AND status = 'approved' AND expires_at > ${current}
@@ -756,13 +548,13 @@ export const make = Effect.fn("ToolCalls.make")(function* () {
       )
       RETURNING id
     `;
-    const decode = Schema.decodeUnknownEffect(ToolCall.ApprovalId);
+    const decode = Schema.decodeUnknownEffect(Approval.ApprovalId);
     const usedId = used[0]?.id;
     if (usedId !== undefined) {
       return Check.cases.Approved.make({ approvalId: yield* decode(usedId) });
     }
     const pending = yield* sql<{ id: string }>`
-      SELECT id FROM tool_approvals a
+      SELECT id FROM approvals a
       WHERE user_id = ${call.userId} AND client_id = ${call.client.id} AND organization_id = ${call.organizationId}
         AND coalesce(resource_id, '') = coalesce(${call.resourceId}, '') AND tool = ${call.tool}
         AND arguments_hash = ${hash} AND kind = 'call' AND status = 'pending' AND expires_at > ${current}
@@ -775,10 +567,10 @@ export const make = Effect.fn("ToolCalls.make")(function* () {
     }
     const id = yield* RandomId.make("apv_").pipe(Effect.provideService(SecureRandom.SecureRandom, random));
     const sealed = yield* seal(id, yield* preview(args, previewChars));
-    // One pending approval per call (`tool_approvals_pending_call`): a concurrent check that wrote it first wins, and
+    // One pending approval per call (`approvals_pending_call`): a concurrent check that wrote it first wins, and
     // an expired one is renewed. Its preview stays sealed under its own ID, so it keeps its arguments, the same ones.
     const inserted = yield* sql<{ id: string }>`
-      INSERT INTO tool_approvals
+      INSERT INTO approvals
         (id, kind, organization_id, user_id, client_id, resource_id, tool, arguments_hash, sealed_arguments,
          status, context_id, created_at, expires_at)
       VALUES (${id}, 'call', ${call.organizationId}, ${call.userId}, ${call.client.id}, ${call.resourceId}, ${call.tool},
@@ -796,12 +588,12 @@ export const make = Effect.fn("ToolCalls.make")(function* () {
     return Check.cases.Pending.make({ approvalId: yield* decode(insertedId) });
   });
 
-  const requestAccess = Effect.fn("ToolCalls.requestAccess")(function* (request: AccessRequest) {
+  const requestAccess = Effect.fn("Approvals.requestAccess")(function* (request: AccessRequest) {
     const at = yield* now;
     const current = DateTime.toDateUtc(at);
-    const decode = Schema.decodeUnknownEffect(ToolCall.ApprovalId);
+    const decode = Schema.decodeUnknownEffect(Approval.ApprovalId);
     const pending = yield* sql<{ id: string }>`
-      SELECT id FROM tool_approvals a
+      SELECT id FROM approvals a
       WHERE user_id = ${request.userId} AND organization_id = ${request.organizationId} AND kind = 'access'
         AND context_id = ${request.contextId} AND resource_id = ${request.resourceId}
         AND connection_name = ${request.connection} AND status = 'pending' AND expires_at > ${current}
@@ -814,9 +606,9 @@ export const make = Effect.fn("ToolCalls.make")(function* () {
     }
     const id = yield* RandomId.make("apv_").pipe(Effect.provideService(SecureRandom.SecureRandom, random));
     const place = yield* Schema.encodeEffect(PlaceJson)(request.place);
-    // One pending request per session and resource (`tool_approvals_pending_access`), as for calls in `check`.
+    // One pending request per session and resource (`approvals_pending_access`), as for calls in `check`.
     const inserted = yield* sql<{ id: string }>`
-      INSERT INTO tool_approvals
+      INSERT INTO approvals
         (id, kind, organization_id, user_id, client_id, resource_id, connection_name, tool, arguments_hash, reason, place,
          status, context_id, created_at, expires_at)
       VALUES (${id}, 'access', ${request.organizationId}, ${request.userId}, ${request.clientId},
@@ -838,20 +630,20 @@ export const make = Effect.fn("ToolCalls.make")(function* () {
   const shown = (at: DateTime.Utc) => (row: ApprovalRow) =>
     Effect.map(unseal(row), (args) => toApproval(at, row, args));
 
-  const approvals = Effect.fn("ToolCalls.approvals")(function* (member: UpstreamCredentials.Member) {
+  const list = Effect.fn("Approvals.list")(function* (member: UpstreamCredentials.Member) {
     const rows = yield* findApprovals({ organizationId: member.membership.id, userId: member.userId });
     return yield* Effect.forEach(rows, shown(yield* now));
   });
 
-  const decide = Effect.fn("ToolCalls.decide")(function* (
+  const decide = Effect.fn("Approvals.decide")(function* (
     member: UpstreamCredentials.Member,
-    approvalId: ToolCall.ApprovalId,
-    decision: ToolCall.Decision,
+    approvalId: Approval.ApprovalId,
+    decision: Approval.Decision,
   ) {
     const at = yield* now;
     const found = yield* findApproval({ userId: member.userId, approvalId });
     if (Option.isNone(found)) {
-      return yield* new ToolCall.ApprovalNotFound({ approvalId });
+      return yield* new Approval.ApprovalNotFound({ approvalId });
     }
     const row = found.value;
     const approval = toApproval(at, row, null);
@@ -860,7 +652,7 @@ export const make = Effect.fn("ToolCalls.make")(function* () {
     }
     const grant = decision.approve ? (decision.grant ?? (row.kind === "call" ? "once" : "session")) : null;
     if (grant !== null) {
-      const allowed = row.kind === "call" ? ToolCall.callGrants : ToolCall.accessGrants;
+      const allowed = row.kind === "call" ? Approval.callGrants : Approval.accessGrants;
       if (!allowed.includes(grant)) {
         return yield* new Session.InvalidRequest({
           message:
@@ -881,7 +673,7 @@ export const make = Effect.fn("ToolCalls.make")(function* () {
       grant !== null && row.kind === "call" ? later(at, approvedMillis) : DateTime.toDateUtc(approval.expiresAt);
     // Only the decision that finds it pending counts: another one in between would otherwise grant it twice.
     const changed = yield* sql<{ id: string }>`
-      UPDATE tool_approvals
+      UPDATE approvals
       SET status = ${status}, granted = ${grant}, decided_at = ${DateTime.toDateUtc(at)}, expires_at = ${expiresAt}
       WHERE id = ${approvalId} AND status = 'pending'
       RETURNING id
@@ -891,7 +683,7 @@ export const make = Effect.fn("ToolCalls.make")(function* () {
     }
     const updated = yield* findApproval({ userId: member.userId, approvalId });
     if (Option.isNone(updated)) {
-      return yield* new ToolCall.ApprovalNotFound({ approvalId });
+      return yield* new Approval.ApprovalNotFound({ approvalId });
     }
     const decided: Decided = {
       approval: yield* shown(at)(updated.value),
@@ -905,12 +697,12 @@ export const make = Effect.fn("ToolCalls.make")(function* () {
     Request: Schema.Struct({ approvalId: Schema.String }),
     Result: StateRow,
     execute: ({ approvalId }) => sql`
-      SELECT a.kind, a.status, a.granted, a.expires_at FROM tool_approvals a WHERE a.id = ${approvalId}
+      SELECT a.kind, a.status, a.granted, a.expires_at FROM approvals a WHERE a.id = ${approvalId}
     `,
   });
 
   /** Where an approval stands for a call waiting on it: `None` while it is pending and valid. */
-  const settled = (approvalId: ToolCall.ApprovalId) =>
+  const settled = (approvalId: Approval.ApprovalId) =>
     Effect.gen(function* () {
       const found = yield* findState({ approvalId });
       if (Option.isNone(found)) {
@@ -926,8 +718,8 @@ export const make = Effect.fn("ToolCalls.make")(function* () {
       return Option.some<Settled>({ status, grant: row.granted });
     });
 
-  const awaitDecision = Effect.fn("ToolCalls.awaitDecision")(function* (
-    approvalId: ToolCall.ApprovalId,
+  const awaitDecision = Effect.fn("Approvals.awaitDecision")(function* (
+    approvalId: Approval.ApprovalId,
     tick: Effect.Effect<void>,
   ) {
     // Subscribed before the first read, so a decision in between is heard.
@@ -948,22 +740,19 @@ export const make = Effect.fn("ToolCalls.make")(function* () {
     return yield* Effect.timeoutOption(loop, approvalWait);
   }, Effect.scoped);
 
-  const use = Effect.fn("ToolCalls.use")(function* (approvalId: ToolCall.ApprovalId) {
+  const use = Effect.fn("Approvals.use")(function* (approvalId: Approval.ApprovalId) {
     const used = yield* sql<{ id: string }>`
-      UPDATE tool_approvals SET status = 'used'
+      UPDATE approvals SET status = 'used'
       WHERE id = ${approvalId} AND kind = 'call' AND status = 'approved' AND expires_at > ${DateTime.toDateUtc(yield* now)}
       RETURNING id
     `;
     return used.length > 0;
   });
 
-  return ToolCalls.of({
-    record,
-    audit,
-    facets,
+  return Approvals.of({
     check,
     requestAccess,
-    approvals,
+    list,
     decide,
     approvalWait,
     awaitDecision,
@@ -972,10 +761,10 @@ export const make = Effect.fn("ToolCalls.make")(function* () {
 });
 
 export const layer: Layer.Layer<
-  ToolCalls,
+  Approvals,
   never,
   SqlClient.SqlClient | Encryption.Encryption | EventBus.EventBus | ServerConfig.ServerConfig
-> = Layer.effect(ToolCalls, make()).pipe(
+> = Layer.effect(Approvals, make()).pipe(
   Layer.provide(SecureRandom.layerWebCrypto),
   Layer.provide(Digest.layerWebCrypto),
 );

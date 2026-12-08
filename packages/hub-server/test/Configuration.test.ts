@@ -365,7 +365,7 @@ describe("Configuration", () => {
             instructions("github", "x"),
           ).pipe(Effect.flip);
           expect(changedKind).toBeInstanceOf(Resource.ResourceKindChanged);
-          expect(changedKind).toMatchObject({ kind: "McpServer" });
+          expect(changedKind).toMatchObject({ kind: "mcp_server" });
 
           yield* TestServer.removeResource(membership.id, rid("github"));
           expect(yield* configuration.listResources(membership.id)).toEqual([]);

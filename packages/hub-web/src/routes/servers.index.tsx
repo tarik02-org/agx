@@ -47,7 +47,7 @@ function Servers() {
         </Link>
       </PageHeader>
       <CatalogList
-        kind="McpServer"
+        kind="mcp_server"
         query={search.q}
         tag={search.tag}
         onList={(patch) => void navigate({ search: (prev) => ({ ...prev, ...patch }), replace: true })}

@@ -365,8 +365,22 @@ export const autoTags = (spec: ResourceSpec, source: SourceRef | null): Readonly
   return own.filter((tag) => Schema.is(Tag)(tag));
 };
 
-export const ResourceKind = Schema.Literals(["McpServer", "Skill", "Instructions", "Prompt"]);
+/**
+ * What a resource is, as a value (stored, filtered by, reported): lowercase like every enum agx hub keeps. The
+ * `ResourceSpec` variant of each is its `_tag`, a type name (`kindOf`).
+ */
+export const ResourceKind = Schema.Literals(["mcp_server", "skill", "instructions", "prompt"]);
 export type ResourceKind = typeof ResourceKind.Type;
+
+const kinds: Readonly<Record<ResourceSpec["_tag"], ResourceKind>> = {
+  McpServer: "mcp_server",
+  Skill: "skill",
+  Instructions: "instructions",
+  Prompt: "prompt",
+};
+
+/** The kind of a resource with this spec. */
+export const kindOf = (spec: { readonly _tag: ResourceSpec["_tag"] }): ResourceKind => kinds[spec._tag];
 
 /**
  * An MCP server, skill, instructions or prompt defined in an organization. `ownerId` is set on a personal resource:

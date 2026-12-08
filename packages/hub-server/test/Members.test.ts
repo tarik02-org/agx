@@ -91,7 +91,7 @@ describe("organization members", () => {
         // agx hub's API still makes its changes through Better Auth
         const team = yield* asOwner.teams.create({ payload: { name: "Made here" } });
         yield* asOwner.teams.addMember({ params: { teamId: team.id }, payload: { userId: member } });
-        const invited = yield* asOwner.organization.invite({
+        const invited = yield* asOwner.invitations.create({
           payload: { email: "raw-new@example.com", role: "member" },
         });
         expect(invited.email).toBe("raw-new@example.com");
@@ -271,9 +271,7 @@ describe("organization members", () => {
         const renamed = yield* asAdmin.organization.update({ payload: { name: "Renamed" } });
         expect(renamed).toMatchObject({ name: "Renamed", slug: org.id });
         expect((yield* asMember.session.me()).organization).toMatchObject({ name: "Renamed", slug: org.id });
-        expect((yield* asOwner.toolCalls.audit({ query: {} })).map((entry) => entry.tool)).toContain(
-          "rename_organization",
-        );
+        expect((yield* asOwner.audit.list({ query: {} })).map((entry) => entry.tool)).toContain("rename_organization");
       }),
     );
 
@@ -309,22 +307,20 @@ describe("organization members", () => {
         const asOwner = yield* clientAs(owner);
         const asMember = yield* clientAs(member);
 
-        const invited = yield* asOwner.organization.invite({ payload: { email: "new@example.com", role: "member" } });
+        const invited = yield* asOwner.invitations.create({ payload: { email: "new@example.com", role: "member" } });
         yield* sql`UPDATE invitations SET expires_at = now() + interval '1 hour' WHERE id = ${invited.id}`;
-        const resent = yield* asOwner.organization.resendInvitation({ params: { invitationId: invited.id } });
+        const resent = yield* asOwner.invitations.resend({ params: { invitationId: invited.id } });
         expect(resent).toMatchObject({ id: invited.id, email: "new@example.com", role: "member" });
         expect(DateTime.toEpochMillis(resent.expiresAt)).toBeGreaterThan(
           DateTime.toEpochMillis(DateTime.add(DateTime.nowUnsafe(), { days: 6 })),
         );
 
         expect(
-          (yield* asMember.organization.resendInvitation({ params: { invitationId: invited.id } }).pipe(Effect.flip))
-            ._tag,
+          (yield* asMember.invitations.resend({ params: { invitationId: invited.id } }).pipe(Effect.flip))._tag,
         ).toBe("Forbidden");
-        yield* asOwner.organization.cancelInvitation({ params: { invitationId: invited.id } });
+        yield* asOwner.invitations.cancel({ params: { invitationId: invited.id } });
         expect(
-          (yield* asOwner.organization.resendInvitation({ params: { invitationId: invited.id } }).pipe(Effect.flip))
-            ._tag,
+          (yield* asOwner.invitations.resend({ params: { invitationId: invited.id } }).pipe(Effect.flip))._tag,
         ).toBe("InvitationNotFound");
       }),
     );

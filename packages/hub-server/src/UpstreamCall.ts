@@ -8,10 +8,10 @@
  * applying rules' tightenings, `Selection.Entry.policy`) and into the audit log. `ask` asks the user through an
  * elicitation when the harness can answer one; otherwise the call waits for the user to decide in the web app, and
  * fails with the link only when no decision comes in time, the approval then letting the next identical call through
- * (`ToolCalls.ask`). Either way the user may allow the tool for the session instead.
+ * (`Approvals.ask`). Either way the user may allow the tool for the session instead.
  */
 import { Resource } from "@agx-hub/domain";
-import type { Session, ToolCall } from "@agx-hub/domain";
+import type { Session, Approval, Audit } from "@agx-hub/domain";
 import { McpError } from "@agx-hub/mcp";
 import type { McpSchema, McpServer } from "@agx-hub/mcp";
 import * as Clock from "effect/Clock";
@@ -22,7 +22,8 @@ import * as AuthConfig from "./AuthConfig.ts";
 import type * as Database from "./Database.ts";
 import type * as HarnessAuth from "./HarnessAuth.ts";
 import * as McpContexts from "./McpContexts.ts";
-import * as ToolCalls from "./ToolCalls.ts";
+import * as Approvals from "./Approvals.ts";
+import * as AuditLog from "./AuditLog.ts";
 import type * as UpstreamPool from "./UpstreamPool.ts";
 import type * as UpstreamServing from "./UpstreamServing.ts";
 
@@ -42,7 +43,7 @@ export const approvalMessage = (
   serverName: string,
   tool: string,
   clientName: string,
-  args: ToolCall.ArgumentsPreview | null,
+  args: Approval.ArgumentsPreview | null,
 ): string =>
   args === null
     ? `Allow ${serverName} to run ${tool} on ${clientName} with no arguments?`
@@ -60,7 +61,8 @@ const forwarded = (result: McpSchema.CallToolResult): McpSchema.CallToolResult =
 };
 
 export const make = Effect.fn("UpstreamCall.make")(function* (pool: UpstreamPool.UpstreamPool) {
-  const toolCalls = yield* ToolCalls.ToolCalls;
+  const approvals = yield* Approvals.Approvals;
+  const auditLog = yield* AuditLog.AuditLog;
   const grants = yield* AccessGrants.AccessGrants;
   const contexts = yield* McpContexts.McpContexts;
   const authConfig = yield* AuthConfig.AuthConfig;
@@ -69,7 +71,7 @@ export const make = Effect.fn("UpstreamCall.make")(function* (pool: UpstreamPool
   const callUpstream: UpstreamCall = (principal, organizationId, session, server, tool, args, call) =>
     Effect.gen(function* () {
       const started = yield* Clock.currentTimeMillis;
-      const audit: ToolCalls.Call = {
+      const audit: AuditLog.Call = {
         organizationId,
         userId: principal.user.id,
         client: { id: principal.client.id, name: principal.client.name },
@@ -77,9 +79,9 @@ export const make = Effect.fn("UpstreamCall.make")(function* (pool: UpstreamPool
         tool,
         agent: session.agent,
       };
-      const finish = (outcome: ToolCall.Outcome) =>
+      const finish = (outcome: Audit.Outcome) =>
         Effect.flatMap(Clock.currentTimeMillis, (ended) =>
-          toolCalls
+          auditLog
             .record(audit, outcome, ended - started)
             .pipe(Effect.catchCause((cause) => Effect.logWarning("Could not record a tool call", cause))),
         );
@@ -91,7 +93,7 @@ export const make = Effect.fn("UpstreamCall.make")(function* (pool: UpstreamPool
         return yield* refuse(`The tool ${tool} of ${server.label} is blocked by agx hub's policy`);
       }
       if (policy === "ask") {
-        const asked = yield* ToolCalls.ask(toolCalls, {
+        const asked = yield* Approvals.ask(approvals, {
           call: { ...audit, client: { id: principal.client.id, name: principal.client.name } },
           args,
           toolCall: call,

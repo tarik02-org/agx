@@ -168,16 +168,16 @@ const program = Effect.gen(function* () {
   ];
   const clients = yield* Effect.forEach(people, (person) =>
     Effect.gen(function* () {
-      const invitation: Organization.Invitation = yield* owner.organization.invite({
+      const invitation: Organization.Invitation = yield* owner.invitations.create({
         payload: { email: person.email, role: person.role },
       });
       const client = yield* signIn(baseUrl, config.provider, person);
-      yield* client.organization.acceptInvitation({ params: { invitationId: invitation.id } });
+      yield* client.invitations.accept({ params: { invitationId: invitation.id } });
       return client;
     }).pipe(step(`invite ${person.email} as ${person.role}`)),
   );
-  yield* owner.organization
-    .invite({ payload: { email: "dave@example.com", role: "member" } })
+  yield* owner.invitations
+    .create({ payload: { email: "dave@example.com", role: "member" } })
     .pipe(step("invite dave@example.com (left pending)"));
   const members = yield* owner.organization.members().pipe(step("list members"));
   const userId = (email: string) =>

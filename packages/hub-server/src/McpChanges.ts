@@ -183,7 +183,7 @@ export const make = Effect.fn("McpChanges.make")(function* () {
           ),
         ),
       CallCancelled: () => Effect.void,
-      // Heard by the call waiting for it (`ToolCalls.awaitDecision`).
+      // Heard by the call waiting for it (`Approvals.awaitDecision`).
       ApprovalDecided: () => Effect.void,
       Resync: () =>
         Effect.andThen(

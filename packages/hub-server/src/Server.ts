@@ -31,7 +31,8 @@ import * as SkillsHandlers from "./SkillsHandlers.ts";
 import * as SkillsServing from "./SkillsServing.ts";
 import * as SkillUpdater from "./SkillUpdater.ts";
 import * as SystemHandlers from "./SystemHandlers.ts";
-import * as ToolCalls from "./ToolCalls.ts";
+import * as Approvals from "./Approvals.ts";
+import * as AuditLog from "./AuditLog.ts";
 import * as UpstreamCredentials from "./UpstreamCredentials.ts";
 import * as UpstreamHandlers from "./UpstreamHandlers.ts";
 import * as UpstreamProbe from "./UpstreamProbe.ts";
@@ -50,7 +51,8 @@ export const layerServices = Layer.mergeAll(McpChanges.layer, McpManagement.laye
     Layer.mergeAll(
       UpstreamCredentials.layer,
       UpstreamProbe.layer,
-      ToolCalls.layer,
+      Approvals.layer,
+      AuditLog.layer,
       SkillsServing.layer,
       LocalSkills.layer,
     ),

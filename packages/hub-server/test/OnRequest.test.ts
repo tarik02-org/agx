@@ -1,4 +1,4 @@
-import { Bundle, Client, Resource, Rule, ToolCall } from "@agx-hub/domain";
+import { Bundle, Client, Resource, Rule, Approval } from "@agx-hub/domain";
 import type { Session } from "@agx-hub/domain";
 import type { McpClient, McpSchema } from "@agx-hub/mcp";
 import { describe, expect, it } from "@effect/vitest";
@@ -13,7 +13,7 @@ import * as AccessGrants from "../src/AccessGrants.ts";
 import * as Cleanup from "../src/Cleanup.ts";
 import * as Configuration from "../src/Configuration.ts";
 import * as McpContexts from "../src/McpContexts.ts";
-import * as ToolCalls from "../src/ToolCalls.ts";
+import * as Approvals from "../src/Approvals.ts";
 import * as FakeUpstreams from "./FakeUpstreams.ts";
 import * as TestServer from "./TestServer.ts";
 
@@ -77,10 +77,10 @@ const requestThroughWeb = Effect.fn("requestThroughWeb")(function* (
   member: Configuration.Member,
   id: string,
 ) {
-  const toolCalls = yield* ToolCalls.ToolCalls;
+  const approvals = yield* Approvals.Approvals;
   const answer = textOf(yield* client.callTool("request_access", { resource: id, reason: "to echo things" }));
   expect(answer).toContain("http://localhost:4380/approvals?id=apv_");
-  const pending = (yield* toolCalls.approvals(member)).find(
+  const pending = (yield* approvals.list(member)).find(
     (approval) => approval.kind === "access" && approval.status === "pending",
   );
   return pending ?? (yield* Effect.die("no access request"));
@@ -114,8 +114,8 @@ describe("resources on request", () => {
         });
         // asking again waits on the same request
         yield* client.callTool("request_access", { resource: "alpha", reason: "still" });
-        const toolCalls = yield* ToolCalls.ToolCalls;
-        expect((yield* toolCalls.approvals(member)).filter((approval) => approval.kind === "access")).toHaveLength(1);
+        const approvals = yield* Approvals.Approvals;
+        expect((yield* approvals.list(member)).filter((approval) => approval.kind === "access")).toHaveLength(1);
 
         const decided = yield* grants.decide(member, request.id, { approve: true, grant: "session" });
         expect(decided).toMatchObject({ status: "approved", grant: "session" });
@@ -169,7 +169,7 @@ describe("resources on request", () => {
 
     it.effect("keeps one pending approval per call or request, decides it once, and grants each thing once", () =>
       Effect.gen(function* () {
-        const toolCalls = yield* ToolCalls.ToolCalls;
+        const approvals = yield* Approvals.Approvals;
         const contexts = yield* McpContexts.McpContexts;
         const { userId, membership, member, clientId } = yield* setup("races");
         yield* offerServer(membership, userId, "alpha");
@@ -186,10 +186,10 @@ describe("resources on request", () => {
         const contextId = yield* contexts.ensure(key);
 
         const checks = yield* Effect.all(
-          [toolCalls.check(call, { text: "hi" }, contextId), toolCalls.check(call, { text: "hi" }, contextId)],
+          [approvals.check(call, { text: "hi" }, contextId), approvals.check(call, { text: "hi" }, contextId)],
           { concurrency: 2 },
         );
-        const ids = checks.map((check) => (ToolCalls.Check.guards.Pending(check) ? check.approvalId : null));
+        const ids = checks.map((check) => (Approvals.Check.guards.Pending(check) ? check.approvalId : null));
         expect(ids[0]).not.toBeNull();
         expect(ids[1]).toBe(ids[0]);
 
@@ -203,18 +203,18 @@ describe("resources on request", () => {
           place: {},
           contextId,
         };
-        const requested = yield* Effect.all([toolCalls.requestAccess(request), toolCalls.requestAccess(request)], {
+        const requested = yield* Effect.all([approvals.requestAccess(request), approvals.requestAccess(request)], {
           concurrency: 2,
         });
         expect(requested[1]).toBe(requested[0]);
-        const pending = (yield* toolCalls.approvals(member)).filter((approval) => approval.status === "pending");
+        const pending = (yield* approvals.list(member)).filter((approval) => approval.status === "pending");
         expect(pending).toHaveLength(2);
 
         const approvalId = requested[0];
         const decisions = yield* Effect.all(
           [
-            Effect.result(toolCalls.decide(member, approvalId, { approve: true, grant: "session" })),
-            Effect.result(toolCalls.decide(member, approvalId, { approve: true, grant: "session" })),
+            Effect.result(approvals.decide(member, approvalId, { approve: true, grant: "session" })),
+            Effect.result(approvals.decide(member, approvalId, { approve: true, grant: "session" })),
           ],
           { concurrency: 2 },
         );
@@ -265,7 +265,7 @@ describe("resources on request", () => {
 
     it.effect("asks inline when the harness answers form elicitations", () =>
       Effect.gen(function* () {
-        const toolCalls = yield* ToolCalls.ToolCalls;
+        const approvals = yield* Approvals.Approvals;
         const { userId, membership, member, secret } = yield* setup("inline");
         yield* offerServer(membership, userId, "alpha");
         const asked = yield* Ref.make<ReadonlyArray<string>>([]);
@@ -299,7 +299,7 @@ describe("resources on request", () => {
         expect(yield* toolNames(allowing)).toContain("alpha__echo");
         expect(yield* ownRules(member)).toMatchObject([{ when: { tags: ["client:inline-laptop"] } }]);
         // inline answers leave nothing on the Approvals page
-        expect(yield* toolCalls.approvals(member)).toEqual([]);
+        expect(yield* approvals.list(member)).toEqual([]);
       }).pipe(Effect.scoped),
     );
 
@@ -307,7 +307,7 @@ describe("resources on request", () => {
       Effect.gen(function* () {
         const configuration = yield* Configuration.Configuration;
         const grants = yield* AccessGrants.AccessGrants;
-        const toolCalls = yield* ToolCalls.ToolCalls;
+        const approvals = yield* Approvals.Approvals;
         const { userId, membership, member, secret } = yield* setup("tight");
         yield* offerServer(membership, userId, "alpha", {
           action: "add",
@@ -342,7 +342,7 @@ describe("resources on request", () => {
 
         const first = yield* client.callTool("alpha__echo", { text: "a" }).pipe(Effect.flip);
         expect(first.message).toContain("needs your approval");
-        const [approval] = yield* toolCalls.approvals(member);
+        const [approval] = yield* approvals.list(member);
         const call = approval ?? (yield* Effect.die("no approval"));
         // an ask call is allowed once or for the session: never through a rule
         const longer = yield* grants.decide(member, call.id, { approve: true, grant: "always" }).pipe(Effect.flip);
@@ -381,7 +381,7 @@ describe("resources on request", () => {
 
 describe("grant kinds", () => {
   it("allow an ask call once or for the session, and access for the session, some hours or always", () => {
-    expect(ToolCall.callGrants).toEqual(["once", "session"]);
-    expect(ToolCall.accessGrants).toEqual(["session", "hours", "always"]);
+    expect(Approval.callGrants).toEqual(["once", "session"]);
+    expect(Approval.accessGrants).toEqual(["session", "hours", "always"]);
   });
 });

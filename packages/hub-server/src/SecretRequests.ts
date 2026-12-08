@@ -135,7 +135,7 @@ export const make = Effect.fn("SecretRequests.make")(function* () {
         message: `${server.name} does not take personal ${kind === "bearer" ? "tokens" : "headers"}`,
       });
     }
-    const id = yield* RandomId.make("sec_", 24).pipe(Effect.provideService(SecureRandom.SecureRandom, random));
+    const id = yield* RandomId.make("sec_").pipe(Effect.provideService(SecureRandom.SecureRandom, random));
     const expiresAt = DateTime.add(yield* now, { milliseconds: lifetimeMillis });
     yield* sql`
       INSERT INTO secret_requests (id, organization_id, user_id, resource_id, connection_name, kind, expires_at)

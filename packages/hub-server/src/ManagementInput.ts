@@ -37,10 +37,10 @@ export const ListKind = Schema.Literals([
 export type ListKind = typeof ListKind.Type;
 
 export const resourceKinds: Partial<Record<ListKind, Resource.ResourceKind>> = {
-  server: "McpServer",
-  skill: "Skill",
-  instructions: "Instructions",
-  prompt: "Prompt",
+  server: "mcp_server",
+  skill: "skill",
+  instructions: "instructions",
+  prompt: "prompt",
 };
 
 export const ListParameters = Schema.Struct({

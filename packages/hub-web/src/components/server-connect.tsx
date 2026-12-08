@@ -106,7 +106,7 @@ export function SecretForm({
     },
     mutationFn: (payload: Credential.PersonalSecretInput) =>
       submit === undefined
-        ? Api.run((api) => api.credentials.connect({ params: { resourceId, connection }, payload }))
+        ? Api.run((api) => api.connections.connect({ params: { resourceId, connection }, payload }))
         : submit(payload),
   });
   const tokenForm = useAppForm({
@@ -220,7 +220,7 @@ const startSignIn = (
     redirect: method.redirect ?? "hub",
     authorize: () =>
       Api.run((api) =>
-        api.credentials.authorizeConnection({
+        api.connections.authorize({
           params: { resourceId, connection },
           payload: { method: method.key, returnTo },
         }),
@@ -388,7 +388,7 @@ function ConnectionRow({
     meta: { error: { title: "Could not rename the connection" }, invalidates: connectionChanges },
     mutationFn: (name: Resource.ConnectionName) =>
       Api.run((api) =>
-        api.credentials.renameConnection({
+        api.connections.rename({
           params: { resourceId: server.resourceId, connection: connection.name },
           payload: { name },
         }),
@@ -533,7 +533,7 @@ function ConnectionRow({
         errorTitle={() => "Could not delete the connection"}
         onConfirm={(current) =>
           Api.run((api) =>
-            api.credentials.disconnect({ params: { resourceId: server.resourceId, connection: current.name } }),
+            api.connections.disconnect({ params: { resourceId: server.resourceId, connection: current.name } }),
           )
         }
         invalidates={connectionChanges}
@@ -739,7 +739,7 @@ const useReorder = (resourceId: Resource.ResourceId) => {
       );
     },
     mutationFn: (names: ReadonlyArray<Resource.ConnectionName>) =>
-      Api.run((api) => api.credentials.reorderConnections({ params: { resourceId }, payload: { names } })),
+      Api.run((api) => api.connections.reorder({ params: { resourceId }, payload: { names } })),
   });
 };
 

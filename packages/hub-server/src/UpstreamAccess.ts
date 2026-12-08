@@ -84,7 +84,7 @@ export const sharedFor = (
       (candidate) =>
         candidate.id === credentialId &&
         candidate.organization_id === target.organizationId &&
-        candidate.owner !== "User",
+        candidate.owner !== "user",
     );
     if (row === undefined) {
       reasons.push(`its shared credential ${credentialId} does not exist`);

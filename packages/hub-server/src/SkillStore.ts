@@ -129,7 +129,7 @@ export const make = Effect.fn("SkillStore.make")(function* () {
     const resourceId = Resource.skillResourceId(sourceId, skill.name, new Set(taken.map((row) => row.id)));
     yield* sql`
       INSERT INTO resources (organization_id, id, kind, name, description, spec, owner_user_id)
-      VALUES (${organizationId}, ${resourceId}, 'Skill', ${skill.name}, ${skill.description.slice(0, 2000)},
+      VALUES (${organizationId}, ${resourceId}, 'skill', ${skill.name}, ${skill.description.slice(0, 2000)},
               ${spec}::jsonb, ${ownerId})
     `;
     return resourceId;

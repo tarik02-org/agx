@@ -1,4 +1,4 @@
-import type { Organization, Resource, SecretRequest, Selection, Session, Skill, ToolCall } from "@agx-hub/domain";
+import type { Organization, Resource, SecretRequest, Selection, Session, Skill, Audit } from "@agx-hub/domain";
 import { infiniteQueryOptions, matchQuery, MutationCache, queryOptions } from "@tanstack/react-query";
 import type { Mutation, QueryClient, QueryKey } from "@tanstack/react-query";
 import type * as Effect from "effect/Effect";
@@ -60,7 +60,7 @@ export const keys = {
   approvals: ["approvals"],
   /** The audit log's pages under each filter, and the values to filter by. */
   audit: ["audit"],
-  auditLog: (filter: ToolCall.AuditFilter) => ["audit", "log", filter] as const,
+  auditLog: (filter: Audit.Filter) => ["audit", "log", filter] as const,
   auditFacets: ["audit", "facets"],
   secretRequest: (requestId: string) => ["secret-requests", requestId] as const,
   oauthClient: (oauthClientId: string) => ["oauth", "client", oauthClientId] as const,
@@ -147,7 +147,7 @@ export const clientsOf = (userId: Session.UserId | undefined) =>
   options(keys.clientsOf(userId), (client) => client.clients.list({ query: userId === undefined ? {} : { userId } }));
 export const settings = options(keys.settings, (client) => client.organization.settings());
 export const members = options(keys.members, (client) => client.organization.members());
-export const invitations = options(keys.invitations, (client) => client.organization.invitations());
+export const invitations = options(keys.invitations, (client) => client.invitations.list());
 export const invitation = (invitationId: Organization.InvitationId) =>
   options(keys.invitation(invitationId), (client) => client.invitations.get({ params: { invitationId } }));
 export const resources = options(keys.resources, (client) => client.resources.list());
@@ -174,38 +174,36 @@ export const security = queryOptions({
   queryFn: () => runAuth((auth) => auth.security),
 });
 export const credentials = options(keys.credentials, (client) => client.credentials.list());
-export const connections = options(keys.connections, (client) => client.credentials.connections());
-export const approvals = options(keys.approvals, (client) => client.toolCalls.approvals());
+export const connections = options(keys.connections, (client) => client.connections.list());
+export const approvals = options(keys.approvals, (client) => client.approvals.list());
 /** How many calls a page of the audit log holds. */
 export const auditPageSize = 100;
 
 /** The first page of the audit log starts at the newest call: no cursor. */
-const firstPage: ToolCall.AuditFilter["before"] = undefined;
+const firstPage: Audit.Filter["before"] = undefined;
 
 /** The audit log under `filter`, a page at a time, each after the last entry of the one before. */
-export const auditLog = (filter: ToolCall.AuditFilter) =>
+export const auditLog = (filter: Audit.Filter) =>
   infiniteQueryOptions({
     queryKey: keys.auditLog(filter),
     initialPageParam: firstPage,
     queryFn: ({ pageParam, signal }) => {
       // oxlint-disable-next-line typescript/no-misused-spread -- a plain decoded struct, not a class instance
-      const query: Types.Mutable<typeof ToolCall.AuditQuery.Type> = { ...filter, limit: auditPageSize };
+      const query: Types.Mutable<typeof Audit.Query.Type> = { ...filter, limit: auditPageSize };
       if (pageParam !== undefined) {
         query.before = pageParam;
       }
-      return run((client) => client.toolCalls.audit({ query }), { signal });
+      return run((client) => client.audit.list({ query }), { signal });
     },
-    getNextPageParam: (page: ReadonlyArray<ToolCall.AuditEntry>) =>
+    getNextPageParam: (page: ReadonlyArray<Audit.Entry>) =>
       page.length < auditPageSize ? undefined : page.at(-1)?.cursor,
   });
-export const auditFacets = options(keys.auditFacets, (client) => client.toolCalls.auditFacets());
+export const auditFacets = options(keys.auditFacets, (client) => client.audit.facets());
 
 /** A server's tools as agx hub lists them for you, fetched from the server when asked. */
 export const serverTools = (resourceId: Resource.ResourceId) =>
   queryOptions({
-    ...options(keys.serverToolsOf(resourceId), (client) =>
-      client.credentials.tools({ params: { resourceId }, query: {} }),
-    ),
+    ...options(keys.serverToolsOf(resourceId), (client) => client.servers.tools({ params: { resourceId }, query: {} })),
     // Listing reaches the upstream server: once per visit is enough, Refresh asks again.
     staleTime: Number.POSITIVE_INFINITY,
   });
@@ -213,7 +211,7 @@ export const serverTools = (resourceId: Resource.ResourceId) =>
 /** What agx hub found at a URL, cached per URL: the second step of adding a server reads it again for its hints. */
 export const probe = (url: string) =>
   queryOptions({
-    ...options(keys.probe(url), (client) => client.credentials.probe({ payload: { url } })),
+    ...options(keys.probe(url), (client) => client.servers.probe({ payload: { url } })),
     staleTime: 10 * 60 * 1000,
   });
 

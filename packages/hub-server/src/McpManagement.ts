@@ -11,10 +11,10 @@
  * Secrets never pass through the model: no tool takes a token, header value or client secret. Connecting answers a
  * sign-in link or a one-time link to paste a token (`SecretRequests`), offered as a URL-mode elicitation when the
  * harness takes one. Destructive changes (deleting a resource, bundle or skill, dropping a connection) ask the user
- * first, as `ask` tools of upstream servers do (`ToolCalls.ask`). Every change announces itself on the `EventBus`, so
+ * first, as `ask` tools of upstream servers do (`Approvals.ask`). Every change announces itself on the `EventBus`, so
  * connected harnesses hear `list_changed` and list again.
  */
-import type { Selection, Session, Skill, ToolCall } from "@agx-hub/domain";
+import type { Selection, Session, Skill, Audit } from "@agx-hub/domain";
 import type { McpServer } from "@agx-hub/mcp";
 import * as Clock from "effect/Clock";
 import * as Context from "effect/Context";
@@ -40,7 +40,8 @@ import type * as McpContexts from "./McpContexts.ts";
 import * as Organizations from "./Organizations.ts";
 import * as SecretRequests from "./SecretRequests.ts";
 import * as SkillSources from "./SkillSources.ts";
-import * as ToolCalls from "./ToolCalls.ts";
+import * as Approvals from "./Approvals.ts";
+import * as AuditLog from "./AuditLog.ts";
 import * as UpstreamCredentials from "./UpstreamCredentials.ts";
 import * as UpstreamProbe from "./UpstreamProbe.ts";
 
@@ -58,7 +59,7 @@ export interface Caller {
   readonly member: Configuration.Member;
   readonly key: McpContexts.Key;
   /** The agent the connection said it is, which management calls are recorded with. */
-  readonly agent: ToolCall.Agent;
+  readonly agent: Audit.Agent;
   /** The selection the connection was served with this request. */
   readonly selection: Selection.Selection;
 }
@@ -80,7 +81,8 @@ export const make = Effect.fn("McpManagement.make")(function* () {
   const local = yield* LocalSkills.LocalSkills;
   const clients = yield* Clients.Clients;
   const secretRequests = yield* SecretRequests.SecretRequests;
-  const toolCalls = yield* ToolCalls.ToolCalls;
+  const approvals = yield* Approvals.Approvals;
+  const auditLog = yield* AuditLog.AuditLog;
   const organizations = yield* Organizations.Organizations;
   const events = yield* EventBus.EventBus;
   const authConfig = yield* AuthConfig.AuthConfig;
@@ -100,9 +102,9 @@ export const make = Effect.fn("McpManagement.make")(function* () {
     );
 
   /** Appends a management call to the audit log, as an upstream call is; a failure to record is only logged. */
-  const record = (caller: Caller, tool: string, outcome: ToolCall.Outcome, started: number) =>
+  const record = (caller: Caller, tool: string, outcome: Audit.Outcome, started: number) =>
     Effect.flatMap(Clock.currentTimeMillis, (ended) =>
-      toolCalls
+      auditLog
         .record(
           {
             organizationId: caller.member.membership.id,
@@ -147,9 +149,9 @@ export const make = Effect.fn("McpManagement.make")(function* () {
         Effect.gen(function* () {
           const started = yield* Clock.currentTimeMillis;
           const recorded = yield* Ref.make(false);
-          const finish = (outcome: ToolCall.Outcome) =>
+          const finish = (outcome: Audit.Outcome) =>
             Effect.andThen(Ref.set(recorded, true), record(caller, tool, outcome, started));
-          const once = (outcome: ToolCall.Outcome) =>
+          const once = (outcome: Audit.Outcome) =>
             Effect.flatMap(Ref.get(recorded), (done) => (done ? Effect.void : finish(outcome)));
           return yield* run(finish).pipe(
             Effect.tap((result) => (Predicate.isTagged(result, "InputRequired") ? Effect.void : once("ok"))),
@@ -157,7 +159,7 @@ export const make = Effect.fn("McpManagement.make")(function* () {
           );
         }),
       approve: (tool, args, call, what, finish) =>
-        ToolCalls.ask(toolCalls, {
+        Approvals.ask(approvals, {
           call: {
             organizationId,
             userId: member.userId,
@@ -202,7 +204,8 @@ export const layer: Layer.Layer<
   | LocalSkills.LocalSkills
   | Clients.Clients
   | SecretRequests.SecretRequests
-  | ToolCalls.ToolCalls
+  | Approvals.Approvals
+  | AuditLog.AuditLog
   | Organizations.Organizations
   | EventBus.EventBus
   | AuthConfig.AuthConfig

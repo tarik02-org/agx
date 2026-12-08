@@ -157,13 +157,13 @@ export const make = Effect.fn("RuleStore.make")(function* ({
   /** The rule a row holds; the table's checks guarantee a team rule has its team. */
   const toRule = Effect.fn("Configuration.toRule")(function* (row: typeof RuleRow.Type) {
     const owner: Rule.Owner = yield* Match.value(row.owner).pipe(
-      Match.when("Org", () => Effect.succeed(Rule.Owner.cases.Org.make({}))),
-      Match.when("Team", () =>
+      Match.when("org", () => Effect.succeed(Rule.Owner.cases.Org.make({}))),
+      Match.when("team", () =>
         row.team_id === null
           ? Effect.die(`Team rule ${row.id} has no team`)
           : Effect.succeed(Rule.Owner.cases.Team.make({ teamId: row.team_id })),
       ),
-      Match.when("User", () => Effect.succeed(Rule.Owner.cases.User.make({}))),
+      Match.when("user", () => Effect.succeed(Rule.Owner.cases.User.make({}))),
       Match.exhaustive,
     );
     const rule: SelectionEngine.StoredRule = {
@@ -187,7 +187,7 @@ export const make = Effect.fn("RuleStore.make")(function* ({
     Result: RuleRow,
     execute: (organizationId) => sql`
       ${selectRules}
-      WHERE organization_id = ${organizationId} AND owner = 'User'
+      WHERE organization_id = ${organizationId} AND owner = 'user'
         AND user_id IN (SELECT user_id FROM members WHERE organization_id = ${organizationId})
       ORDER BY rules.seq
     `,
@@ -367,7 +367,7 @@ export const make = Effect.fn("RuleStore.make")(function* ({
         const upserted = yield* sql<{ id: Rule.RuleId }>`
           INSERT INTO rules (id, organization_id, owner, team_id, user_id, conditions, action, mode, tighten, expires_at)
           VALUES (
-            ${id}, ${organizationId}, ${request.owner._tag}, ${teamId}, ${owner}, ${conditions}::jsonb,
+            ${id}, ${organizationId}, ${Rule.ownerKindOf(request.owner)}, ${teamId}, ${owner}, ${conditions}::jsonb,
             ${request.action}, ${request.mode}, ${tightenJson}::jsonb, ${expires}
           )
           ON CONFLICT (organization_id, owner, team_id, user_id, (md5(conditions::text)), action, mode, expires_at)
@@ -431,7 +431,7 @@ export const make = Effect.fn("RuleStore.make")(function* ({
         Effect.gen(function* () {
           yield* sql`
             UPDATE rules
-            SET owner = ${request.owner._tag}, team_id = ${teamId}, user_id = ${owner},
+            SET owner = ${Rule.ownerKindOf(request.owner)}, team_id = ${teamId}, user_id = ${owner},
                 conditions = ${conditions}::jsonb, action = ${request.action}, mode = ${request.mode},
                 tighten = ${tightenJson}::jsonb, expires_at = ${expires}
             WHERE organization_id = ${membership.id} AND id = ${ruleId}
@@ -449,7 +449,7 @@ export const make = Effect.fn("RuleStore.make")(function* ({
             }
             const twin = yield* sql<{ id: string }>`
               SELECT id FROM rules
-              WHERE organization_id = ${membership.id} AND id <> ${ruleId} AND owner = ${request.owner._tag}
+              WHERE organization_id = ${membership.id} AND id <> ${ruleId} AND owner = ${Rule.ownerKindOf(request.owner)}
                 AND team_id IS NOT DISTINCT FROM ${teamId} AND user_id IS NOT DISTINCT FROM ${owner}
                 AND conditions = ${conditions}::jsonb AND action = ${request.action} AND mode = ${request.mode}
                 AND expires_at IS NOT DISTINCT FROM ${expires}

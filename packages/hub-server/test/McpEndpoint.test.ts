@@ -255,7 +255,7 @@ describe("/mcp", () => {
         // SAFETY: `set_context` answers a `ContextSummary`.
         expect((set.structuredContent as { selected: ReadonlyArray<unknown> }).selected[0]).toEqual({
           id: "jira",
-          kind: "McpServer",
+          kind: "mcp_server",
           name: "Jira",
           description: "",
           url: "https://jira.example/mcp",

@@ -16,7 +16,7 @@ export class ServerConfig extends Context.Service<
     readonly instructionsBudget: number;
     /**
      * How long a call that needs the user's approval in the web app waits for their decision before it answers the
-     * link to come back with instead (`ToolCalls.ask`); zero answers the link at once.
+     * link to come back with instead (`Approvals.ask`); zero answers the link at once.
      */
     readonly approvalWait: Duration.Duration;
   }

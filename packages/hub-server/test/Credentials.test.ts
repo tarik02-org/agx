@@ -660,12 +660,12 @@ describe("UpstreamCredentials access", () => {
         const spec = `{"_tag": "McpServer", "url": "https://jira.example/mcp", "auth": [{"_tag": "Bearer"}], "policy": {"default": "allow", "tools": {}}}`;
         yield* sql`
           INSERT INTO resources (organization_id, id, kind, name, spec)
-          VALUES ('org-mc', 'jira', 'McpServer', 'Jira', ${spec}::jsonb)
+          VALUES ('org-mc', 'jira', 'mcp_server', 'Jira', ${spec}::jsonb)
         `;
         const insert = (id: string, connection: string) => sql`
           INSERT INTO upstream_credentials
             (id, organization_id, owner, user_id, resource_id, connection_name, auth_method, name, kind, sealed)
-          VALUES (${id}, 'org-mc', 'User', 'mc-user', 'jira', ${connection}, 'bearer', 'Jira', 'bearer', '\\x00')
+          VALUES (${id}, 'org-mc', 'user', 'mc-user', 'jira', ${connection}, 'bearer', 'Jira', 'bearer', '\\x00')
         `;
         yield* insert("crd_default", "default");
         // A second connection under another name fits; a second `default` does not.
@@ -895,7 +895,7 @@ describe("connection order", () => {
           transformClient: HttpClient.mapRequest(HttpClientRequest.setHeader("cookie", cookie)),
         });
         const reorder = (names: ReadonlyArray<string>, resourceId = rid("notes")) =>
-          api.credentials.reorderConnections({
+          api.connections.reorder({
             params: { resourceId },
             payload: { names: names.map((name) => Resource.ConnectionName.make(name)) },
           });

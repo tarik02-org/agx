@@ -28,7 +28,7 @@ function Invite() {
 
   const accept = useMutation({
     meta: { error: { title: "Could not accept the invitation" } },
-    mutationFn: () => Api.run((api) => api.organization.acceptInvitation({ params: { invitationId: id } })),
+    mutationFn: () => Api.run((api) => api.invitations.accept({ params: { invitationId: id } })),
     onSuccess: () => navigate({ to: "/" }),
   });
 

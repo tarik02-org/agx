@@ -131,7 +131,7 @@ export const saveAuth = (resource: Resource.Resource, spec: McpSpec, values: Aut
       yield* Effect.forEach(
         values.oauth.filter((method) => method.clientSecret.trim() !== "" || method.clearClientSecret),
         (method) =>
-          api.credentials.setClientSecret({
+          api.servers.setClientSecret({
             params: { resourceId: resource.id },
             payload: {
               method: method.key,

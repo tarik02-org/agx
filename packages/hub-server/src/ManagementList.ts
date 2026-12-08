@@ -61,7 +61,7 @@ const listItems = (
       case "prompt": {
         const want = ManagementInput.resourceKinds[kind];
         return (yield* configuration.visibleResources(member))
-          .filter((resource) => want === undefined || resource.spec._tag === want)
+          .filter((resource) => want === undefined || Resource.kindOf(resource.spec) === want)
           .filter((resource) => tag === undefined || Resource.allTags(resource).includes(tag))
           .filter((resource) => ManagementInput.matchesQuery(query, [resource.id, resource.name, resource.description]))
           .map((resource) => resourceSummary(context, resource));

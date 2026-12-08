@@ -16,7 +16,8 @@ import * as ServerProbe from "./ServerProbe.ts";
 import * as Session from "./Session.ts";
 import * as Skill from "./Skill.ts";
 import * as Team from "./Team.ts";
-import * as ToolCall from "./ToolCall.ts";
+import * as Approval from "./Approval.ts";
+import * as Audit from "./Audit.ts";
 
 export const Health = Schema.Struct({
   status: Schema.Literal("ok"),
@@ -93,7 +94,7 @@ export const OrganizationGroup = HttpApiGroup.make("organization")
     }),
   )
   .add(
-    HttpApiEndpoint.patch("update", "/organization", {
+    HttpApiEndpoint.put("update", "/organization", {
       payload: Organization.UpdateOrganization,
       success: Organization.Settings,
       error: [Organization.NoOrganization, Session.Forbidden, Session.InvalidRequest],
@@ -106,7 +107,7 @@ export const OrganizationGroup = HttpApiGroup.make("organization")
     }),
   )
   .add(
-    HttpApiEndpoint.patch("updateMember", "/organization/members/:memberId", {
+    HttpApiEndpoint.put("updateMember", "/organization/members/:memberId", {
       params: { memberId: Organization.MemberId },
       payload: Organization.UpdateMember,
       success: Organization.Member,
@@ -119,49 +120,54 @@ export const OrganizationGroup = HttpApiGroup.make("organization")
       error: [Organization.NoOrganization, Organization.MemberNotFound, Session.Forbidden, Session.InvalidRequest],
     }),
   )
+  .middleware(Session.Authentication);
+
+/**
+ * The organization's invitations: owners and admins list, create, cancel and renew them; the invitee reads one (without
+ * a session, to see who invited whom before signing in) and accepts it.
+ */
+export const InvitationsGroup = HttpApiGroup.make("invitations")
   .add(
-    HttpApiEndpoint.get("invitations", "/organization/invitations", {
+    HttpApiEndpoint.get("list", "/invitations", {
       success: Schema.Array(Organization.Invitation),
       error: [Organization.NoOrganization, Session.Forbidden],
-    }),
+    }).middleware(Session.Authentication),
   )
   .add(
-    HttpApiEndpoint.post("invite", "/organization/invitations", {
+    HttpApiEndpoint.post("create", "/invitations", {
       payload: Organization.CreateInvitation,
       success: Organization.Invitation,
       error: [Organization.NoOrganization, Session.Forbidden, Session.InvalidRequest],
+    }).middleware(Session.Authentication),
+  )
+  .add(
+    HttpApiEndpoint.get("get", "/invitations/:invitationId", {
+      params: { invitationId: Organization.InvitationId },
+      success: Organization.InvitationDetails,
+      error: Organization.InvitationNotFound,
     }),
   )
   .add(
-    HttpApiEndpoint.delete("cancelInvitation", "/organization/invitations/:invitationId", {
+    HttpApiEndpoint.delete("cancel", "/invitations/:invitationId", {
       params: { invitationId: Organization.InvitationId },
       error: [Organization.InvitationNotFound, Session.Forbidden],
-    }),
+    }).middleware(Session.Authentication),
   )
   .add(
-    HttpApiEndpoint.post("resendInvitation", "/organization/invitations/:invitationId/resend", {
+    HttpApiEndpoint.post("resend", "/invitations/:invitationId/resend", {
       params: { invitationId: Organization.InvitationId },
       success: Organization.Invitation,
       error: [Organization.NoOrganization, Organization.InvitationNotFound, Session.Forbidden, Session.InvalidRequest],
-    }),
+    }).middleware(Session.Authentication),
   )
   .add(
-    HttpApiEndpoint.post("acceptInvitation", "/invitations/:invitationId/accept", {
+    HttpApiEndpoint.post("accept", "/invitations/:invitationId/accept", {
       params: { invitationId: Organization.InvitationId },
       error: [Organization.InvitationNotFound, Session.InvalidRequest],
-    }),
-  )
-  .middleware(Session.Authentication);
+    }).middleware(Session.Authentication),
+  );
 
-/** Read without a session: the invitation page shows who invited whom before the invitee signs in. */
-export const InvitationsGroup = HttpApiGroup.make("invitations").add(
-  HttpApiEndpoint.get("get", "/invitations/:invitationId", {
-    params: { invitationId: Organization.InvitationId },
-    success: Organization.InvitationDetails,
-    error: Organization.InvitationNotFound,
-  }),
-);
-
+/** The authorization server's consent page: the harness asking, and the user's answer. */
 export const OAuthGroup = HttpApiGroup.make("oauth")
   .add(
     HttpApiEndpoint.get("client", "/oauth/clients/:oauthClientId", {
@@ -197,7 +203,7 @@ export const ResourcesGroup = HttpApiGroup.make("resources")
     }),
   )
   .add(
-    HttpApiEndpoint.put("update", "/resources/:resourceId", {
+    HttpApiEndpoint.patch("update", "/resources/:resourceId", {
       params: { resourceId: Resource.ResourceId },
       payload: Resource.UpdateResource,
       success: Resource.Resource,
@@ -375,7 +381,7 @@ export const TeamsGroup = HttpApiGroup.make("teams")
     }),
   )
   .add(
-    HttpApiEndpoint.patch("update", "/teams/:teamId", {
+    HttpApiEndpoint.put("update", "/teams/:teamId", {
       params: { teamId: Team.TeamId },
       payload: Team.UpdateTeam,
       success: Team.Team,
@@ -422,8 +428,8 @@ export const SelectionGroup = HttpApiGroup.make("selection")
   .middleware(Session.Authentication);
 
 /**
- * Credentials for upstream MCP servers: shared ones (owners and admins manage them) and the signed-in user's personal
- * connections, with the OAuth sign-in that fills either.
+ * Upstream credentials: shared ones of the organization or a team (owners and admins manage them), and a member's own
+ * Git credentials. An OAuth one is filled by signing in (`authorize`, then `UpstreamSignInsGroup`).
  */
 export const CredentialsGroup = HttpApiGroup.make("credentials")
   .add(
@@ -437,7 +443,7 @@ export const CredentialsGroup = HttpApiGroup.make("credentials")
     }),
   )
   .add(
-    HttpApiEndpoint.put("update", "/credentials/:credentialId", {
+    HttpApiEndpoint.patch("update", "/credentials/:credentialId", {
       params: { credentialId: Credential.CredentialId },
       payload: Credential.UpdateCredential,
       success: Credential.Credential,
@@ -458,14 +464,18 @@ export const CredentialsGroup = HttpApiGroup.make("credentials")
       error: [...configErrors, Credential.CredentialNotFound, Credential.OAuthFailed, Session.InvalidRequest],
     }),
   )
+  .middleware(Session.Authentication);
+
+/** The signed-in user's connections: their own sign-ins to MCP servers, several per server under names. */
+export const ConnectionsGroup = HttpApiGroup.make("connections")
   .add(
-    HttpApiEndpoint.get("connections", "/connections", {
+    HttpApiEndpoint.get("list", "/connections", {
       success: Schema.Array(Credential.ServerConnections),
       error: Organization.NoOrganization,
     }),
   )
   .add(
-    HttpApiEndpoint.put("connect", "/connections/:resourceId/:connection", {
+    HttpApiEndpoint.put("connect", "/resources/:resourceId/connections/:connection", {
       params: { resourceId: Resource.ResourceId, connection: Resource.ConnectionName },
       payload: Credential.PersonalSecretInput,
       success: Credential.ServerConnections,
@@ -473,7 +483,7 @@ export const CredentialsGroup = HttpApiGroup.make("credentials")
     }),
   )
   .add(
-    HttpApiEndpoint.patch("renameConnection", "/connections/:resourceId/:connection", {
+    HttpApiEndpoint.patch("rename", "/resources/:resourceId/connections/:connection", {
       params: { resourceId: Resource.ResourceId, connection: Resource.ConnectionName },
       payload: Credential.RenameConnection,
       success: Credential.ServerConnections,
@@ -486,7 +496,7 @@ export const CredentialsGroup = HttpApiGroup.make("credentials")
     }),
   )
   .add(
-    HttpApiEndpoint.put("reorderConnections", "/servers/:resourceId/connection-order", {
+    HttpApiEndpoint.put("reorder", "/resources/:resourceId/connection-order", {
       params: { resourceId: Resource.ResourceId },
       payload: Credential.ReorderConnections,
       success: Credential.ServerConnections,
@@ -494,46 +504,54 @@ export const CredentialsGroup = HttpApiGroup.make("credentials")
     }),
   )
   .add(
-    HttpApiEndpoint.delete("disconnect", "/connections/:resourceId/:connection", {
+    HttpApiEndpoint.delete("disconnect", "/resources/:resourceId/connections/:connection", {
       params: { resourceId: Resource.ResourceId, connection: Resource.ConnectionName },
       error: [Organization.NoOrganization, Resource.ResourceNotFound],
     }),
   )
   .add(
-    HttpApiEndpoint.post("authorizeConnection", "/connections/:resourceId/:connection/authorize", {
+    HttpApiEndpoint.post("authorize", "/resources/:resourceId/connections/:connection/authorize", {
       params: { resourceId: Resource.ResourceId, connection: Resource.ConnectionName },
       payload: Credential.StartAuthorization,
       success: Credential.Authorization,
       error: [Organization.NoOrganization, Resource.ResourceNotFound, Credential.OAuthFailed, Session.InvalidRequest],
     }),
   )
+  .middleware(Session.Authentication);
+
+/** The end of an upstream OAuth sign-in, a connection's or a shared credential's: the provider sent the browser back. */
+export const UpstreamSignInsGroup = HttpApiGroup.make("upstreamSignIns")
   .add(
-    HttpApiEndpoint.post("complete", "/oauth/upstream/complete", {
+    HttpApiEndpoint.post("complete", "/upstream-sign-ins/complete", {
       payload: Credential.CompleteAuthorization,
       success: Credential.Credential,
       error: [Organization.NoOrganization, Credential.OAuthFailed],
     }),
   )
+  .middleware(Session.Authentication);
+
+/** What agx hub learns from an MCP server itself: a URL probed before adding it, an added server's tools. */
+export const ServersGroup = HttpApiGroup.make("servers")
   .add(
-    HttpApiEndpoint.put("setClientSecret", "/servers/:resourceId/client-secret", {
-      params: { resourceId: Resource.ResourceId },
-      payload: Credential.ClientSecret,
-      error: [...configErrors, Resource.ResourceNotFound],
-    }),
-  )
-  .add(
-    HttpApiEndpoint.post("probe", "/servers/probe", {
+    HttpApiEndpoint.post("probe", "/resources/probe", {
       payload: ServerProbe.ProbeRequest,
       success: ServerProbe.ProbeResult,
       error: Organization.NoOrganization,
     }),
   )
   .add(
-    HttpApiEndpoint.get("tools", "/servers/:resourceId/tools", {
+    HttpApiEndpoint.get("tools", "/resources/:resourceId/tools", {
       params: { resourceId: Resource.ResourceId },
       query: Credential.ToolsQuery,
       success: Credential.ServerTools,
       error: [Organization.NoOrganization, Resource.ResourceNotFound],
+    }),
+  )
+  .add(
+    HttpApiEndpoint.put("setClientSecret", "/resources/:resourceId/client-secret", {
+      params: { resourceId: Resource.ResourceId },
+      payload: Credential.ClientSecret,
+      error: [...configErrors, Resource.ResourceNotFound],
     }),
   )
   .middleware(Session.Authentication);
@@ -566,32 +584,36 @@ export const SecretRequestsGroup = HttpApiGroup.make("secretRequests")
   )
   .middleware(Session.Authentication);
 
-/** The approvals the signed-in user's `ask` tool calls wait for, and the audit log of upstream tool calls. */
-export const ToolCallsGroup = HttpApiGroup.make("toolCalls")
+/** The approvals the signed-in user's `ask` tool calls, destructive management changes and access requests wait for. */
+export const ApprovalsGroup = HttpApiGroup.make("approvals")
   .add(
-    HttpApiEndpoint.get("approvals", "/approvals", {
-      success: Schema.Array(ToolCall.Approval),
+    HttpApiEndpoint.get("list", "/approvals", {
+      success: Schema.Array(Approval.Approval),
       error: Organization.NoOrganization,
     }),
   )
   .add(
-    HttpApiEndpoint.post("decide", "/approvals/:approvalId", {
-      params: { approvalId: ToolCall.ApprovalId },
-      payload: ToolCall.Decision,
-      success: ToolCall.Approval,
-      error: [Organization.NoOrganization, ToolCall.ApprovalNotFound, Session.InvalidRequest],
+    HttpApiEndpoint.post("decide", "/approvals/:approvalId/decision", {
+      params: { approvalId: Approval.ApprovalId },
+      payload: Approval.Decision,
+      success: Approval.Approval,
+      error: [Organization.NoOrganization, Approval.ApprovalNotFound, Session.InvalidRequest],
     }),
   )
+  .middleware(Session.Authentication);
+
+/** The audit log: owners and admins read the organization's events, members their own. */
+export const AuditGroup = HttpApiGroup.make("audit")
   .add(
-    HttpApiEndpoint.get("audit", "/audit", {
-      query: ToolCall.AuditQuery,
-      success: Schema.Array(ToolCall.AuditEntry),
+    HttpApiEndpoint.get("list", "/audit-events", {
+      query: Audit.Query,
+      success: Schema.Array(Audit.Entry),
       error: Organization.NoOrganization,
     }),
   )
   .add(
-    HttpApiEndpoint.get("auditFacets", "/audit/facets", {
-      success: ToolCall.AuditFacets,
+    HttpApiEndpoint.get("facets", "/audit-events/facets", {
+      success: Audit.Facets,
       error: Organization.NoOrganization,
     }),
   )
@@ -761,8 +783,12 @@ export const HubApi = HttpApi.make("agx-hub")
   .add(RulesGroup)
   .add(TeamsGroup)
   .add(SelectionGroup)
+  .add(ServersGroup)
+  .add(ConnectionsGroup)
   .add(CredentialsGroup)
+  .add(UpstreamSignInsGroup)
   .add(SecretRequestsGroup)
-  .add(ToolCallsGroup)
+  .add(ApprovalsGroup)
+  .add(AuditGroup)
   .add(SkillsGroup)
   .prefix("/api");

@@ -7,12 +7,13 @@ import * as HttpServerRequest from "effect/http/HttpServerRequest";
 import * as HttpApiBuilder from "effect/http-api/HttpApiBuilder";
 import * as Auth from "./Auth.ts";
 import * as AccessGrants from "./AccessGrants.ts";
+import * as Approvals from "./Approvals.ts";
+import * as AuditLog from "./AuditLog.ts";
 import * as AuthConfig from "./AuthConfig.ts";
 import * as Configuration from "./Configuration.ts";
 import * as Organizations from "./Organizations.ts";
 import * as SecretRequests from "./SecretRequests.ts";
 import * as SignInPage from "./SignInPage.ts";
-import * as ToolCalls from "./ToolCalls.ts";
 import * as UpstreamCredentials from "./UpstreamCredentials.ts";
 import * as UpstreamProbe from "./UpstreamProbe.ts";
 import * as UpstreamTools from "./UpstreamTools.ts";
@@ -37,13 +38,6 @@ const credentials = HttpApiBuilder.group(HubApi.HubApi, "credentials", (handlers
   Effect.gen(function* () {
     const { current } = yield* member;
     const store = yield* UpstreamCredentials.UpstreamCredentials;
-    const tools = yield* UpstreamTools.UpstreamTools;
-    const probe = yield* UpstreamProbe.UpstreamProbe;
-    const manager = Effect.filterOrFail(
-      current,
-      (found) => Configuration.isManager(found.membership),
-      () => new Session.Forbidden({ message: "Only owners and admins change servers' OAuth clients" }),
-    );
     return handlers
       .handle("list", () => Effect.flatMap(current, store.list).pipe(Database.orDie))
       .handle("create", ({ payload }) =>
@@ -57,19 +51,27 @@ const credentials = HttpApiBuilder.group(HubApi.HubApi, "credentials", (handlers
       )
       .handle("authorize", ({ params, payload }) =>
         Effect.flatMap(current, (found) => store.authorize(found, params.credentialId, payload)).pipe(Database.orDie),
-      )
-      .handle("connections", () => Effect.flatMap(current, store.connections).pipe(Database.orDie))
+      );
+  }),
+);
+
+const connections = HttpApiBuilder.group(HubApi.HubApi, "connections", (handlers) =>
+  Effect.gen(function* () {
+    const { current } = yield* member;
+    const store = yield* UpstreamCredentials.UpstreamCredentials;
+    return handlers
+      .handle("list", () => Effect.flatMap(current, store.connections).pipe(Database.orDie))
       .handle("connect", ({ params, payload }) =>
         Effect.flatMap(current, (found) => store.connect(found, params.resourceId, params.connection, payload)).pipe(
           Database.orDie,
         ),
       )
-      .handle("renameConnection", ({ params, payload }) =>
+      .handle("rename", ({ params, payload }) =>
         Effect.flatMap(current, (found) =>
           store.renameConnection(found, params.resourceId, params.connection, payload.name),
         ).pipe(Database.orDie),
       )
-      .handle("reorderConnections", ({ params, payload }) =>
+      .handle("reorder", ({ params, payload }) =>
         Effect.flatMap(current, (found) => store.reorderConnections(found, params.resourceId, payload.names)).pipe(
           Database.orDie,
         ),
@@ -79,26 +81,48 @@ const credentials = HttpApiBuilder.group(HubApi.HubApi, "credentials", (handlers
           Database.orDie,
         ),
       )
-      .handle("authorizeConnection", ({ params, payload }) =>
+      .handle("authorize", ({ params, payload }) =>
         Effect.flatMap(current, (found) =>
           store.authorizeConnection(found, params.resourceId, params.connection, payload),
         ).pipe(Database.orDie),
-      )
-      .handle("complete", ({ payload }) =>
-        Effect.flatMap(current, (found) => store.complete(found.userId, payload.url)).pipe(
-          Effect.map((completed) => completed.credential),
-          Database.orDie,
-        ),
-      )
-      .handle("setClientSecret", ({ params, payload }) =>
-        Effect.flatMap(manager, (found) =>
-          store.setClientSecret(found.membership.id, params.resourceId, payload.method, payload.clientSecret),
-        ).pipe(Database.orDie),
-      )
+      );
+  }),
+);
+
+const upstreamSignIns = HttpApiBuilder.group(HubApi.HubApi, "upstreamSignIns", (handlers) =>
+  Effect.gen(function* () {
+    const { current } = yield* member;
+    const store = yield* UpstreamCredentials.UpstreamCredentials;
+    return handlers.handle("complete", ({ payload }) =>
+      Effect.flatMap(current, (found) => store.complete(found.userId, payload.url)).pipe(
+        Effect.map((completed) => completed.credential),
+        Database.orDie,
+      ),
+    );
+  }),
+);
+
+const servers = HttpApiBuilder.group(HubApi.HubApi, "servers", (handlers) =>
+  Effect.gen(function* () {
+    const { current } = yield* member;
+    const store = yield* UpstreamCredentials.UpstreamCredentials;
+    const tools = yield* UpstreamTools.UpstreamTools;
+    const probe = yield* UpstreamProbe.UpstreamProbe;
+    const manager = Effect.filterOrFail(
+      current,
+      (found) => Configuration.isManager(found.membership),
+      () => new Session.Forbidden({ message: "Only owners and admins change servers' OAuth clients" }),
+    );
+    return handlers
       .handle("probe", ({ payload }) => Effect.flatMap(current, () => probe.probe(payload.url)).pipe(Database.orDie))
       .handle("tools", ({ params, query }) =>
         Effect.flatMap(current, (found) =>
           tools.preview(found, params.resourceId, query.connection ?? Resource.defaultConnection),
+        ).pipe(Database.orDie),
+      )
+      .handle("setClientSecret", ({ params, payload }) =>
+        Effect.flatMap(manager, (found) =>
+          store.setClientSecret(found.membership.id, params.resourceId, payload.method, payload.clientSecret),
         ).pipe(Database.orDie),
       );
   }),
@@ -108,13 +132,13 @@ const credentials = HttpApiBuilder.group(HubApi.HubApi, "credentials", (handlers
 const ruleRefused = (error: { readonly message: string }) =>
   Effect.fail(new Session.InvalidRequest({ message: `Could not turn it on: ${error.message}` }));
 
-const toolCalls = HttpApiBuilder.group(HubApi.HubApi, "toolCalls", (handlers) =>
+const approvals = HttpApiBuilder.group(HubApi.HubApi, "approvals", (handlers) =>
   Effect.gen(function* () {
     const { current } = yield* member;
-    const calls = yield* ToolCalls.ToolCalls;
+    const approvals = yield* Approvals.Approvals;
     const grants = yield* AccessGrants.AccessGrants;
     return handlers
-      .handle("approvals", () => Effect.flatMap(current, calls.approvals).pipe(Database.orDie))
+      .handle("list", () => Effect.flatMap(current, approvals.list).pipe(Database.orDie))
       .handle("decide", ({ params, payload }) =>
         Effect.flatMap(current, (found) => grants.decide(found, params.approvalId, payload)).pipe(
           Effect.catchTags({
@@ -126,11 +150,19 @@ const toolCalls = HttpApiBuilder.group(HubApi.HubApi, "toolCalls", (handlers) =>
           }),
           Database.orDie,
         ),
+      );
+  }),
+);
+
+const audit = HttpApiBuilder.group(HubApi.HubApi, "audit", (handlers) =>
+  Effect.gen(function* () {
+    const { current } = yield* member;
+    const auditLog = yield* AuditLog.AuditLog;
+    return handlers
+      .handle("list", ({ query: { limit, ...filter } }) =>
+        Effect.flatMap(current, (found) => auditLog.list(found, limit ?? 100, filter)).pipe(Database.orDie),
       )
-      .handle("audit", ({ query: { limit, ...filter } }) =>
-        Effect.flatMap(current, (found) => calls.audit(found, limit ?? 100, filter)).pipe(Database.orDie),
-      )
-      .handle("auditFacets", () => Effect.flatMap(current, calls.facets).pipe(Database.orDie));
+      .handle("facets", () => Effect.flatMap(current, auditLog.facets).pipe(Database.orDie));
   }),
 );
 
@@ -149,10 +181,18 @@ const secretRequests = HttpApiBuilder.group(HubApi.HubApi, "secretRequests", (ha
 );
 
 /**
- * Credentials, personal connections and the links to paste their secrets, server tool previews, approvals and the
- * audit log.
+ * Shared credentials, personal connections, upstream sign-ins and the links to paste secrets, what servers say about
+ * themselves, approvals and the audit log.
  */
-export const layer = Layer.mergeAll(credentials, secretRequests, toolCalls);
+export const layer = Layer.mergeAll(
+  credentials,
+  connections,
+  upstreamSignIns,
+  servers,
+  secretRequests,
+  approvals,
+  audit,
+);
 
 /**
  * `GET /oauth/upstream/callback`: where OAuth providers send the browser back after signing in to an upstream server

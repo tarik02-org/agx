@@ -118,7 +118,7 @@ function List() {
         {add}
       </PageHeader>
       <CatalogList
-        kind="Instructions"
+        kind="instructions"
         query={search.q}
         tag={search.tag}
         onList={(patch) => void navigate({ search: (prev) => ({ ...prev, ...patch }), replace: true })}

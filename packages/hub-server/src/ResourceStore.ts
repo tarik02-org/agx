@@ -42,7 +42,7 @@ const resourceColumns = `r.id, r.name, r.description, r.spec, r.owner_user_id, r
 
 /** Resources with the skill source a skill resource names, if it exists. */
 const resourcesJoined = `resources r LEFT JOIN skill_sources s
-  ON s.organization_id = r.organization_id AND r.kind = 'Skill' AND s.id = r.spec ->> 'sourceId'`;
+  ON s.organization_id = r.organization_id AND r.kind = 'skill' AND s.id = r.spec ->> 'sourceId'`;
 
 const TagsJson = Schema.fromJsonString(Resource.Tags);
 
@@ -217,7 +217,7 @@ export const make = Effect.fn("ResourceStore.make")(function* ({ dropEmptyRules 
         const rows = yield* sql<{ id: string }>`
           INSERT INTO resources
             (organization_id, id, kind, name, description, spec, owner_user_id, draft, tags)
-          VALUES (${organizationId}, ${request.id}, ${request.spec._tag}, ${request.name}, ${request.description},
+          VALUES (${organizationId}, ${request.id}, ${Resource.kindOf(request.spec)}, ${request.name}, ${request.description},
                   ${json}::jsonb, ${ownerId}, ${draft}, ${tags}::jsonb)
           ON CONFLICT DO NOTHING
           RETURNING id
@@ -257,7 +257,7 @@ export const make = Effect.fn("ResourceStore.make")(function* ({ dropEmptyRules 
   ) {
     const current = yield* getResource(organizationId, resourceId);
     if (current.spec._tag !== request.spec._tag) {
-      return yield* new Resource.ResourceKindChanged({ resourceId, kind: current.spec._tag });
+      return yield* new Resource.ResourceKindChanged({ resourceId, kind: Resource.kindOf(current.spec) });
     }
     yield* refuseSharedOnPersonal(request.spec, current.ownerId);
     const tags = yield* Schema.encodeEffect(TagsJson)(request.tags ?? current.tags);

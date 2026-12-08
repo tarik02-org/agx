@@ -129,7 +129,7 @@ function Members() {
         pendingLabel="Revoking…"
         errorTitle={() => "Could not revoke the invitation"}
         onConfirm={(invitation) =>
-          Api.run((api) => api.organization.cancelInvitation({ params: { invitationId: invitation.id } }))
+          Api.run((api) => api.invitations.cancel({ params: { invitationId: invitation.id } }))
         }
         invalidates={[Api.keys.invitations]}
       />
@@ -237,7 +237,7 @@ function MemberRow({
 function Invite({ myRole, onInvited }: { readonly myRole: Session.Role; readonly onInvited: () => void }) {
   const invite = useMutation({
     meta: { error: { title: "Could not invite" }, invalidates: [Api.keys.invitations] },
-    mutationFn: (payload: Organization.CreateInvitation) => Api.run((api) => api.organization.invite({ payload })),
+    mutationFn: (payload: Organization.CreateInvitation) => Api.run((api) => api.invitations.create({ payload })),
   });
   const form = useAppForm({
     defaultValues: inviteDefaults,
@@ -321,7 +321,7 @@ function InvitationRow({
 }) {
   const link = `${window.location.origin}/invite/${invitation.id}`;
   const renew = useMutation({
-    mutationFn: () => Api.run((api) => api.organization.resendInvitation({ params: { invitationId: invitation.id } })),
+    mutationFn: () => Api.run((api) => api.invitations.resend({ params: { invitationId: invitation.id } })),
     meta: { error: { title: "Could not renew the invitation" }, invalidates: [Api.keys.invitations] },
   });
   const expired = DateTime.isPastUnsafe(invitation.expiresAt);

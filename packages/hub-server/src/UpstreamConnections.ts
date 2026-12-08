@@ -108,7 +108,7 @@ export const make = Effect.fn("UpstreamConnections.make")(function* (
           redirect: oauth?.redirect ?? null,
         })),
         connections: rows
-          .filter((row) => row.owner === "User" && row.resource_id === resource.id && row.connection_name !== null)
+          .filter((row) => row.owner === "user" && row.resource_id === resource.id && row.connection_name !== null)
           .toSorted(byPosition)
           .map((row) => ({
             name: row.connection_name ?? Resource.defaultConnection,

@@ -44,10 +44,10 @@ export function useChangesSource(): (ownerId: string | null | undefined) => bool
 }
 
 export const kindLabels: Readonly<Record<Resource.ResourceKind, string>> = {
-  McpServer: "MCP server",
-  Skill: "Skill",
-  Instructions: "Instructions",
-  Prompt: "Prompt",
+  mcp_server: "MCP server",
+  skill: "Skill",
+  instructions: "Instructions",
+  prompt: "Prompt",
 };
 
 function KindBadge({ kind }: { readonly kind: Resource.ResourceKind }) {
@@ -240,7 +240,7 @@ export function ItemLabel({ item, names }: { readonly item: Bundle.Item; readonl
           {resource === undefined ? (
             <Badge variant="destructive">missing</Badge>
           ) : (
-            <KindBadge kind={resource.spec._tag} />
+            <KindBadge kind={Resource.kindOf(resource.spec)} />
           )}
           {resource === undefined ? (
             <span className="truncate font-medium">{ref.resourceId}</span>

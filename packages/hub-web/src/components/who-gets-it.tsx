@@ -15,9 +15,9 @@ const hasTarget = (rule: Rule.Rule, item: Bundle.Item): boolean =>
   rule.targets.some((target) => itemKey(target) === itemKey(item));
 
 const groups: ReadonlyArray<{ readonly owner: Rule.OwnerKind; readonly label: string }> = [
-  { owner: "Org", label: "Organization" },
-  { owner: "Team", label: "Teams" },
-  { owner: "User", label: "People" },
+  { owner: "org", label: "Organization" },
+  { owner: "team", label: "Teams" },
+  { owner: "user", label: "People" },
 ];
 
 /**
@@ -59,12 +59,12 @@ export function WhoGetsIt({ target, manages }: { readonly target: Bundle.Item; r
       {manages ? <LoadAlert query={members} what="the members" /> : null}
       <div className="divide-y rounded-lg border">
         {groups.map((group) => {
-          const inGroup = matching.filter((rule) => rule.owner._tag === group.owner);
+          const inGroup = matching.filter((rule) => Rule.ownerKindOf(rule.owner) === group.owner);
           return (
             <section key={group.owner} className="grid py-1">
               <h3 className="flex items-center gap-2 px-4 pt-1.5 text-xs font-medium text-muted-foreground">
                 {group.label}
-                {group.owner === "User" && !manages ? <span className="font-normal">(yours)</span> : null}
+                {group.owner === "user" && !manages ? <span className="font-normal">(yours)</span> : null}
               </h3>
               {rules.isPending ? <Skeleton className="mx-4 my-1.5 h-8" /> : null}
               {!rules.isPending && inGroup.length === 0 ? (

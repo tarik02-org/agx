@@ -1,4 +1,4 @@
-import type { ToolCall } from "@agx-hub/domain";
+import type { Audit } from "@agx-hub/domain";
 import { describe, expect, it } from "@effect/vitest";
 import * as DateTime from "effect/DateTime";
 import { formatMillis, Row, rowsOf, summaryOf } from "../src/lib/audit-runs.ts";
@@ -15,10 +15,10 @@ const call = (
     readonly session: string | null;
     readonly server: string | null;
     readonly tool: string;
-    readonly outcome: ToolCall.Outcome;
+    readonly outcome: Audit.Outcome;
     readonly durationMs: number;
   }> = {},
-): ToolCall.AuditEntry => ({
+): Audit.Entry => ({
   id,
   user: { id: overrides.user ?? "jo", name: "Jo", email: "jo@example.com" },
   client: { id: "cli_1", name: "acme-laptop" },
@@ -31,7 +31,7 @@ const call = (
   cursor: `${id}.${id}`,
 });
 
-const byUtcDay = (entry: ToolCall.AuditEntry) => DateTime.formatIsoDateUtc(entry.createdAt);
+const byUtcDay = (entry: Audit.Entry) => DateTime.formatIsoDateUtc(entry.createdAt);
 /** The rows as the page lists them: a day's heading, a call's ID, a run's IDs. */
 const listed = (rows: ReturnType<typeof rowsOf>) =>
   rows.map(

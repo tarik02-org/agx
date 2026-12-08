@@ -1,4 +1,4 @@
-import type { Rule, ToolCall } from "@agx-hub/domain";
+import type { Rule, Approval } from "@agx-hub/domain";
 import { useMutation, useQuery } from "@tanstack/react-query";
 import { createFileRoute } from "@tanstack/react-router";
 import * as Match from "effect/Match";
@@ -26,7 +26,7 @@ export const Route = createFileRoute("/approvals")({
   component: Approvals,
 });
 
-const statusVariant = (status: ToolCall.ApprovalStatus) =>
+const statusVariant = (status: Approval.ApprovalStatus) =>
   Match.value(status).pipe(
     Match.when("pending", () => "default" as const),
     Match.when("approved", () => "secondary" as const),
@@ -39,7 +39,7 @@ const statusVariant = (status: ToolCall.ApprovalStatus) =>
  * A status in words. A call's approval is used by the call that waited for it, or by its retry: until then it is
  * approved but nothing ran yet.
  */
-const statusLabel = (approval: ToolCall.Approval): string =>
+const statusLabel = (approval: Approval.Approval): string =>
   Match.value(approval.status).pipe(
     Match.when("approved", () => (approval.kind === "call" ? "approved, not used yet" : "approved")),
     Match.when("used", () => "approved · done"),
@@ -100,7 +100,7 @@ const placeText = (place: Rule.Conditions | null): string =>
           ? `on ${place.tags.map((tag) => tag.replace(/^client:/, "")).join(", ")}`
           : "everywhere";
 
-const grantLabels: Readonly<Record<ToolCall.GrantKind, string>> = {
+const grantLabels: Readonly<Record<Approval.GrantKind, string>> = {
   once: "once",
   session: "for the session",
   hours: "for some hours",
@@ -116,13 +116,13 @@ function ApprovalRow({
   approval,
   highlighted,
 }: {
-  readonly approval: ToolCall.Approval;
+  readonly approval: Approval.Approval;
   readonly highlighted: boolean;
 }) {
   const [hours, setHours] = useState("8");
   const decide = useMutation({
-    mutationFn: (payload: ToolCall.Decision) =>
-      Api.run((api) => api.toolCalls.decide({ params: { approvalId: approval.id }, payload })),
+    mutationFn: (payload: Approval.Decision) =>
+      Api.run((api) => api.approvals.decide({ params: { approvalId: approval.id }, payload })),
     // A grant may turn something on: the rules and selections shown elsewhere change with it.
     // Allowing access for some hours or always writes a rule.
     meta: {

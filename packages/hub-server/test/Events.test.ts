@@ -288,7 +288,7 @@ describe("events, prompts and resources through /mcp", () => {
           expect(yield* Queue.take(fake.started)).toBe("slow");
           expect(yield* Queue.take(fake.cancelled).pipe(Effect.timeout("10 seconds"))).toBe("slow");
           const sql = yield* SqlClient.SqlClient;
-          const calls = yield* sql<{ readonly outcome: string }>`SELECT outcome FROM tool_calls WHERE tool = 'hang'`;
+          const calls = yield* sql<{ readonly outcome: string }>`SELECT outcome FROM audit_events WHERE tool = 'hang'`;
           expect(calls.map((call) => call.outcome)).toContain("timed_out");
         }).pipe(Effect.scoped, TestClock.withLive),
       30_000,

@@ -73,7 +73,7 @@ export const Event = Schema.TaggedUnion({
    * the call on; `call` is the call's key (see `McpServer.Definition.onCancel`).
    */
   CallCancelled: { call: Schema.String },
-  /** The user decided an approval (`ToolCalls`): a call waiting for it, on whichever replica, goes on. */
+  /** The user decided an approval (`Approvals`): a call waiting for it, on whichever replica, goes on. */
   ApprovalDecided: { approvalId: Schema.String },
   /** Local only: this replica may have missed events it cannot replay (its listener was away too long). */
   Resync: {},

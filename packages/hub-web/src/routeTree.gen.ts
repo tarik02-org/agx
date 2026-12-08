@@ -18,10 +18,7 @@ import { Route as BootstrapRouteImport } from './routes/bootstrap'
 import { Route as ClientsRouteImport } from './routes/clients'
 import { Route as ConnectionsRouteImport } from './routes/connections'
 import { Route as ConsentRouteImport } from './routes/consent'
-import { Route as CredentialsRouteImport } from './routes/credentials'
-import { Route as ExplainRouteImport } from './routes/explain'
 import { Route as MembersRouteImport } from './routes/members'
-import { Route as ResourcesRouteImport } from './routes/resources'
 import { Route as SettingsRouteImport } from './routes/settings'
 import { Route as SetupRouteImport } from './routes/setup'
 import { Route as SignInRouteImport } from './routes/sign-in'
@@ -89,24 +86,9 @@ const ConsentRoute = ConsentRouteImport.update({
   path: '/consent',
   getParentRoute: () => rootRouteImport,
 } as any)
-const CredentialsRoute = CredentialsRouteImport.update({
-  id: '/credentials',
-  path: '/credentials',
-  getParentRoute: () => rootRouteImport,
-} as any)
-const ExplainRoute = ExplainRouteImport.update({
-  id: '/explain',
-  path: '/explain',
-  getParentRoute: () => rootRouteImport,
-} as any)
 const MembersRoute = MembersRouteImport.update({
   id: '/members',
   path: '/members',
-  getParentRoute: () => rootRouteImport,
-} as any)
-const ResourcesRoute = ResourcesRouteImport.update({
-  id: '/resources',
-  path: '/resources',
   getParentRoute: () => rootRouteImport,
 } as any)
 const SettingsRoute = SettingsRouteImport.update({
@@ -227,10 +209,7 @@ export interface FileRoutesByFullPath {
   '/clients': typeof ClientsRoute
   '/connections': typeof ConnectionsRoute
   '/consent': typeof ConsentRoute
-  '/credentials': typeof CredentialsRoute
-  '/explain': typeof ExplainRoute
   '/members': typeof MembersRoute
-  '/resources': typeof ResourcesRoute
   '/settings': typeof SettingsRoute
   '/setup': typeof SetupRoute
   '/sign-in': typeof SignInRoute
@@ -263,10 +242,7 @@ export interface FileRoutesByTo {
   '/clients': typeof ClientsRoute
   '/connections': typeof ConnectionsRoute
   '/consent': typeof ConsentRoute
-  '/credentials': typeof CredentialsRoute
-  '/explain': typeof ExplainRoute
   '/members': typeof MembersRoute
-  '/resources': typeof ResourcesRoute
   '/settings': typeof SettingsRoute
   '/setup': typeof SetupRoute
   '/sign-in': typeof SignInRoute
@@ -300,10 +276,7 @@ export interface FileRoutesById {
   '/clients': typeof ClientsRoute
   '/connections': typeof ConnectionsRoute
   '/consent': typeof ConsentRoute
-  '/credentials': typeof CredentialsRoute
-  '/explain': typeof ExplainRoute
   '/members': typeof MembersRoute
-  '/resources': typeof ResourcesRoute
   '/settings': typeof SettingsRoute
   '/setup': typeof SetupRoute
   '/sign-in': typeof SignInRoute
@@ -338,10 +311,7 @@ export interface FileRouteTypes {
     | '/clients'
     | '/connections'
     | '/consent'
-    | '/credentials'
-    | '/explain'
     | '/members'
-    | '/resources'
     | '/settings'
     | '/setup'
     | '/sign-in'
@@ -374,10 +344,7 @@ export interface FileRouteTypes {
     | '/clients'
     | '/connections'
     | '/consent'
-    | '/credentials'
-    | '/explain'
     | '/members'
-    | '/resources'
     | '/settings'
     | '/setup'
     | '/sign-in'
@@ -410,10 +377,7 @@ export interface FileRouteTypes {
     | '/clients'
     | '/connections'
     | '/consent'
-    | '/credentials'
-    | '/explain'
     | '/members'
-    | '/resources'
     | '/settings'
     | '/setup'
     | '/sign-in'
@@ -447,10 +411,7 @@ export interface RootRouteChildren {
   ClientsRoute: typeof ClientsRoute
   ConnectionsRoute: typeof ConnectionsRoute
   ConsentRoute: typeof ConsentRoute
-  CredentialsRoute: typeof CredentialsRoute
-  ExplainRoute: typeof ExplainRoute
   MembersRoute: typeof MembersRoute
-  ResourcesRoute: typeof ResourcesRoute
   SettingsRoute: typeof SettingsRoute
   SetupRoute: typeof SetupRoute
   SignInRoute: typeof SignInRoute
@@ -539,32 +500,11 @@ declare module '@tanstack/react-router' {
       preLoaderRoute: typeof ConsentRouteImport
       parentRoute: typeof rootRouteImport
     }
-    '/credentials': {
-      id: '/credentials'
-      path: '/credentials'
-      fullPath: '/credentials'
-      preLoaderRoute: typeof CredentialsRouteImport
-      parentRoute: typeof rootRouteImport
-    }
-    '/explain': {
-      id: '/explain'
-      path: '/explain'
-      fullPath: '/explain'
-      preLoaderRoute: typeof ExplainRouteImport
-      parentRoute: typeof rootRouteImport
-    }
     '/members': {
       id: '/members'
       path: '/members'
       fullPath: '/members'
       preLoaderRoute: typeof MembersRouteImport
-      parentRoute: typeof rootRouteImport
-    }
-    '/resources': {
-      id: '/resources'
-      path: '/resources'
-      fullPath: '/resources'
-      preLoaderRoute: typeof ResourcesRouteImport
       parentRoute: typeof rootRouteImport
     }
     '/settings': {
@@ -727,10 +667,7 @@ const rootRouteChildren: RootRouteChildren = {
   ClientsRoute: ClientsRoute,
   ConnectionsRoute: ConnectionsRoute,
   ConsentRoute: ConsentRoute,
-  CredentialsRoute: CredentialsRoute,
-  ExplainRoute: ExplainRoute,
   MembersRoute: MembersRoute,
-  ResourcesRoute: ResourcesRoute,
   SettingsRoute: SettingsRoute,
   SetupRoute: SetupRoute,
   SignInRoute: SignInRoute,

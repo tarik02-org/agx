@@ -55,11 +55,11 @@ import * as SqlClient from "effect/sql/SqlClient";
  *   sealed with `oauth-client:<organization>:<user>:<resource>`. `granted_at` is when a sign-in with it last got
  *   tokens: only a granted registration is reused.
  * - `secret_requests`: one-time links to the page where a user pastes a token or headers for a connection.
- * - `tool_approvals`: calls of `ask` tools (`call`) and access requests (`access`) waiting for, or past, the user's
+ * - `approvals`: calls of `ask` tools (`call`) and access requests (`access`) waiting for, or past, the user's
  *   decision. `arguments_hash` is the SHA-256 of the canonical server, tool and arguments a retry must match;
  *   `sealed_arguments` their redacted preview, sealed with `approval:<id>`. At most one pending approval per call and
- *   per access request (`tool_approvals_pending_*`), so replicas taking the same one at once share it.
- * - `tool_calls`: the audit log; no arguments. It outlives the clients and resources it names, so it keeps their IDs
+ *   per access request (`approvals_pending_*`), so replicas taking the same one at once share it.
+ * - `audit_events`: the audit log; no arguments. It outlives the clients and resources it names, so it keeps their IDs
  *   without a foreign key, and the client's name as it was. `resource_id` is `NULL` for agx hub's own management
  *   tools; `harness`, `harness_name`, `agent_version` and `session` say which agent made the call, where known.
  *
@@ -254,7 +254,7 @@ export default Effect.gen(function* () {
         ON DELETE CASCADE,
       CONSTRAINT resources_owner_user_id_fkey FOREIGN KEY (owner_user_id) REFERENCES users (id) ON DELETE CASCADE,
       CONSTRAINT resources_id_check CHECK (id ~ '^[a-z0-9][a-z0-9-]{0,62}$'),
-      CONSTRAINT resources_kind_check CHECK (kind IN ('McpServer', 'Skill', 'Instructions', 'Prompt')),
+      CONSTRAINT resources_kind_check CHECK (kind IN ('mcp_server', 'skill', 'instructions', 'prompt')),
       CONSTRAINT resources_name_check CHECK (length(name) BETWEEN 1 AND 200),
       CONSTRAINT resources_draft_personal CHECK (NOT draft OR owner_user_id IS NOT NULL),
       CONSTRAINT resources_tags_check CHECK (jsonb_typeof(tags) = 'array')
@@ -347,14 +347,14 @@ export default Effect.gen(function* () {
       CONSTRAINT rules_team_id_fkey FOREIGN KEY (team_id) REFERENCES teams (id) ON DELETE CASCADE,
       CONSTRAINT rules_user_id_fkey FOREIGN KEY (user_id) REFERENCES users (id) ON DELETE CASCADE,
       CONSTRAINT rules_owner CHECK (
-        (owner = 'Org' AND team_id IS NULL AND user_id IS NULL)
-        OR (owner = 'Team' AND team_id IS NOT NULL AND user_id IS NULL)
-        OR (owner = 'User' AND team_id IS NULL AND user_id IS NOT NULL)
+        (owner = 'org' AND team_id IS NULL AND user_id IS NULL)
+        OR (owner = 'team' AND team_id IS NOT NULL AND user_id IS NULL)
+        OR (owner = 'user' AND team_id IS NULL AND user_id IS NOT NULL)
       ),
       CONSTRAINT rules_conditions CHECK (jsonb_typeof(conditions) = 'object'),
       CONSTRAINT rules_action_check CHECK (action IN ('add', 'request', 'remove')),
       CONSTRAINT rules_mode_check CHECK (mode IN ('enforce', 'default', 'optional')),
-      CONSTRAINT rules_mode CHECK (mode = 'default' OR (action = 'add' AND owner IN ('Org', 'Team'))),
+      CONSTRAINT rules_mode CHECK (mode = 'default' OR (action = 'add' AND owner IN ('org', 'team'))),
       CONSTRAINT rules_tighten CHECK (jsonb_typeof(tighten) = 'object' AND (action <> 'remove' OR tighten = '{}'))
     )
   `;
@@ -449,19 +449,19 @@ export default Effect.gen(function* () {
       CONSTRAINT upstream_credentials_team_id_fkey FOREIGN KEY (team_id) REFERENCES teams (id) ON DELETE CASCADE,
       CONSTRAINT upstream_credentials_resource_fkey FOREIGN KEY (organization_id, resource_id)
         REFERENCES resources (organization_id, id) ON DELETE CASCADE,
-      CONSTRAINT upstream_credentials_owner_check CHECK (owner IN ('User', 'Org', 'Team')),
+      CONSTRAINT upstream_credentials_owner_check CHECK (owner IN ('user', 'org', 'team')),
       CONSTRAINT upstream_credentials_owner CHECK (
-        (owner = 'User' AND user_id IS NOT NULL AND team_id IS NULL
+        (owner = 'user' AND user_id IS NOT NULL AND team_id IS NULL
           AND (resource_id IS NOT NULL OR kind IN ('bearer', 'headers')))
-        OR (owner = 'Org' AND user_id IS NULL AND team_id IS NULL AND resource_id IS NULL)
-        OR (owner = 'Team' AND user_id IS NULL AND team_id IS NOT NULL AND resource_id IS NULL)
+        OR (owner = 'org' AND user_id IS NULL AND team_id IS NULL AND resource_id IS NULL)
+        OR (owner = 'team' AND user_id IS NULL AND team_id IS NOT NULL AND resource_id IS NULL)
       ),
       CONSTRAINT upstream_credentials_connection_name CHECK (
-        (owner = 'User' AND resource_id IS NOT NULL) = (connection_name IS NOT NULL)
+        (owner = 'user' AND resource_id IS NOT NULL) = (connection_name IS NOT NULL)
         AND (connection_name IS NULL OR connection_name ~ '^[a-z0-9][a-z0-9-]{0,31}$')
       ),
       CONSTRAINT upstream_credentials_auth_method CHECK (
-        owner <> 'User' OR resource_id IS NULL OR auth_method IS NOT NULL
+        owner <> 'user' OR resource_id IS NULL OR auth_method IS NOT NULL
       ),
       CONSTRAINT upstream_credentials_name_check CHECK (length(name) BETWEEN 1 AND 200),
       CONSTRAINT upstream_credentials_kind_check CHECK (kind IN ('none', 'bearer', 'headers', 'oauth')),
@@ -471,7 +471,7 @@ export default Effect.gen(function* () {
   yield* sql`
     CREATE UNIQUE INDEX upstream_credentials_personal
     ON upstream_credentials (user_id, organization_id, resource_id, connection_name)
-    WHERE owner = 'User'
+    WHERE owner = 'user'
   `;
   yield* sql`CREATE INDEX upstream_credentials_organization ON upstream_credentials (organization_id)`;
   yield* sql`CREATE INDEX upstream_credentials_resource ON upstream_credentials (organization_id, resource_id)`;
@@ -543,7 +543,7 @@ export default Effect.gen(function* () {
   yield* sql`CREATE INDEX secret_requests_expires ON secret_requests (expires_at)`;
 
   yield* sql`
-    CREATE TABLE tool_approvals (
+    CREATE TABLE approvals (
       id text NOT NULL,
       organization_id text NOT NULL,
       user_id text NOT NULL,
@@ -563,41 +563,41 @@ export default Effect.gen(function* () {
       expires_at timestamptz NOT NULL,
       created_at timestamptz NOT NULL DEFAULT now(),
       updated_at timestamptz NOT NULL DEFAULT now(),
-      CONSTRAINT tool_approvals_pkey PRIMARY KEY (id),
-      CONSTRAINT tool_approvals_organization_id_fkey FOREIGN KEY (organization_id) REFERENCES organizations (id)
+      CONSTRAINT approvals_pkey PRIMARY KEY (id),
+      CONSTRAINT approvals_organization_id_fkey FOREIGN KEY (organization_id) REFERENCES organizations (id)
         ON DELETE CASCADE,
-      CONSTRAINT tool_approvals_user_id_fkey FOREIGN KEY (user_id) REFERENCES users (id) ON DELETE CASCADE,
-      CONSTRAINT tool_approvals_client_id_fkey FOREIGN KEY (client_id) REFERENCES clients (id) ON DELETE CASCADE,
-      CONSTRAINT tool_approvals_context_id_fkey FOREIGN KEY (context_id) REFERENCES mcp_contexts (id)
+      CONSTRAINT approvals_user_id_fkey FOREIGN KEY (user_id) REFERENCES users (id) ON DELETE CASCADE,
+      CONSTRAINT approvals_client_id_fkey FOREIGN KEY (client_id) REFERENCES clients (id) ON DELETE CASCADE,
+      CONSTRAINT approvals_context_id_fkey FOREIGN KEY (context_id) REFERENCES mcp_contexts (id)
         ON DELETE CASCADE,
-      CONSTRAINT tool_approvals_resource_fkey FOREIGN KEY (organization_id, resource_id)
+      CONSTRAINT approvals_resource_fkey FOREIGN KEY (organization_id, resource_id)
         REFERENCES resources (organization_id, id) ON DELETE CASCADE,
-      CONSTRAINT tool_approvals_kind_check CHECK (kind IN ('call', 'access')),
-      CONSTRAINT tool_approvals_status_check CHECK (status IN ('pending', 'approved', 'denied', 'used')),
-      CONSTRAINT tool_approvals_granted_check CHECK (granted IN ('once', 'session', 'hours', 'always')),
-      CONSTRAINT tool_approvals_access CHECK (
+      CONSTRAINT approvals_kind_check CHECK (kind IN ('call', 'access')),
+      CONSTRAINT approvals_status_check CHECK (status IN ('pending', 'approved', 'denied', 'used')),
+      CONSTRAINT approvals_granted_check CHECK (granted IN ('once', 'session', 'hours', 'always')),
+      CONSTRAINT approvals_access CHECK (
         kind = 'call'
         OR (resource_id IS NOT NULL AND connection_name IS NOT NULL AND place IS NOT NULL AND context_id IS NOT NULL)
       )
     )
   `;
-  yield* sql`CREATE INDEX tool_approvals_user ON tool_approvals (user_id, created_at DESC)`;
-  yield* sql`CREATE INDEX tool_approvals_client ON tool_approvals (client_id)`;
-  yield* sql`CREATE INDEX tool_approvals_context ON tool_approvals (context_id) WHERE context_id IS NOT NULL`;
-  yield* sql`CREATE INDEX tool_approvals_resource ON tool_approvals (organization_id, resource_id)`;
-  yield* sql`CREATE INDEX tool_approvals_expires ON tool_approvals (expires_at)`;
+  yield* sql`CREATE INDEX approvals_user ON approvals (user_id, created_at DESC)`;
+  yield* sql`CREATE INDEX approvals_client ON approvals (client_id)`;
+  yield* sql`CREATE INDEX approvals_context ON approvals (context_id) WHERE context_id IS NOT NULL`;
+  yield* sql`CREATE INDEX approvals_resource ON approvals (organization_id, resource_id)`;
+  yield* sql`CREATE INDEX approvals_expires ON approvals (expires_at)`;
   yield* sql`
-    CREATE UNIQUE INDEX tool_approvals_pending_call ON tool_approvals
+    CREATE UNIQUE INDEX approvals_pending_call ON approvals
       (organization_id, user_id, client_id, resource_id, tool, arguments_hash) NULLS NOT DISTINCT
     WHERE kind = 'call' AND status = 'pending'
   `;
   yield* sql`
-    CREATE UNIQUE INDEX tool_approvals_pending_access ON tool_approvals
+    CREATE UNIQUE INDEX approvals_pending_access ON approvals
       (organization_id, user_id, context_id, resource_id, connection_name)
     WHERE kind = 'access' AND status = 'pending'
   `;
   yield* sql`
-    CREATE TABLE tool_calls (
+    CREATE TABLE audit_events (
       id bigint GENERATED ALWAYS AS IDENTITY,
       organization_id text NOT NULL,
       user_id text NOT NULL,
@@ -612,19 +612,19 @@ export default Effect.gen(function* () {
       outcome text NOT NULL,
       duration_ms integer NOT NULL,
       created_at timestamptz NOT NULL DEFAULT now(),
-      CONSTRAINT tool_calls_pkey PRIMARY KEY (id),
-      CONSTRAINT tool_calls_organization_id_fkey FOREIGN KEY (organization_id) REFERENCES organizations (id)
+      CONSTRAINT audit_events_pkey PRIMARY KEY (id),
+      CONSTRAINT audit_events_organization_id_fkey FOREIGN KEY (organization_id) REFERENCES organizations (id)
         ON DELETE CASCADE,
-      CONSTRAINT tool_calls_user_id_fkey FOREIGN KEY (user_id) REFERENCES users (id) ON DELETE CASCADE,
-      CONSTRAINT tool_calls_outcome_check CHECK (
+      CONSTRAINT audit_events_user_id_fkey FOREIGN KEY (user_id) REFERENCES users (id) ON DELETE CASCADE,
+      CONSTRAINT audit_events_outcome_check CHECK (
         outcome IN ('ok', 'error', 'failed', 'cancelled', 'timed_out', 'blocked', 'approval_required', 'denied')
       ),
-      CONSTRAINT tool_calls_duration_ms_check CHECK (duration_ms >= 0)
+      CONSTRAINT audit_events_duration_ms_check CHECK (duration_ms >= 0)
     )
   `;
-  yield* sql`CREATE INDEX tool_calls_organization ON tool_calls (organization_id, created_at DESC)`;
-  yield* sql`CREATE INDEX tool_calls_user ON tool_calls (user_id, created_at DESC)`;
-  yield* sql`CREATE INDEX tool_calls_created ON tool_calls (created_at)`;
+  yield* sql`CREATE INDEX audit_events_organization ON audit_events (organization_id, created_at DESC)`;
+  yield* sql`CREATE INDEX audit_events_user ON audit_events (user_id, created_at DESC)`;
+  yield* sql`CREATE INDEX audit_events_created ON audit_events (created_at)`;
 
   yield* sql`
     CREATE TABLE skill_sources (

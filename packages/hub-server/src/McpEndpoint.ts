@@ -1,5 +1,5 @@
 import { ContextTag, Harness, Resource, Selection } from "@agx-hub/domain";
-import type { ToolCall } from "@agx-hub/domain";
+import type { Audit } from "@agx-hub/domain";
 import { McpError, McpServer } from "@agx-hub/mcp";
 import * as Effect from "effect/Effect";
 import * as Option from "effect/Option";
@@ -111,7 +111,7 @@ const summarize = (entry: Selection.Entry, selection: Selection.Selection): Reso
   const { resource } = entry;
   const base = {
     id: resource.id,
-    kind: resource.spec._tag,
+    kind: Resource.kindOf(resource.spec),
     name: resource.name,
     description: resource.description,
     provenance: [
@@ -382,7 +382,7 @@ export const routes = HttpRouter.use((router) =>
         const harness = named ?? kept.harness ?? (registered === null ? null : Harness.normalize(registered));
         const requestTags = Option.match(body, { onNone: () => [], onSome: tagsOfBody });
         // Which agent this is, for the audit log: the launcher's harness definition, else the agent's own name.
-        const agent: ToolCall.Agent = {
+        const agent: Audit.Agent = {
           harness,
           name: headers.harnessName ?? info?.name ?? null,
           version: info?.version ?? null,

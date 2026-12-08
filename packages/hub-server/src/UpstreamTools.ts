@@ -17,7 +17,8 @@ import type * as HarnessAuth from "./HarnessAuth.ts";
 import type * as McpContexts from "./McpContexts.ts";
 import * as Organizations from "./Organizations.ts";
 import type * as ServerConfig from "./ServerConfig.ts";
-import type * as ToolCalls from "./ToolCalls.ts";
+import type * as Approvals from "./Approvals.ts";
+import type * as AuditLog from "./AuditLog.ts";
 import * as UpstreamCall from "./UpstreamCall.ts";
 import * as UpstreamCredentials from "./UpstreamCredentials.ts";
 import * as UpstreamPool from "./UpstreamPool.ts";
@@ -139,7 +140,8 @@ export const layer: Layer.Layer<
   | McpContexts.McpContexts
   | Configuration.Configuration
   | Organizations.Organizations
-  | ToolCalls.ToolCalls
+  | Approvals.Approvals
+  | AuditLog.AuditLog
   | HttpClient.HttpClient
   | AuthConfig.AuthConfig
   | ServerConfig.ServerConfig

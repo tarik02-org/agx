@@ -1,4 +1,4 @@
-import { Bundle, HubApi, Resource, Rule, ToolCall } from "@agx-hub/domain";
+import { Bundle, HubApi, Resource, Rule, Audit } from "@agx-hub/domain";
 import type { Session } from "@agx-hub/domain";
 import { McpClient } from "@agx-hub/mcp";
 import { describe, expect, it } from "@effect/vitest";
@@ -9,7 +9,7 @@ import * as HttpClient from "effect/http/HttpClient";
 import * as HttpClientRequest from "effect/http/HttpClientRequest";
 import * as HttpApiClient from "effect/http-api/HttpApiClient";
 import * as Configuration from "../src/Configuration.ts";
-import * as ToolCalls from "../src/ToolCalls.ts";
+import * as AuditLog from "../src/AuditLog.ts";
 import * as FakeUpstreams from "./FakeUpstreams.ts";
 import * as TestServer from "./TestServer.ts";
 
@@ -67,13 +67,13 @@ const clientAs = (userId: Session.UserId) =>
   );
 
 /** The cursor after a page; a missing entry gives one before every call, so the next page comes back empty. */
-const after = (page: ReadonlyArray<ToolCall.AuditEntry>) => page.at(-1)?.cursor ?? "0.0";
+const after = (page: ReadonlyArray<Audit.Entry>) => page.at(-1)?.cursor ?? "0.0";
 
 describe("the audit log", () => {
   it.layer(TestServer.layer.pipe(Layer.provideMerge(FakeUpstreams.layer)))((it) => {
     it.effect("records the harness, harness name, client version and session a launcher names", () =>
       Effect.gen(function* () {
-        const toolCalls = yield* ToolCalls.ToolCalls;
+        const auditLog = yield* AuditLog.AuditLog;
         const { userId, membership, member, secret } = yield* TestServer.harness("agent-launched");
         yield* addAlpha(membership, userId);
 
@@ -84,7 +84,7 @@ describe("the audit log", () => {
         );
         yield* client.callTool("alpha__echo", { text: "hi" });
 
-        const [entry] = yield* toolCalls.audit(member, 10);
+        const [entry] = yield* auditLog.list(member, 10);
         expect(entry).toMatchObject({
           resourceId: "alpha",
           tool: "echo",
@@ -98,7 +98,7 @@ describe("the audit log", () => {
       "falls back to the client's own name and version without launcher headers (%s handshake)",
       (era) =>
         Effect.gen(function* () {
-          const toolCalls = yield* ToolCalls.ToolCalls;
+          const auditLog = yield* AuditLog.AuditLog;
           const { userId, membership, member, secret } = yield* TestServer.harness(`agent-client-${era}`);
           yield* addAlpha(membership, userId);
 
@@ -106,7 +106,7 @@ describe("the audit log", () => {
           const client = yield* connectWith(secret, {}, { name: "Claude Code", version: "2.1.0" }, era);
           yield* client.callTool("alpha__echo", { text: "hi" });
 
-          const [entry] = yield* toolCalls.audit(member, 10);
+          const [entry] = yield* auditLog.list(member, 10);
           expect(entry?.agent).toEqual({
             harness: "claude-code",
             name: "Claude Code",
@@ -118,7 +118,7 @@ describe("the audit log", () => {
 
     it.effect("filters by any of several values per column, pages by cursor, and lists the values to filter by", () =>
       Effect.gen(function* () {
-        const toolCalls = yield* ToolCalls.ToolCalls;
+        const auditLog = yield* AuditLog.AuditLog;
         const org = { id: "org-audit-filter", name: "Audit filter" };
         const owner = yield* TestServer.harness("audit-owner", {
           organization: { ...org, role: "owner" },
@@ -132,10 +132,10 @@ describe("the audit log", () => {
           who: typeof owner,
           resourceId: string | null,
           tool: string,
-          outcome: ToolCall.Outcome,
-          agent?: ToolCall.Agent,
+          outcome: Audit.Outcome,
+          agent?: Audit.Agent,
         ) =>
-          toolCalls.record(
+          auditLog.record(
             {
               organizationId: who.membership.id,
               userId: who.userId,
@@ -147,7 +147,7 @@ describe("the audit log", () => {
             outcome,
             12,
           );
-        const codexLb: ToolCall.Agent = { harness: "codex", name: "codex-lb", version: null, session: "s-1" };
+        const codexLb: Audit.Agent = { harness: "codex", name: "codex-lb", version: null, session: "s-1" };
         // Oldest first.
         yield* call(owner, "alpha", "echo", "ok", codexLb);
         yield* call(owner, "alpha", "danger", "blocked", codexLb);
@@ -166,15 +166,11 @@ describe("the audit log", () => {
         yield* call(owner, null, "rename_organization", "ok");
 
         const asOwner = yield* clientAs(owner.userId);
-        const tools = (query: typeof ToolCall.AuditQuery.Type) =>
-          Effect.map(asOwner.toolCalls.audit({ query }), (entries) => entries.map((entry) => entry.tool));
+        const tools = (query: typeof Audit.Query.Type) =>
+          Effect.map(asOwner.audit.list({ query }), (entries) => entries.map((entry) => entry.tool));
 
         expect(yield* tools({})).toEqual(["rename_organization", "search_issues", "create_issue", "danger", "echo"]);
-        expect(yield* tools({ server: ["alpha", ToolCall.hubServer] })).toEqual([
-          "rename_organization",
-          "danger",
-          "echo",
-        ]);
+        expect(yield* tools({ server: ["alpha", Audit.hubServer] })).toEqual(["rename_organization", "danger", "echo"]);
         expect(yield* tools({ server: ["beta"], outcome: ["error"] })).toEqual(["create_issue"]);
         expect(yield* tools({ outcome: ["ok", "blocked"], server: ["alpha"] })).toEqual(["danger", "echo"]);
         expect(yield* tools({ tool: ["echo", "search_issues"] })).toEqual(["search_issues", "echo"]);
@@ -188,19 +184,19 @@ describe("the audit log", () => {
         ]);
         expect(yield* tools({ server: [] })).toHaveLength(5);
 
-        const first = yield* asOwner.toolCalls.audit({ query: { limit: 2 } });
+        const first = yield* asOwner.audit.list({ query: { limit: 2 } });
         expect(first.map((entry) => entry.tool)).toEqual(["rename_organization", "search_issues"]);
-        const second = yield* asOwner.toolCalls.audit({ query: { limit: 2, before: after(first) } });
+        const second = yield* asOwner.audit.list({ query: { limit: 2, before: after(first) } });
         expect(second.map((entry) => entry.tool)).toEqual(["create_issue", "danger"]);
         expect(yield* tools({ limit: 2, before: after(second) })).toEqual(["echo"]);
         expect(yield* tools({ limit: 2, before: after(second), server: ["beta"] })).toEqual([]);
 
-        const facets = yield* asOwner.toolCalls.auditFacets();
+        const facets = yield* asOwner.audit.facets();
         expect(facets.users.map((user) => user.id).toSorted()).toEqual([owner.userId, member.userId].toSorted());
         expect(facets.clients.map((client) => client.name).toSorted()).toEqual(["member-desktop", "owner-laptop"]);
-        expect(facets.servers.toSorted()).toEqual([ToolCall.hubServer, "alpha", "beta"].toSorted());
+        expect(facets.servers.toSorted()).toEqual([Audit.hubServer, "alpha", "beta"].toSorted());
         expect(facets.tools).toContainEqual({ server: "beta", tool: "search_issues" });
-        expect(facets.tools).toContainEqual({ server: ToolCall.hubServer, tool: "rename_organization" });
+        expect(facets.tools).toContainEqual({ server: Audit.hubServer, tool: "rename_organization" });
         expect(facets.tools).toHaveLength(5);
         expect(facets.harnesses).toHaveLength(3);
         expect(facets.harnesses).toContainEqual({ name: "claude-code", harness: "claude-code" });
@@ -210,9 +206,9 @@ describe("the audit log", () => {
 
         // A member sees only their own calls, whatever the filter asks for, and only their own values to filter by.
         const asMember = yield* clientAs(member.userId);
-        expect((yield* asMember.toolCalls.audit({ query: {} })).map((entry) => entry.tool)).toEqual(["search_issues"]);
-        expect(yield* asMember.toolCalls.audit({ query: { user: [owner.userId] } })).toEqual([]);
-        const own = yield* asMember.toolCalls.auditFacets();
+        expect((yield* asMember.audit.list({ query: {} })).map((entry) => entry.tool)).toEqual(["search_issues"]);
+        expect(yield* asMember.audit.list({ query: { user: [owner.userId] } })).toEqual([]);
+        const own = yield* asMember.audit.facets();
         expect(own.users.map((user) => user.id)).toEqual([member.userId]);
         expect(own.servers).toEqual(["beta"]);
         expect(own.outcomes).toEqual(["ok"]);

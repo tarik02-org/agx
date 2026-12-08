@@ -79,7 +79,7 @@ const inviter = (owner: Session.UserId) =>
       transformClient: HttpClient.mapRequest(HttpClientRequest.setHeader("cookie", cookie)),
     });
     return (email: string) =>
-      Effect.map(api.organization.invite({ payload: { email, role: "member" } }), (invitation) => invitation.id);
+      Effect.map(api.invitations.create({ payload: { email, role: "member" } }), (invitation) => invitation.id);
   });
 
 const base32Alphabet = "ABCDEFGHIJKLMNOPQRSTUVWXYZ234567";
@@ -149,7 +149,7 @@ describe("password sign-up", () => {
         expect(created.status).toBe(200);
         expect(yield* browser.signedIn).toBe(true);
         const api = yield* browser.api;
-        yield* api.organization.acceptInvitation({ params: { invitationId: invited } });
+        yield* api.invitations.accept({ params: { invitationId: invited } });
         expect((yield* api.session.me()).organization).toMatchObject({ id: "org-pw", role: "member" });
 
         // The invitation is accepted now: it creates no second account.

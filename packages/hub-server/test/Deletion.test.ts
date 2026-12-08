@@ -185,7 +185,7 @@ describe("deletion", () => {
         );
         yield* sql`
           INSERT INTO upstream_credentials (id, organization_id, owner, team_id, name, kind, sealed)
-          VALUES ('crd_team', ${organizationId}, 'Team', ${teamId}, 'Team token', 'none', '\\x00')
+          VALUES ('crd_team', ${organizationId}, 'team', ${teamId}, 'Team token', 'none', '\\x00')
         `;
         const explain = configuration.explain(owner.membership, owner.userId, { clientId: null, context: none });
         expect(selected(yield* explain)).toEqual(["team-notes"]);

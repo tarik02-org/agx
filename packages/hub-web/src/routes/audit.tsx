@@ -1,4 +1,4 @@
-import { ToolCall } from "@agx-hub/domain";
+import { Audit } from "@agx-hub/domain";
 import { useInfiniteQuery, useQuery } from "@tanstack/react-query";
 import { createFileRoute } from "@tanstack/react-router";
 import * as DateTime from "effect/DateTime";
@@ -36,14 +36,14 @@ import { cn } from "#/lib/utils.ts";
 
 const values = Schema.optional(Schema.Array(Schema.String));
 
-/** The filters, each any of several values (`ToolCall.AuditFilter`). */
+/** The filters, each any of several values (`Audit.Filter`). */
 const AuditSearch = Schema.Struct({
   user: values,
   client: values,
   harness: values,
   server: values,
   tool: values,
-  outcome: Schema.optional(Schema.Array(ToolCall.Outcome)),
+  outcome: Schema.optional(Schema.Array(Audit.Outcome)),
 });
 type AuditSearch = typeof AuditSearch.Type;
 type FilterKey = keyof AuditSearch;
@@ -51,15 +51,15 @@ type FilterKey = keyof AuditSearch;
 export const Route = createFileRoute("/audit")({
   head: () => ({ meta: [{ title: pageTitle("Tool calls") }] }),
   validateSearch: Schema.toStandardSchemaV1(AuditSearch),
-  component: Audit,
+  component: AuditLog,
 });
 
 const isChosen = <A,>(chosen: ReadonlyArray<A> | undefined): chosen is ReadonlyArray<A> =>
   chosen !== undefined && chosen.length > 0;
 
 /** The filter the search parameters ask for; one without values filters nothing, so it is left out. */
-const filterOf = (search: AuditSearch): ToolCall.AuditFilter => {
-  const filter: Types.Mutable<ToolCall.AuditFilter> = {};
+const filterOf = (search: AuditSearch): Audit.Filter => {
+  const filter: Types.Mutable<Audit.Filter> = {};
   if (isChosen(search.user)) {
     filter.user = search.user;
   }
@@ -82,7 +82,7 @@ const filterOf = (search: AuditSearch): ToolCall.AuditFilter => {
 };
 
 /** How an outcome shows as a pill: an icon, and a tone shared by single calls and runs. */
-const outcomeLook: Readonly<Record<ToolCall.Outcome, { readonly icon: LucideIcon; readonly tone: string }>> = {
+const outcomeLook: Readonly<Record<Audit.Outcome, { readonly icon: LucideIcon; readonly tone: string }>> = {
   ok: { icon: Check, tone: "bg-emerald-500/10 text-emerald-700 dark:text-emerald-400" },
   error: { icon: X, tone: "bg-red-500/10 text-red-700 dark:text-red-400" },
   failed: { icon: TriangleAlert, tone: "bg-red-500/10 text-red-700 dark:text-red-400" },
@@ -93,7 +93,7 @@ const outcomeLook: Readonly<Record<ToolCall.Outcome, { readonly icon: LucideIcon
   cancelled: { icon: CircleSlash, tone: "bg-muted text-muted-foreground" },
 };
 
-const outcomeLabel: Readonly<Record<ToolCall.Outcome, string>> = {
+const outcomeLabel: Readonly<Record<Audit.Outcome, string>> = {
   ok: "ok",
   error: "tool error",
   failed: "failed",
@@ -104,7 +104,7 @@ const outcomeLabel: Readonly<Record<ToolCall.Outcome, string>> = {
   denied: "declined",
 };
 
-const dayOf = (entry: ToolCall.AuditEntry) =>
+const dayOf = (entry: Audit.Entry) =>
   DateTime.formatLocal(entry.createdAt, { weekday: "long", year: "numeric", month: "long", day: "numeric" });
 const minuteOf = (at: DateTime.Utc) =>
   DateTime.formatLocal(at, { hour: "2-digit", minute: "2-digit", hourCycle: "h23" });
@@ -112,7 +112,7 @@ const secondsOf = (at: DateTime.Utc) => DateTime.formatLocal(at, { second: "2-di
 const fullTimeOf = (at: DateTime.Utc) => DateTime.formatLocal(at, { dateStyle: "medium", timeStyle: "medium" });
 
 /** The agent, as the identity column names it: its name (else harness) and, muted, its version. */
-function AgentName({ agent }: { readonly agent: ToolCall.Agent }) {
+function AgentName({ agent }: { readonly agent: Audit.Agent }) {
   const name = agent.name ?? agent.harness;
   if (name === null) {
     return <span className="text-muted-foreground italic">unknown agent</span>;
@@ -136,7 +136,7 @@ function AgentName({ agent }: { readonly agent: ToolCall.Agent }) {
  * Where a call came from: the client and the agent on it on one line, and under it the session the agent named, when
  * it named one (cut off, the whole name in its tooltip).
  */
-function Source({ entry }: { readonly entry: ToolCall.AuditEntry }) {
+function Source({ entry }: { readonly entry: Audit.Entry }) {
   const { session } = entry.agent;
   return (
     <div className="grid min-w-0 leading-tight">
@@ -154,11 +154,11 @@ function Source({ entry }: { readonly entry: ToolCall.AuditEntry }) {
   );
 }
 
-const serverOf = (entry: ToolCall.AuditEntry) => entry.resourceId ?? "agx hub";
+const serverOf = (entry: Audit.Entry) => entry.resourceId ?? "agx hub";
 
 const cell = "px-2 py-1";
 
-function Audit() {
+function AuditLog() {
   const search = Route.useSearch();
   const navigate = Route.useNavigate();
   const manages = useManages();
@@ -186,13 +186,13 @@ function Audit() {
   const clearFilters = () => void navigate({ search: {}, replace: true });
 
   const serverName = (server: string) =>
-    server === ToolCall.hubServer
+    server === Audit.hubServer
       ? "agx hub"
       : (resources.data?.find((resource) => resource.id === server)?.name ?? server);
   const servers: ReadonlyArray<Choice> = (facets.data?.servers ?? []).map((server) => ({
     value: server,
     label: serverName(server),
-    detail: server === ToolCall.hubServer || serverName(server) === server ? undefined : server,
+    detail: server === Audit.hubServer || serverName(server) === server ? undefined : server,
   }));
   // Tools of the chosen servers only, when servers are chosen.
   const toolsOn = (facets.data?.tools ?? []).filter(
@@ -258,7 +258,7 @@ function Audit() {
           searchPlaceholder="Find an outcome…"
           options={(facets.data?.outcomes ?? []).map((outcome) => ({ value: outcome, label: outcomeLabel[outcome] }))}
           value={search.outcome ?? []}
-          onChange={(chosen) => setFilter("outcome")(chosen.filter((outcome) => Schema.is(ToolCall.Outcome)(outcome)))}
+          onChange={(chosen) => setFilter("outcome")(chosen.filter((outcome) => Schema.is(Audit.Outcome)(outcome)))}
         />
         {filtering ? (
           <Button variant="ghost" size="sm" className="text-muted-foreground" onClick={clearFilters}>
@@ -372,7 +372,7 @@ function Tip({
 }
 
 /** How a call ended, or how many calls of a run ended so: an icon, the label or the count, named in the tooltip. */
-function OutcomePill({ outcome, count }: { readonly outcome: ToolCall.Outcome; readonly count?: number }) {
+function OutcomePill({ outcome, count }: { readonly outcome: Audit.Outcome; readonly count?: number }) {
   const { icon: Icon, tone } = outcomeLook[outcome];
   return (
     <Tip
@@ -416,7 +416,7 @@ function Duration({ total, median }: { readonly total: number; readonly median?:
 /** Indents a single call's time past a run's chevron, so the times line up. */
 const timeCell = cn(cell, "pl-10");
 
-function CallRow({ entry, manages }: { readonly entry: ToolCall.AuditEntry; readonly manages: boolean }) {
+function CallRow({ entry, manages }: { readonly entry: Audit.Entry; readonly manages: boolean }) {
   return (
     <TableRow>
       <TableCell className={timeCell}>
@@ -519,7 +519,7 @@ function RunRows({
   unfolded,
   onToggle,
 }: {
-  readonly entries: ReadonlyArray<ToolCall.AuditEntry>;
+  readonly entries: ReadonlyArray<Audit.Entry>;
   readonly manages: boolean;
   readonly unfolded: boolean;
   readonly onToggle: () => void;

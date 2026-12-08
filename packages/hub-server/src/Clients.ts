@@ -405,7 +405,7 @@ export const make = Effect.fn("Clients.make")(function* () {
     request: Client.CreateApiToken,
   ) {
     yield* get(userId, clientId);
-    const [id, secret] = yield* Effect.all([RandomId.make("tok_"), RandomId.make(secretPrefix, 32)]).pipe(
+    const [id, secret] = yield* Effect.all([RandomId.make("tok_"), RandomId.secret(secretPrefix)]).pipe(
       Effect.provideService(SecureRandom.SecureRandom, random),
     );
     const [row] = yield* sql<{ created_at: Date }>`

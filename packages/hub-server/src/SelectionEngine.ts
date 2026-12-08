@@ -88,9 +88,9 @@ export const contextTags = (
     ...given,
   );
 
-const kindOrder: Record<Resource.ResourceKind, number> = { McpServer: 0, Skill: 1, Instructions: 2, Prompt: 3 };
+const kindOrder: Record<Resource.ResourceKind, number> = { mcp_server: 0, skill: 1, instructions: 2, prompt: 3 };
 
-const tierOrder: Record<Rule.OwnerKind, number> = { Org: 0, Team: 1, User: 2 };
+const tierOrder: Record<Rule.OwnerKind, number> = { org: 0, team: 1, user: 2 };
 
 /** `/a/b/c`, `/a/b`, `/a` and `/`: a path matcher covers a directory and everything inside it. */
 const pathAndAncestors = (path: string): ReadonlyArray<string> => {
@@ -236,7 +236,13 @@ const placeRules = (input: Input): ReadonlyArray<Placed> => {
       placed.push({
         rule,
         matched,
-        key: [tierOrder[rule.owner._tag], position, Rule.conditionCount(rule.when), matchedDepth(matched), rule.seq],
+        key: [
+          tierOrder[Rule.ownerKindOf(rule.owner)],
+          position,
+          Rule.conditionCount(rule.when),
+          matchedDepth(matched),
+          rule.seq,
+        ],
       });
     }
   }
@@ -385,7 +391,7 @@ export const defaultFirst = (names: ReadonlyArray<Resource.ConnectionName>): Rea
 const byResourceId: Order.Order<Selection.Entry> = Order.mapInput(Order.String, (entry) => entry.resource.id);
 
 const byKindThenId: Order.Order<Selection.Entry> = Order.combine(
-  Order.mapInput(Order.Number, (entry) => kindOrder[entry.resource.spec._tag]),
+  Order.mapInput(Order.Number, (entry) => kindOrder[Resource.kindOf(entry.resource.spec)]),
   byResourceId,
 );
 

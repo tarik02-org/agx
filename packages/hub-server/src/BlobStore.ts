@@ -5,13 +5,13 @@ import * as Digest from "effect/crypto/Digest";
 import * as SecureRandom from "effect/crypto/SecureRandom";
 import * as DateTime from "effect/DateTime";
 import * as Effect from "effect/Effect";
-import * as Hex from "effect/encoding/Hex";
 import * as Layer from "effect/Layer";
 import * as Option from "effect/Option";
 import * as Schema from "effect/Schema";
 import * as Stream from "effect/Stream";
 import * as SqlClient from "effect/sql/SqlClient";
 import * as SqlSchema from "effect/sql/SqlSchema";
+import * as RandomId from "./RandomId.ts";
 import * as Sha256 from "./Sha256.ts";
 
 /** The lowercase hex SHA-256 of a blob's bytes. */
@@ -223,7 +223,7 @@ export const make = Effect.fn("BlobStore.make")(function* () {
 
   const putStream = <E>(stream: Stream.Stream<Uint8Array, E>): Effect.Effect<Stored, BlobStoreError | E> =>
     Effect.gen(function* () {
-      const uploadId = Hex.encode(yield* random.randomBytes(12));
+      const uploadId = yield* RandomId.make("upl_").pipe(Effect.provideService(SecureRandom.SecureRandom, random));
       let committed = false;
       // An existing blob has these bytes already, and a failed put left only staging chunks: both are dropped here.
       yield* Effect.addFinalizer(() =>

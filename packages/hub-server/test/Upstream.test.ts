@@ -17,7 +17,8 @@ import * as Clients from "../src/Clients.ts";
 import * as Configuration from "../src/Configuration.ts";
 import * as Encryption from "../src/Encryption.ts";
 import * as Organizations from "../src/Organizations.ts";
-import * as ToolCalls from "../src/ToolCalls.ts";
+import * as Approvals from "../src/Approvals.ts";
+import * as AuditLog from "../src/AuditLog.ts";
 import * as UpstreamCredentials from "../src/UpstreamCredentials.ts";
 import * as UpstreamTools from "../src/UpstreamTools.ts";
 import * as FakeUpstreams from "./FakeUpstreams.ts";
@@ -109,12 +110,12 @@ describe("namespacedName", () => {
 });
 
 const hash = (server: string, tool: string, args: McpSchema.ToolArguments) =>
-  ToolCalls.argumentsHash(rid(server), tool, args);
+  Approvals.argumentsHash(rid(server), tool, args);
 
 describe("approval arguments", () => {
   it.effect("canonicalizes JSON with keys sorted at every depth and no whitespace", () =>
     Effect.gen(function* () {
-      expect(yield* ToolCalls.canonicalJson({ b: [3, { y: null, x: "é\n" }], a: true, "10": 1, "2": 2 })).toBe(
+      expect(yield* Approvals.canonicalJson({ b: [3, { y: null, x: "é\n" }], a: true, "10": 1, "2": 2 })).toBe(
         String.raw`{"10":1,"2":2,"a":true,"b":[3,{"x":"é\n","y":null}]}`,
       );
     }),
@@ -136,10 +137,10 @@ describe("approval arguments", () => {
 
   it("hides secret-looking keys", () => {
     for (const key of ["password", "clientSecret", "x-api-key", "accessToken", "AUTHORIZATION", "private_key"]) {
-      expect(ToolCalls.isSecretKey(key)).toBe(true);
+      expect(Approvals.isSecretKey(key)).toBe(true);
     }
     for (const key of ["max_tokens", "title", "secretName", "tokenCount"]) {
-      expect(ToolCalls.isSecretKey(key)).toBe(false);
+      expect(Approvals.isSecretKey(key)).toBe(false);
     }
   });
 });
@@ -194,7 +195,7 @@ describe("upstream servers through /mcp", () => {
 
     it.effect("finds a search credential's tools with search_tools and calls them with call_tool", () =>
       Effect.gen(function* () {
-        const toolCalls = yield* ToolCalls.ToolCalls;
+        const auditLog = yield* AuditLog.AuditLog;
         const { userId, membership, member, secret } = yield* setup("agg", "search");
         yield* addServer(membership, userId, "alpha", {
           path: "/up/alpha/mcp",
@@ -245,7 +246,7 @@ describe("upstream servers through /mcp", () => {
           { id: "broken", tools: 0 },
         ]);
 
-        const audit = yield* toolCalls.audit(member, 50);
+        const audit = yield* auditLog.list(member, 50);
         expect(audit.map((entry) => [entry.resourceId, entry.tool, entry.outcome])).toEqual([
           ["alpha", "danger", "blocked"],
           ["beta", "create_issue", "error"],
@@ -260,7 +261,7 @@ describe("upstream servers through /mcp", () => {
       Effect.gen(function* () {
         const sql = yield* SqlClient.SqlClient;
         const organizations = yield* Organizations.Organizations;
-        const toolCalls = yield* ToolCalls.ToolCalls;
+        const auditLog = yield* AuditLog.AuditLog;
         const first = yield* setup("two-first");
         yield* addServer(first.membership, first.userId, "beta", { path: "/up/beta/mcp" });
         // The same user joins a second organization later and gets a token there.
@@ -285,9 +286,9 @@ describe("upstream servers through /mcp", () => {
         expect(names).toContain("alpha__echo");
         expect(names.filter((name) => name.startsWith("beta__"))).toEqual([]);
         expect(textOf(yield* client.callTool("alpha__echo", { text: "hi" }))).toBe("alpha: hi");
-        const audit = yield* toolCalls.audit({ userId: first.userId, membership: second }, 50);
+        const audit = yield* auditLog.list({ userId: first.userId, membership: second }, 50);
         expect(audit.map((entry) => [entry.resourceId, entry.tool])).toEqual([["alpha", "echo"]]);
-        expect(yield* toolCalls.audit(first.member, 50)).toEqual([]);
+        expect(yield* auditLog.list(first.member, 50)).toEqual([]);
       }).pipe(Effect.scoped),
     );
 
@@ -295,7 +296,7 @@ describe("upstream servers through /mcp", () => {
       "asks for approval in the web app when the harness cannot elicit, and lets one identical retry through",
       () =>
         Effect.gen(function* () {
-          const toolCalls = yield* ToolCalls.ToolCalls;
+          const approvals = yield* Approvals.Approvals;
           const sql = yield* SqlClient.SqlClient;
           const { userId, membership, member, secret } = yield* setup("ask");
           yield* addServer(membership, userId, "gated", {
@@ -306,7 +307,7 @@ describe("upstream servers through /mcp", () => {
 
           const first = yield* client.callTool("gated__echo", { text: "a" }).pipe(Effect.flip);
           expect(first.message).toContain("http://localhost:4380/approvals?id=apv_");
-          const [pending] = yield* toolCalls.approvals(member);
+          const [pending] = yield* approvals.list(member);
           expect(pending).toMatchObject({
             resourceId: "gated",
             tool: "echo",
@@ -315,43 +316,43 @@ describe("upstream servers through /mcp", () => {
           });
           // asking again with the same arguments waits on the same approval
           yield* client.callTool("gated__echo", { text: "a" }).pipe(Effect.flip);
-          expect(yield* toolCalls.approvals(member)).toHaveLength(1);
+          expect(yield* approvals.list(member)).toHaveLength(1);
 
           const approval = pending ?? (yield* Effect.die("no approval"));
           // the approval stores the call's hash, and its arguments only sealed
           const [row] = yield* sql<{ arguments_hash: string; sealed_arguments: Uint8Array }>`
-          SELECT arguments_hash, sealed_arguments FROM tool_approvals WHERE id = ${approval.id}
+          SELECT arguments_hash, sealed_arguments FROM approvals WHERE id = ${approval.id}
         `;
-          expect(row?.arguments_hash).toBe(yield* ToolCalls.argumentsHash(rid("gated"), "echo", { text: "a" }));
+          expect(row?.arguments_hash).toBe(yield* Approvals.argumentsHash(rid("gated"), "echo", { text: "a" }));
           expect(new TextDecoder().decode(row?.sealed_arguments)).not.toContain('"text"');
 
           yield* TestClock.adjust("1 minute");
-          expect((yield* toolCalls.decide(member, approval.id, { approve: true })).approval.status).toBe("approved");
+          expect((yield* approvals.decide(member, approval.id, { approve: true })).approval.status).toBe("approved");
           // other arguments do not use the approval: they ask anew
           const other = yield* client.callTool("gated__echo", { text: "rm -rf /" }).pipe(Effect.flip);
           expect(other.message).toContain("needs your approval");
-          expect((yield* toolCalls.approvals(member)).map((entry) => [entry.arguments?.text, entry.status])).toEqual([
+          expect((yield* approvals.list(member)).map((entry) => [entry.arguments?.text, entry.status])).toEqual([
             ['{\n  "text": "rm -rf /"\n}', "pending"],
             ['{\n  "text": "a"\n}', "approved"],
           ]);
           // the same arguments go through, once
           expect(textOf(yield* client.callTool("gated__echo", { text: "a" }))).toBe("alpha: a");
           yield* client.callTool("gated__echo", { text: "a" }).pipe(Effect.flip);
-          const after = yield* toolCalls.approvals(member);
+          const after = yield* approvals.list(member);
           expect(after.map((entry) => entry.status)).toEqual(["pending", "pending", "used"]);
-          expect((yield* toolCalls.decide(member, approval.id, { approve: true }).pipe(Effect.flip))._tag).toBe(
+          expect((yield* approvals.decide(member, approval.id, { approve: true }).pipe(Effect.flip))._tag).toBe(
             "InvalidRequest",
           );
 
           // an approval expires unused
           yield* TestClock.adjust("16 minutes");
-          expect((yield* toolCalls.approvals(member))[0]?.status).toBe("expired");
+          expect((yield* approvals.list(member))[0]?.status).toBe("expired");
         }).pipe(Effect.provide(Digest.layerWebCrypto), Effect.scoped),
     );
 
     it.effect("shows an approval's arguments with secrets hidden, truncated when big", () =>
       Effect.gen(function* () {
-        const toolCalls = yield* ToolCalls.ToolCalls;
+        const approvals = yield* Approvals.Approvals;
         const { userId, membership, member, secret } = yield* setup("big", "search");
         yield* addServer(membership, userId, "gated", {
           path: "/up/beta/mcp",
@@ -362,9 +363,9 @@ describe("upstream servers through /mcp", () => {
         yield* client
           .callTool("call_tool", { server: "gated", tool: "create_issue", arguments: { title, apiKey: "sk-live-1" } })
           .pipe(Effect.flip);
-        const [big] = yield* toolCalls.approvals(member);
+        const [big] = yield* approvals.list(member);
         expect(big?.arguments?.truncated).toBe(true);
-        expect(big?.arguments?.text.length).toBeLessThanOrEqual(ToolCalls.previewChars + 2);
+        expect(big?.arguments?.text.length).toBeLessThanOrEqual(Approvals.previewChars + 2);
         expect(big?.arguments?.text.startsWith('{\n  "title": "xxx')).toBe(true);
         // newest first: the next one is asked for later
         yield* TestClock.adjust("1 second");
@@ -376,7 +377,7 @@ describe("upstream servers through /mcp", () => {
             arguments: { title: "small", auth: { accessToken: "at-secret", user: "me" }, max_tokens: 5 },
           })
           .pipe(Effect.flip);
-        const [small] = yield* toolCalls.approvals(member);
+        const [small] = yield* approvals.list(member);
         expect(small?.arguments).toEqual({
           text: '{\n  "title": "small",\n  "auth": {\n    "accessToken": "[redacted]",\n    "user": "me"\n  },\n  "max_tokens": 5\n}',
           truncated: false,
@@ -384,13 +385,14 @@ describe("upstream servers through /mcp", () => {
         yield* TestClock.adjust("1 second");
         // a call without arguments shows them empty
         yield* client.callTool("call_tool", { server: "gated", tool: "search_issues" }).pipe(Effect.flip);
-        expect((yield* toolCalls.approvals(member))[0]?.arguments).toEqual({ text: "{}", truncated: false });
+        expect((yield* approvals.list(member))[0]?.arguments).toEqual({ text: "{}", truncated: false });
       }).pipe(Effect.scoped),
     );
 
     it.effect("asks through an elicitation when the harness can answer one", () =>
       Effect.gen(function* () {
-        const toolCalls = yield* ToolCalls.ToolCalls;
+        const approvals = yield* Approvals.Approvals;
+        const auditLog = yield* AuditLog.AuditLog;
         const { userId, membership, member, secret } = yield* setup("elicit");
         yield* addServer(membership, userId, "gated", {
           path: "/up/alpha/mcp",
@@ -416,7 +418,7 @@ describe("upstream servers through /mcp", () => {
         yield* Ref.set(asked, []);
         expect(textOf(yield* accepting.callTool("gated__echo", { text: "y".repeat(5000) }))).toHaveLength(5007);
         const [bigMessage = ""] = yield* Ref.get(asked);
-        expect(bigMessage.length).toBeLessThan(ToolCalls.messagePreviewChars + 200);
+        expect(bigMessage.length).toBeLessThan(Approvals.messagePreviewChars + 200);
         expect(bigMessage).toContain('"text": "yyy');
         expect(bigMessage.endsWith("(The arguments are longer than shown.)")).toBe(true);
 
@@ -425,14 +427,14 @@ describe("upstream servers through /mcp", () => {
         });
         const declined = yield* declining.callTool("gated__echo", { text: "b" }).pipe(Effect.flip);
         expect(declined.message).toContain("declined");
-        expect((yield* toolCalls.audit(member, 10)).map((entry) => entry.outcome)).toEqual(["denied", "ok", "ok"]);
-        expect(yield* toolCalls.approvals(member)).toEqual([]);
+        expect((yield* auditLog.list(member, 10)).map((entry) => entry.outcome)).toEqual(["denied", "ok", "ok"]);
+        expect(yield* approvals.list(member)).toEqual([]);
       }).pipe(Effect.scoped),
     );
 
     it.effect("refuses elicitation answers that do not fit the form it asked for", () =>
       Effect.gen(function* () {
-        const toolCalls = yield* ToolCalls.ToolCalls;
+        const auditLog = yield* AuditLog.AuditLog;
         const { userId, membership, member, secret } = yield* setup("invalid");
         yield* addServer(membership, userId, "gated", {
           path: "/up/alpha/mcp",
@@ -462,7 +464,7 @@ describe("upstream servers through /mcp", () => {
           .pipe(Effect.flip);
         expect(cancelled.message).toContain("http://localhost:4380/approvals?id=apv_");
         // none ran upstream
-        expect((yield* toolCalls.audit(member, 10)).map((entry) => entry.outcome)).toEqual([
+        expect((yield* auditLog.list(member, 10)).map((entry) => entry.outcome)).toEqual([
           "approval_required",
           ...Array.from({ length: answers.length + 1 }, () => "denied"),
         ]);

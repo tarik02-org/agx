@@ -3,7 +3,7 @@
  * The button opens a popup whose first row is the search box, listing what exists; for a rule, an MCP server the user
  * has several connections to is listed once per connection. The box itself has no text input.
  */
-import { Bundle } from "@agx-hub/domain";
+import { Bundle, Resource } from "@agx-hub/domain";
 import type { Credential } from "@agx-hub/domain";
 import { Combobox as ComboboxPrimitive } from "@base-ui/react";
 import { useQuery } from "@tanstack/react-query";
@@ -55,7 +55,7 @@ const detailOf = (item: Bundle.Item, names: Names): string =>
   Bundle.Item.match(item, {
     Resource: (ref) => {
       const resource = names.resources.find((candidate) => candidate.id === ref.resourceId);
-      const kind = resource === undefined ? "Missing" : kindLabels[resource.spec._tag];
+      const kind = resource === undefined ? "Missing" : kindLabels[Resource.kindOf(resource.spec)];
       return `${kind} · ${ref.resourceId}${ref.connection === undefined ? "" : ` · connection ${ref.connection}`}`;
     },
     Bundle: (ref) => `Bundle · ${ref.bundleId}`,

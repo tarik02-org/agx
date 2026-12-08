@@ -429,7 +429,7 @@ function LoopbackSteps({
 }) {
   const complete = useMutation({
     meta: { error: { title: "Could not finish signing in" } },
-    mutationFn: (url: string) => Api.run((api) => api.credentials.complete({ payload: { url } })),
+    mutationFn: (url: string) => Api.run((api) => api.upstreamSignIns.complete({ payload: { url } })),
   });
   const form = useAppForm({
     defaultValues: { url: "" },

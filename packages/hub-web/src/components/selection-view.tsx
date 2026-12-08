@@ -114,7 +114,7 @@ function ResourceLink({ resource, className }: { readonly resource: Resource.Res
 }
 
 const ofKind = (entries: ReadonlyArray<Selection.Entry>, kind: Resource.ResourceKind) =>
-  entries.filter((entry) => entry.resource.spec._tag === kind);
+  entries.filter((entry) => Resource.kindOf(entry.resource.spec) === kind);
 
 /**
  * Where an instructions resource goes in the served document: by its `order` once resources have one, then by ID
@@ -141,12 +141,12 @@ export function SelectionView({
   readonly connections: ReadonlyArray<Credential.ServerConnections> | undefined;
   readonly control?: Control | undefined;
 }) {
-  const servers = ofKind(selection.selected, "McpServer");
-  const skills = ofKind(selection.selected, "Skill");
-  const instructions = ofKind(selection.selected, "Instructions").toSorted(
+  const servers = ofKind(selection.selected, "mcp_server");
+  const skills = ofKind(selection.selected, "skill");
+  const instructions = ofKind(selection.selected, "instructions").toSorted(
     (a, b) => orderOf(a.resource) - orderOf(b.resource) || a.resource.id.localeCompare(b.resource.id),
   );
-  const prompts = ofKind(selection.selected, "Prompt");
+  const prompts = ofKind(selection.selected, "prompt");
   return (
     <div className="grid grid-cols-[minmax(0,1fr)] gap-6">
       <div className="flex flex-wrap items-center gap-2 text-sm">
@@ -267,7 +267,7 @@ export function SelectionView({
                 detail={
                   Resource.ResourceSpec.guards.McpServer(entry.resource.spec)
                     ? hostOf(entry.resource.spec.url)
-                    : kindLabels[entry.resource.spec._tag]
+                    : kindLabels[Resource.kindOf(entry.resource.spec)]
                 }
               />
             ))}

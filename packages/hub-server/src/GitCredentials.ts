@@ -31,7 +31,7 @@ import type * as Database from "./Database.ts";
 const CredentialRow = Schema.Struct({
   id: Schema.String,
   name: Schema.String,
-  owner: Schema.Literals(["User", "Org", "Team"]),
+  owner: Schema.Literals(["user", "org", "team"]),
   user_id: Schema.NullOr(Schema.String),
   resource_id: Schema.NullOr(Schema.String),
   sealed: Schema.Uint8Array,
@@ -105,7 +105,7 @@ export const make = Effect.fn("GitCredentials.make")(function* () {
       return yield* refused(`No credential ${credentialId} in this organization`);
     }
     const row = found.value;
-    if (row.owner === "User") {
+    if (row.owner === "user") {
       if (sourceOwner === null) {
         return yield* refused(
           `${row.name} is a personal credential: it fetches only a personal source, whose skills stay its owner's until shared`,
@@ -137,7 +137,7 @@ export const make = Effect.fn("GitCredentials.make")(function* () {
   ) {
     const found = yield* find({ organizationId, credentialId });
     return Option.map(found, (row): CredentialOwner =>
-      row.owner === "User" && row.user_id !== null
+      row.owner === "user" && row.user_id !== null
         ? CredentialOwner.cases.User.make({ userId: row.user_id })
         : CredentialOwner.cases.Shared.make({}),
     );

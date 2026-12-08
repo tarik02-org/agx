@@ -788,7 +788,7 @@ export const make = Effect.fn("SkillSources.make")(function* () {
     yield* sourceRow(organizationId, sourceId);
     const users = yield* sql<{ id: string }>`
       SELECT id FROM resources r
-      WHERE organization_id = ${organizationId} AND kind = 'Skill' AND spec ->> 'sourceId' = ${sourceId}
+      WHERE organization_id = ${organizationId} AND kind = 'skill' AND spec ->> 'sourceId' = ${sourceId}
       ORDER BY id
     `;
     if (users.length > 0) {

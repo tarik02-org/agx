@@ -3,7 +3,7 @@
  *
  * A resource on request (`Rule.Action` `request`) is turned on for a session that asks with `request_access`:
  * through a form elicitation when the harness answers one inline, else through an access request on the Approvals
- * page. The user denies it, or grants it (`ToolCall.GrantKind`):
+ * page. The user denies it, or grants it (`Approval.GrantKind`):
  *
  * - `session`: a grant kept with the session's context (`McpContexts.Grants`); no rule is written;
  * - `hours`: the same grant until it expires, and a rule of the user's turning the resource on in the current place
@@ -17,7 +17,7 @@
  * Every grant announces the session's context changed, so its harness is told `tools/list_changed`; since not every
  * harness lists again mid-session, a server granted to a session is also reachable through `call_tool`.
  */
-import { Bundle, ContextTag, Resource, Rule, Selection, ToolCall } from "@agx-hub/domain";
+import { Bundle, ContextTag, Resource, Rule, Selection, Approval } from "@agx-hub/domain";
 import type { Session } from "@agx-hub/domain";
 import { McpError, McpSchema, McpServer } from "@agx-hub/mcp";
 import * as Context from "effect/Context";
@@ -35,7 +35,7 @@ import * as EventBus from "./EventBus.ts";
 import type * as HarnessAuth from "./HarnessAuth.ts";
 import * as McpContexts from "./McpContexts.ts";
 import * as SelectionEngine from "./SelectionEngine.ts";
-import * as ToolCalls from "./ToolCalls.ts";
+import * as Approvals from "./Approvals.ts";
 import type * as Database from "./Database.ts";
 
 type Failure = Database.Failure;
@@ -92,11 +92,11 @@ export class AccessGrants extends Context.Service<
     /** Records the user's decision on an approval from the web app, and applies what it grants. */
     readonly decide: (
       member: Configuration.Member,
-      approvalId: ToolCall.ApprovalId,
-      decision: ToolCall.Decision,
+      approvalId: Approval.ApprovalId,
+      decision: Approval.Decision,
     ) => Effect.Effect<
-      ToolCall.Approval,
-      ToolCall.ApprovalNotFound | Session.InvalidRequest | Configuration.RuleError | Failure
+      Approval.Approval,
+      Approval.ApprovalNotFound | Session.InvalidRequest | Configuration.RuleError | Failure
     >;
     /** The `request_access` tool for a session whose selection has resources on request. */
     readonly requestTool: (session: RequestSession) => McpServer.Tool<never>;
@@ -126,7 +126,7 @@ export const instructionsOf = (selection: Selection.Selection): string | undefin
     const named = connections.filter((connection) => connection !== Resource.defaultConnection);
     const via = named.length === 0 ? "" : ` (connection ${named.join(", ")})`;
     const description = resource.description.trim() === "" ? "" : `: ${resource.description.trim()}`;
-    return `- ${resource.id}${via}, ${kindLabel(resource.spec._tag)} "${resource.name}"${description}`;
+    return `- ${resource.id}${via}, ${kindLabel(Resource.kindOf(resource.spec))} "${resource.name}"${description}`;
   });
   return lines.length === 0
     ? undefined
@@ -139,7 +139,7 @@ export const instructionsOf = (selection: Selection.Selection): string | undefin
 };
 
 const kindLabel = (kind: Resource.ResourceKind): string =>
-  ({ McpServer: "MCP server", Skill: "skill", Instructions: "instructions", Prompt: "prompt" })[kind];
+  ({ mcp_server: "MCP server", skill: "skill", instructions: "instructions", prompt: "prompt" })[kind];
 
 const RequestParameters = Schema.Struct({
   resource: Schema.String.annotate({
@@ -169,17 +169,17 @@ const accessForm: McpSchema.JsonSchemaObject = {
       type: "integer",
       title: "Hours (for some hours)",
       minimum: 1,
-      maximum: ToolCall.maxGrantHours,
+      maximum: Approval.maxGrantHours,
       default: defaultHours,
     },
   },
   required: ["grant"],
 };
-/** As for `ask` calls, an answer must fit the form exactly (see `ToolCalls`). */
+/** As for `ask` calls, an answer must fit the form exactly (see `Approvals`). */
 const decodeAccessAnswer = Schema.decodeUnknownOption(
   Schema.Struct({
     grant: Schema.Literals(["deny", "session", "hours", "always"]),
-    hours: Schema.optionalKey(ToolCall.GrantHours),
+    hours: Schema.optionalKey(Approval.GrantHours),
   }),
   { onExcessProperty: "error" },
 );
@@ -201,7 +201,7 @@ export const make = Effect.fn("AccessGrants.make")(function* () {
   const sql = yield* SqlClient.SqlClient;
   const configuration = yield* Configuration.Configuration;
   const contexts = yield* McpContexts.McpContexts;
-  const toolCalls = yield* ToolCalls.ToolCalls;
+  const approvals = yield* Approvals.Approvals;
   const events = yield* EventBus.EventBus;
   const origin = (yield* AuthConfig.AuthConfig).publicUrl.origin;
 
@@ -250,10 +250,10 @@ export const make = Effect.fn("AccessGrants.make")(function* () {
 
   const applyDecision = Effect.fn("AccessGrants.applyDecision")(function* (
     member: Configuration.Member,
-    approvalId: ToolCall.ApprovalId,
-    decision: ToolCall.Decision,
+    approvalId: Approval.ApprovalId,
+    decision: Approval.Decision,
   ) {
-    const decided = yield* toolCalls.decide(member, approvalId, decision);
+    const decided = yield* approvals.decide(member, approvalId, decision);
     const { approval, contextId } = decided;
     if (approval.status !== "approved" || contextId === null || approval.resourceId === null) {
       return approval;
@@ -288,8 +288,8 @@ export const make = Effect.fn("AccessGrants.make")(function* () {
   /** Records the decision and applies its grant; then a call waiting for it, on whichever replica, goes on. */
   const decide = Effect.fn("AccessGrants.decide")(function* (
     member: Configuration.Member,
-    approvalId: ToolCall.ApprovalId,
-    decision: ToolCall.Decision,
+    approvalId: Approval.ApprovalId,
+    decision: Approval.Decision,
   ) {
     const approval = yield* applyDecision(member, approvalId, decision);
     yield* events.publish(EventBus.Event.cases.ApprovalDecided.make({ approvalId }));
@@ -353,7 +353,7 @@ export const make = Effect.fn("AccessGrants.make")(function* () {
               elicitations: {
                 [requestElicitation]: {
                   message:
-                    `Your agent on ${principal.client.name} asks for ${kindLabel(resource.spec._tag)} ` +
+                    `Your agent on ${principal.client.name} asks for ${kindLabel(Resource.kindOf(resource.spec))} ` +
                     `${resource.name}${connection === Resource.defaultConnection ? "" : ` (${connection})`}:\n\n` +
                     `${params.reason}\n\n"Some hours" and "always" turn it on for you ${placeLabel(place)}.`,
                   requestedSchema: accessForm,
@@ -378,7 +378,7 @@ export const make = Effect.fn("AccessGrants.make")(function* () {
               : yield* granted(choice, choice === "hours" ? (decided.value.hours ?? defaultHours) : null);
           }
 
-          const approvalId = yield* toolCalls.requestAccess({
+          const approvalId = yield* approvals.requestAccess({
             organizationId: member.membership.id,
             userId: member.userId,
             clientId: principal.client.id,
@@ -390,7 +390,7 @@ export const make = Effect.fn("AccessGrants.make")(function* () {
           });
           const url = `${origin}/approvals?id=${approvalId}`;
           // Deciding applies the grant (`decide`); the call only answers what was decided.
-          const waited = yield* ToolCalls.waitForApproval(toolCalls, call, approvalId, url);
+          const waited = yield* Approvals.waitForApproval(approvals, call, approvalId, url);
           if (Option.isSome(waited)) {
             const { status, grant: kind } = waited.value;
             if (status === "denied") {
@@ -431,7 +431,7 @@ export const layer: Layer.Layer<
   never,
   | Configuration.Configuration
   | McpContexts.McpContexts
-  | ToolCalls.ToolCalls
+  | Approvals.Approvals
   | EventBus.EventBus
   | AuthConfig.AuthConfig
   | SqlClient.SqlClient

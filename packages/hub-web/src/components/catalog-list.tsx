@@ -2,7 +2,7 @@
  * The list of one kind of resource on its own page: a search, a tag filter, and a row per resource with what matters
  * for that kind, whether it is yours, shared, or someone else's, and whether it is on for you.
  */
-import type { Resource } from "@agx-hub/domain";
+import { Resource } from "@agx-hub/domain";
 import { useQuery } from "@tanstack/react-query";
 import { Link } from "@tanstack/react-router";
 import type { LinkOptions } from "@tanstack/react-router";
@@ -68,7 +68,7 @@ export function CatalogList({
 }) {
   const resources = useQuery(Api.resources);
   const me = useQuery(Api.me);
-  const ofKind = (resources.data ?? []).filter((resource) => resource.spec._tag === kind);
+  const ofKind = (resources.data ?? []).filter((resource) => Resource.kindOf(resource.spec) === kind);
   const shown = ofKind.filter((resource) => matches(resource, query ?? "") && hasTag(resource, tag)).toSorted(compare);
   return (
     <>

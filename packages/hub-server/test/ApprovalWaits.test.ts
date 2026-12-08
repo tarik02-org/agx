@@ -1,5 +1,5 @@
 import { Bundle, Resource, Rule } from "@agx-hub/domain";
-import type { Session, ToolCall } from "@agx-hub/domain";
+import type { Session, Approval } from "@agx-hub/domain";
 import type { McpClient, McpSchema } from "@agx-hub/mcp";
 import { describe, expect, it } from "@effect/vitest";
 import * as Duration from "effect/Duration";
@@ -10,7 +10,8 @@ import * as Ref from "effect/Ref";
 import * as TestClock from "effect/testing/TestClock";
 import * as AccessGrants from "../src/AccessGrants.ts";
 import * as Configuration from "../src/Configuration.ts";
-import * as ToolCalls from "../src/ToolCalls.ts";
+import * as Approvals from "../src/Approvals.ts";
+import * as AuditLog from "../src/AuditLog.ts";
 import * as FakeUpstreams from "./FakeUpstreams.ts";
 import * as TestServer from "./TestServer.ts";
 
@@ -52,11 +53,11 @@ const addAskServer = Effect.fn("addAskServer")(function* (membership: Session.Me
 });
 
 /** The newest approval of the member once it is in `status`; polls, since the call that asks for it runs elsewhere. */
-const approvalIn = (member: Configuration.Member, status: ToolCall.ApprovalStatus) =>
+const approvalIn = (member: Configuration.Member, status: Approval.ApprovalStatus) =>
   Effect.gen(function* () {
-    const toolCalls = yield* ToolCalls.ToolCalls;
+    const approvals = yield* Approvals.Approvals;
     for (let attempt = 0; attempt < 500; attempt++) {
-      const [newest] = yield* toolCalls.approvals(member);
+      const [newest] = yield* approvals.list(member);
       if (newest?.status === status) {
         return newest;
       }
@@ -68,9 +69,9 @@ const approvalIn = (member: Configuration.Member, status: ToolCall.ApprovalStatu
 /** The member's audit outcomes, newest first, once there are `count` of them. */
 const outcomes = (member: Configuration.Member, count: number) =>
   Effect.gen(function* () {
-    const toolCalls = yield* ToolCalls.ToolCalls;
+    const auditLog = yield* AuditLog.AuditLog;
     for (let attempt = 0; attempt < 500; attempt++) {
-      const entries = yield* toolCalls.audit(member, 50);
+      const entries = yield* auditLog.list(member, 50);
       if (entries.length >= count) {
         return entries.map((entry) => entry.outcome);
       }
@@ -117,7 +118,7 @@ describe("calls waiting for approval in the web app", () => {
           ]);
 
           // it ran on the approval, which is used up: the next identical call asks anew
-          expect((yield* ToolCalls.ToolCalls.use((toolCalls) => toolCalls.approvals(member)))[0]?.status).toBe("used");
+          expect((yield* Approvals.Approvals.use((approvals) => approvals.list(member)))[0]?.status).toBe("used");
           expect(yield* outcomes(member, 1)).toEqual(["ok"]);
         }).pipe(Effect.scoped),
       );

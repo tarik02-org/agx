@@ -2,7 +2,7 @@
  * What every management tool shares: the connection it serves (`Context`, built per caller by `McpManagement`), and
  * how a tool answers and fails.
  */
-import type { Selection, Session, Skill, ToolCall } from "@agx-hub/domain";
+import type { Selection, Session, Skill, Audit } from "@agx-hub/domain";
 import { McpError, McpServer } from "@agx-hub/mcp";
 import type { McpSchema } from "@agx-hub/mcp";
 import * as Effect from "effect/Effect";
@@ -57,7 +57,7 @@ export interface Context {
   readonly audited: <R>(
     tool: string,
     run: (
-      finish: (outcome: ToolCall.Outcome) => Effect.Effect<void>,
+      finish: (outcome: Audit.Outcome) => Effect.Effect<void>,
     ) => Effect.Effect<McpServer.ToolAnswer, McpError.McpToolError, R>,
   ) => Effect.Effect<McpServer.ToolAnswer, McpError.McpToolError, R>;
   /** Asks the user before a destructive change, as an `ask` tool does; `Some` is the elicitation to answer with. */
@@ -66,7 +66,7 @@ export interface Context {
     args: McpSchema.ToolArguments,
     call: McpServer.ToolCall,
     what: ReadonlyArray<string>,
-    finish: (outcome: ToolCall.Outcome) => Effect.Effect<void>,
+    finish: (outcome: Audit.Outcome) => Effect.Effect<void>,
   ) => Effect.Effect<Option.Option<McpServer.InputRequired>, McpError.McpToolError>;
 }
 

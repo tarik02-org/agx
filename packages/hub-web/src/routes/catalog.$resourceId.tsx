@@ -132,7 +132,7 @@ function CatalogResource({
         crumbs={[{ label: list.label, link: { to: list.to } }]}
         description={
           <span className="flex flex-wrap items-center gap-2">
-            <Badge variant="secondary">{kindLabels[kind]}</Badge>
+            <Badge variant="secondary">{kindLabels[Resource.kindOf(resource.spec)]}</Badge>
             <span className="font-mono">{resource.id}</span>
             {served === undefined ? null : (
               <span>

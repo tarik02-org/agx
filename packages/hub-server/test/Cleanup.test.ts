@@ -122,11 +122,11 @@ describe("Cleanup", () => {
         const organizationId = "org-rows" as Session.OrganizationId;
         const client = yield* clients.create(userId, { name: "laptop" }, organizationId);
         yield* sql`
-          INSERT INTO resources (organization_id, id, kind, name, spec) VALUES ('org-rows', 'srv', 'McpServer', 'Server', '{}')
+          INSERT INTO resources (organization_id, id, kind, name, spec) VALUES ('org-rows', 'srv', 'mcp_server', 'Server', '{}')
         `;
         yield* sql`
           INSERT INTO upstream_credentials (id, organization_id, owner, name, kind, sealed)
-          VALUES ('cred', 'org-rows', 'Org', 'Shared', 'none', '\\x00')
+          VALUES ('cred', 'org-rows', 'org', 'Shared', 'none', '\\x00')
         `;
         const flow = (state: string, expiresAt: Date) => sql`
           INSERT INTO upstream_oauth_flows (state, credential_id, user_id, sealed, expires_at)
@@ -135,7 +135,7 @@ describe("Cleanup", () => {
         yield* flow("expired", ago("1 second"));
         yield* flow("live", ahead("10 minutes"));
         const approval = (id: string, status: string, createdAt: Date, decidedAt: Date | null, expiresAt: Date) => sql`
-          INSERT INTO tool_approvals
+          INSERT INTO approvals
             (id, kind, organization_id, user_id, client_id, resource_id, tool, status, created_at, decided_at,
              expires_at, arguments_hash)
           VALUES (${id}, 'call', 'org-rows', ${userId}, ${client.id}, 'srv', 'echo', ${status}, ${createdAt}, ${decidedAt},
@@ -154,7 +154,7 @@ describe("Cleanup", () => {
         yield* event(ago(Duration.sum(EventBus.logRetention, Duration.minutes(1))));
         yield* event(ago("1 minute"));
         const call = (createdAt: Date) => sql`
-          INSERT INTO tool_calls (organization_id, user_id, client_id, resource_id, tool, outcome, duration_ms, created_at)
+          INSERT INTO audit_events (organization_id, user_id, client_id, resource_id, tool, outcome, duration_ms, created_at)
           VALUES ('org-rows', ${userId}, ${client.id}, 'srv', 'echo', 'ok', 1, ${createdAt})
         `;
         yield* call(ago("91 days"));
@@ -165,18 +165,18 @@ describe("Cleanup", () => {
         const report = yield* cleanup.runOnce;
         expect(report).toMatchObject({ oauthFlows: 1, approvals: 3, busEvents: 1, auditEntries: 1 });
         expect(left(yield* sql<{ id: string }>`SELECT state AS id FROM upstream_oauth_flows`)).toEqual(["live"]);
-        expect(left(yield* sql<{ id: string }>`SELECT id FROM tool_approvals ORDER BY id`)).toEqual([
+        expect(left(yield* sql<{ id: string }>`SELECT id FROM approvals ORDER BY id`)).toEqual([
           "approved",
           "pending",
           "used-recent",
         ]);
         expect(yield* sql`SELECT id FROM bus_events`).toHaveLength(1);
-        expect(yield* sql`SELECT id FROM tool_calls`).toHaveLength(2);
+        expect(yield* sql`SELECT id FROM audit_events`).toHaveLength(2);
 
         // a shorter audit retention takes more; a second round finds nothing else
         const strict = yield* Cleanup.make({ ...Cleanup.defaults, auditRetention: Duration.days(7) });
         expect(yield* strict.runOnce).toMatchObject({ oauthFlows: 0, approvals: 0, busEvents: 0, auditEntries: 1 });
-        expect(yield* sql`SELECT id FROM tool_calls`).toHaveLength(1);
+        expect(yield* sql`SELECT id FROM audit_events`).toHaveLength(1);
       }),
     );
 
@@ -193,11 +193,11 @@ describe("Cleanup", () => {
         ] as const) {
           yield* sql`
             INSERT INTO resources (organization_id, id, kind, name, spec, owner_user_id)
-            VALUES ('org-left', ${id}, 'Instructions', ${id}, '{}', ${owner})
+            VALUES ('org-left', ${id}, 'instructions', ${id}, '{}', ${owner})
           `;
           yield* sql`
             INSERT INTO rules (id, organization_id, owner, user_id, conditions, action, mode)
-            VALUES (${`rul_${id}`}, 'org-left', 'User', ${owner}, '{}'::jsonb, 'add', 'default')
+            VALUES (${`rul_${id}`}, 'org-left', 'user', ${owner}, '{}'::jsonb, 'add', 'default')
           `;
           yield* sql`
             INSERT INTO rule_targets (organization_id, rule_id, position, tag) VALUES ('org-left', ${`rul_${id}`}, 0, 'work')
