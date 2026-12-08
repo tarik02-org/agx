@@ -9,7 +9,7 @@ import (
 )
 
 func Load(root string, db *sql.DB, opts config.Options) (*config.Config, error) {
-	local, err := Read(context.Background(), db, root)
+	local, err := Read(context.Background(), db)
 	var revision string
 	if err != nil {
 		revision = "error:" + err.Error()
@@ -17,7 +17,7 @@ func Load(root string, db *sql.DB, opts config.Options) (*config.Config, error) 
 		revision = fmt.Sprint(local.Revision)
 	}
 	if opts.Inputs != nil {
-		opts.Inputs.TrackRevision(revision, func() string { return Revision(db, root) })
+		opts.Inputs.TrackRevision(revision, func() string { return Revision(db) })
 	}
 	if err != nil {
 		return nil, fmt.Errorf("load local configuration: %w", err)

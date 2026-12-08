@@ -68,7 +68,7 @@ not at all.
 _Avoid_: Remote skill, hub skill
 
 **Launch context**: What an HTTP MCP server may ask to learn about a launch
-(directory, Git remote, session, harness, scope tags), sent as request headers.
+(directory, Git remote, launch, harness, scope tags), sent as request headers.
 
 **Built-in agx server**: The MCP server offered to each launch for browsing
 resources, saving configuration and using temporary attachments.
@@ -87,6 +87,7 @@ and harness at a point in time.
 process or held by a configuration consumer independently of a process. Its MCP
 servers follow the current configuration; a process launch keeps the snapshot its
 harness loaded for everything else.
+_Avoid_: Session (a session is the conversation a launch may hold or resume)
 
 **Thread launch**: A launch for one thread or session of a harness process that
 serves many (Codex app-server, an ACP agent), with its own directory, MCP

@@ -75,7 +75,7 @@ func agxObject(t *testing.T, result *mcp.CallToolResult) map[string]any {
 	return value
 }
 
-func TestAgxSessionMCP(t *testing.T) {
+func TestAgxServer(t *testing.T) {
 	e := restartEnv(t)
 	t.Cleanup(func() { e.stopDaemon(true) })
 	// Defined outside the launch's selection; discovery and explicit attachment must still work.
@@ -249,7 +249,7 @@ func TestAgxSessionMCP(t *testing.T) {
 	}
 }
 
-func TestAgxSessionHTTPAttachment(t *testing.T) {
+func TestAgxServerHTTPAttachment(t *testing.T) {
 	server := mcp.NewServer(&mcp.Implementation{Name: "adhoc-http", Version: "1"}, nil)
 	mcp.AddTool(
 		server,

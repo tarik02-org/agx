@@ -46,7 +46,7 @@ func TestStateKeepsRecentRevocations(t *testing.T) {
 	s.revoked["old"] = now.Add(-daemonstate.RevokedRetention - time.Minute)
 	s.revoked["new"] = now.Add(-time.Minute)
 	s.saveState()
-	state, err := daemonstate.New(s.state, s.paths.Config).Load(now)
+	state, err := daemonstate.New(s.state).Load(now)
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -117,7 +117,7 @@ func TestRevokingExpiredLaunchRefusesAttaching(t *testing.T) {
 	if _, ok := s.revoked["thread"]; !ok || s.launches["thread"].view.State != v1.Launch_STATE_REVOKED {
 		t.Errorf("thread launch = %v, revoked %v", s.launches["thread"].view.State, ok)
 	}
-	state, err := daemonstate.New(s.state, s.paths.Config).Load(time.Now())
+	state, err := daemonstate.New(s.state).Load(time.Now())
 	if _, ok := state.Revoked["process"]; err != nil || !ok {
 		t.Errorf("saved state = %+v, %v", state, err)
 	}

@@ -1032,16 +1032,15 @@ func TestResetCredentialsPreservesConfiguration(t *testing.T) {
 	if err := manager.Set("orphaned", secret, []byte("private")); err != nil {
 		t.Fatal(err)
 	}
-	root := filepath.Join(dir, "agx.yaml")
 	local := config.EmptyLocal()
 	local.Document["instructions"] = map[string]any{"style": map[string]any{"text": "Keep me."}}
-	if _, err := configstore.Write(t.Context(), db, root, local); err != nil {
+	if _, err := configstore.Write(t.Context(), db, local); err != nil {
 		t.Fatal(err)
 	}
 	if err := manager.Reset(); err != nil {
 		t.Fatal(err)
 	}
-	loaded, err := configstore.Read(t.Context(), db, root)
+	loaded, err := configstore.Read(t.Context(), db)
 	if err != nil || loaded.Revision != 1 || loaded.Document["instructions"] == nil {
 		t.Fatalf("local config lost: %+v %v", loaded, err)
 	}

@@ -18,21 +18,21 @@ import (
 
 // Headers carrying the launch context an HTTP MCP server asks for with context.
 const (
-	CwdHeader         = "X-Agx-Cwd"
-	GitRemoteHeader   = "X-Agx-Git-Remote"
-	SessionHeader     = "X-Agx-Session"
-	HarnessHeader     = "X-Agx-Harness"
-	HarnessNameHeader = "X-Agx-Harness-Name"
-	TagsHeader        = "X-Agx-Tags"
+	CwdHeader               = "X-Agx-Cwd"
+	GitRemoteHeader         = "X-Agx-Git-Remote"
+	LaunchHeader            = "X-Agx-Launch"
+	HarnessHeader           = "X-Agx-Harness"
+	HarnessDefinitionHeader = "X-Agx-Harness-Definition"
+	TagsHeader              = "X-Agx-Tags"
 )
 
 // Context is what context headers describe besides the directory: the launch, with its
 // harness, all empty outside one, and the directory's scope tags.
 type Context struct {
 	ID string
-	// Harness is the built-in the definition HarnessName resolves to.
-	Harness, HarnessName string
-	Tags                 []string
+	// Harness is the built-in the harness definition Definition resolves to.
+	Harness, Definition string
+	Tags                []string
 }
 
 // Of is the context of launch id, resolved as snapshot; a launch without a snapshot, which
@@ -46,7 +46,7 @@ func Of(snapshot *config.Snapshot, id string) Context {
 	if snapshot.Harness != "" {
 		// Resolution of the snapshot already resolved its harness.
 		if h, err := snapshot.Config.Harness(snapshot.Harness); err == nil {
-			lc.Harness, lc.HarnessName = h.Builtin, h.Name
+			lc.Harness, lc.Definition = h.Builtin, h.Name
 		}
 	}
 	return lc
@@ -73,13 +73,13 @@ func Headers(definition config.MCPServer, directory string, lc Context) config.M
 			headers[GitRemoteHeader] = config.Value{Literal: url.PathEscape(remote)}
 		}
 	}
-	if asked.Session && lc.ID != "" {
-		headers[SessionHeader] = config.Value{Literal: lc.ID}
+	if asked.Launch && lc.ID != "" {
+		headers[LaunchHeader] = config.Value{Literal: lc.ID}
 	}
 	// Harness names are ID segments, already safe in a header.
 	if asked.Harness && lc.Harness != "" {
-		headers[HarnessHeader] = config.Value{Literal: lc.Harness}
-		headers[HarnessNameHeader] = config.Value{Literal: lc.HarnessName}
+		headers[HarnessHeader] = config.Value{Literal: HarnessName(lc.Harness)}
+		headers[HarnessDefinitionHeader] = config.Value{Literal: lc.Definition}
 	}
 	if asked.Tags && len(lc.Tags) > 0 {
 		encoded := make([]string, len(lc.Tags))
@@ -126,4 +126,13 @@ func gitRemote(directory string) string {
 		remote = u.String()
 	}
 	return remote
+}
+
+// HarnessName is the name X-Agx-Harness carries for built-in harness builtin: the name agx hub
+// and other servers know the harness by, which differs from agx's own for Claude Code.
+func HarnessName(builtin string) string {
+	if builtin == "claude" {
+		return "claude-code"
+	}
+	return builtin
 }

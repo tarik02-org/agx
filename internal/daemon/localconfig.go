@@ -20,7 +20,7 @@ func (s *Server) GetLocalConfiguration(
 	if err == nil {
 		local = c.Local
 	} else {
-		local, err = configstore.Read(ctx, s.state, s.paths.Config)
+		local, err = configstore.Read(ctx, s.state)
 	}
 	if err != nil {
 		return nil, configError(err)

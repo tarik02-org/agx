@@ -8,11 +8,6 @@ import (
 	"database/sql"
 )
 
-type Configuration struct {
-	Root     string
-	Revision int64
-}
-
 type DaemonState struct {
 	ID   int64
 	Port int64
@@ -43,13 +38,11 @@ type LaunchSession struct {
 }
 
 type LocalArgGroup struct {
-	Root     string
 	Key      string
 	Position int64
 }
 
 type LocalArgument struct {
-	Root          string
 	Key           string
 	GroupPosition int64
 	Position      int64
@@ -58,7 +51,6 @@ type LocalArgument struct {
 }
 
 type LocalArgumentMode struct {
-	Root          string
 	Key           string
 	GroupPosition int64
 	Position      int64
@@ -66,14 +58,17 @@ type LocalArgumentMode struct {
 }
 
 type LocalCommand struct {
-	Root     string
 	Key      string
 	Position int64
 	Value    string
 }
 
+type LocalConfiguration struct {
+	ID       int64
+	Revision int64
+}
+
 type LocalDefinition struct {
-	Root     string
 	Key      string
 	Kind     string
 	Name     string
@@ -83,7 +78,6 @@ type LocalDefinition struct {
 }
 
 type LocalDefinitionItem struct {
-	Root      string
 	Key       string
 	Action    string
 	Kind      string
@@ -93,7 +87,6 @@ type LocalDefinitionItem struct {
 }
 
 type LocalEnvironment struct {
-	Root      string
 	Key       string
 	Name      string
 	ValueKind string
@@ -101,7 +94,6 @@ type LocalEnvironment struct {
 }
 
 type LocalHarness struct {
-	Root        string
 	Key         string
 	Base        string
 	Executable  string
@@ -113,7 +105,6 @@ type LocalHarness struct {
 }
 
 type LocalHeader struct {
-	Root      string
 	Key       string
 	Name      string
 	ValueKind string
@@ -121,7 +112,6 @@ type LocalHeader struct {
 }
 
 type LocalInstruction struct {
-	Root      string
 	Key       string
 	Path      sql.NullString
 	Git       sql.NullString
@@ -132,7 +122,6 @@ type LocalInstruction struct {
 }
 
 type LocalMcp struct {
-	Root              string
 	Key               string
 	Url               string
 	Cwd               string
@@ -140,21 +129,20 @@ type LocalMcp struct {
 	Load              string
 	ShareType         string
 	ShareIdle         sql.NullString
-	AuthKind          string
-	AuthValue         string
-	InlineSecret      sql.NullString
-	ContextCwd        bool
-	ContextGitRemote  bool
-	ContextSession    bool
-	ContextHarness    bool
-	ContextTags       bool
 	Skills            bool
 	Instructions      bool
 	InstructionsOrder int64
+	ContextCwd        bool
+	ContextGitRemote  bool
+	ContextLaunch     bool
+	ContextHarness    bool
+	ContextTags       bool
+	AuthKind          string
+	AuthValue         string
+	InlineSecret      sql.NullString
 }
 
 type LocalPackage struct {
-	Root   string
 	Key    string
 	Path   sql.NullString
 	Git    sql.NullString
@@ -164,14 +152,12 @@ type LocalPackage struct {
 }
 
 type LocalPackageDependency struct {
-	Root       string
 	Package    string
 	Position   int64
 	Dependency string
 }
 
 type LocalPackageLock struct {
-	Root       string
 	ID         string
 	Path       string
 	Git        string
@@ -183,20 +169,17 @@ type LocalPackageLock struct {
 }
 
 type LocalScope struct {
-	Root      string
 	Position  int64
 	Directory string
 }
 
 type LocalScopeHarness struct {
-	Root          string
 	ScopePosition int64
 	Position      int64
 	Name          string
 }
 
 type LocalScopeItem struct {
-	Root          string
 	ScopePosition int64
 	Action        string
 	Kind          string
@@ -206,14 +189,12 @@ type LocalScopeItem struct {
 }
 
 type LocalScopeTag struct {
-	Root          string
 	ScopePosition int64
 	Position      int64
 	Tag           string
 }
 
 type LocalSecret struct {
-	Root        string
 	Key         string
 	SecretKind  string
 	File        sql.NullString
@@ -225,21 +206,18 @@ type LocalSecret struct {
 }
 
 type LocalSecretKey struct {
-	Root     string
 	Key      string
 	Position int64
 	Value    string
 }
 
 type LocalSecretScope struct {
-	Root     string
 	Key      string
 	Position int64
 	Value    string
 }
 
 type LocalSkill struct {
-	Root        string
 	Key         string
 	Path        sql.NullString
 	Git         sql.NullString
@@ -252,7 +230,6 @@ type LocalSkill struct {
 }
 
 type LocalSkillFile struct {
-	Root       string
 	Key        string
 	Name       string
 	Content    string

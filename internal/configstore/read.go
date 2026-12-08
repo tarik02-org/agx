@@ -7,8 +7,8 @@ import (
 	"github.com/tarik02-org/agx/internal/storage/statedb"
 )
 
-func readLocalResources(ctx context.Context, q *statedb.Queries, root string, defs map[string]localDefinition) error {
-	skills, err := q.ListLocalSkills(ctx, root)
+func readLocalResources(ctx context.Context, q *statedb.Queries, defs map[string]localDefinition) error {
+	skills, err := q.ListLocalSkills(ctx)
 	if err != nil {
 		return err
 	}
@@ -25,7 +25,7 @@ func readLocalResources(ctx context.Context, q *statedb.Queries, root string, de
 			return err
 		}
 	}
-	instructions, err := q.ListLocalInstructions(ctx, root)
+	instructions, err := q.ListLocalInstructions(ctx)
 	if err != nil {
 		return err
 	}
@@ -39,7 +39,7 @@ func readLocalResources(ctx context.Context, q *statedb.Queries, root string, de
 			m["order"] = r.SortOrder
 		}
 	}
-	packages, err := q.ListLocalPackages(ctx, root)
+	packages, err := q.ListLocalPackages(ctx)
 	if err != nil {
 		return err
 	}
@@ -49,7 +49,7 @@ func readLocalResources(ctx context.Context, q *statedb.Queries, root string, de
 		readLocalText(m, "git", r.Git)
 		localStrings(m, "ref", r.Ref, "hash", r.Hash, "subdir", r.Subdir)
 	}
-	harnesses, err := q.ListLocalHarnesses(ctx, root)
+	harnesses, err := q.ListLocalHarnesses(ctx)
 	if err != nil {
 		return err
 	}
@@ -68,7 +68,7 @@ func readLocalResources(ctx context.Context, q *statedb.Queries, root string, de
 			return err
 		}
 	}
-	secrets, err := q.ListLocalSecrets(ctx, root)
+	secrets, err := q.ListLocalSecrets(ctx)
 	if err != nil {
 		return err
 	}
@@ -90,7 +90,7 @@ func readLocalResources(ctx context.Context, q *statedb.Queries, root string, de
 			m["age_key"] = storedLocalValue(r.AgeKeyKind, r.AgeKeyValue)
 		}
 	}
-	servers, err := q.ListLocalMCPs(ctx, root)
+	servers, err := q.ListLocalMCPs(ctx)
 	if err != nil {
 		return err
 	}
@@ -116,7 +116,7 @@ func readLocalResources(ctx context.Context, q *statedb.Queries, root string, de
 		for key, set := range map[string]bool{
 			"cwd":        r.ContextCwd,
 			"git_remote": r.ContextGitRemote,
-			"session":    r.ContextSession,
+			"launch":     r.ContextLaunch,
 			"harness":    r.ContextHarness,
 			"tags":       r.ContextTags,
 		} {
@@ -140,8 +140,8 @@ func readLocalResources(ctx context.Context, q *statedb.Queries, root string, de
 	return nil
 }
 
-func readLocalChildren(ctx context.Context, q *statedb.Queries, root string, defs map[string]localDefinition) error {
-	files, err := q.ListLocalSkillFiles(ctx, root)
+func readLocalChildren(ctx context.Context, q *statedb.Queries, defs map[string]localDefinition) error {
+	files, err := q.ListLocalSkillFiles(ctx)
 	if err != nil {
 		return err
 	}
@@ -157,28 +157,28 @@ func readLocalChildren(ctx context.Context, q *statedb.Queries, root string, def
 		}
 		localMap(defs[r.Key].body, "files")[r.Name] = file
 	}
-	commands, err := q.ListLocalCommands(ctx, root)
+	commands, err := q.ListLocalCommands(ctx)
 	if err != nil {
 		return err
 	}
 	for _, r := range commands {
 		localAppend(defs[r.Key].body, "command", r.Value)
 	}
-	env, err := q.ListLocalEnvironments(ctx, root)
+	env, err := q.ListLocalEnvironments(ctx)
 	if err != nil {
 		return err
 	}
 	for _, r := range env {
 		localMap(defs[r.Key].body, "environment")[r.Name] = storedLocalValue(r.ValueKind, r.Value)
 	}
-	headers, err := q.ListLocalHeaders(ctx, root)
+	headers, err := q.ListLocalHeaders(ctx)
 	if err != nil {
 		return err
 	}
 	for _, r := range headers {
 		localMap(defs[r.Key].body, "headers")[r.Name] = storedLocalValue(r.ValueKind, r.Value)
 	}
-	groups, err := q.ListLocalArgGroups(ctx, root)
+	groups, err := q.ListLocalArgGroups(ctx)
 	if err != nil {
 		return err
 	}
@@ -188,28 +188,28 @@ func readLocalChildren(ctx context.Context, q *statedb.Queries, root string, def
 		args[localGroup{r.Key, r.Position}] = group
 		localAppend(defs[r.Key].body, "args", group)
 	}
-	values, err := q.ListLocalArguments(ctx, root)
+	values, err := q.ListLocalArguments(ctx)
 	if err != nil {
 		return err
 	}
 	for _, r := range values {
 		localAppend(args[localGroup{r.Key, r.GroupPosition}], "values", storedLocalValue(r.ValueKind, r.Value))
 	}
-	modes, err := q.ListLocalArgumentModes(ctx, root)
+	modes, err := q.ListLocalArgumentModes(ctx)
 	if err != nil {
 		return err
 	}
 	for _, r := range modes {
 		localAppend(args[localGroup{r.Key, r.GroupPosition}], "modes", r.Mode)
 	}
-	keys, err := q.ListLocalSecretKeys(ctx, root)
+	keys, err := q.ListLocalSecretKeys(ctx)
 	if err != nil {
 		return err
 	}
 	for _, r := range keys {
 		localAppend(defs[r.Key].body, "key", r.Value)
 	}
-	scopes, err := q.ListLocalSecretScopes(ctx, root)
+	scopes, err := q.ListLocalSecretScopes(ctx)
 	if err != nil {
 		return err
 	}
@@ -222,11 +222,10 @@ func readLocalChildren(ctx context.Context, q *statedb.Queries, root string, def
 func readLocalSelections(
 	ctx context.Context,
 	q *statedb.Queries,
-	root string,
 	out *config.Local,
 	defs map[string]localDefinition,
 ) error {
-	rows, err := q.ListLocalScopes(ctx, root)
+	rows, err := q.ListLocalScopes(ctx)
 	if err != nil {
 		return err
 	}
@@ -237,21 +236,21 @@ func readLocalSelections(
 		scopes[r.Position] = m
 		localAppend(out.Document, "scopes", m)
 	}
-	harnesses, err := q.ListLocalScopeHarnesses(ctx, root)
+	harnesses, err := q.ListLocalScopeHarnesses(ctx)
 	if err != nil {
 		return err
 	}
 	for _, r := range harnesses {
 		localAppend(scopes[r.ScopePosition], "harnesses", r.Name)
 	}
-	tags, err := q.ListLocalScopeTags(ctx, root)
+	tags, err := q.ListLocalScopeTags(ctx)
 	if err != nil {
 		return err
 	}
 	for _, r := range tags {
 		localAppend(scopes[r.ScopePosition], "tags", r.Tag)
 	}
-	selections, err := q.ListLocalDefinitionItems(ctx, root)
+	selections, err := q.ListLocalDefinitionItems(ctx)
 	if err != nil {
 		return err
 	}
@@ -267,7 +266,7 @@ func readLocalSelections(
 		}
 		localAppend(target, r.Kind, value)
 	}
-	items, err := q.ListLocalScopeItems(ctx, root)
+	items, err := q.ListLocalScopeItems(ctx)
 	if err != nil {
 		return err
 	}

@@ -45,7 +45,7 @@ func sessionLaunch(t *testing.T, s *Server, dir, id string) (*launch, *mcp.Clien
 	}
 	l.extend(time.Now().Add(time.Hour))
 	s.launches[id] = l
-	session, close, err := mcpclient.Connect(t.Context(), s.sessionHandler(l))
+	session, close, err := mcpclient.Connect(t.Context(), s.agxHandler(l))
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -53,7 +53,7 @@ func sessionLaunch(t *testing.T, s *Server, dir, id string) (*launch, *mcp.Clien
 	return l, session
 }
 
-func sessionCall(t *testing.T, session *mcp.ClientSession, name string, arguments any) *mcp.CallToolResult {
+func agxCall(t *testing.T, session *mcp.ClientSession, name string, arguments any) *mcp.CallToolResult {
 	t.Helper()
 	result, err := session.CallTool(t.Context(), &mcp.CallToolParams{Name: name, Arguments: arguments})
 	if err != nil {
@@ -66,7 +66,7 @@ func sessionCall(t *testing.T, session *mcp.ClientSession, name string, argument
 	return result
 }
 
-func sessionObject(t *testing.T, result *mcp.CallToolResult) map[string]any {
+func agxObject(t *testing.T, result *mcp.CallToolResult) map[string]any {
 	t.Helper()
 	data, err := json.Marshal(result.StructuredContent)
 	if err != nil {
@@ -79,7 +79,7 @@ func sessionObject(t *testing.T, result *mcp.CallToolResult) map[string]any {
 	return value
 }
 
-func TestSessionMCP(t *testing.T) {
+func TestAgxServer(t *testing.T) {
 	var calls atomic.Int32
 	upstream := mcp.NewServer(&mcp.Implementation{Name: "upstream", Version: "1"}, nil)
 	mcp.AddTool(
@@ -123,39 +123,39 @@ func TestSessionMCP(t *testing.T) {
 	if err != nil || len(tools.Tools) != 8 {
 		t.Fatalf("tools = %v, %v", tools, err)
 	}
-	context := sessionObject(t, sessionCall(t, client, "get_context", struct{}{}))
+	context := agxObject(t, agxCall(t, client, "get_context", struct{}{}))
 	if context["launch_id"] != "first" || context["revision"] != float64(0) {
 		t.Fatalf("context = %v", context)
 	}
-	resources := sessionObject(t, sessionCall(t, client, "list_resources", map[string]any{"kind": "mcp"}))
+	resources := agxObject(t, agxCall(t, client, "list_resources", map[string]any{"kind": "mcp"}))
 	rows := resources["resources"].([]any)
 	if len(rows) != 1 || rows[0].(map[string]any)["id"] != "outside" || rows[0].(map[string]any)["selected"] != false {
 		t.Fatalf("resources = %v", resources)
 	}
-	skill := sessionObject(t, sessionCall(t, client, "get_resource", map[string]any{"kind": "skills", "id": "alpha"}))
-	if !strings.Contains(fmt.Sprint(skill), "Body.") {
+	skill := agxObject(t, agxCall(t, client, "get_resource", map[string]any{"kind": "skills", "id": "alpha"}))
+	if !strings.Contains(fmt.Sprint(skill["skill_md"]), "Body.") {
 		t.Fatalf("skill = %v", skill)
 	}
-	definition := sessionObject(
+	definition := agxObject(
 		t,
-		sessionCall(t, client, "get_resource", map[string]any{"kind": "mcp", "id": "outside"}),
+		agxCall(t, client, "get_resource", map[string]any{"kind": "mcp", "id": "outside"}),
 	)
 	if strings.Contains(fmt.Sprint(definition), "literal-credential") {
 		t.Fatal("introspection exposed literal credentials")
 	}
-	selected := sessionObject(t, sessionCall(t, client, "list_resources", map[string]any{"kind": "skills"}))
+	selected := agxObject(t, agxCall(t, client, "list_resources", map[string]any{"kind": "skills"}))
 	if selected["resources"].([]any)[0].(map[string]any)["selected"] != true {
 		t.Fatalf("selected skill = %v", selected)
 	}
-	sessionCall(t, client, "attach_mcp", map[string]any{"id": "outside"})
+	agxCall(t, client, "attach_mcp", map[string]any{"id": "outside"})
 	if calls.Load() != 0 {
 		t.Fatal("attachment made a tool call")
 	}
-	found := sessionObject(t, sessionCall(t, client, "search_tools", map[string]any{"query": "echo"}))
+	found := agxObject(t, agxCall(t, client, "search_tools", map[string]any{"query": "echo"}))
 	if found["total"] != float64(1) {
 		t.Fatalf("search = %v", found)
 	}
-	result := sessionCall(
+	result := agxCall(
 		t,
 		client,
 		"call_tool",
@@ -163,7 +163,7 @@ func TestSessionMCP(t *testing.T) {
 	)
 	if len(result.Content) != 2 || result.Content[0].(*mcp.TextContent).Text != "hello" ||
 		string(result.Content[1].(*mcp.ImageContent).Data) != "png" ||
-		sessionObject(t, result)["text"] != "hello" {
+		agxObject(t, result)["text"] != "hello" {
 		t.Fatalf("forwarded result = %+v", result)
 	}
 	denied, err := other.CallTool(
@@ -176,12 +176,12 @@ func TestSessionMCP(t *testing.T) {
 	if err != nil || !denied.IsError || calls.Load() != 1 {
 		t.Fatalf("cross-session call = %v, %v", denied, err)
 	}
-	sessionCall(t, client, "detach_mcp", map[string]any{"server": "outside"})
-	found = sessionObject(t, sessionCall(t, client, "search_tools", struct{}{}))
+	agxCall(t, client, "detach_mcp", map[string]any{"server": "outside"})
+	found = agxObject(t, agxCall(t, client, "search_tools", struct{}{}))
 	if found["total"] != float64(0) {
 		t.Fatalf("detached search = %v", found)
 	}
-	sessionCall(
+	agxCall(
 		t,
 		client,
 		"attach_mcp",
@@ -207,13 +207,13 @@ func TestSessionMCP(t *testing.T) {
 	eventually(t, "session configuration cleanup", func() bool {
 		return len(savedAttachments(t, s, "first")) == 0
 	})
-	local, err := configstore.Read(t.Context(), s.state, s.paths.Config)
+	local, err := configstore.Read(t.Context(), s.state)
 	if err != nil || len(local.Document) != 0 {
 		t.Fatalf("attachment changed local configuration: %v, %v", local, err)
 	}
 }
 
-func TestSessionConfigurationEdits(t *testing.T) {
+func TestAgxServerConfigurationEdits(t *testing.T) {
 	s, dir := editorServer(t, "{}\n")
 	s.changed, s.clients, s.launches, s.ctx = &notifier{}, mcpclient.NewPool(), map[string]*launch{}, t.Context()
 	t.Cleanup(s.clients.CloseAll)
@@ -228,7 +228,7 @@ func TestSessionConfigurationEdits(t *testing.T) {
 		},
 		map[string]any{"enable": map[string]any{"kind": "instructions", "id": "guide", "directory": dir}},
 	}}
-	edited := sessionObject(t, sessionCall(t, client, "update_configuration", change))
+	edited := agxObject(t, agxCall(t, client, "update_configuration", change))
 	if edited["revision"] != float64(1) {
 		t.Fatalf("edit = %v", edited)
 	}
@@ -249,7 +249,7 @@ func TestSessionConfigurationEdits(t *testing.T) {
 	}
 }
 
-func TestSessionRestoresInlineCredentials(t *testing.T) {
+func TestAgxServerRestoresInlineCredentials(t *testing.T) {
 	keyring.MockInit()
 	upstream := mcp.NewServer(&mcp.Implementation{Name: "authenticated", Version: "1"}, nil)
 	mcp.AddTool(
@@ -298,21 +298,21 @@ func TestSessionRestoresInlineCredentials(t *testing.T) {
 	if err := s.manager.Set("pkg/private", secret, []byte("inline-token")); err != nil {
 		t.Fatal(err)
 	}
-	sessionCall(t, client, "attach_mcp", map[string]any{"id": "pkg/private"})
-	sessionCall(t, client, "attach_mcp", map[string]any{"id": "pkg/encrypted"})
-	command := sessionObject(
+	agxCall(t, client, "attach_mcp", map[string]any{"id": "pkg/private"})
+	agxCall(t, client, "attach_mcp", map[string]any{"id": "pkg/encrypted"})
+	command := agxObject(
 		t,
-		sessionCall(t, client, "get_resource", map[string]any{"kind": "mcp", "id": "private-command"}),
+		agxCall(t, client, "get_resource", map[string]any{"kind": "mcp", "id": "private-command"}),
 	)
 	if strings.Contains(fmt.Sprint(command), "private-command-credential") {
 		t.Fatal("inline secret command was disclosed")
 	}
 	args := map[string]any{"server": "pkg/private", "tool": "hello"}
-	sessionCall(t, client, "call_tool", args)
+	agxCall(t, client, "call_tool", args)
 	if err := s.manager.Set("shared", l.snapshot.Config.Secrets["shared"], []byte("inline-token")); err != nil {
 		t.Fatal(err)
 	}
-	sessionCall(
+	agxCall(
 		t,
 		client,
 		"attach_mcp",
@@ -322,7 +322,7 @@ func TestSessionRestoresInlineCredentials(t *testing.T) {
 		},
 	)
 	adhocArgs := map[string]any{"server": "adhoc-private", "tool": "hello"}
-	sessionCall(t, client, "call_tool", adhocArgs)
+	agxCall(t, client, "call_tool", adhocArgs)
 	if _, err := s.Logout(t.Context(), connect.NewRequest(&v1.LogoutRequest{SecretId: "shared"})); err != nil {
 		t.Fatal(err)
 	}
@@ -363,18 +363,18 @@ func TestSessionRestoresInlineCredentials(t *testing.T) {
 	if err := replacement.restoreAttachments(t.Context(), next); err != nil {
 		t.Fatal(err)
 	}
-	restored, close, err := mcpclient.Connect(t.Context(), replacement.sessionHandler(next))
+	restored, close, err := mcpclient.Connect(t.Context(), replacement.agxHandler(next))
 	if err != nil {
 		t.Fatal(err)
 	}
 	t.Cleanup(func() { next.cancel(); close(); closeEndpoints(next.allEndpoints()) })
-	sessionCall(t, restored, "call_tool", adhocArgs)
-	if result := sessionObject(t, sessionCall(t, restored, "call_tool", args)); result["ok"] != true {
+	agxCall(t, restored, "call_tool", adhocArgs)
+	if result := agxObject(t, agxCall(t, restored, "call_tool", args)); result["ok"] != true {
 		t.Fatalf("restored credential did not authenticate: %v", result)
 	}
 }
 
-func TestSessionResourcePagination(t *testing.T) {
+func TestAgxServerResourcePagination(t *testing.T) {
 	var document strings.Builder
 	document.WriteString("instructions:\n")
 	for i := range 205 {
@@ -384,17 +384,17 @@ func TestSessionResourcePagination(t *testing.T) {
 	s.changed, s.clients, s.launches, s.ctx = &notifier{}, mcpclient.NewPool(), map[string]*launch{}, t.Context()
 	t.Cleanup(s.clients.CloseAll)
 	_, client := sessionLaunch(t, s, dir, "pages")
-	first := sessionObject(
+	first := agxObject(
 		t,
-		sessionCall(t, client, "list_resources", map[string]any{"kind": "instructions", "limit": 200}),
+		agxCall(t, client, "list_resources", map[string]any{"kind": "instructions", "limit": 200}),
 	)
 	if len(first["resources"].([]any)) != 200 || first["total"] != float64(205) ||
 		first["next_offset"] != float64(200) {
 		t.Fatalf("first page = %v", first)
 	}
-	last := sessionObject(
+	last := agxObject(
 		t,
-		sessionCall(
+		agxCall(
 			t,
 			client,
 			"list_resources",

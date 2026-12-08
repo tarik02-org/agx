@@ -68,7 +68,7 @@ func define(t *testing.T, s *configedit.Session, kind config.Kind, id string, va
 	}
 }
 
-func TestLocalPersistenceAndRootIsolation(t *testing.T) {
+func TestLocalPersistence(t *testing.T) {
 	paths, load := workspace(t)
 	s := load()
 	define(t, s, config.KindMCPServers, "docs", map[string]any{"command": []string{"server"}})
@@ -82,13 +82,6 @@ func TestLocalPersistenceAndRootIsolation(t *testing.T) {
 	}
 	if _, err := os.Stat(paths.Config); !os.IsNotExist(err) {
 		t.Fatalf("created YAML: %v", err)
-	}
-	other, err := configstore.Load(
-		filepath.Join(filepath.Dir(paths.Config), "other.yaml"), states[paths.State],
-		config.Options{},
-	)
-	if err != nil || len(other.MCP) != 0 {
-		t.Fatalf("other root: %+v %v", other, err)
 	}
 }
 
@@ -408,7 +401,7 @@ func TestReferencedSecretNeedsDependentEdit(t *testing.T) {
 }
 
 func commit(ctx context.Context, s *configedit.Session) (bool, error) {
-	return s.Commit(ctx, func(ctx context.Context, root string, local *config.Local) (int64, error) {
-		return configstore.Write(ctx, states[s.Paths.State], root, local)
+	return s.Commit(ctx, func(ctx context.Context, local *config.Local) (int64, error) {
+		return configstore.Write(ctx, states[s.Paths.State], local)
 	})
 }

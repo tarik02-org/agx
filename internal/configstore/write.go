@@ -13,7 +13,7 @@ import (
 func writeLocalDefinition(
 	ctx context.Context,
 	q *statedb.Queries,
-	root, key string,
+	key string,
 	kind config.Kind,
 	name string,
 	parent sql.NullString,
@@ -23,7 +23,6 @@ func writeLocalDefinition(
 	if err := q.InsertLocalDefinition(
 		ctx,
 		statedb.InsertLocalDefinitionParams{
-			Root:     root,
 			Key:      key,
 			Kind:     string(kind),
 			Name:     name,
@@ -43,7 +42,6 @@ func writeLocalDefinition(
 		if err := q.InsertLocalSkill(
 			ctx,
 			statedb.InsertLocalSkillParams{
-				Root:        root,
 				Key:         key,
 				Path:        localOptionalText(m, "path"),
 				Git:         localOptionalText(m, "git"),
@@ -62,7 +60,6 @@ func writeLocalDefinition(
 			if err := q.InsertLocalSkillFile(
 				ctx,
 				statedb.InsertLocalSkillFileParams{
-					Root:       root,
 					Key:        key,
 					Name:       name,
 					Content:    localText(file, "content"),
@@ -77,7 +74,6 @@ func writeLocalDefinition(
 		if err := q.InsertLocalInstruction(
 			ctx,
 			statedb.InsertLocalInstructionParams{
-				Root:      root,
 				Key:       key,
 				Path:      localOptionalText(m, "path"),
 				Git:       localOptionalText(m, "git"),
@@ -93,7 +89,6 @@ func writeLocalDefinition(
 		if err := q.InsertLocalPackage(
 			ctx,
 			statedb.InsertLocalPackageParams{
-				Root:   root,
 				Key:    key,
 				Path:   localOptionalText(m, "path"),
 				Git:    localOptionalText(m, "git"),
@@ -114,7 +109,6 @@ func writeLocalDefinition(
 		if err := q.InsertLocalHarness(
 			ctx,
 			statedb.InsertLocalHarnessParams{
-				Root:        root,
 				Key:         key,
 				Base:        localText(m, "base"),
 				Executable:  localText(m, "executable"),
@@ -127,14 +121,13 @@ func writeLocalDefinition(
 		); err != nil {
 			return err
 		}
-		if err := writeLocalArgs(ctx, q, root, key, localArray(m["args"])); err != nil {
+		if err := writeLocalArgs(ctx, q, key, localArray(m["args"])); err != nil {
 			return err
 		}
 		for _, action := range []string{"add", "remove"} {
 			if err := writeLocalSelection(
 				ctx,
 				q,
-				root,
 				key,
 				sql.NullInt64{},
 				action,
@@ -144,7 +137,7 @@ func writeLocalDefinition(
 			}
 		}
 	case config.KindMCPServers:
-		if err := writeLocalMCP(ctx, q, root, key, m); err != nil {
+		if err := writeLocalMCP(ctx, q, key, m); err != nil {
 			return err
 		}
 	case config.KindSecrets:
@@ -159,7 +152,6 @@ func writeLocalDefinition(
 		if err := q.InsertLocalSecret(
 			ctx,
 			statedb.InsertLocalSecretParams{
-				Root:        root,
 				Key:         key,
 				SecretKind:  localText(m, "kind"),
 				File:        localOptionalText(m, "file"),
@@ -181,7 +173,7 @@ func writeLocalDefinition(
 		for i, value := range keys {
 			if err := q.InsertLocalSecretKey(
 				ctx,
-				statedb.InsertLocalSecretKeyParams{Root: root, Key: key, Position: int64(i), Value: value.(string)},
+				statedb.InsertLocalSecretKeyParams{Key: key, Position: int64(i), Value: value.(string)},
 			); err != nil {
 				return err
 			}
@@ -189,22 +181,22 @@ func writeLocalDefinition(
 		for i, value := range localArray(m["scopes"]) {
 			if err := q.InsertLocalSecretScope(
 				ctx,
-				statedb.InsertLocalSecretScopeParams{Root: root, Key: key, Position: int64(i), Value: value.(string)},
+				statedb.InsertLocalSecretScopeParams{Key: key, Position: int64(i), Value: value.(string)},
 			); err != nil {
 				return err
 			}
 		}
 	case config.KindBundles:
-		if err := writeLocalSelection(ctx, q, root, key, sql.NullInt64{}, "add", m); err != nil {
+		if err := writeLocalSelection(ctx, q, key, sql.NullInt64{}, "add", m); err != nil {
 			return err
 		}
 	default:
 		return fmt.Errorf("unknown local definition kind %q", kind)
 	}
-	return writeLocalValues(ctx, q, root, key, m)
+	return writeLocalValues(ctx, q, key, m)
 }
 
-func writeLocalMCP(ctx context.Context, q *statedb.Queries, root, key string, m map[string]any) error {
+func writeLocalMCP(ctx context.Context, q *statedb.Queries, key string, m map[string]any) error {
 	authKind, authValue := "default", ""
 	var inline sql.NullString
 	if auth, found := m["auth"]; found {
@@ -221,7 +213,6 @@ func writeLocalMCP(ctx context.Context, q *statedb.Queries, root, key string, m 
 			if err := writeLocalDefinition(
 				ctx,
 				q,
-				root,
 				inline.String,
 				config.KindSecrets,
 				"",
@@ -261,7 +252,6 @@ func writeLocalMCP(ctx context.Context, q *statedb.Queries, root, key string, m 
 	return q.InsertLocalMCP(
 		ctx,
 		statedb.InsertLocalMCPParams{
-			Root:              root,
 			Key:               key,
 			Url:               localText(m, "url"),
 			Cwd:               localText(m, "cwd"),
@@ -274,7 +264,7 @@ func writeLocalMCP(ctx context.Context, q *statedb.Queries, root, key string, m 
 			InstructionsOrder: instructionsOrder,
 			ContextCwd:        localFlag(launchContext, "cwd"),
 			ContextGitRemote:  localFlag(launchContext, "git_remote"),
-			ContextSession:    localFlag(launchContext, "session"),
+			ContextLaunch:     localFlag(launchContext, "launch"),
 			ContextHarness:    localFlag(launchContext, "harness"),
 			ContextTags:       localFlag(launchContext, "tags"),
 			AuthKind:          authKind,
@@ -284,11 +274,11 @@ func writeLocalMCP(ctx context.Context, q *statedb.Queries, root, key string, m 
 	)
 }
 
-func writeLocalValues(ctx context.Context, q *statedb.Queries, root, key string, m map[string]any) error {
+func writeLocalValues(ctx context.Context, q *statedb.Queries, key string, m map[string]any) error {
 	for i, value := range localArray(m["command"]) {
 		if err := q.InsertLocalCommand(
 			ctx,
-			statedb.InsertLocalCommandParams{Root: root, Key: key, Position: int64(i), Value: value.(string)},
+			statedb.InsertLocalCommandParams{Key: key, Position: int64(i), Value: value.(string)},
 		); err != nil {
 			return err
 		}
@@ -300,7 +290,7 @@ func writeLocalValues(ctx context.Context, q *statedb.Queries, root, key string,
 		}
 		if err := q.InsertLocalEnvironment(
 			ctx,
-			statedb.InsertLocalEnvironmentParams{Root: root, Key: key, Name: name, ValueKind: kind, Value: text},
+			statedb.InsertLocalEnvironmentParams{Key: key, Name: name, ValueKind: kind, Value: text},
 		); err != nil {
 			return err
 		}
@@ -312,7 +302,7 @@ func writeLocalValues(ctx context.Context, q *statedb.Queries, root, key string,
 		}
 		if err := q.InsertLocalHeader(
 			ctx,
-			statedb.InsertLocalHeaderParams{Root: root, Key: key, Name: name, ValueKind: kind, Value: text},
+			statedb.InsertLocalHeaderParams{Key: key, Name: name, ValueKind: kind, Value: text},
 		); err != nil {
 			return err
 		}

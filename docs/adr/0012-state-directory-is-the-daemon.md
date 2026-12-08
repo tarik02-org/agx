@@ -48,10 +48,10 @@ beside a writer and queues further writers in Go instead of failing on the busy 
 - A daemon that cannot open either database does not start. A corrupt state database is an
   error, never silently replaced; a corrupt cache also stops the daemon until it is removed.
 - Discovery, the locks, resource contents, artifacts, and portable lockfiles stay files.
-- Upgrading from a version where daemons were per configuration: a starting daemon stops the
-  earlier daemon of its configuration (found through the old runtime directory's lock), and the
-  migration to schema 8 keeps only the bound configuration's rows. A shared database with rows
-  of several roots binds to the default root. This path can go once no installation predates it.
+- No upgrade path from the per-configuration daemons before this decision: the state schema was
+  squashed into one baseline, and a database of an earlier schema is refused with a message to
+  move it away ([daemon](../daemon.md#upgrading-from-agx-02)). Local configuration has no root
+  column: the database holds one.
 
 ## Alternatives rejected
 

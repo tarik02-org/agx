@@ -237,7 +237,7 @@ func TestMCPSkillsPerLaunchContext(t *testing.T) {
 	}))
 	t.Cleanup(remote.Close)
 	s, dir = editorServer(t, fmt.Sprintf(`mcp:
-  hub: {url: '%s', auth: none, skills: true, context: {cwd: true, session: true}}
+  hub: {url: '%s', auth: none, skills: true, context: {cwd: true, launch: true}}
 scopes:
   - add: {mcp: [hub]}
 `, remote.URL))

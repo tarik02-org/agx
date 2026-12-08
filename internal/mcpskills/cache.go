@@ -66,7 +66,7 @@ func Sent(definition, sent config.MCPServer) config.MCPServer {
 		return definition
 	}
 	definition.Headers = maps.Clone(sent.Headers)
-	delete(definition.Headers, launchcontext.SessionHeader)
+	delete(definition.Headers, launchcontext.LaunchHeader)
 	return definition
 }
 

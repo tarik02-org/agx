@@ -30,10 +30,10 @@ func TestContextHeaders(t *testing.T) {
 		Headers:   map[string]config.Value{"X-Team": {Literal: "platform"}},
 	}
 	launch := Context{
-		ID:          "launch-1",
-		Harness:     "codex",
-		HarnessName: "codex-lb",
-		Tags:        []string{"org:bb", "path:a,b c/ü"},
+		ID:         "launch-1",
+		Harness:    "codex",
+		Definition: "codex-lb",
+		Tags:       []string{"org:bb", "path:a,b c/ü"},
 	}
 
 	definition := Headers(server, directory, launch)
@@ -41,13 +41,13 @@ func TestContextHeaders(t *testing.T) {
 		t.Fatalf("a server without context got headers %v", definition.Headers)
 	}
 
-	server.Context = config.MCPContext{Session: true}
+	server.Context = config.MCPContext{Launch: true}
 	definition = Headers(server, directory, launch)
-	if got := definition.Headers[SessionHeader].Literal; got != "launch-1" || len(definition.Headers) != 2 {
-		t.Errorf("session only: headers %v", definition.Headers)
+	if got := definition.Headers[LaunchHeader].Literal; got != "launch-1" || len(definition.Headers) != 2 {
+		t.Errorf("launch only: headers %v", definition.Headers)
 	}
 
-	server.Context = config.MCPContext{Cwd: true, GitRemote: true, Session: true, Harness: true, Tags: true}
+	server.Context = config.MCPContext{Cwd: true, GitRemote: true, Launch: true, Harness: true, Tags: true}
 	definition = Headers(server, directory, launch)
 	cwd := definition.Headers[CwdHeader].Literal
 	if decoded, err := url.PathUnescape(cwd); err != nil || decoded != directory {
@@ -59,8 +59,8 @@ func TestContextHeaders(t *testing.T) {
 	if got := definition.Headers[HarnessHeader].Literal; got != "codex" {
 		t.Errorf("harness header %q", got)
 	}
-	if got := definition.Headers[HarnessNameHeader].Literal; got != "codex-lb" {
-		t.Errorf("harness name header %q", got)
+	if got := definition.Headers[HarnessDefinitionHeader].Literal; got != "codex-lb" {
+		t.Errorf("harness definition header %q", got)
 	}
 	tags := definition.Headers[TagsHeader].Literal
 	if tags != "org:bb,path:a%2Cb%20c%2F%C3%BC" {
@@ -83,7 +83,7 @@ func TestContextHeaders(t *testing.T) {
 	if got := definition.Headers[GitRemoteHeader].Literal; got != "git@example.com:me%2Ffork.git" {
 		t.Errorf("first remote header %q", got)
 	}
-	for _, header := range []string{SessionHeader, HarnessHeader, HarnessNameHeader, TagsHeader} {
+	for _, header := range []string{LaunchHeader, HarnessHeader, HarnessDefinitionHeader, TagsHeader} {
 		if _, ok := definition.Headers[header]; ok {
 			t.Errorf("a call outside a launch, without tags, sent %s", header)
 		}
@@ -93,5 +93,25 @@ func TestContextHeaders(t *testing.T) {
 	definition = Headers(server, directory, launch)
 	if _, ok := definition.Headers[GitRemoteHeader]; ok {
 		t.Error("a repository without remotes sent a remote header")
+	}
+}
+
+// X-Agx-Harness carries the names agx hub knows harnesses by, Claude Code's differing from agx's.
+func TestHarnessHeaderNames(t *testing.T) {
+	server := config.MCPServer{
+		Transport: "http",
+		URL:       "https://context.example/mcp",
+		Context:   config.MCPContext{Harness: true},
+	}
+	for builtin, want := range map[string]string{
+		"claude": "claude-code", "codex": "codex", "opencode": "opencode", "pi": "pi", "acp": "acp",
+	} {
+		definition := Headers(server, "", Context{Harness: builtin, Definition: builtin + "-work"})
+		if got := definition.Headers[HarnessHeader].Literal; got != want {
+			t.Errorf("%s: harness header %q, want %q", builtin, got, want)
+		}
+		if got := definition.Headers[HarnessDefinitionHeader].Literal; got != builtin+"-work" {
+			t.Errorf("%s: harness definition header %q", builtin, got)
+		}
 	}
 }

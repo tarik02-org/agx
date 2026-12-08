@@ -132,9 +132,7 @@ also holds `daemon.lock` in the state directory while it runs, so a second
 daemon of it, even through another cache, refuses to start. The saved port and
 revocations live in `<state>/state.db`. The first root configuration a state
 directory is used with is recorded there; a command or daemon using it with
-another fails and names the state directory's configuration. A database that
-daemons of several configurations shared, as earlier versions did, belongs to the
-default root configuration; one that only one configuration used belongs to it. Daemons of
+another fails and names the state directory's configuration. Daemons of
 different state directories run at the same time and may share the package
 and artifact cache.
 
@@ -161,6 +159,16 @@ unreadable database remains an error; wrappers never write a
 fallback history file. The daemon can start with invalid YAML so diagnostics,
 history reporting and credential reset remain available.
 
+## Upgrading from agx 0.2
+
+The state database of agx 0.2 and earlier is not upgraded: a daemon of this
+version refuses to start on it and names the file. Before upgrading, save local
+configuration with that version's `agx config export > local.yaml`; then stop
+its daemon, move `state.db` away (`mv state.db state.db.old` in the state
+directory), and start again. Add the exported file as a fragment, renaming any
+MCP server's `context.session` to `context.launch`, and log in to MCP servers
+and set stored secrets again: they were sealed in the old file.
+
 ## Launches
 
 Every running harness is a launch:
@@ -171,7 +179,7 @@ agx launch show <id>     # one launch, with the state of each of its MCP servers
 agx launch revoke <id>   # cut off its MCP access; the harness keeps running
 ```
 
-`launch show` is the place to see why an MCP server does not work in a session,
+`launch show` is the place to see why an MCP server does not work in a launch,
 for example `needs-auth` with the command to log in. A `codex app-server`
 process shows one launch per thread, indented under the process.
 
@@ -192,7 +200,7 @@ host closes its terminal or pipes; SIGTERM and SIGINT reach the harness.
 A launch attached to the next daemon gets the MCP servers its directory selects
 at that moment. If the configuration changed while it ran, a server removed
 from it stops answering, a changed one is served as it is now, and one added
-to it needs a new session to appear in the harness; `agx mcp call` reaches it
+to it needs a new launch to appear in the harness; `agx mcp call` reaches it
 at once.
 
 A wrapper whose launch the daemon refuses to take back, because the launch's

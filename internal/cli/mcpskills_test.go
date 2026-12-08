@@ -20,7 +20,7 @@ func TestMCPSkillsReadPerHarness(t *testing.T) {
     url: https://hub.example/mcp
     auth: none
     skills: true
-    context: {harness: true, session: true}
+    context: {harness: true, launch: true}
 harnesses:
   codex-lb: {base: codex}
 `), 0o600); err != nil {

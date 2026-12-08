@@ -24,7 +24,7 @@ func TestLocalRelationalRoundTrip(t *testing.T) {
   "secrets":{"credential":{"kind":"keychain"},"command":{"kind":"command","command":["get-token","--raw"]},"encrypted":{"kind":"sops","file":"secrets.yaml","key":["account","token.value"],"age_key":{"$env":"AGE_IDENTITY"}}},
   "mcp":{
    "stdio":{"command":["tool","serve"],"cwd":".","description":"Local tools","load":"on_demand","share":{"type":"directory","idle":"3m"},"environment":{"TOKEN":{"$secret":"credential"},"FILE":{"$file":"token.txt"},"NAME":{"$env":"NAME"}}},
-   "http":{"url":"https://example.com/mcp","headers":{"X-Mode":"work"},"skills":true,"instructions":{"order":400},"context":{"cwd":true,"session":true,"harness":true,"tags":true},"auth":{"kind":"oauth","issuer":"https://example.com","client_id":"agx","resource":"https://example.com/mcp","scopes":["read","write"]}}
+   "http":{"url":"https://example.com/mcp","headers":{"X-Mode":"work"},"skills":true,"instructions":{"order":400},"context":{"cwd":true,"launch":true,"harness":true,"tags":true},"auth":{"kind":"oauth","issuer":"https://example.com","client_id":"agx","resource":"https://example.com/mcp","scopes":["read","write"]}}
   },
   "bundles":{"work":{"skills":["guide"],"instructions":[{"id":"inline-policy","text":"Inline policy."}],"mcp":["stdio","http"]}},
   "harnesses":{"work":{"base":"codex","hidden":false,"display_name":"Work","enabled":false,"mcp_skills":"native","args":[{"values":["--model","example"],"modes":["interactive"]},{"values":[{"$file":"prompt.txt"}]}],"environment":{"MODE":"work"},"settings":{"model":"example","custom":{"$env":"literal-env"},"credential":{"$secret":"literal-secret"},"removed":null},"add":{"bundles":["work"]},"remove":{"mcp":["http"]}}},
@@ -49,11 +49,11 @@ func TestLocalRelationalRoundTrip(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	revision, err := configstore.Write(t.Context(), state, root, local)
+	revision, err := configstore.Write(t.Context(), state, local)
 	if err != nil {
 		t.Fatal(err)
 	}
-	persisted, err := configstore.Read(t.Context(), state, root)
+	persisted, err := configstore.Read(t.Context(), state)
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -102,7 +102,7 @@ func TestLocalRelationalRoundTrip(t *testing.T) {
 	persisted.Document["bundles"].(map[string]any)["work"] = map[string]any{}
 	persisted.Document["scopes"] = []any{}
 	delete(persisted.Lock.Packages, "kit")
-	if _, err := configstore.Write(t.Context(), state, root, persisted); err != nil {
+	if _, err := configstore.Write(t.Context(), state, persisted); err != nil {
 		t.Fatal(err)
 	}
 	replacement, err := configstore.Load(root, state, config.Options{Builtins: builtins})
@@ -121,14 +121,13 @@ func TestLocalRelationalRoundTrip(t *testing.T) {
 }
 
 func TestLocalWriteFailureRollsBackDefinitionsAndRevision(t *testing.T) {
-	dir := t.TempDir()
-	root, state := filepath.Join(dir, "agx.yaml"), storagetest.State(t, filepath.Join(dir, "state"))
+	state := storagetest.State(t, filepath.Join(t.TempDir(), "state"))
 	local := config.EmptyLocal()
 	local.Document["mcp"] = map[string]any{"server": map[string]any{"command": []string{"server"}}}
-	if _, err := configstore.Write(t.Context(), state, root, local); err != nil {
+	if _, err := configstore.Write(t.Context(), state, local); err != nil {
 		t.Fatal(err)
 	}
-	original, err := configstore.Read(t.Context(), state, root)
+	original, err := configstore.Read(t.Context(), state)
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -137,10 +136,10 @@ func TestLocalWriteFailureRollsBackDefinitionsAndRevision(t *testing.T) {
 		"command":     []string{"changed"},
 		"environment": map[string]any{"INVALID": 42},
 	}
-	if _, err := configstore.Write(t.Context(), state, root, invalid); err == nil {
+	if _, err := configstore.Write(t.Context(), state, invalid); err == nil {
 		t.Fatal("invalid injected value was stored")
 	}
-	got, err := configstore.Read(t.Context(), state, root)
+	got, err := configstore.Read(t.Context(), state)
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -149,14 +148,12 @@ func TestLocalWriteFailureRollsBackDefinitionsAndRevision(t *testing.T) {
 	}
 	stale := original.Clone()
 	stale.Revision = 0
-	if _, err := configstore.Write(t.Context(), state, root, stale); !errors.Is(err, config.ErrConflict) {
+	if _, err := configstore.Write(t.Context(), state, stale); !errors.Is(err, config.ErrConflict) {
 		t.Fatalf("stale edit = %v", err)
 	}
 }
 
 func TestLocalEmptyRequiredFields(t *testing.T) {
-	// Local configuration is kept per root, so the cases share one database.
-	state := storagetest.State(t, t.TempDir())
 	for name, document := range map[string]string{
 		"description": `{"skills":{"guide":{"content":"Follow this guide.","description":""}}}`,
 		"content":     `{"skills":{"guide":{"content":"","description":""}}}`,
@@ -166,6 +163,7 @@ func TestLocalEmptyRequiredFields(t *testing.T) {
 		"sops file":   `{"secrets":{"token":{"kind":"sops","file":""}}}`,
 	} {
 		t.Run(name, func(t *testing.T) {
+			state := storagetest.State(t, t.TempDir())
 			root := filepath.Join(t.TempDir(), "agx.yaml")
 			local := config.EmptyLocal()
 			if err := json.Unmarshal([]byte(document), &local.Document); err != nil {
@@ -175,7 +173,7 @@ func TestLocalEmptyRequiredFields(t *testing.T) {
 			if err != nil {
 				t.Fatal(err)
 			}
-			if _, err := configstore.Write(t.Context(), state, root, local); err != nil {
+			if _, err := configstore.Write(t.Context(), state, local); err != nil {
 				t.Fatal(err)
 			}
 			after, err := configstore.Load(root, state, config.Options{Builtins: builtins})
@@ -196,7 +194,7 @@ func TestLocalSettingErrorSource(t *testing.T) {
 	local.Document["harnesses"] = map[string]any{"codex": map[string]any{
 		"settings": map[string]any{"model": map[string]any{"$file": filepath.Join(dir, "missing")}},
 	}}
-	if _, err := configstore.Write(t.Context(), state, root, local); err != nil {
+	if _, err := configstore.Write(t.Context(), state, local); err != nil {
 		t.Fatal(err)
 	}
 	_, err := configstore.Load(root, state, config.Options{Builtins: builtins})

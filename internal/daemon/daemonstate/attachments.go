@@ -37,7 +37,7 @@ func (s Store) SaveAttachment(ctx context.Context, launch string, grant []byte, 
 	if err != nil {
 		return err
 	}
-	sealed, err := secretstore.Seal(grant, s.attachmentKey(launch, id), string(data))
+	sealed, err := secretstore.Seal(grant, attachmentKey(launch, id), string(data))
 	if err != nil {
 		return err
 	}
@@ -55,7 +55,7 @@ func (s Store) Attachments(ctx context.Context, launch string, grant []byte) (ma
 	attachments := map[config.ID]Attachment{}
 	for _, row := range rows {
 		id := config.ID(row.Mcp)
-		data, err := secretstore.Unseal(grant, s.attachmentKey(launch, id), row.Sealed)
+		data, err := secretstore.Unseal(grant, attachmentKey(launch, id), row.Sealed)
 		if err != nil {
 			return nil, err
 		}
@@ -79,8 +79,8 @@ func (s Store) DeleteAttachments(ctx context.Context, launch string) error {
 	return statedb.New(s.db).DeleteLaunchAttachments(ctx, launch)
 }
 
-// attachmentKey binds a sealed attachment to its configuration, launch and server, so a row
-// copied to another cannot be opened there. NUL separates parts no path or ID contains.
-func (s Store) attachmentKey(launch string, id config.ID) string {
-	return s.configuration + "\x00" + launch + "\x00" + string(id)
+// attachmentKey binds a sealed attachment to its launch and server, so a row copied to another
+// cannot be opened there. NUL separates parts no ID contains.
+func attachmentKey(launch string, id config.ID) string {
+	return launch + "\x00" + string(id)
 }
