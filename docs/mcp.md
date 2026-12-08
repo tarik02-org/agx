@@ -454,21 +454,20 @@ mcp:
       tags: true
 ```
 
-| Field        | Header                     | Value                                                                                   |
-| ------------ | -------------------------- | --------------------------------------------------------------------------------------- |
-| `cwd`        | `X-Agx-Cwd`                | the launch directory, absolute                                                          |
-| `git_remote` | `X-Agx-Git-Remote`         | the URL of the directory's `origin` remote, else of its first, without credentials      |
-| `launch`     | `X-Agx-Launch`             | the launch ID, so launches that share a login keep separate context                     |
+| Field        | Header                     | Value                                                                                               |
+| ------------ | -------------------------- | --------------------------------------------------------------------------------------------------- |
+| `cwd`        | `X-Agx-Cwd`                | the launch directory, absolute                                                                      |
+| `git_remote` | `X-Agx-Git-Remote`         | the URL of the directory's `origin` remote, else of its first, without credentials                  |
+| `launch`     | `X-Agx-Launch`             | the launch ID, so launches that share a login keep separate context                                 |
 | `harness`    | `X-Agx-Harness`            | the harness the launched definition is based on: `claude-code`, `codex`, `opencode`, `pi`, or `acp` |
-|              | `X-Agx-Harness-Definition` | the harness definition launched, such as `codex-lb`; the built-in's agx name for itself (`claude`) |
-| `tags`       | `X-Agx-Tags`               | the directory's [scope tags](configuration.md#scopes), comma-separated                  |
+|              | `X-Agx-Harness-Definition` | the harness definition launched, such as `codex-lb`; the built-in's agx name for itself (`claude`)  |
+| `tags`       | `X-Agx-Tags`               | the directory's [scope tags](configuration.md#scopes), comma-separated                              |
 
 `X-Agx-Harness` uses the names [agx hub](hub/README.md) and other servers know
 harnesses by, so Claude Code is `claude-code` there while agx calls its built-in
 `claude`. agx hub turns the two harness headers into the context tags
 `harness:<name>` and `harness-def:<definition>`, which it reserves: a scope tag
 with either prefix does not reach its rules as such.
-
 
 The directory, the remote, and each tag are percent-encoded (decode with
 JavaScript's `decodeURIComponent`), so every value is plain ASCII and a comma

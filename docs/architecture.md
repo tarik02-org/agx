@@ -77,18 +77,18 @@ symlinks and Windows shim targets) or at `AGX_DAEMON` ([ADR 0008](adr/0008-clien
 
 ### Harnesses
 
-| Package                             | Responsibility                                                                                   |
-| ----------------------------------- | ------------------------------------------------------------------------------------------------ |
-| `internal/adapters`                 | The adapter capabilities, the registry, the launch plan, artifacts, shared helpers.              |
-| `internal/adapters/builtin`         | The explicit list of built-in adapters.                                                          |
-| `internal/adapters/codex`           | Codex: `-c` overrides, the local plugin marketplace, sessions, settings.                         |
-| `internal/adapters/codex/appserver` | The Codex app-server relay rules (thread launches).                                              |
+| Package                             | Responsibility                                                                                      |
+| ----------------------------------- | --------------------------------------------------------------------------------------------------- |
+| `internal/adapters`                 | The adapter capabilities, the registry, the launch plan, artifacts, shared helpers.                 |
+| `internal/adapters/builtin`         | The explicit list of built-in adapters.                                                             |
+| `internal/adapters/codex`           | Codex: `-c` overrides, the local plugin marketplace, sessions, settings.                            |
+| `internal/adapters/codex/appserver` | The Codex app-server relay rules (thread launches).                                                 |
 | `internal/adapters/claude`          | Claude Code: per-launch plugin directory, `--mcp-config`, `--settings`, the SDK `initialize` merge. |
-| `internal/adapters/pi`              | Pi: `--skill` paths, the appended system prompt, a generated MCP extension.                      |
-| `internal/adapters/opencode`        | OpenCode: starts the client; its plugin takes resources.                                         |
-| `internal/adapters/acp`             | Any ACP agent: the relay rules, capability tables, the stdio bridge entries.                     |
-| `internal/adapters/relay`           | Newline-delimited JSON-RPC relay shared by app-server and ACP.                                   |
-| `internal/sessions`                 | List the harnesses' own sessions with bounded parsing.                                           |
+| `internal/adapters/pi`              | Pi: `--skill` paths, the appended system prompt, a generated MCP extension.                         |
+| `internal/adapters/opencode`        | OpenCode: starts the client; its plugin takes resources.                                            |
+| `internal/adapters/acp`             | Any ACP agent: the relay rules, capability tables, the stdio bridge entries.                        |
+| `internal/adapters/relay`           | Newline-delimited JSON-RPC relay shared by app-server and ACP.                                      |
+| `internal/sessions`                 | List the harnesses' own sessions with bounded parsing.                                              |
 
 ### Shared foundations
 
