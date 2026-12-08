@@ -101,6 +101,11 @@ func (s *Server) ServeHTTP(w http.ResponseWriter, r *http.Request) {
 			http.Error(w, "unsupported protocol version", http.StatusBadRequest)
 			return
 		}
+		// The revision requires every request to name its method in a header, as the MCP SDK checks.
+		if r.Header.Get("Mcp-Method") != req.Method {
+			http.Error(w, "missing or mismatched Mcp-Method header", http.StatusBadRequest)
+			return
+		}
 		ack, _ := json.Marshal(map[string]any{
 			"jsonrpc": "2.0",
 			"method":  "notifications/subscriptions/acknowledged",

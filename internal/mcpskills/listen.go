@@ -76,6 +76,7 @@ func (l Listener) subscribe(ctx context.Context, client *http.Client, endpoint s
 	req.Header.Set("Content-Type", "application/json")
 	req.Header.Set("Accept", "application/json, text/event-stream")
 	req.Header.Set("Mcp-Protocol-Version", sessionlessVersion)
+	req.Header.Set("Mcp-Method", "subscriptions/listen")
 	resp, err := client.Do(req)
 	if err != nil {
 		return nil, err
