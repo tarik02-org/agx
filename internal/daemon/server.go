@@ -202,6 +202,17 @@ func Serve(
 		}
 	}
 	defer func() { _ = lock.Unlock() }()
+	// Discovery goes last, after the databases closed and the state lock is released: a command
+	// that finds it gone starts the next daemon, which must find the state directory free.
+	published := false
+	defer func() {
+		if !published {
+			return
+		}
+		if err := removeDiscovery(discoveryPath); err != nil {
+			slog.Error("cannot remove the discovery file; commands take this daemon for a crashed one", "error", err)
+		}
+	}()
 	// Discovery left behind names the port of a daemon that was killed, which its launches'
 	// harnesses use; the state file names the port of one that stopped.
 	port := 0
@@ -350,11 +361,7 @@ func Serve(
 	if err := securefs.WritePrivateJSON(discoveryPath, discovery); err != nil {
 		return err
 	}
-	defer func() {
-		if err := removeDiscovery(discoveryPath); err != nil {
-			slog.Error("cannot remove the discovery file; commands take this daemon for a crashed one", "error", err)
-		}
-	}()
+	published = true
 	errCh := make(chan error, 1)
 	go func() { errCh <- server.Serve(listener) }()
 	ticker := time.NewTicker(time.Second)
