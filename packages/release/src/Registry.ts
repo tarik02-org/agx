@@ -18,7 +18,7 @@ export class RegistryError extends Schema.TaggedError<RegistryError>()("Registry
   }
 }
 
-/** The repository's image on ghcr.io, through the registry's (OCI distribution) API. */
+/** The hub's image on ghcr.io, through the registry's (OCI distribution) API. */
 export class Registry extends Context.Service<
   Registry,
   {
@@ -30,7 +30,7 @@ export class Registry extends Context.Service<
   }
 >()("agx-release/Registry") {}
 
-export const host = "ghcr.io";
+export const host = Repository.registry;
 
 // What a multi-platform push writes (an index), and what a single image is, in either format.
 const manifestTypes = [
@@ -49,16 +49,16 @@ export const make = Effect.fn("Registry.make")(function* () {
   const repository = yield* Repository.config;
   const githubToken = yield* Repository.token;
   const http = (yield* HttpClient.HttpClient).pipe(
-    HttpClient.mapRequest(HttpClientRequest.setHeader("user-agent", "agx-hub-ci")),
+    HttpClient.mapRequest(HttpClientRequest.setHeader("user-agent", "agx-release")),
     HttpClient.filterStatusOk,
   );
-  const image = Repository.imageName(repository);
+  const image = Repository.imagePath(repository);
 
   // ghcr.io trades the GitHub token (as a password, under any user name) for a pull token of the image's scope.
   const pullToken = yield* Effect.cached(
     HttpClientRequest.get(`https://${host}/token`).pipe(
       HttpClientRequest.setUrlParams({ service: host, scope: `repository:${image}:pull` }),
-      HttpClientRequest.basicAuth("agx-hub-ci", githubToken),
+      HttpClientRequest.basicAuth("agx-release", githubToken),
       http.execute,
       Effect.flatMap(HttpClientResponse.schemaBodyJson(Token)),
       Effect.map((body) => body.token),

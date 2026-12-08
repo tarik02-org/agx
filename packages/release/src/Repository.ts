@@ -1,7 +1,7 @@
 import * as Config from "effect/Config";
 import * as Schema from "effect/Schema";
 
-/** A GitHub repository, whose container image is the package of the same name under the same owner. */
+/** The GitHub repository the workflows run in. */
 export interface Repository {
   readonly owner: string;
   readonly name: string;
@@ -20,5 +20,18 @@ export const config: Config.Config<Repository> = Config.schema(OwnerAndName, "GI
 /** The token the workflows have: `GH_TOKEN`, as `gh` reads it. */
 export const token = Config.Redacted("GH_TOKEN");
 
-/** The image's name on a registry, which only takes lowercase repository names. */
-export const imageName = (repository: Repository): string => `${repository.owner}/${repository.name}`.toLowerCase();
+export const fullName = (repository: Repository): string => `${repository.owner}/${repository.name}`;
+
+/** The registry the hub's image is pushed to. */
+export const registry = "ghcr.io";
+
+/**
+ * The hub's image under the repository's owner, `<owner>/agx-hub`: the name it had before it moved into this
+ * repository, which deployments pull. Registries take lowercase names only.
+ */
+export const imagePath = (repository: Repository): string => `${repository.owner}/agx-hub`.toLowerCase();
+
+/** The package the image is on GitHub, under the owner. */
+export const imagePackage = "agx-hub";
+
+export const imageName = (repository: Repository): string => `${registry}/${imagePath(repository)}`;

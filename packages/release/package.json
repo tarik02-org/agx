@@ -2,7 +2,7 @@
   "name": "agx-release",
   "version": "0.0.0",
   "private": true,
-  "description": "The tools this repository's GitHub workflows run: pruning its container images on ghcr.io",
+  "description": "agx's release tool: plans, builds and publishes releases, nightlies and previews of agx and agx hub, and keeps the version pull request",
   "license": "MIT",
   "type": "module",
   "scripts": {

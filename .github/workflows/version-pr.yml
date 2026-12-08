@@ -1,0 +1,47 @@
+name: Version pull request
+
+# Keeps the version pull request (from release/next) up to date with master's pending
+# changesets: the next version, its CHANGELOG.md entry, the changesets deleted. Merging it makes
+# release.yml publish the release. With no changeset pending, it is closed.
+on:
+  push:
+    branches: [master]
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+concurrency:
+  group: version-pr
+  cancel-in-progress: false
+
+jobs:
+  version-pr:
+    runs-on: ubuntu-latest
+    steps:
+      # What GITHUB_TOKEN opens starts no workflows; the App's token gives the version pull
+      # request its checks.
+      - uses: actions/create-github-app-token@f418cff399f7aef4c2f0ad47e25ca7a6abbdd6fc # v3.4.0
+        id: app-token
+        with:
+          app-id: ${{ vars.APP_ID }}
+          private-key: ${{ secrets.APP_PRIVATE_KEY }}
+          permission-contents: write
+          permission-pull-requests: write
+
+      # No dependency cache in a job holding a token that writes.
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7
+        with:
+          persist-credentials: false
+
+      - uses: pnpm/action-setup@73e46992e05b19abd31f2f3c20e0e7370d762115 # v6.1.1
+
+      - uses: actions/setup-node@949feb2413d6458794dcd2491c4babbbce0c15c1 # v7.1.0
+        with:
+          node-version: 26
+
+      - run: pnpm install --frozen-lockfile --filter agx-release
+
+      - run: node packages/release/src/main.ts version-pr
+        env:
+          GH_TOKEN: ${{ steps.app-token.outputs.token }}

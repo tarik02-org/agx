@@ -1,6 +1,6 @@
 name: PR title
 
-# Squash merges make a pull request's title its commit on master, which release-please reads.
+# Squash merges make a pull request's title its commit on master.
 # The action reads the title alone and checks out nothing, so pull_request_target is safe.
 on:
   pull_request_target:

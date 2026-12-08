@@ -40,7 +40,7 @@ Register `<AGX_HUB_PUBLIC_URL>/api/auth/callback/<id>` as each provider's callba
 
 ## Keep the master key safe
 
-`AGX_HUB_MASTER_KEY` decrypts every stored credential, OAuth token and approval preview. Back it up apart from the database; losing it loses them, and leaking it exposes them. See [DESIGN.md § Security notes](design.md#6-security-notes).
+`AGX_HUB_MASTER_KEY` decrypts every stored credential, OAuth token and approval preview. Back it up apart from the database; losing it loses them, and leaking it exposes them. See [design.md § Security notes](design.md#6-security-notes).
 
 ## Network guard
 

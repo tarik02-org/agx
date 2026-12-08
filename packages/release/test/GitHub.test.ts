@@ -44,7 +44,7 @@ const owner = (type: string) => () => Response.json({ type });
 
 describe("GitHub", () => {
   it.effect("reads every page of an organization's package versions", () => {
-    const versions = `${api}/orgs/acme/packages/container/widget/versions`;
+    const versions = `${api}/orgs/acme/packages/container/agx-hub/versions`;
     const { requests, layer } = gitHubOver({
       [`GET ${api}/users/acme`]: owner("Organization"),
       [`GET ${versions}?per_page=100`]: () =>
@@ -75,12 +75,12 @@ describe("GitHub", () => {
   it.effect("deletes a user's package version under the user's path", () => {
     const { requests, layer } = gitHubOver({
       [`GET ${api}/users/acme`]: owner("User"),
-      [`DELETE ${api}/users/acme/packages/container/widget/versions/7`]: () => new Response(null, { status: 204 }),
+      [`DELETE ${api}/users/acme/packages/container/agx-hub/versions/7`]: () => new Response(null, { status: 204 }),
     });
     return Effect.gen(function* () {
       const github = yield* GitHub.GitHub;
       yield* github.deletePackageVersion(7);
-      expect(requests.at(-1)).toEqual(`DELETE ${api}/users/acme/packages/container/widget/versions/7`);
+      expect(requests.at(-1)).toEqual(`DELETE ${api}/users/acme/packages/container/agx-hub/versions/7`);
     }).pipe(Effect.provide(layer));
   });
 

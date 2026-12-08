@@ -1,6 +1,6 @@
 # Connecting a harness
 
-A **harness** is a coding-agent client. It connects to one endpoint, `<AGX_HUB_PUBLIC_URL>/mcp`, with a credential bound to a machine. Terms are defined in [GLOSSARY.md](GLOSSARY.md); the overall flow is in [DESIGN.md](design.md#1-the-big-picture).
+A **harness** is a coding-agent client. It connects to one endpoint, `<AGX_HUB_PUBLIC_URL>/mcp`, with a credential bound to a machine. Terms are defined in [GLOSSARY.md](GLOSSARY.md); the overall flow is in [design.md](design.md#1-the-big-picture).
 
 ## Credentials and machines
 
@@ -26,7 +26,7 @@ agx hub knows which harness a connection comes from: the `X-Agx-Harness` header 
 
 ## Context and context tags
 
-A connection's **context** is the path it works in, its Git remote or both, plus its context tags. Rules match it; how is explained once in [DESIGN.md § Computing a selection](design.md#3-computing-a-selection).
+A connection's **context** is the path it works in, its Git remote or both, plus its context tags. Rules match it; how is explained once in [design.md § Computing a selection](design.md#3-computing-a-selection).
 
 The path and remote come from the client, either way trusted as sent:
 

@@ -1,6 +1,6 @@
 # Upstream MCP servers
 
-An MCP server resource names its URL, the ways agx hub may authenticate to it, and a tool policy (`allow`, `ask`, `block`, per server and per tool). Where these live in agx hub's model is in [DESIGN.md § Three layers per resource](design.md#2-three-layers-per-resource).
+An MCP server resource names its URL, the ways agx hub may authenticate to it, and a tool policy (`allow`, `ask`, `block`, per server and per tool). Where these live in agx hub's model is in [design.md § Three layers per resource](design.md#2-three-layers-per-resource).
 
 ## Adding a server
 
@@ -64,14 +64,14 @@ Every call is in the audit log (Tool calls page), without its arguments.
 
 ## Approvals
 
-`ask` tools follow the flow in [DESIGN.md § Tool calls](design.md#4-tool-calls):
+`ask` tools follow the flow in [design.md § Tool calls](design.md#4-tool-calls):
 
 - **Inline**: when the harness supports elicitation (2026-07-28 revision), agx hub asks there, showing the call's arguments. An answer that does not fit the form (a boolean `approve`, and for upstream tools an optional `remember`: `once` or `session`) refuses the call.
 - **In the web app**: otherwise (or when the harness cancelled the elicitation instead of answering it) the call waits for a decision on the Approvals page, telling the harness the link as a log message and, when it asked for progress, as progress. It shows the arguments (secret-looking values hidden, cut to a few KB, stored encrypted). Approved, the call runs and answers its result; denied, it is refused. When no decision comes within `AGX_HUB_APPROVAL_WAIT` (default 5 minutes), or the harness cancels the call, it fails with the link instead, and approving later lets one retry with the same arguments through within 5 minutes, or the tool for the rest of that session; other arguments ask anew. The Approvals page shows a used approval as `approved · done`, one nothing ran on yet as `approved, not used yet`.
 
 ### On request
 
-Resources on request are named in the server instructions. `request_access {resource, reason}` asks the user the same two ways, and they allow it for the session, for some hours or always in the current place (see [DESIGN.md § Tool calls](design.md#4-tool-calls)).
+Resources on request are named in the server instructions. `request_access {resource, reason}` asks the user the same two ways, and they allow it for the session, for some hours or always in the current place (see [design.md § Tool calls](design.md#4-tool-calls)).
 
 ## Prompts and resources
 

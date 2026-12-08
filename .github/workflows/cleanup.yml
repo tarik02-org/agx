@@ -1,0 +1,62 @@
+name: Cleanup
+
+# Deletes a pull request's previews (releases, tags and images) once it is closed, merged or
+# not. Once a day it also deletes what a failed run left of closed pull requests, and all but the
+# 15 newest nightlies.
+on:
+  pull_request:
+    types: [closed]
+  schedule:
+    - cron: "41 3 * * *"
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+# Shared with preview.yml: a closed pull request's build in progress is cancelled.
+concurrency:
+  group: preview-${{ github.event.pull_request.number || 'sweep' }}
+  cancel-in-progress: ${{ github.event_name == 'pull_request' }}
+
+jobs:
+  cleanup:
+    # A fork's pull request has no previews, and its token could delete none.
+    if: >-
+      github.event_name != 'pull_request' ||
+      github.event.pull_request.head.repo.full_name == github.repository
+    runs-on: ubuntu-latest
+    permissions:
+      contents: write
+      packages: write
+      pull-requests: read
+    env:
+      GH_TOKEN: ${{ github.token }}
+    steps:
+      # A closed pull request's merge ref may be gone, and what deletes is master's anyway. No
+      # dependency cache in a job holding a token that writes.
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7
+        with:
+          ref: ${{ github.event.repository.default_branch }}
+          persist-credentials: false
+
+      - uses: pnpm/action-setup@73e46992e05b19abd31f2f3c20e0e7370d762115 # v6.1.1
+
+      - uses: actions/setup-node@949feb2413d6458794dcd2491c4babbbce0c15c1 # v7.1.0
+        with:
+          node-version: 26
+
+      - run: pnpm install --frozen-lockfile --filter agx-release
+
+      - name: Delete the pull request's previews
+        if: github.event_name == 'pull_request'
+        env:
+          PR: ${{ github.event.pull_request.number }}
+        run: node packages/release/src/main.ts cleanup previews --pr "$PR"
+
+      - name: Delete the previews of closed pull requests
+        if: github.event_name != 'pull_request'
+        run: node packages/release/src/main.ts cleanup closed-previews
+
+      - name: Delete all but the newest nightlies
+        if: github.event_name != 'pull_request'
+        run: node packages/release/src/main.ts cleanup nightlies

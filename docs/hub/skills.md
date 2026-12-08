@@ -1,6 +1,6 @@
 # Skills
 
-A skill is a directory with a `SKILL.md`. agx hub keeps skills in **skill sources** (Configuration → Skills) and serves them through **skill resources**. The data model (sources, locks, versions, manifests, blobs) is in [DESIGN.md § Skills](design.md#5-skills).
+A skill is a directory with a `SKILL.md`. agx hub keeps skills in **skill sources** (Configuration → Skills) and serves them through **skill resources**. The data model (sources, locks, versions, manifests, blobs) is in [design.md § Skills](design.md#5-skills).
 
 ## Git sources
 
@@ -22,7 +22,7 @@ A Git source imports every skill directory of a repository. It is locked to a co
 A private repository names a credential and is fetched over HTTP(S) only.
 
 - **Shared credential**: the organization's or a team's, kind `bearer` or `headers`. A bearer token goes as HTTP Basic `x-access-token:<token>` (GitHub, GitLab, Gitea, Azure DevOps); headers go verbatim (Bitbucket's `x-token-auth`, say).
-- **Personal Git credential**: fetches only for its owner's personal sources. A source fetched with one is always created personal; [DESIGN.md § Security notes](design.md#6-security-notes) explains why.
+- **Personal Git credential**: fetches only for its owner's personal sources. A source fetched with one is always created personal; [design.md § Security notes](design.md#6-security-notes) explains why.
 - The secret reaches `git` through its environment, never its arguments, and is redacted from its errors before they are logged or stored.
 
 ## Local sources

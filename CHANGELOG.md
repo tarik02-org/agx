@@ -1,11 +1,10 @@
 # Changelog
 
 All notable changes are listed here. Versions follow [Semantic Versioning](https://semver.org);
-before 1.0.0, a breaking change raises the minor version. Each release's entry is written by
-release-please from the titles of the pull requests it contains; see
-[Releasing](docs/development/releasing.md).
-
-<!-- release-please adds each release above the first heading that starts with "[" or a digit. -->
+before 1.0.0, a breaking change raises the minor version. One version covers agx and agx hub.
+From 0.3.0 each release's entry is written from the changesets of the pull requests it
+contains, under the version pull request; before it, release-please wrote them from pull
+request titles. See [Releasing](docs/development/releasing.md).
 
 ## [0.2.3](https://github.com/tarik02-org/agx/compare/v0.2.2...v0.2.3) (2026-12-08)
 

@@ -10,7 +10,7 @@ These notes are for people working on agx itself. For using agx, start at the
   hand, and known limits.
 - [Library choices](libraries.md).
 - [OpenCode plugin](opencode.md): development, distribution and advanced options.
-- [Releasing](releasing.md): releases, nightlies, previews, and pull request titles.
+- [Releasing](releasing.md): changesets, releases, nightlies, previews, and pull request titles.
 - [Design](../design.md): what agx is and why it is shaped this way.
 - [Architecture](../architecture.md): binaries, packages and their dependency rules,
   processes, the daemon's lifecycle, data, and the main flows.
@@ -79,10 +79,10 @@ pnpm test       # the OpenCode plugin's tests, against a built agx (needs Go)
 
 ## Releasing
 
-release-please keeps a release pull request open; merging it tags and publishes the
-release, whose archives GoReleaser (`.goreleaser.yaml`) builds with shell completions
-and the man page. Every `master` commit that passes CI publishes a nightly
-prerelease, and a pull request labelled `build-artifacts` a preview. Pull request
-titles follow Conventional Commits. [Releasing](releasing.md) has the details and
-the one-time setup. Workflow actions are pinned to commits, which Dependabot
-proposes to move monthly.
+Pull requests add changesets (`pnpm changeset`); a version pull request turns them into the
+next version and its changelog entry, and merging it publishes the release: agx's archives,
+built by GoReleaser with shell completions and the man page, and the hub's image. Every
+`master` commit that passes CI publishes a nightly prerelease, and a pull request labelled
+`build-artifacts` a preview. The release tool in `packages/release` does each step.
+[Releasing](releasing.md) has the details and the one-time setup. Workflow actions are pinned
+to commits, which Dependabot proposes to move monthly.
