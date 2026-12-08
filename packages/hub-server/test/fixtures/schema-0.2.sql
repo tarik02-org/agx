@@ -1,7 +1,7 @@
--- The schema of a database the migrations 0001 to 0009 made before they were squashed into `0009_Baseline`, with
--- Better Auth's tables as `Auth.migrate` left them: `pg_dump --schema-only --no-owner --no-privileges` of PostgreSQL 17,
--- less the line clearing `search_path` and psql's `\restrict` guards, then the migrations it recorded.
--- `Database.test.ts` loads it to check that such a database skips the baseline and ends up like a fresh one.
+-- The schema of a database of agx hub before 0.3, as the migrations 0001 to 0009 left it, with Better Auth's tables as
+-- `Auth.migrate` left them: `pg_dump --schema-only --no-owner --no-privileges` of PostgreSQL 17, less the line clearing
+-- `search_path` and psql's `\restrict` guards, then the migrations it recorded. `Upgrade.test.ts` loads it to check
+-- that `scripts/Upgrade.ts` brings such a database to the schema of now, keeping its rows.
 
 --
 -- PostgreSQL database dump

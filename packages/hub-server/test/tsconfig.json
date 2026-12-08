@@ -6,5 +6,18 @@
     "types": ["node"]
   },
   "include": ["."],
-  "references": [{ "path": ".." }, { "path": "../../hub-domain" }, { "path": "../../hub-mcp" }]
+  "references": [
+    {
+      "path": ".."
+    },
+    {
+      "path": "../../hub-domain"
+    },
+    {
+      "path": "../../hub-mcp"
+    },
+    {
+      "path": "../scripts"
+    }
+  ]
 }
