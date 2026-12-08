@@ -1,9 +1,9 @@
 /**
  * Calls of upstream tools: the approvals `ask` tools wait for when the harness cannot ask the user itself, and the
- * audit log of every call (who, from which machine and agent, which server and tool, how it ended, how long it took;
+ * audit log of every call (who, from which client and agent, which server and tool, how it ended, how long it took;
  * never the arguments), read a page at a time, filtered by any of those (`ToolCall.AuditFilter`).
  *
- * An approval is for one exact call: the same user and machine calling the same server and tool with the same
+ * An approval is for one exact call: the same user and client calling the same server and tool with the same
  * arguments, which `argumentsHash` stands for. A call finds an approved, unused approval of its hash within its window
  * and uses it up, or else waits on a pending one of its hash (made on first need); a retry with other arguments asks
  * anew. So approving lets exactly one identical retry through.
@@ -18,7 +18,7 @@
  * replaced, cut to `previewChars`), sealed with `Encryption` under `approval:<id>`, since arguments may hold secrets
  * all the same. The audit log keeps none.
  */
-import { Machine, Resource, Rule, Session, ToolCall } from "@agx-hub/domain";
+import { Client, Resource, Rule, Session, ToolCall } from "@agx-hub/domain";
 import { McpError, McpServer } from "@agx-hub/mcp";
 import type { McpSchema } from "@agx-hub/mcp";
 import * as Clock from "effect/Clock";
@@ -157,11 +157,18 @@ const PreviewJson = Schema.fromJsonString(ToolCall.ArgumentsPreview);
 const PlaceJson = Schema.fromJsonString(Rule.Conditions);
 const approvalRecord = (id: string) => `approval:${id}`;
 
+/** The client a call came through, by its name then. */
+export interface CallClient {
+  readonly id: Client.ClientId;
+  readonly name: string;
+}
+
 /** One call, for the audit log. */
 export interface Call {
   readonly organizationId: Session.OrganizationId;
   readonly userId: Session.UserId;
-  readonly machineId: Machine.MachineId | null;
+  /** The client it came through; `null` for a change made in the web app. */
+  readonly client: CallClient | null;
   /** The upstream server; `null` for agx hub's own management tools. */
   readonly resourceId: Resource.ResourceId | null;
   readonly tool: string;
@@ -201,7 +208,7 @@ export const messagePreviewChars = 1000;
 
 /** One `ask` call to let through only once the user allows it. */
 export interface Ask {
-  readonly call: Call & { readonly machineId: Machine.MachineId };
+  readonly call: Call & { readonly client: CallClient };
   readonly args: McpSchema.ToolArguments;
   readonly toolCall: McpServer.ToolCall;
   /** The question an elicitation shows, with a preview of the arguments (`null`: there are none). */
@@ -372,8 +379,8 @@ export type Check = typeof Check.Type;
 const ApprovalRow = Schema.Struct({
   id: ToolCall.ApprovalId,
   kind: ToolCall.ApprovalKind,
-  machine_id: Machine.MachineId,
-  machine_name: Schema.String,
+  client_id: Client.ClientId,
+  client_name: Schema.String,
   resource_id: Schema.NullOr(Resource.ResourceId),
   server_name: Schema.String,
   tool: Schema.String,
@@ -402,11 +409,11 @@ const AuditRow = Schema.Struct({
   user_id: Schema.String,
   user_name: Schema.String,
   user_email: Schema.String,
-  machine_id: Schema.NullOr(Schema.String),
-  machine_name: Schema.NullOr(Schema.String),
+  client_id: Schema.NullOr(Schema.String),
+  client_name: Schema.NullOr(Schema.String),
   harness: Schema.NullOr(Schema.String),
   harness_name: Schema.NullOr(Schema.String),
-  client_version: Schema.NullOr(Schema.String),
+  agent_version: Schema.NullOr(Schema.String),
   session: Schema.NullOr(Schema.String),
   resource_id: Schema.NullOr(Schema.String),
   tool: Schema.String,
@@ -424,8 +431,6 @@ const visibleTo = (member: UpstreamCredentials.Member): typeof Visible.Type => (
   userId: Configuration.isManager(member.membership) ? null : member.userId,
 });
 
-const deletedMachine = "(deleted machine)";
-
 const later = (from: DateTime.Utc, milliseconds: number) => DateTime.toDateUtc(DateTime.add(from, { milliseconds }));
 
 const toApproval = (
@@ -435,7 +440,7 @@ const toApproval = (
 ): ToolCall.Approval => ({
   id: row.id,
   kind: row.kind,
-  machine: { id: row.machine_id, name: row.machine_name },
+  client: { id: row.client_id, name: row.client_name },
   resourceId: row.resource_id,
   serverName: row.server_name,
   tool: row.tool,
@@ -476,7 +481,7 @@ export class ToolCalls extends Context.Service<
      * on first need).
      */
     readonly check: (
-      call: Call & { readonly machineId: Machine.MachineId },
+      call: Call & { readonly client: CallClient },
       args: McpSchema.ToolArguments,
       contextId: McpContexts.ContextId | null,
     ) => Effect.Effect<Check, Failure>;
@@ -514,7 +519,7 @@ export class ToolCalls extends Context.Service<
 export interface AccessRequest {
   readonly organizationId: Session.OrganizationId;
   readonly userId: Session.UserId;
-  readonly machineId: Machine.MachineId;
+  readonly clientId: Client.ClientId;
   readonly resourceId: Resource.ResourceId;
   readonly connection: Resource.ConnectionName;
   readonly reason: string;
@@ -560,11 +565,11 @@ export const make = Effect.fn("ToolCalls.make")(function* () {
     const agent = call.agent ?? ToolCall.unknownAgent;
     yield* sql`
       INSERT INTO tool_calls
-        (organization_id, user_id, machine_id, resource_id, tool, outcome, duration_ms, harness, harness_name,
-         client_version, session)
-      VALUES (${call.organizationId}, ${call.userId}, ${call.machineId}, ${call.resourceId}, ${call.tool},
-              ${outcome}, ${Math.max(0, Math.round(durationMs))}, ${agent.harness}, ${agent.name}, ${agent.version},
-              ${agent.session})
+        (organization_id, user_id, client_id, client_name, harness, harness_name, agent_version, session, resource_id,
+         tool, outcome, duration_ms)
+      VALUES (${call.organizationId}, ${call.userId}, ${call.client?.id ?? null}, ${call.client?.name ?? null},
+              ${agent.harness}, ${agent.name}, ${agent.version}, ${agent.session}, ${call.resourceId}, ${call.tool},
+              ${outcome}, ${Math.max(0, Math.round(durationMs))})
     `;
   });
 
@@ -582,7 +587,7 @@ export const make = Effect.fn("ToolCalls.make")(function* () {
     const cursor = filter.before?.split(".");
     return [
       ...any("c.user_id", filter.user),
-      ...any("c.machine_id", filter.machine),
+      ...any("c.client_id", filter.client),
       ...(servers.length === 0
         ? []
         : [
@@ -608,13 +613,12 @@ export const make = Effect.fn("ToolCalls.make")(function* () {
     Request: Schema.Struct({ ...Visible.fields, limit: Schema.Int, filter: ToolCall.AuditFilter }),
     Result: AuditRow,
     execute: ({ limit, filter, ...scope }) => sql`
-      SELECT c.id::text AS id, c.user_id, u.name AS user_name, u.email AS user_email, c.machine_id,
-             m.name AS machine_name, c.harness, c.harness_name, c.client_version, c.session, c.resource_id, c.tool,
+      SELECT c.id::text AS id, c.user_id, u.name AS user_name, u.email AS user_email, c.client_id, c.client_name,
+             c.harness, c.harness_name, c.agent_version, c.session, c.resource_id, c.tool,
              c.outcome, c.duration_ms, c.created_at,
              (extract(epoch FROM c.created_at) * 1000000)::bigint::text || '.' || c.id::text AS cursor
       FROM tool_calls c
       JOIN users u ON u.id = c.user_id
-      LEFT JOIN machines m ON m.id = c.machine_id
       WHERE ${sql.and([visible(scope), ...filtered(filter)])}
       ORDER BY c.created_at DESC, c.id DESC
       LIMIT ${limit}
@@ -630,8 +634,8 @@ export const make = Effect.fn("ToolCalls.make")(function* () {
     return rows.map((row): ToolCall.AuditEntry => ({
       id: row.id,
       user: { id: row.user_id, name: row.user_name, email: row.user_email },
-      machine: row.machine_id === null ? null : { id: row.machine_id, name: row.machine_name ?? deletedMachine },
-      agent: { harness: row.harness, name: row.harness_name, version: row.client_version, session: row.session },
+      client: row.client_id === null ? null : { id: row.client_id, name: row.client_name ?? row.client_id },
+      agent: { harness: row.harness, name: row.harness_name, version: row.agent_version, session: row.session },
       resourceId: row.resource_id,
       tool: row.tool,
       outcome: row.outcome,
@@ -654,13 +658,13 @@ export const make = Effect.fn("ToolCalls.make")(function* () {
       ORDER BY u.name, u.email
     `,
   );
-  const findMachines = facetsOf(
+  // A client renamed or deleted since keeps the name of its last call.
+  const findClients = facetsOf(
     Schema.Struct({ id: Schema.String, name: Schema.NullOr(Schema.String) }),
     (scope) => sql`
-      SELECT ids.machine_id AS id, m.name
-      FROM (SELECT DISTINCT c.machine_id FROM tool_calls c WHERE ${visible(scope)} AND c.machine_id IS NOT NULL) ids
-      LEFT JOIN machines m ON m.id = ids.machine_id
-      ORDER BY m.name, ids.machine_id
+      SELECT DISTINCT ON (c.client_id) c.client_id AS id, c.client_name AS name
+      FROM tool_calls c WHERE ${visible(scope)} AND c.client_id IS NOT NULL
+      ORDER BY c.client_id, c.created_at DESC
     `,
   );
   const findTools = facetsOf(
@@ -691,7 +695,9 @@ export const make = Effect.fn("ToolCalls.make")(function* () {
     const outcomes = new Set((yield* findOutcomes(scope)).map((row) => row.outcome));
     const result: ToolCall.AuditFacets = {
       users: yield* findUsers(scope),
-      machines: (yield* findMachines(scope)).map((row) => ({ id: row.id, name: row.name ?? deletedMachine })),
+      clients: (yield* findClients(scope))
+        .map((row) => ({ id: row.id, name: row.name ?? row.id }))
+        .toSorted((a, b) => a.name.localeCompare(b.name)),
       servers: [...new Set(tools.map((row) => row.server))],
       tools,
       harnesses: yield* findHarnesses(scope),
@@ -702,11 +708,11 @@ export const make = Effect.fn("ToolCalls.make")(function* () {
   });
 
   const selectApprovals = sql`
-    SELECT a.id, a.kind, a.machine_id, m.name AS machine_name, a.resource_id, coalesce(r.name, 'agx hub') AS server_name,
+    SELECT a.id, a.kind, a.client_id, m.name AS client_name, a.resource_id, coalesce(r.name, 'agx hub') AS server_name,
            a.tool, a.sealed_arguments, a.status, a.connection_name, a.reason, a.place, a.context_id, a.granted,
            a.created_at, a.decided_at, a.expires_at
     FROM tool_approvals a
-    JOIN machines m ON m.id = a.machine_id
+    JOIN clients m ON m.id = a.client_id
     LEFT JOIN resources r ON r.organization_id = a.organization_id AND r.id = a.resource_id
   `;
 
@@ -728,7 +734,7 @@ export const make = Effect.fn("ToolCalls.make")(function* () {
   });
 
   const check = Effect.fn("ToolCalls.check")(function* (
-    call: Call & { readonly machineId: Machine.MachineId },
+    call: Call & { readonly client: CallClient },
     args: McpSchema.ToolArguments,
     contextId: McpContexts.ContextId | null,
   ) {
@@ -741,7 +747,7 @@ export const make = Effect.fn("ToolCalls.make")(function* () {
       UPDATE tool_approvals SET status = 'used'
       WHERE id = (
         SELECT id FROM tool_approvals a
-        WHERE user_id = ${call.userId} AND machine_id = ${call.machineId} AND organization_id = ${call.organizationId}
+        WHERE user_id = ${call.userId} AND client_id = ${call.client.id} AND organization_id = ${call.organizationId}
           AND resource_id IS NOT DISTINCT FROM ${call.resourceId} AND tool = ${call.tool} AND arguments_hash = ${hash}
           AND kind = 'call' AND status = 'approved' AND expires_at > ${current}
         ORDER BY decided_at DESC
@@ -757,7 +763,7 @@ export const make = Effect.fn("ToolCalls.make")(function* () {
     }
     const pending = yield* sql<{ id: string }>`
       SELECT id FROM tool_approvals a
-      WHERE user_id = ${call.userId} AND machine_id = ${call.machineId} AND organization_id = ${call.organizationId}
+      WHERE user_id = ${call.userId} AND client_id = ${call.client.id} AND organization_id = ${call.organizationId}
         AND coalesce(resource_id, '') = coalesce(${call.resourceId}, '') AND tool = ${call.tool}
         AND arguments_hash = ${hash} AND kind = 'call' AND status = 'pending' AND expires_at > ${current}
       ORDER BY created_at DESC
@@ -773,11 +779,11 @@ export const make = Effect.fn("ToolCalls.make")(function* () {
     // an expired one is renewed. Its preview stays sealed under its own ID, so it keeps its arguments, the same ones.
     const inserted = yield* sql<{ id: string }>`
       INSERT INTO tool_approvals
-        (id, kind, organization_id, user_id, machine_id, resource_id, tool, arguments_hash, sealed_arguments,
+        (id, kind, organization_id, user_id, client_id, resource_id, tool, arguments_hash, sealed_arguments,
          status, context_id, created_at, expires_at)
-      VALUES (${id}, 'call', ${call.organizationId}, ${call.userId}, ${call.machineId}, ${call.resourceId}, ${call.tool},
+      VALUES (${id}, 'call', ${call.organizationId}, ${call.userId}, ${call.client.id}, ${call.resourceId}, ${call.tool},
               ${hash}, ${sealed}, 'pending', ${contextId}, ${current}, ${later(at, pendingMillis)})
-      ON CONFLICT (organization_id, user_id, machine_id, resource_id, tool, arguments_hash)
+      ON CONFLICT (organization_id, user_id, client_id, resource_id, tool, arguments_hash)
         WHERE kind = 'call' AND status = 'pending'
       DO UPDATE SET created_at = excluded.created_at, expires_at = excluded.expires_at,
                     context_id = excluded.context_id
@@ -811,15 +817,15 @@ export const make = Effect.fn("ToolCalls.make")(function* () {
     // One pending request per session and resource (`tool_approvals_pending_access`), as for calls in `check`.
     const inserted = yield* sql<{ id: string }>`
       INSERT INTO tool_approvals
-        (id, kind, organization_id, user_id, machine_id, resource_id, connection_name, tool, arguments_hash, reason, place,
+        (id, kind, organization_id, user_id, client_id, resource_id, connection_name, tool, arguments_hash, reason, place,
          status, context_id, created_at, expires_at)
-      VALUES (${id}, 'access', ${request.organizationId}, ${request.userId}, ${request.machineId},
+      VALUES (${id}, 'access', ${request.organizationId}, ${request.userId}, ${request.clientId},
               ${request.resourceId}, ${request.connection}, '', '', ${request.reason}, ${place}::jsonb, 'pending',
               ${request.contextId}, ${current}, ${later(at, accessPendingMillis)})
       ON CONFLICT (organization_id, user_id, context_id, resource_id, connection_name)
         WHERE kind = 'access' AND status = 'pending'
       DO UPDATE SET created_at = excluded.created_at, expires_at = excluded.expires_at, reason = excluded.reason,
-                    place = excluded.place, machine_id = excluded.machine_id
+                    place = excluded.place, client_id = excluded.client_id
       RETURNING id
     `;
     const insertedId = inserted[0]?.id;
@@ -908,7 +914,7 @@ export const make = Effect.fn("ToolCalls.make")(function* () {
     Effect.gen(function* () {
       const found = yield* findState({ approvalId });
       if (Option.isNone(found)) {
-        // Gone with what it belonged to (a deleted machine, say): nothing to wait for.
+        // Gone with what it belonged to (a deleted client, say): nothing to wait for.
         return Option.some<Settled>({ status: "expired", grant: null });
       }
       const row = found.value;

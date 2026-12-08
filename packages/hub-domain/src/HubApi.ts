@@ -2,11 +2,10 @@ import * as Schema from "effect/Schema";
 import * as HttpApi from "effect/http-api/HttpApi";
 import * as HttpApiEndpoint from "effect/http-api/HttpApiEndpoint";
 import * as HttpApiGroup from "effect/http-api/HttpApiGroup";
-import * as ApiToken from "./ApiToken.ts";
 import * as Bundle from "./Bundle.ts";
+import * as Client from "./Client.ts";
 import * as ContextTag from "./ContextTag.ts";
 import * as Credential from "./Credential.ts";
-import * as Machine from "./Machine.ts";
 import * as OAuthConsent from "./OAuthConsent.ts";
 import * as Organization from "./Organization.ts";
 import * as Resource from "./Resource.ts";
@@ -34,67 +33,54 @@ export const SessionGroup = HttpApiGroup.make("session")
   .add(HttpApiEndpoint.get("me", "/me", { success: Session.Me }))
   .middleware(Session.Authentication);
 
-export const MachinesGroup = HttpApiGroup.make("machines")
+/** The signed-in user's clients (for owners and admins, another member's too) and their credentials. */
+export const ClientsGroup = HttpApiGroup.make("clients")
   .add(
-    HttpApiEndpoint.get("list", "/machines", {
-      query: Machine.MachinesQuery,
-      success: Schema.Array(Machine.Machine),
+    HttpApiEndpoint.get("list", "/clients", {
+      query: Client.ClientsQuery,
+      success: Schema.Array(Client.Client),
       error: [Organization.NoOrganization, Session.Forbidden, Organization.MemberNotFound],
     }),
   )
   .add(
-    HttpApiEndpoint.post("create", "/machines", {
-      payload: Machine.CreateMachine,
-      success: Machine.Machine,
-      error: [Machine.MachineNameTaken, Organization.NoOrganization],
+    HttpApiEndpoint.post("create", "/clients", {
+      payload: Client.CreateClient,
+      success: Client.Client,
+      error: [Client.ClientNameTaken, Organization.NoOrganization],
     }),
   )
   .add(
-    HttpApiEndpoint.patch("update", "/machines/:machineId", {
-      params: { machineId: Machine.MachineId },
-      payload: Machine.UpdateMachine,
-      success: Machine.Machine,
-      error: [Machine.MachineNotFound, Machine.MachineNameTaken],
+    HttpApiEndpoint.patch("update", "/clients/:clientId", {
+      params: { clientId: Client.ClientId },
+      payload: Client.UpdateClient,
+      success: Client.Client,
+      error: [Client.ClientNotFound, Client.ClientNameTaken],
     }),
   )
   .add(
-    HttpApiEndpoint.delete("delete", "/machines/:machineId", {
-      params: { machineId: Machine.MachineId },
-      error: Machine.MachineNotFound,
-    }),
-  )
-  .middleware(Session.Authentication);
-
-export const TokensGroup = HttpApiGroup.make("tokens")
-  .add(HttpApiEndpoint.get("list", "/tokens", { success: Schema.Array(ApiToken.ApiToken) }))
-  .add(
-    HttpApiEndpoint.post("create", "/tokens", {
-      payload: ApiToken.CreateApiToken,
-      success: ApiToken.CreatedApiToken,
-      error: [Machine.MachineNotFound, Machine.MachineNameTaken, Organization.NoOrganization],
+    HttpApiEndpoint.delete("delete", "/clients/:clientId", {
+      params: { clientId: Client.ClientId },
+      error: Client.ClientNotFound,
     }),
   )
   .add(
-    HttpApiEndpoint.patch("update", "/tokens/:tokenId", {
-      params: { tokenId: ApiToken.ApiTokenId },
-      payload: ApiToken.UpdateApiToken,
-      success: ApiToken.ApiToken,
-      error: ApiToken.ApiTokenNotFound,
+    HttpApiEndpoint.post("createApiToken", "/clients/:clientId/api-tokens", {
+      params: { clientId: Client.ClientId },
+      payload: Client.CreateApiToken,
+      success: Client.CreatedApiToken,
+      error: Client.ClientNotFound,
     }),
   )
   .add(
-    HttpApiEndpoint.delete("revoke", "/tokens/:tokenId", {
-      params: { tokenId: ApiToken.ApiTokenId },
-      error: ApiToken.ApiTokenNotFound,
+    HttpApiEndpoint.delete("revokeApiToken", "/clients/:clientId/api-tokens/:tokenId", {
+      params: { clientId: Client.ClientId, tokenId: Client.ApiTokenId },
+      error: [Client.ClientNotFound, Client.ApiTokenNotFound],
     }),
   )
-  .add(HttpApiEndpoint.get("grants", "/oauth/grants", { success: Schema.Array(ApiToken.OAuthGrant) }))
   .add(
-    HttpApiEndpoint.patch("updateGrant", "/oauth/grants/:machineId/:clientId", {
-      params: { machineId: Machine.MachineId, clientId: Schema.String },
-      payload: ApiToken.UpdateOAuthGrant,
-      success: ApiToken.OAuthGrant,
-      error: ApiToken.OAuthGrantNotFound,
+    HttpApiEndpoint.delete("revokeOAuthGrant", "/clients/:clientId/oauth-grants/:oauthClientId", {
+      params: { clientId: Client.ClientId, oauthClientId: Schema.String },
+      error: [Client.ClientNotFound, Client.OAuthGrantNotFound],
     }),
   )
   .middleware(Session.Authentication);
@@ -178,8 +164,8 @@ export const InvitationsGroup = HttpApiGroup.make("invitations").add(
 
 export const OAuthGroup = HttpApiGroup.make("oauth")
   .add(
-    HttpApiEndpoint.get("client", "/oauth/clients/:clientId", {
-      params: { clientId: Schema.String },
+    HttpApiEndpoint.get("client", "/oauth/clients/:oauthClientId", {
+      params: { oauthClientId: Schema.String },
       success: OAuthConsent.OAuthClientInfo,
       error: Session.InvalidRequest,
     }),
@@ -188,7 +174,7 @@ export const OAuthGroup = HttpApiGroup.make("oauth")
     HttpApiEndpoint.post("consent", "/oauth/consent", {
       payload: OAuthConsent.ConsentDecision,
       success: OAuthConsent.ConsentRedirect,
-      error: [Session.InvalidRequest, Machine.MachineNotFound, Machine.MachineNameTaken, Organization.NoOrganization],
+      error: [Session.InvalidRequest, Client.ClientNotFound, Client.ClientNameTaken, Organization.NoOrganization],
     }),
   )
   .middleware(Session.Authentication);
@@ -313,7 +299,7 @@ export const RulesGroup = HttpApiGroup.make("rules")
         Resource.ResourceNotFound,
         Bundle.BundleNotFound,
         Team.TeamNotFound,
-        Machine.MachineNotFound,
+        Client.ClientNotFound,
       ],
     }),
   )
@@ -330,7 +316,7 @@ export const RulesGroup = HttpApiGroup.make("rules")
         Resource.ResourceNotFound,
         Bundle.BundleNotFound,
         Team.TeamNotFound,
-        Machine.MachineNotFound,
+        Client.ClientNotFound,
       ],
     }),
   )
@@ -347,7 +333,7 @@ export const RulesGroup = HttpApiGroup.make("rules")
         Resource.ResourceNotFound,
         Bundle.BundleNotFound,
         Team.TeamNotFound,
-        Machine.MachineNotFound,
+        Client.ClientNotFound,
       ],
     }),
   )
@@ -362,7 +348,7 @@ export const RulesGroup = HttpApiGroup.make("rules")
         Resource.ResourceNotFound,
         Bundle.BundleNotFound,
         Team.TeamNotFound,
-        Machine.MachineNotFound,
+        Client.ClientNotFound,
       ],
     }),
   )
@@ -424,7 +410,7 @@ export const SelectionGroup = HttpApiGroup.make("selection")
     HttpApiEndpoint.post("explain", "/selection/explain", {
       payload: Selection.ExplainRequest,
       success: Selection.Selection,
-      error: [Organization.NoOrganization, Session.Forbidden, Organization.MemberNotFound, Machine.MachineNotFound],
+      error: [Organization.NoOrganization, Session.Forbidden, Organization.MemberNotFound, Client.ClientNotFound],
     }),
   )
   .add(
@@ -766,8 +752,7 @@ export const SkillsGroup = HttpApiGroup.make("skills")
 export const HubApi = HttpApi.make("agx-hub")
   .add(SystemGroup)
   .add(SessionGroup)
-  .add(MachinesGroup)
-  .add(TokensGroup)
+  .add(ClientsGroup)
   .add(OrganizationGroup)
   .add(InvitationsGroup)
   .add(OAuthGroup)

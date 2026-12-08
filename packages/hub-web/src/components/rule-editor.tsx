@@ -269,7 +269,7 @@ export function RuleEditor({
             <field.TagsField
               label="With context tags"
               suggestions={names.contextTags}
-              description={`Harnesses (harness:codex), machines (machine:laptop, work) and credentials' tags. ${tagGroupsHint}`}
+              description={`Harnesses (harness:codex), clients (client:laptop, work) and credentials' tags. ${tagGroupsHint}`}
             />
           )}
         </form.AppField>

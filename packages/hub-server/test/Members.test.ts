@@ -1,5 +1,5 @@
 import type { Session, Team } from "@agx-hub/domain";
-import { HubApi, Bundle, Machine, Organization, Resource, Rule } from "@agx-hub/domain";
+import { HubApi, Bundle, Client, Organization, Resource, Rule } from "@agx-hub/domain";
 import { describe, expect, it } from "@effect/vitest";
 import * as DateTime from "effect/DateTime";
 import * as Effect from "effect/Effect";
@@ -10,9 +10,8 @@ import * as FetchHttpClient from "effect/http/FetchHttpClient";
 import * as HttpClient from "effect/http/HttpClient";
 import * as HttpClientRequest from "effect/http/HttpClientRequest";
 import * as HttpApiClient from "effect/http-api/HttpApiClient";
-import * as ApiTokens from "../src/ApiTokens.ts";
 import * as Configuration from "../src/Configuration.ts";
-import * as Machines from "../src/Machines.ts";
+import * as Clients from "../src/Clients.ts";
 import * as Organizations from "../src/Organizations.ts";
 import * as TestServer from "./TestServer.ts";
 
@@ -133,11 +132,11 @@ describe("organization members", () => {
       }),
     );
 
-    it.effect("removes a member with their rules, team memberships, machines and credentials", () =>
+    it.effect("removes a member with their rules, team memberships, clients and credentials", () =>
       Effect.gen(function* () {
         const sql = yield* SqlClient.SqlClient;
         const configuration = yield* Configuration.Configuration;
-        const machines = yield* Machines.Machines;
+        const clients = yield* Clients.Clients;
         const org = { id: "org-leave", name: "Leave", role: "owner" as const };
         const owner = yield* TestServer.seedUser("leave-owner", { organization: org });
         const member = yield* TestServer.seedUser("leave-member", { organization: { ...org, role: "member" } });
@@ -157,14 +156,13 @@ describe("organization members", () => {
         );
         // SAFETY: test fixture; a valid slug.
         const target = Bundle.Item.cases.Resource.make({ resourceId: "notes" as Resource.ResourceId });
-        const laptop = yield* machines.create(member, "laptop", memberMembership.id);
-        const tokens = yield* ApiTokens.ApiTokens;
-        const harness = yield* tokens.create(
+        const laptop = yield* clients.create(member, { name: "laptop" }, memberMembership.id);
+        const harness = yield* TestServer.createToken(
           member,
           {
             name: "agent",
-            machine: Machine.MachineChoice.cases.Existing.make({ machineId: laptop.id }),
-            access: "read",
+            client: Client.ClientChoice.cases.Existing.make({ clientId: laptop.id }),
+            manage: false,
             toolLoading: "native",
           },
           memberMembership.id,
@@ -180,7 +178,7 @@ describe("organization members", () => {
         `;
         yield* configuration.createRule(memberMembership, member, {
           owner: Rule.Owner.cases.User.make({}),
-          when: { tags: [`machine:${laptop.name}`] },
+          when: { tags: [`client:${laptop.name}`] },
           action: "add",
           targets: [target],
           mode: "default",
@@ -238,15 +236,15 @@ describe("organization members", () => {
           SELECT user_id FROM team_members WHERE team_id = 'team-leave'
         `;
         expect(teamMembers).toEqual([{ user_id: stays }]);
-        // their machines there go with every credential bound to them, so none comes back should they be invited again
-        expect(yield* machines.list(member)).toEqual([]);
+        // their clients there go with every credential bound to them, so none comes back should they be invited again
+        expect(yield* clients.list(member)).toEqual([]);
         expect(yield* sql`SELECT id FROM oauth_access_tokens WHERE user_id = ${member}`).toEqual([]);
         expect(yield* sql`SELECT id FROM oauth_refresh_tokens WHERE user_id = ${member}`).toEqual([]);
         yield* sql`
           INSERT INTO members (id, organization_id, user_id, role, created_at)
           VALUES (${memberIdOf(org.id, member)}, ${org.id}, ${member}, 'member', now())
         `;
-        expect(yield* tokens.authenticate(harness.secret)).toEqual(Option.none());
+        expect(yield* (yield* Clients.Clients).authenticate(harness.secret)).toEqual(Option.none());
       }),
     );
 
@@ -331,39 +329,39 @@ describe("organization members", () => {
       }),
     );
 
-    it.effect("lists another member's machines for managers only", () =>
+    it.effect("lists another member's clients for managers only", () =>
       Effect.gen(function* () {
-        const machines = yield* Machines.Machines;
-        const org = { id: "org-machines", name: "Machines", role: "owner" as const };
-        const owner = yield* TestServer.seedUser("machines-owner", { organization: org });
-        const member = yield* TestServer.seedUser("machines-member", { organization: { ...org, role: "member" } });
-        const outsider = yield* TestServer.seedUser("machines-outsider", {
-          organization: { id: "org-machines-x", name: "Elsewhere", role: "member" },
+        const clients = yield* Clients.Clients;
+        const org = { id: "org-clients", name: "Clients", role: "owner" as const };
+        const owner = yield* TestServer.seedUser("clients-owner", { organization: org });
+        const member = yield* TestServer.seedUser("clients-member", { organization: { ...org, role: "member" } });
+        const outsider = yield* TestServer.seedUser("clients-outsider", {
+          organization: { id: "org-clients-x", name: "Elsewhere", role: "member" },
         });
-        const loner = yield* TestServer.seedUser("machines-loner", {
-          organization: { id: "org-machines-left", name: "Left", role: "member" },
+        const loner = yield* TestServer.seedUser("clients-loner", {
+          organization: { id: "org-clients-left", name: "Left", role: "member" },
         });
-        yield* machines.create(member, "member-laptop", (yield* membershipOf(member)).id);
-        yield* machines.create(loner, "loner-laptop", (yield* membershipOf(loner)).id);
+        yield* clients.create(member, { name: "member-laptop" }, (yield* membershipOf(member)).id);
+        yield* clients.create(loner, { name: "loner-laptop" }, (yield* membershipOf(loner)).id);
         const sql = yield* SqlClient.SqlClient;
         yield* sql`DELETE FROM members WHERE user_id = ${loner}`;
         const asOwner = yield* clientAs(owner);
         const asMember = yield* clientAs(member);
         const asLoner = yield* clientAs(loner);
 
-        expect((yield* asOwner.machines.list({ query: { userId: member } })).map((found) => found.name)).toEqual([
+        expect((yield* asOwner.clients.list({ query: { userId: member } })).map((found) => found.name)).toEqual([
           "member-laptop",
         ]);
-        expect((yield* asMember.machines.list({ query: {} })).map((found) => found.name)).toEqual(["member-laptop"]);
-        expect((yield* asMember.machines.list({ query: { userId: owner } }).pipe(Effect.flip))._tag).toBe("Forbidden");
-        expect((yield* asOwner.machines.list({ query: { userId: outsider } }).pipe(Effect.flip))._tag).toBe(
+        expect((yield* asMember.clients.list({ query: {} })).map((found) => found.name)).toEqual(["member-laptop"]);
+        expect((yield* asMember.clients.list({ query: { userId: owner } }).pipe(Effect.flip))._tag).toBe("Forbidden");
+        expect((yield* asOwner.clients.list({ query: { userId: outsider } }).pipe(Effect.flip))._tag).toBe(
           "MemberNotFound",
         );
-        // after leaving their organization, one's own machines still list
-        expect((yield* asLoner.machines.list({ query: { userId: loner } })).map((found) => found.name)).toEqual([
+        // after leaving their organization, one's own clients still list
+        expect((yield* asLoner.clients.list({ query: { userId: loner } })).map((found) => found.name)).toEqual([
           "loner-laptop",
         ]);
-        expect((yield* asLoner.machines.list({ query: { userId: member } }).pipe(Effect.flip))._tag).toBe(
+        expect((yield* asLoner.clients.list({ query: { userId: member } }).pipe(Effect.flip))._tag).toBe(
           "NoOrganization",
         );
       }),

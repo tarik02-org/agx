@@ -5,11 +5,11 @@
  *   (`secret_requests`) that expired or were used;
  * - approvals that can no longer let a call through (used, denied or expired) a day after that;
  * - rules past their `expiresAt` (time-limited grants), which no selection or listing counts any more, are deleted;
- * - the rules, personal resources and machines (with the credentials bound to them) of people no longer in the
+ * - the rules, personal resources and clients (with the credentials bound to them) of people no longer in the
  *   organization are deleted: removing a member goes through Better Auth, on a connection of its own, before
  *   `Configuration.forgetMember`, so a failure between the two leaves them; so are rules left without a target;
  * - contexts of OAuth grants that no longer authenticate, without an unrevoked, unexpired access or refresh token
- *   (revoking a token or deleting a machine deletes its contexts by cascade; this catches grants that expired or were
+ *   (revoking a token or deleting a client deletes its contexts by cascade; this catches grants that expired or were
  *   revoked by Better Auth);
  * - the event bus's log past `EventBus.logRetention`;
  * - audit log entries (`tool_calls`) older than the audit retention;
@@ -37,7 +37,7 @@ import * as Stream from "effect/Stream";
 import * as SqlClient from "effect/sql/SqlClient";
 import * as BlobStore from "./BlobStore.ts";
 import * as EventBus from "./EventBus.ts";
-import * as Machines from "./Machines.ts";
+import * as Clients from "./Clients.ts";
 import * as ResourceStore from "./ResourceStore.ts";
 import * as SkillTree from "./SkillTree.ts";
 
@@ -59,7 +59,7 @@ export interface Report {
   readonly secretRequests: number;
   readonly approvals: number;
   readonly expiredRules: number;
-  /** Rules, personal resources and machines of people who left the organization, and rules left without a target. */
+  /** Rules, personal resources and clients of people who left the organization, and rules left without a target. */
   readonly departed: number;
   readonly contexts: number;
   readonly busEvents: number;
@@ -171,12 +171,12 @@ export const make = Effect.fn("Cleanup.make")(function* (options: Options) {
         WHERE m.organization_id = resources.organization_id AND m.user_id = resources.owner_user_id
       )`,
     );
-    const departedMachines = yield* sql<{ id: string; user_id: string }>`
-      SELECT id, user_id FROM machines d
+    const departedClients = yield* sql<{ id: string; user_id: string }>`
+      SELECT id, user_id FROM clients d
       WHERE NOT EXISTS (SELECT 1 FROM members m WHERE m.organization_id = d.organization_id AND m.user_id = d.user_id)
     `;
-    for (const machine of departedMachines) {
-      yield* Machines.deleteMachine(sql, machine.user_id, machine.id);
+    for (const client of departedClients) {
+      yield* Clients.deleteClient(sql, client.user_id, client.id);
     }
     const emptyRules = count(
       yield* sql`
@@ -191,11 +191,11 @@ export const make = Effect.fn("Cleanup.make")(function* (options: Options) {
         DELETE FROM mcp_contexts c
         WHERE c.credential = 'oauth' AND NOT EXISTS (
           SELECT 1 FROM oauth_access_tokens t
-          WHERE t.user_id = c.user_id AND t.client_id = c.oauth_client_id AND t.reference_id = c.machine_id
+          WHERE t.user_id = c.user_id AND t.client_id = c.oauth_client_id AND t.reference_id = c.client_id
             AND t.revoked IS NULL AND t.expires_at > now()
         ) AND NOT EXISTS (
           SELECT 1 FROM oauth_refresh_tokens r
-          WHERE r.user_id = c.user_id AND r.client_id = c.oauth_client_id AND r.reference_id = c.machine_id
+          WHERE r.user_id = c.user_id AND r.client_id = c.oauth_client_id AND r.reference_id = c.client_id
             AND r.revoked IS NULL AND (r.expires_at IS NULL OR r.expires_at > now())
         )
         RETURNING c.id
@@ -221,7 +221,7 @@ export const make = Effect.fn("Cleanup.make")(function* (options: Options) {
       secretRequests,
       approvals,
       expiredRules,
-      departed: departedRules + departedResources + departedMachines.length + emptyRules,
+      departed: departedRules + departedResources + departedClients.length + emptyRules,
       contexts,
       busEvents,
       auditEntries,

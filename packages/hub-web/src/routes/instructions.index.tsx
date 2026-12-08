@@ -64,7 +64,7 @@ function List() {
   const navigate = Route.useNavigate();
   const names = useNames();
   const rules = useQuery(Api.rules);
-  // What the user's harnesses get without a machine or project: on or off "everywhere"; their own rules with
+  // What the user's harnesses get without a client or project: on or off "everywhere"; their own rules with
   // conditions say where that differs.
   const selection = useQuery(Api.selection(requestOf({}, [])));
   const on = new Set((selection.data?.selected ?? []).map((entry) => entry.resource.id));

@@ -1,7 +1,7 @@
 import * as Schema from "effect/Schema";
 import * as Bundle from "./Bundle.ts";
 import * as ContextTag from "./ContextTag.ts";
-import * as Machine from "./Machine.ts";
+import * as Client from "./Client.ts";
 import * as Resource from "./Resource.ts";
 import * as Rule from "./Rule.ts";
 import * as Session from "./Session.ts";
@@ -10,7 +10,7 @@ import * as Team from "./Team.ts";
 const GitRemote = Schema.Trimmed.check(Schema.isMinLength(1), Schema.isMaxLength(2000));
 
 /**
- * What a connection is working on: a path on its machine (with the Git remote of the repository there, when known), a
+ * What a session is working on: a path on its client (with the Git remote of the repository there, when known), a
  * Git remote alone, or nothing yet. Trusted as given; a launcher sends it in request headers, the agent changes it
  * with `set_context`.
  */
@@ -37,13 +37,13 @@ export const gitRemoteOf = (context: Context): string | undefined =>
   Context.guards.None(context) ? undefined : context.gitRemote;
 
 /**
- * Who the selection is resolved for: the signed-in user, or for owners and admins another member (`userId`), on a
- * machine of that person's, in a context, with context tags beyond the machine's (`tags`: a harness as
- * `harness:<name>`, a credential's or a client's tags).
+ * Who the selection is resolved for: the signed-in user, or for owners and admins another member (`userId`), through
+ * a client of that person's, in a context, with context tags beyond the client's (`tags`: a harness as
+ * `harness:<name>`, a request's tags).
  */
 export const ExplainRequest = Schema.Struct({
   userId: Schema.optional(Session.UserId),
-  machineId: Schema.NullOr(Machine.MachineId),
+  clientId: Schema.NullOr(Client.ClientId),
   context: Context,
   tags: Schema.optionalKey(ContextTag.ContextTags),
 });
@@ -172,11 +172,11 @@ export type Issue = typeof Issue.Type;
 export const TeamRef = Schema.Struct({ id: Team.TeamId, name: Schema.String });
 export interface TeamRef extends Schema.Schema.Type<typeof TeamRef> {}
 
-/** The resources a connection gets for its context, with the provenance of each. */
+/** The resources a session gets for its context, with the provenance of each. */
 export const Selection = Schema.Struct({
-  machine: Schema.NullOr(Machine.Machine),
+  client: Schema.NullOr(Client.ClientRef),
   context: Context,
-  /** The context's tags (`ContextTag`): the machine's, the harness's, the credential's and the client's. */
+  /** The context's tags (`ContextTag`): the client's, the harness's and the request's. */
   tags: Schema.Array(ContextTag.ContextTag),
   /** The user's teams, in the order their rules apply. */
   teams: Schema.Array(TeamRef),

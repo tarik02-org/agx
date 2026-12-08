@@ -12,7 +12,7 @@ export const explain = (context: ManagementTool.Context): McpServer.Tool<never> 
     name: "hub_explain",
     title: "Explain the selection",
     description:
-      "Explains what agx hub serves you on this machine and why: the rules that turned each resource on or off. " +
+      "Explains what agx hub serves you on this client and why: the rules that turned each resource on or off. " +
       "resource_id explains one resource, including why it is missing; path or git_remote explains another context " +
       "than this connection's.\n" +
       'Examples: {"resource_id":"github"} · {"path":"/home/me/work/api"}',
@@ -26,7 +26,7 @@ export const explain = (context: ManagementTool.Context): McpServer.Tool<never> 
             ? context.selection.context
             : Selection.contextOf(params.path, params.git_remote);
         const selection = yield* context.configuration.explain(member.membership, member.userId, {
-          machineId: principal.machine.id,
+          clientId: principal.client.id,
           context: selectionContext,
           tags: params.tags ?? context.selection.tags,
         });
@@ -78,7 +78,7 @@ export const explain = (context: ManagementTool.Context): McpServer.Tool<never> 
         }
         return yield* ManagementTool.answer({
           context: contextJson,
-          machine: principal.machine.name,
+          client: principal.client.name,
           selected: selection.selected.map((entry) => entryJson(entry, true)),
           on_request: selection.requestable.map((entry) => entryJson(entry, false)),
           excluded: selection.excluded.map((entry) => entryJson(entry, false)),

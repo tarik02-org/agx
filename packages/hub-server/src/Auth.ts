@@ -11,7 +11,7 @@
  * email, so an address typed into the password sign-up proves nothing: that sign-up also needs the ID of the pending
  * invitation (from its link) for that address, or the bootstrap token on a database without users.
  *
- * An OAuth grant records the machine the user picked on the consent page as Better Auth's consent reference ID; the
+ * An OAuth grant records the client the user picked on the consent page as Better Auth's consent reference ID; the
  * tokens issued for it carry that reference (`oauth_access_tokens.reference_id`), which `HarnessAuth` reads back.
  */
 import {
@@ -20,7 +20,7 @@ import {
   oauthProviderOpenIdConfigMetadata,
 } from "@better-auth/oauth-provider";
 import { passkey } from "@better-auth/passkey";
-import type { Machine, OAuthConsent } from "@agx-hub/domain";
+import type { Client, OAuthConsent } from "@agx-hub/domain";
 import { Resource, Session } from "@agx-hub/domain";
 import { betterAuth } from "better-auth";
 import { APIError, createAuthMiddleware, getSessionFromCtx } from "better-auth/api";
@@ -77,16 +77,10 @@ export const signUpPath = "/sign-up/email";
 export const mcpPath = "/mcp";
 
 /**
- * The scope that lets a harness manage agx hub: with it, `/mcp` also lists the management tools (`McpManagement`). The
- * consent page shows it, and the user may leave it out.
+ * The scopes harnesses may ask for; access to `/mcp` itself needs none of them. What a session may do is its client's
+ * to say (`Client.manage`), not a scope's.
  */
-export const manageScope = "agx-hub:manage";
-
-/**
- * The scopes harnesses may ask for; access to `/mcp` itself needs none of them. A client that asks for none gets them
- * all, the management scope included, for the user to decide on the consent page.
- */
-export const scopes = ["openid", "profile", "email", "offline_access", manageScope] as const;
+export const scopes = ["openid", "profile", "email", "offline_access"] as const;
 
 const SessionUser = Schema.Struct({
   id: Session.UserId,
@@ -159,21 +153,19 @@ export class Auth extends Context.Service<
       headers: Headers.Headers,
     ) => Effect.Effect<Option.Option<Session.CurrentSession["Service"]>, AuthError | Schema.SchemaError>;
     readonly signInOptions: Session.SignInOptions;
-    /** Answers the authorization server's consent page; binds the grant to `machineId` when accepted. */
+    /** Answers the authorization server's consent page; binds the grant to `clientId` when accepted. */
     readonly consent: (
       headers: Headers.Headers,
       sessionId: string,
       decision: {
         readonly oauthQuery: string;
         readonly accept: boolean;
-        readonly machineId: Machine.MachineId | undefined;
-        /** The scopes the user grants, of those asked for; `undefined` grants every one asked for. */
-        readonly scopes: ReadonlyArray<string> | undefined;
+        readonly clientId: Client.ClientId | undefined;
       },
     ) => Effect.Effect<OAuthConsent.ConsentRedirect, AuthError | Schema.SchemaError>;
     readonly oauthClient: (
       headers: Headers.Headers,
-      clientId: string,
+      oauthClientId: string,
     ) => Effect.Effect<OAuthConsent.OAuthClientInfo, AuthError | Schema.SchemaError>;
     /** Invites `email` into `organizationId` as the session's user; Better Auth checks they may. */
     readonly invite: (
@@ -594,7 +586,7 @@ const makeOptions = (
   config: AuthConfig.AuthConfig["Service"],
   dialect: SqlKysely.Dialect,
   run: <A, E>(effect: Effect.Effect<A, E, SqlClient.SqlClient>) => Promise<A>,
-  pendingMachines: Map<string, string>,
+  pendingClients: Map<string, string>,
   createOwnerOrganization: (userId: string) => Promise<void>,
   verifySecondFactor: (headers: globalThis.Headers | undefined, code: string) => Promise<void>,
 ) => {
@@ -615,12 +607,12 @@ const makeOptions = (
     clientRegistrationDefaultApplicationType: "infer" as const,
     resources: [mcpUrl],
     clientRegistrationDefaultResources: [mcpUrl],
-    // Every consent is given for a machine (see `consent`); the reference ID is what records it on the grant.
+    // Every consent is given for a client (see `consent`); the reference ID is what records it on the grant.
     postLogin: {
       page: consentPage,
       shouldRedirect: () => false,
       consentReferenceId: ({ session }: { readonly session: { readonly id: string } }) =>
-        pendingMachines.get(session.id),
+        pendingClients.get(session.id),
     },
     silenceWarnings: { oauthAuthServerConfig: true, openidConfig: true },
   };
@@ -794,8 +786,8 @@ export const make = Effect.fn("Auth.make")(function* () {
   const run = <A, E>(effect: Effect.Effect<A, E, SqlClient.SqlClient>): Promise<A> =>
     Effect.runPromiseWith(context)(effect);
   const dialect = yield* SqlKysely.make();
-  /** The machine each session is consenting for, set only while `consent` calls Better Auth. */
-  const pendingMachines = new Map<string, string>();
+  /** The client each session is consenting for, set only while `consent` calls Better Auth. */
+  const pendingClients = new Map<string, string>();
 
   // Runs from a hook, after `auth` below exists.
   const createOwnerOrganization = (userId: string): Promise<void> =>
@@ -824,7 +816,7 @@ export const make = Effect.fn("Auth.make")(function* () {
     ).then(() => undefined);
 
   const auth = betterAuth(
-    makeOptions(config, dialect, run, pendingMachines, createOwnerOrganization, verifySecondFactor),
+    makeOptions(config, dialect, run, pendingClients, createOwnerOrganization, verifySecondFactor),
   );
 
   const getSession = Effect.fn("Auth.getSession")(function* (headers: Headers.Headers) {
@@ -842,8 +834,7 @@ export const make = Effect.fn("Auth.make")(function* () {
     decision: {
       readonly oauthQuery: string;
       readonly accept: boolean;
-      readonly machineId: Machine.MachineId | undefined;
-      readonly scopes: ReadonlyArray<string> | undefined;
+      readonly clientId: Client.ClientId | undefined;
     },
   ) {
     const answer = call("consent", () =>
@@ -852,28 +843,27 @@ export const make = Effect.fn("Auth.make")(function* () {
         body: {
           accept: decision.accept,
           oauth_query: decision.oauthQuery,
-          scope: decision.scopes?.join(" "),
         },
       }),
     );
-    const result = yield* decision.machineId === undefined
+    const result = yield* decision.clientId === undefined
       ? answer
       : Effect.acquireUseRelease(
-          Effect.sync(() => pendingMachines.set(sessionId, decision.machineId ?? "")),
+          Effect.sync(() => pendingClients.set(sessionId, decision.clientId ?? "")),
           () => answer,
-          () => Effect.sync(() => pendingMachines.delete(sessionId)),
+          () => Effect.sync(() => pendingClients.delete(sessionId)),
         );
     const { url } = yield* Schema.decodeEffect(RedirectResult)(result);
     return { redirectUrl: url };
   });
 
-  const oauthClient = Effect.fn("Auth.oauthClient")(function* (headers: Headers.Headers, clientId: string) {
+  const oauthClient = Effect.fn("Auth.oauthClient")(function* (headers: Headers.Headers, oauthClientId: string) {
     const result = yield* call("oauthClient", () =>
-      auth.api.getOAuthClientPublic({ headers: toWebHeaders(headers), query: { client_id: clientId } }),
+      auth.api.getOAuthClientPublic({ headers: toWebHeaders(headers), query: { client_id: oauthClientId } }),
     );
     const client = yield* Schema.decodeEffect(PublicClient)(result);
     return {
-      clientId: client.client_id,
+      oauthClientId: client.client_id,
       name: client.client_name ?? null,
       uri: client.client_uri ?? null,
       icon: client.logo_uri ?? null,

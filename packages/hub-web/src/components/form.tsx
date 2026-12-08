@@ -242,7 +242,7 @@ function SelectField({
   );
 }
 
-/** A list worth searching (shadcn `Combobox`): resources, people, machines, teams, credentials. */
+/** A list worth searching (shadcn `Combobox`): resources, people, clients, teams, credentials. */
 function ComboboxField({
   label,
   description,

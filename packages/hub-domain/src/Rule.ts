@@ -34,7 +34,7 @@ const values = <S extends Schema.Top>(value: S) =>
  * - `tags`: context tags (`ContextTag`), grouped by key, the part before the first `:`: `harness:codex` and
  *   `harness:opencode` form the `harness` group, `work` and `server` the group of tags without a key. Each group holds
  *   when the context has any of its tags; every group must hold. So `[harness:codex, harness:opencode, work]` is
- *   "from codex or opencode, on a machine tagged work";
+ *   "from codex or opencode, on a client tagged work";
  * - `path`: a `/`-separated glob (`*`, `?`, `**`, `{a,b}`, `[…]`) matched against the context's path and each of its
  *   ancestors, so `/work/acme/*` also covers `/work/acme/api/src`; any of them may match;
  * - `gitRemote`: a glob over the normalized remote `host/owner/repo` (`git@github.com:org/repo.git` becomes

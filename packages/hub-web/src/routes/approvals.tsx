@@ -70,7 +70,7 @@ function Approvals() {
             <TableHeader>
               <TableRow>
                 <TableHead className="pl-4">What</TableHead>
-                <TableHead>Machine</TableHead>
+                <TableHead>Client</TableHead>
                 <TableHead>Asked</TableHead>
                 <TableHead>Status</TableHead>
                 <TableHead className="w-0" />
@@ -97,7 +97,7 @@ const placeText = (place: Rule.Conditions | null): string =>
       : place.gitRemote !== undefined
         ? `in ${place.gitRemote.join(", ")}`
         : place.tags !== undefined
-          ? `on ${place.tags.map((tag) => tag.replace(/^machine:/, "")).join(", ")}`
+          ? `on ${place.tags.map((tag) => tag.replace(/^client:/, "")).join(", ")}`
           : "everywhere";
 
 const grantLabels: Readonly<Record<ToolCall.GrantKind, string>> = {
@@ -160,7 +160,7 @@ function ApprovalRow({
           </>
         )}
       </TableCell>
-      <TableCell>{approval.machine.name}</TableCell>
+      <TableCell>{approval.client.name}</TableCell>
       <TableCell className="text-sm text-muted-foreground">{formatDate(approval.createdAt)}</TableCell>
       <TableCell>
         <div className="flex flex-wrap gap-1">

@@ -5,7 +5,7 @@ import * as Effect from "effect/Effect";
 import * as Schema from "effect/Schema";
 import * as SqlClient from "effect/sql/SqlClient";
 import * as Configuration from "../src/Configuration.ts";
-import * as Machines from "../src/Machines.ts";
+import * as Clients from "../src/Clients.ts";
 import * as Organizations from "../src/Organizations.ts";
 import * as SelectionEngine from "../src/SelectionEngine.ts";
 import * as TestServer from "./TestServer.ts";
@@ -105,10 +105,10 @@ const scope = {
   org: orgScope,
   user: userScope,
   team: (teamId: Team.TeamId): Scope => ({ owner: Rule.Owner.cases.Team.make({ teamId }), when: {} }),
-  /** On the machine of this name: its `machine:<name>` tag. */
-  machine: (name: string): Scope => ({
+  /** On the client of this slug: its `client:<slug>` tag. */
+  client: (slug: string): Scope => ({
     owner: Rule.Owner.cases.User.make({}),
-    when: { tags: [`machine:${name}`] },
+    when: { tags: [`client:${slug}`] },
   }),
   when: (when: Rule.Conditions, owner: Rule.Owner = Rule.Owner.cases.User.make({})): Scope => ({
     owner,
@@ -454,14 +454,14 @@ describe("Configuration", () => {
       it.effect("checks levels, modes and permissions", () =>
         Effect.gen(function* () {
           const configuration = yield* Configuration.Configuration;
-          const machines = yield* Machines.Machines;
+          const clients = yield* Clients.Clients;
           const owner = yield* seedMember("rul-owner");
           const member = yield* seedColleague("rul-member", owner.membership, "member");
           const stranger = yield* seedMember("rul-stranger");
           yield* TestServer.createResource(owner.membership.id, server("github"), null);
           const team = yield* seedTeam("team-rul", owner.membership.id, "Platform", [member.userId]);
           const strangerTeam = yield* seedTeam("team-rul-x", stranger.membership.id, "Elsewhere", []);
-          const memberLaptop = yield* machines.create(member.userId, "laptop", member.membership.id);
+          const memberLaptop = yield* clients.create(member.userId, { name: "laptop" }, member.membership.id);
 
           const org = scope.org;
           const create = (who: typeof owner, request: Rule.CreateRule) =>
@@ -499,7 +499,7 @@ describe("Configuration", () => {
           const mine = yield* configuration.createRule(
             member.membership,
             member.userId,
-            ruleOf(scope.machine(memberLaptop.name), "remove", R("github")),
+            ruleOf(scope.client(memberLaptop.slug), "remove", R("github")),
           );
           const context = yield* configuration.createRule(
             member.membership,
@@ -543,13 +543,13 @@ describe("Configuration", () => {
       it.effect("lets managers make user rules for members, and list everyone's", () =>
         Effect.gen(function* () {
           const configuration = yield* Configuration.Configuration;
-          const machines = yield* Machines.Machines;
+          const clients = yield* Clients.Clients;
           const owner = yield* seedMember("ppl-owner");
           const admin = yield* seedColleague("ppl-admin", owner.membership, "admin");
           const member = yield* seedColleague("ppl-member", owner.membership, "member");
           const stranger = yield* seedMember("ppl-stranger");
           yield* TestServer.createResource(owner.membership.id, server("github"), null);
-          const memberLaptop = yield* machines.create(member.userId, "laptop", member.membership.id);
+          const memberLaptop = yield* clients.create(member.userId, { name: "laptop" }, member.membership.id);
           const create = (who: typeof owner, request: Rule.CreateRule) =>
             configuration.createRule(who.membership, who.userId, request);
 
@@ -572,18 +572,18 @@ describe("Configuration", () => {
             Effect.flip,
           );
           expect(notMember).toEqual(new Organization.MemberNotFound({ memberId: stranger.userId }));
-          // a rule made for a member may name a machine of theirs
+          // a rule made for a member may name a client of theirs
           const onMembersLaptop = yield* create(owner, {
-            ...ruleOf(scope.machine(memberLaptop.name), "add", R("github")),
+            ...ruleOf(scope.client(memberLaptop.slug), "add", R("github")),
             userId: member.userId,
           });
-          expect(onMembersLaptop).toMatchObject({ userId: member.userId, when: { tags: ["machine:laptop"] } });
+          expect(onMembersLaptop).toMatchObject({ userId: member.userId, when: { tags: ["client:laptop"] } });
           // naming oneself is the same as naming no one
-          const ownMachineRule = yield* create(member, {
-            ...ruleOf(scope.machine(memberLaptop.name), "remove", R("github")),
+          const ownClientRule = yield* create(member, {
+            ...ruleOf(scope.client(memberLaptop.slug), "remove", R("github")),
             userId: member.userId,
           });
-          expect(ownMachineRule.userId).toBe(member.userId);
+          expect(ownClientRule.userId).toBe(member.userId);
 
           // everyone's own rules, in creation order, whatever their conditions; not org rules
           const people = yield* configuration.listPeopleRules(owner.membership);
@@ -591,7 +591,7 @@ describe("Configuration", () => {
             [forMember.id, member.userId],
             [ownersOwn.id, owner.userId],
             [onMembersLaptop.id, member.userId],
-            [ownMachineRule.id, member.userId],
+            [ownClientRule.id, member.userId],
           ]);
           expect(yield* tagOf(configuration.listPeopleRules(member.membership))).toBe("Forbidden");
           expect(yield* configuration.listPeopleRules(stranger.membership)).toEqual([]);
@@ -601,7 +601,7 @@ describe("Configuration", () => {
       it.effect("updates rules in place, checking both the old rule and the new one", () =>
         Effect.gen(function* () {
           const configuration = yield* Configuration.Configuration;
-          const machines = yield* Machines.Machines;
+          const clients = yield* Clients.Clients;
           const owner = yield* seedMember("upd-owner");
           const member = yield* seedColleague("upd-member", owner.membership, "member");
           const other = yield* seedColleague("upd-other", owner.membership, "member");
@@ -611,7 +611,7 @@ describe("Configuration", () => {
           yield* TestServer.createResource(orgId, server("jira"), null);
           const team = yield* seedTeam("team-upd", orgId, "Platform", [member.userId]);
           const strangerTeam = yield* seedTeam("team-upd-x", stranger.membership.id, "Elsewhere", []);
-          const memberLaptop = yield* machines.create(member.userId, "laptop", member.membership.id);
+          const memberLaptop = yield* clients.create(member.userId, { name: "laptop" }, member.membership.id);
           const org = scope.org;
 
           const first = yield* configuration.createRule(
@@ -624,20 +624,20 @@ describe("Configuration", () => {
             owner.userId,
             ruleOf(org, "add", R("jira")),
           );
-          const machineRule = yield* configuration.createRule(
+          const clientRule = yield* configuration.createRule(
             member.membership,
             member.userId,
-            ruleOf(scope.machine(memberLaptop.name), "remove", R("jira")),
+            ruleOf(scope.client(memberLaptop.slug), "remove", R("jira")),
           );
           const update = (who: typeof owner, ruleId: Rule.RuleId, request: Rule.UpdateRule) =>
             configuration.updateRule(who.membership, who.userId, ruleId, request);
 
           // a member edits their own rule: it keeps its ID and place
-          const edited = yield* update(member, first.id, ruleOf(scope.machine(memberLaptop.name), "add", R("github")));
+          const edited = yield* update(member, first.id, ruleOf(scope.client(memberLaptop.slug), "add", R("github")));
           expect(edited).toMatchObject({
             id: first.id,
             createdAt: first.createdAt,
-            ...scope.machine(memberLaptop.name),
+            ...scope.client(memberLaptop.slug),
             action: "add",
             targets: [R("github")],
             userId: member.userId,
@@ -645,7 +645,7 @@ describe("Configuration", () => {
           expect((yield* configuration.listRules(orgId, member.userId)).map((rule) => rule.id)).toEqual([
             first.id,
             orgRule.id,
-            machineRule.id,
+            clientRule.id,
           ]);
 
           // a member may not move their rule to the team or the organization, nor change an org rule
@@ -658,11 +658,11 @@ describe("Configuration", () => {
           ).toBe("Forbidden");
           // nor make it the twin of another of their rules
           expect(
-            yield* tagOf(update(member, first.id, ruleOf(scope.machine(memberLaptop.name), "remove", R("github")))),
+            yield* tagOf(update(member, first.id, ruleOf(scope.client(memberLaptop.slug), "remove", R("github")))),
           ).toBe("InvalidRequest");
           // others' rules are not found; the new rule is checked like a new one
           expect(yield* tagOf(update(other, first.id, ruleOf(user, "add", R("jira"))))).toBe("RuleNotFound");
-          expect(yield* tagOf(update(other, machineRule.id, ruleOf(user, "add", R("jira"))))).toBe("RuleNotFound");
+          expect(yield* tagOf(update(other, clientRule.id, ruleOf(user, "add", R("jira"))))).toBe("RuleNotFound");
           expect(yield* tagOf(update(member, first.id, ruleOf(user, "add", R("nope"))))).toBe("ResourceNotFound");
           expect(yield* tagOf(update(member, first.id, ruleOf(user, "add", R("jira"), "enforce")))).toBe(
             "InvalidRequest",
@@ -703,32 +703,32 @@ describe("Configuration", () => {
       it.effect("lets managers delete a member's rules, and nobody else", () =>
         Effect.gen(function* () {
           const configuration = yield* Configuration.Configuration;
-          const machines = yield* Machines.Machines;
+          const clients = yield* Clients.Clients;
           const owner = yield* seedMember("del-owner");
           const member = yield* seedColleague("del-member", owner.membership, "member");
           const other = yield* seedColleague("del-other", owner.membership, "member");
           yield* TestServer.createResource(owner.membership.id, server("github"), null);
-          const laptop = yield* machines.create(member.userId, "laptop", member.membership.id);
+          const laptop = yield* clients.create(member.userId, { name: "laptop" }, member.membership.id);
           const userRule = yield* configuration.createRule(
             member.membership,
             member.userId,
             ruleOf(user, "add", R("github")),
           );
-          const machineRule = yield* configuration.createRule(
+          const clientRule = yield* configuration.createRule(
             member.membership,
             member.userId,
-            ruleOf(scope.machine(laptop.name), "add", R("github")),
+            ruleOf(scope.client(laptop.slug), "add", R("github")),
           );
 
           expect(yield* tagOf(configuration.removeRule(other.membership, other.userId, userRule.id))).toBe(
             "RuleNotFound",
           );
-          expect(yield* tagOf(configuration.removeRule(other.membership, other.userId, machineRule.id))).toBe(
+          expect(yield* tagOf(configuration.removeRule(other.membership, other.userId, clientRule.id))).toBe(
             "RuleNotFound",
           );
           yield* configuration.removeRule(owner.membership, owner.userId, userRule.id);
           expect((yield* configuration.listRules(owner.membership.id, member.userId)).map((rule) => rule.id)).toEqual([
-            machineRule.id,
+            clientRule.id,
           ]);
 
           // a member who leaves takes their rules along
@@ -737,10 +737,10 @@ describe("Configuration", () => {
         }),
       );
 
-      it.effect("explains another member's selection for managers, with that member's rules and machine", () =>
+      it.effect("explains another member's selection for managers, with that member's rules and client", () =>
         Effect.gen(function* () {
           const configuration = yield* Configuration.Configuration;
-          const machines = yield* Machines.Machines;
+          const clients = yield* Clients.Clients;
           const owner = yield* seedMember("exp-owner");
           const member = yield* seedColleague("exp-member", owner.membership, "member");
           const stranger = yield* seedMember("exp-stranger");
@@ -748,62 +748,63 @@ describe("Configuration", () => {
           yield* TestServer.createResource(orgId, server("github"), null);
           yield* TestServer.createResource(orgId, server("jira"), null);
           const team = yield* seedTeam("team-exp", orgId, "Platform", [member.userId]);
-          const laptop = yield* machines.create(member.userId, "laptop", member.membership.id);
-          const ownerLaptop = yield* machines.create(owner.userId, "laptop", owner.membership.id);
+          const laptop = yield* clients.create(member.userId, { name: "laptop" }, member.membership.id);
+          const ownerLaptop = yield* clients.create(owner.userId, { name: "laptop" }, owner.membership.id);
           yield* configuration.createRule(owner.membership, owner.userId, ruleOf(scope.team(team), "add", R("jira")));
           yield* configuration.createRule(
             member.membership,
             member.userId,
-            ruleOf(scope.machine(laptop.name), "add", R("github")),
+            ruleOf(scope.client(laptop.slug), "add", R("github")),
           );
           const none = Selection.Context.cases.None.make({});
           const explain = (who: typeof owner, request: Selection.ExplainRequest) =>
             configuration.explain(who.membership, who.userId, request);
 
-          const forMember = yield* explain(owner, { userId: member.userId, machineId: laptop.id, context: none });
+          const forMember = yield* explain(owner, { userId: member.userId, clientId: laptop.id, context: none });
           expect(forMember.teams).toEqual([{ id: team, name: "Platform" }]);
           expect(ids(forMember)).toEqual(["github", "jira"]);
-          expect(ids(yield* explain(owner, { machineId: null, context: none }))).toEqual([]);
-          expect(ids(yield* explain(member, { userId: member.userId, machineId: laptop.id, context: none }))).toEqual([
+          expect(ids(yield* explain(owner, { clientId: null, context: none }))).toEqual([]);
+          expect(ids(yield* explain(member, { userId: member.userId, clientId: laptop.id, context: none }))).toEqual([
             "github",
             "jira",
           ]);
 
-          // the machine must be the member's, not the caller's
-          expect(
-            yield* tagOf(explain(owner, { userId: member.userId, machineId: ownerLaptop.id, context: none })),
-          ).toBe("MachineNotFound");
-          expect(yield* tagOf(explain(member, { userId: owner.userId, machineId: null, context: none }))).toBe(
+          // the client must be the member's, not the caller's
+          expect(yield* tagOf(explain(owner, { userId: member.userId, clientId: ownerLaptop.id, context: none }))).toBe(
+            "ClientNotFound",
+          );
+          expect(yield* tagOf(explain(member, { userId: owner.userId, clientId: null, context: none }))).toBe(
             "Forbidden",
           );
-          expect(yield* tagOf(explain(owner, { userId: stranger.userId, machineId: null, context: none }))).toBe(
+          expect(yield* tagOf(explain(owner, { userId: stranger.userId, clientId: null, context: none }))).toBe(
             "MemberNotFound",
           );
         }),
       );
     });
 
-    describe("machine conditions", () => {
-      it.effect("match machine tags, and lose a deleted machine without widening a rule", () =>
+    describe("client conditions", () => {
+      it.effect("match client tags, and lose a deleted client without widening a rule", () =>
         Effect.gen(function* () {
           const configuration = yield* Configuration.Configuration;
-          const machines = yield* Machines.Machines;
+          const clients = yield* Clients.Clients;
           const owner = yield* seedMember("mrm-owner");
           const orgId = owner.membership.id;
           yield* TestServer.createResource(orgId, server("github"), null);
           yield* TestServer.createResource(orgId, server("jira"), null);
           yield* TestServer.createResource(orgId, server("sentry"), null);
-          const laptop = yield* machines.create(owner.userId, "laptop", orgId);
-          const desktop = yield* machines.create(owner.userId, "desktop", orgId);
-          const tagged = yield* machines.update(owner.userId, desktop.id, { tags: ["work", "server", "work"] });
+          const laptop = yield* clients.create(owner.userId, { name: "laptop" }, orgId);
+          const desktop = yield* clients.create(owner.userId, { name: "desktop" }, orgId);
+          const tagged = yield* clients.update(owner.userId, desktop.id, { tags: ["work", "server", "work"] });
           expect(tagged).toMatchObject({ name: "desktop", tags: ["server", "work"] });
-          const tower = yield* machines.update(owner.userId, desktop.id, { name: "tower" });
-          expect(tower.tags).toEqual(["server", "work"]);
+          // renamed, the desktop keeps its slug, so rules naming it still match it
+          const tower = yield* clients.update(owner.userId, desktop.id, { name: "tower" });
+          expect(tower).toMatchObject({ slug: "desktop", tags: ["server", "work"] });
 
           const create = (when: Rule.Conditions, target: string) =>
             configuration.createRule(owner.membership, owner.userId, ruleOf(scope.when(when), "add", R(target)));
-          const onlyLaptop = yield* create({ tags: ["machine:laptop", "work"] }, "github");
-          const laptopOrTower = yield* create({ tags: ["machine:laptop", "machine:tower"] }, "jira");
+          const onlyLaptop = yield* create({ tags: ["client:laptop", "work"] }, "github");
+          const laptopOrTower = yield* create({ tags: ["client:desktop", "client:laptop"] }, "jira");
           const onServers = yield* create({ tags: ["server"] }, "sentry");
 
           const none = Selection.Context.cases.None.make({});
@@ -816,28 +817,28 @@ describe("Configuration", () => {
           );
           expect(ids(onTower)).toEqual(["jira", "sentry"]);
 
-          // the laptop's tag goes from the machine group; a group of only it takes the rule along
-          yield* machines.remove(owner.userId, laptop.id);
+          // the laptop's tag goes from the client group; a group of only it takes the rule along
+          yield* clients.remove(owner.userId, laptop.id);
           const left = yield* configuration.listRules(orgId, owner.userId);
           expect(left.map((rule) => [rule.id, rule.when])).toEqual([
-            [laptopOrTower.id, { tags: ["machine:tower"] }],
+            [laptopOrTower.id, { tags: ["client:desktop"] }],
             [onServers.id, { tags: ["server"] }],
           ]);
           expect(left.map((rule) => rule.id)).not.toContain(onlyLaptop.id);
         }),
       );
 
-      it.effect("merge a rule into its twin when a machine's rename or removal gives it the twin's conditions", () =>
+      it.effect("merge a rule into its twin when a client's removal gives it the twin's conditions", () =>
         Effect.gen(function* () {
           const configuration = yield* Configuration.Configuration;
-          const machines = yield* Machines.Machines;
+          const clients = yield* Clients.Clients;
           const owner = yield* seedMember("mrt-owner");
           const orgId = owner.membership.id;
           yield* TestServer.createResource(orgId, server("github"), null);
           yield* TestServer.createResource(orgId, server("jira"), null);
           yield* TestServer.createResource(orgId, server("sentry"), null);
-          const laptop = yield* machines.create(owner.userId, "laptop", orgId);
-          const desktop = yield* machines.create(owner.userId, "desktop", orgId);
+          const laptop = yield* clients.create(owner.userId, { name: "laptop" }, orgId);
+          const desktop = yield* clients.create(owner.userId, { name: "desktop" }, orgId);
 
           const create = (when: Rule.Conditions, ...targets: ReadonlyArray<string>) =>
             configuration.createRule(owner.membership, owner.userId, {
@@ -846,29 +847,28 @@ describe("Configuration", () => {
               targets: targets.map(R),
               mode: "default",
             });
-          const onTower = yield* create({ tags: ["machine:tower"] }, "github", "jira");
-          yield* create({ tags: ["machine:laptop"] }, "jira", "sentry");
-          const onLaptopAtWork = yield* create({ tags: ["machine:laptop", "work"] }, "github");
-          yield* create({ tags: ["machine:desktop", "machine:laptop", "work"] }, "sentry");
+          const onLaptop = yield* create({ tags: ["client:laptop"] }, "jira", "sentry");
+          const onLaptopAtWork = yield* create({ tags: ["client:laptop", "work"] }, "github");
+          yield* create({ tags: ["client:desktop", "client:laptop", "work"] }, "sentry");
 
-          // the laptop becomes the tower, which a rule already names: that rule takes the targets it lacked
-          yield* machines.update(owner.userId, laptop.id, { name: "tower" });
-          // the desktop goes, which leaves the last rule with the conditions of the one before
-          yield* machines.remove(owner.userId, desktop.id);
+          // the desktop goes, which leaves the last rule with the conditions of the one before: that rule takes the
+          // targets it lacked
+          yield* clients.remove(owner.userId, desktop.id);
           const left = yield* configuration.listRules(orgId, owner.userId);
           expect(left.map((rule) => [rule.id, rule.when, resourceIds(rule.targets)])).toEqual([
-            [onTower.id, { tags: ["machine:tower"] }, ["github", "jira", "sentry"]],
-            [onLaptopAtWork.id, { tags: ["machine:tower", "work"] }, ["github", "sentry"]],
+            [onLaptop.id, { tags: ["client:laptop"] }, ["jira", "sentry"]],
+            [onLaptopAtWork.id, { tags: ["client:laptop", "work"] }, ["github", "sentry"]],
           ]);
+          expect(laptop.slug).toBe("laptop");
         }),
       );
     });
 
     describe("resolve", () => {
-      it.effect("resolves the selection from the stored configuration, teams and machine", () =>
+      it.effect("resolves the selection from the stored configuration, teams and client", () =>
         Effect.gen(function* () {
           const configuration = yield* Configuration.Configuration;
-          const machines = yield* Machines.Machines;
+          const clients = yield* Clients.Clients;
           const owner = yield* seedMember("sel-owner");
           const dev = yield* seedColleague("sel-dev", owner.membership, "member");
           const orgId = owner.membership.id;
@@ -887,7 +887,7 @@ describe("Configuration", () => {
             items: [R("github"), R("style")],
           });
           const platform = yield* seedTeam("team-sel", orgId, "Platform", [dev.userId]);
-          const laptop = yield* machines.create(dev.userId, "laptop", orgId);
+          const laptop = yield* clients.create(dev.userId, { name: "laptop" }, orgId);
           const asOwner = (request: Rule.CreateRule) =>
             configuration.createRule(owner.membership, owner.userId, request);
           const asDev = (request: Rule.CreateRule) => configuration.createRule(dev.membership, dev.userId, request);
@@ -895,7 +895,7 @@ describe("Configuration", () => {
           yield* asOwner(ruleOf(scope.org, "add", B("base")));
           yield* asOwner(ruleOf(scope.team(platform), "add", R("sentry"), "enforce"));
           yield* asOwner(ruleOf(scope.team(platform), "add", R("jira"), "optional"));
-          yield* asDev(ruleOf(scope.machine(laptop.name), "remove", R("sentry")));
+          yield* asDev(ruleOf(scope.client(laptop.slug), "remove", R("sentry")));
           yield* asDev(ruleOf(scope.when({ path: ["/work/acme"] }), "add", R("jira")));
 
           const resolveFor = (context: Selection.Context) =>

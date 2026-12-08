@@ -21,7 +21,7 @@ export class Organizations extends Context.Service<
     /**
      * The organization a signed-in browser session acts in, for the web app and the API: the hub's one organization (the
      * data stays organization-scoped; should a user ever be in several, the first joined). Harness credentials act in
-     * their machine's organization instead (see `HarnessAuth`).
+     * their client's organization instead (see `HarnessAuth`).
      */
     readonly membership: (userId: Session.UserId) => Effect.Effect<Option.Option<Session.Membership>, Database.Failure>;
     /** The user's membership of this organization, if they are (still) a member of it. */

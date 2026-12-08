@@ -1,5 +1,5 @@
 /** `hub_apply`: a batch of configuration changes in one transaction, against the revision the caller read. */
-import { Bundle, ContextTag, Harness, Machine, Resource, Rule, Selection, Team } from "@agx-hub/domain";
+import { Bundle, ContextTag, Harness, Client, Resource, Rule, Selection, Team } from "@agx-hub/domain";
 import { McpError, McpServer } from "@agx-hub/mcp";
 import * as Effect from "effect/Effect";
 import * as Glob from "effect/Glob";
@@ -12,8 +12,8 @@ import * as ManagementTool from "./ManagementTool.ts";
 import * as SelectionEngine from "./SelectionEngine.ts";
 
 /**
- * The conditions a model wrote: `here` is this connection's path or remote, `harness:this` and `machine:this` the
- * tags of this connection's harness and machine.
+ * The conditions a model wrote: `here` is this connection's path or remote, `harness:this` and `client:this` the
+ * tags of this connection's harness and client.
  */
 const conditionsFor = (context: ManagementTool.Context, when: ManagementInput.WhenInput | undefined) =>
   Effect.gen(function* (): Effect.fn.Return<Rule.Conditions, ManagementTool.Failure> {
@@ -46,7 +46,7 @@ const conditionsFor = (context: ManagementTool.Context, when: ManagementInput.Wh
           ? Effect.fail(McpError.toolError("hub_apply", "Cannot tell which harness this connection is"))
           : Effect.succeed(harness);
       }
-      const tag = value === "machine:this" ? ContextTag.ofMachine(context.principal.machine)[0] : value;
+      const tag = value === "client:this" ? ContextTag.ofClient(context.principal.client)[0] : value;
       return tag !== undefined && ManagementInput.isContextTag(tag)
         ? Effect.succeed(tag)
         : Effect.fail(McpError.toolError("hub_apply", `${value} is no context tag`));
@@ -80,7 +80,7 @@ const toggle = (
     mode,
   });
 
-/** Turns a resource the caller just added on for them, everywhere or on this machine; answers the rule it used. */
+/** Turns a resource the caller just added on for them, everywhere or on this client; answers the rule it used. */
 export const enableResource = (
   context: ManagementTool.Context,
   resourceId: Resource.ResourceId,
@@ -94,7 +94,7 @@ export const enableResource = (
           "add",
           [Bundle.Item.cases.Resource.make({ resourceId })],
           Rule.Owner.cases.User.make({}),
-          at === "machine" ? { tags: ContextTag.ofMachine(context.principal.machine).slice(0, 1) } : {},
+          at === "client" ? { tags: ContextTag.ofClient(context.principal.client).slice(0, 1) } : {},
           undefined,
         ),
         (done) => done.rule,
@@ -102,7 +102,7 @@ export const enableResource = (
 
 const runChange = (context: ManagementTool.Context, change: ManagementInput.Change) =>
   Effect.gen(function* (): Effect.fn.Return<Schema.JsonObject, ManagementTool.Failure> {
-    const { configuration, credentials, machines, member, organizationId } = context;
+    const { configuration, credentials, clients, member, organizationId } = context;
     switch (change.op) {
       case "create_resource": {
         const spec = yield* ManagementInput.decodeSpec(change.spec);
@@ -186,18 +186,17 @@ const runChange = (context: ManagementTool.Context, change: ManagementInput.Chan
           changed_rules: done.changed,
         };
       }
-      case "update_machine": {
-        const own = yield* machines.list(member.userId);
+      case "update_client": {
+        const own = yield* clients.list(member.userId);
         const found =
-          change.machine === "this"
-            ? own.find((machine) => machine.id === context.principal.machine.id)
-            : own.find((machine) => machine.name === change.machine);
+          change.client === "this"
+            ? own.find((client) => client.id === context.principal.client.id)
+            : own.find((client) => client.name === change.client || client.slug === change.client);
         if (found === undefined) {
-          return yield* McpError.toolError("hub_apply", `You have no machine named ${change.machine}`);
+          return yield* McpError.toolError("hub_apply", `You have no client named ${change.client}`);
         }
-        const name =
-          change.name === undefined ? undefined : yield* Schema.decodeEffect(Machine.MachineName)(change.name);
-        const updated = yield* machines.update(member.userId, found.id, {
+        const name = change.name === undefined ? undefined : yield* Schema.decodeEffect(Client.ClientName)(change.name);
+        const updated = yield* clients.update(member.userId, found.id, {
           name: name ?? found.name,
           tags: change.tags ?? found.tags,
         });
@@ -281,7 +280,7 @@ export const apply = (context: ManagementTool.Context): McpServer.Tool<never> =>
       "Applies a batch of changes in one transaction: all of them, or none if one fails. Pass expected_revision " +
       "(from hub_list or hub_get) so the batch fails when someone changed agx hub since you looked. Deleting a " +
       "resource or bundle and dropping a connection ask the user first. Ops:\n" +
-      "- create_resource {id, name, description?, spec, tags?, organization?, enable?: me|machine|none}; spec is " +
+      "- create_resource {id, name, description?, spec, tags?, organization?, enable?: me|client|none}; spec is " +
       '{"_tag":"Instructions","content":"…","order":500} (harnesses get instructions by order, lower first, each under a heading of its name: leave it out of content), ' +
       '{"_tag":"Prompt","arguments":[],"template":"…"} or {"_tag":"Skill","sourceId":"…","skillName":"…",' +
       '"servedName":"…"} (the name harnesses get the skill under; null is the skill\'s own); add MCP servers with ' +
@@ -295,16 +294,16 @@ export const apply = (context: ManagementTool.Context): McpServer.Tool<never> =>
       "when, action and mode, holding a list of targets: enable adds the targets to it (making it if needed) and " +
       'takes them out of the opposite rule with the same when. when is "here" (this connection\'s path or remote, ' +
       "see set_context) or {tags?, path?, git_remote?}, each one value or a list. tags are context tags: " +
-      `harness:<${Harness.known.join("|")}|another client> (harness:this), machine:<name> (machine:this), machine ` +
-      "tags, and token, grant or client tags (project:foo); tags sharing a key (before :) match if any does, " +
-      "different keys must all match, so [harness:codex, harness:opencode, work] is codex or opencode on a machine " +
+      `harness:<${Harness.known.join("|")}|another harness> (harness:this), client:<slug> (client:this), the ` +
+      "client's own tags, and request tags (project:foo); tags sharing a key (before :) match if any does, " +
+      "different keys must all match, so [harness:codex, harness:opencode, work] is codex or opencode on a client " +
       'tagged work. path and git_remote: globs or "here", any may match. All given must hold; no when means always. ' +
       "Your own rules win over team and org ones; among them more conditions (each tag key one) win, then the " +
       "deeper path. " +
       "connection (with resource) picks which of your connections to a server it uses (default otherwise); a " +
       "server on with two connections is served twice, the second as <resource>-<connection>__<tool>. request puts " +
       "targets on request: listed, but used only once the user allows it (request_access)\n" +
-      "- update_machine {machine: this|name, name?, tags?}: rename a machine of yours or set its tags\n" +
+      "- update_client {client: this|name, name?, tags?}: rename a client of yours or set its tags\n" +
       "- update_rule {id, when?, add_targets?, remove_targets?}: change one rule (IDs from hub_list kind rule); " +
       "a rule left without targets is deleted · delete_rule {id}\n" +
       "- share {id, with: me|team|org, team?, mode?}\n" +
@@ -312,7 +311,7 @@ export const apply = (context: ManagementTool.Context): McpServer.Tool<never> =>
       "delete_bundle {id}\n" +
       "- disconnect {id, connection?}: drop your connection (default unless named) to a server\n" +
       'Example: {"expected_revision":12,"changes":[{"op":"tag","id":"github","add":["work"]},' +
-      '{"op":"enable","targets":[{"tag":"work"},{"resource":"linear"}],"when":{"tags":["machine:this","harness:codex"]}}]}',
+      '{"op":"enable","targets":[{"tag":"work"},{"resource":"linear"}],"when":{"tags":["client:this","harness:codex"]}}]}',
     annotations: { destructiveHint: true, idempotentHint: false },
     parameters: ManagementInput.ApplyParameters,
     handler: (params, call) =>

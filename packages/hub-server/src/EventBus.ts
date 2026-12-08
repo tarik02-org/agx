@@ -34,21 +34,21 @@ export const UpstreamList = Schema.Literals(["tools", "prompts", "resources"]);
 export type UpstreamList = typeof UpstreamList.Type;
 
 /**
- * Whose MCP context (`McpContexts`): the user, the credential (an API token, or an OAuth client's grant on a machine)
- * and the session the client named, as `mcp_contexts` keeps them.
+ * Whose MCP context (`McpContexts`): the user, their client, the credential of it (an API token, or an OAuth client's
+ * grant) and the session the harness named, as `mcp_contexts` keeps them.
  */
 export const ContextKey = Schema.Struct({
   userId: Schema.String,
+  clientId: Schema.String,
   apiTokenId: Schema.NullOr(Schema.String),
   oauthClientId: Schema.NullOr(Schema.String),
-  machineId: Schema.NullOr(Schema.String),
   session: Schema.NullOr(Schema.String),
 });
 export interface ContextKey extends Schema.Schema.Type<typeof ContextKey> {}
 
 /** A context key as one string, to look a connection up by in memory; never stored. */
 export const contextIdentity = (key: ContextKey): string =>
-  [key.userId, key.apiTokenId ?? "", key.oauthClientId ?? "", key.machineId ?? "", key.session ?? ""]
+  [key.userId, key.clientId, key.apiTokenId ?? "", key.oauthClientId ?? "", key.session ?? ""]
     .map(encodeURIComponent)
     .join("/");
 

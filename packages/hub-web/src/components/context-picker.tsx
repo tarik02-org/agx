@@ -1,5 +1,5 @@
 import { ContextTag, Selection, Session } from "@agx-hub/domain";
-import type { Machine, Organization } from "@agx-hub/domain";
+import type { Client, Organization } from "@agx-hub/domain";
 import { useQuery } from "@tanstack/react-query";
 import * as Schema from "effect/Schema";
 import { useId } from "react";
@@ -20,27 +20,24 @@ import { TagInput } from "#/components/tag-input.tsx";
 const isContextTag = Schema.is(ContextTag.ContextTag);
 
 /**
- * Where a selection is resolved for, as search parameters: one of the user's machines, what the connection works on
- * (a path or a Git remote), and context tags beyond the machine's (the harness as `harness:<name>`, a credential's or a
- * client's). My setup and Who gets what share them.
+ * Where a selection is resolved for, as search parameters: one of the user's clients, what the session works on (a
+ * path or a Git remote), and context tags beyond the client's (the harness as `harness:<name>`, a request's). My setup
+ * and Who gets what share them.
  */
 export const ContextSearch = Schema.Struct({
   /** Whose selection it is, for owners and admins explaining another member's; the signed-in user's when absent. */
   user: Schema.optional(Schema.String),
-  machine: Schema.optional(Schema.String),
+  client: Schema.optional(Schema.String),
   path: Schema.optional(Schema.String),
   remote: Schema.optional(Schema.String),
   tags: Schema.optional(Schema.Array(Schema.String)),
 });
 export type ContextSearch = typeof ContextSearch.Type;
 
-/** The explain request the search describes; a machine the user does not have is left out. */
-export const requestOf = (
-  search: ContextSearch,
-  machines: ReadonlyArray<Machine.Machine>,
-): Selection.ExplainRequest => ({
+/** The explain request the search describes; a client the user does not have is left out. */
+export const requestOf = (search: ContextSearch, clients: ReadonlyArray<Client.Client>): Selection.ExplainRequest => ({
   userId: search.user === undefined ? undefined : Session.UserId.make(search.user),
-  machineId: machines.find((machine) => machine.id === search.machine)?.id ?? null,
+  clientId: clients.find((client) => client.id === search.client)?.id ?? null,
   context:
     search.path !== undefined && search.path.trim() !== ""
       ? Selection.Context.cases.Path.make({ path: search.path.trim() })
@@ -54,14 +51,14 @@ export const requestOf = (
 export const contextTagsOf = (search: ContextSearch): ReadonlyArray<ContextTag.ContextTag> =>
   ContextTag.union(search.tags ?? []).filter(isContextTag);
 
-/** The machines of the person a selection is for: the signed-in user's own, or another member's. */
-export const machinesOf = (user: string | undefined) =>
-  Api.machinesOf(user === undefined ? undefined : Session.UserId.make(user));
+/** The clients of the person a selection is for: the signed-in user's own, or another member's. */
+export const clientsOf = (user: string | undefined) =>
+  Api.clientsOf(user === undefined ? undefined : Session.UserId.make(user));
 
 const ContextForm = formSchema(
   {
     user: Schema.String,
-    machine: Schema.String,
+    client: Schema.String,
     kind: Schema.Literals(["None", "Path", "GitRemote"]),
     value: Schema.String,
     tags: Schema.Array(Schema.String),
@@ -78,7 +75,7 @@ type ContextValues = typeof ContextForm.Type;
 
 const valuesOf = (search: ContextSearch): ContextValues => ({
   user: search.user ?? "",
-  machine: search.machine ?? "",
+  client: search.client ?? "",
   kind: search.path !== undefined ? "Path" : search.remote !== undefined ? "GitRemote" : "None",
   value: search.path ?? search.remote ?? "",
   tags: contextTagsOf(search),
@@ -86,26 +83,26 @@ const valuesOf = (search: ContextSearch): ContextValues => ({
 
 const searchOf = (values: ContextValues): ContextSearch => ({
   user: values.user === "" ? undefined : values.user,
-  machine: values.machine === "" ? undefined : values.machine,
+  client: values.client === "" ? undefined : values.client,
   path: values.kind === "Path" ? values.value.trim() : undefined,
   remote: values.kind === "GitRemote" ? values.value.trim() : undefined,
   tags: values.tags.length === 0 ? undefined : values.tags,
 });
 
-/** The machine field, over the machines of the person picked. */
-function MachineField({ user }: { readonly user: string }) {
-  const machines = useQuery(machinesOf(user === "" ? undefined : user));
+/** The client field, over the clients of the person picked. */
+function ClientField({ user }: { readonly user: string }) {
+  const clients = useQuery(clientsOf(user === "" ? undefined : user));
   const field = useFieldContext<string>();
   return (
-    <FieldFrame label="Machine">
+    <FieldFrame label="Client">
       <ComboboxControl
-        aria-label="Machine"
+        aria-label="Client"
         value={field.state.value}
         onValueChange={(value) => field.handleChange(value)}
-        placeholder={machines.isPending ? "Loading machines…" : "Any machine"}
+        placeholder={clients.isPending ? "Loading clients…" : "Any client"}
         options={[
-          { value: "", label: "Any machine" },
-          ...(machines.data ?? []).map((machine) => ({ value: machine.id, label: machine.name })),
+          { value: "", label: "Any client" },
+          ...(clients.data ?? []).map((client) => ({ value: client.id, label: client.name })),
         ]}
       />
     </FieldFrame>
@@ -113,22 +110,22 @@ function MachineField({ user }: { readonly user: string }) {
 }
 
 /**
- * The context's extra tags: a harness (`harness:codex`) or any other. The machine's own show first, locked: agx hub
+ * The context's extra tags: a harness (`harness:codex`) or any other. The client's own show first, locked: agx hub
  * adds them.
  */
-function ContextTagsField({ user, machine }: { readonly user: string; readonly machine: string }) {
-  const machines = useQuery(machinesOf(user === "" ? undefined : user));
+function ContextTagsField({ user, client }: { readonly user: string; readonly client: string }) {
+  const clients = useQuery(clientsOf(user === "" ? undefined : user));
   const suggestions = useContextTags();
   const field = useFieldContext<ReadonlyArray<string>>();
   const id = useId();
-  const chosen = machines.data?.find((candidate) => candidate.id === machine);
+  const chosen = clients.data?.find((candidate) => candidate.id === client);
   return (
     <FieldFrame id={id} label="Context tags">
       <TagInput
         id={id}
         value={field.state.value}
         suggestions={suggestions}
-        fixed={chosen === undefined ? [] : ContextTag.ofMachine(chosen)}
+        fixed={chosen === undefined ? [] : ContextTag.ofClient(chosen)}
         onBlur={field.handleBlur}
         onChange={(tags) => field.handleChange(tags)}
       />
@@ -137,7 +134,7 @@ function ContextTagsField({ user, machine }: { readonly user: string; readonly m
 }
 
 /**
- * Pick the machine and context to resolve a selection for, and with `people` (owners and admins) the person;
+ * Pick the client and context to resolve a selection for, and with `people` (owners and admins) the person;
  * `onApply` gets them as search parameters. Render it with `key` set to the current search, so it follows Back and
  * links.
  */
@@ -183,7 +180,7 @@ export function ContextPicker({
                 {(field) => (
                   <field.ComboboxField
                     label="Person"
-                    onValueChange={() => form.setFieldValue("machine", "")}
+                    onValueChange={() => form.setFieldValue("client", "")}
                     placeholder="Choose a person…"
                     options={people
                       .filter((member) => member.user.id !== me)
@@ -197,11 +194,11 @@ export function ContextPicker({
               </form.AppField>
             )}
             <form.Subscribe selector={(state) => state.values.user}>
-              {(user) => <form.AppField name="machine">{() => <MachineField user={user} />}</form.AppField>}
+              {(user) => <form.AppField name="client">{() => <ClientField user={user} />}</form.AppField>}
             </form.Subscribe>
-            <form.Subscribe selector={(state) => [state.values.user, state.values.machine] as const}>
-              {([user, machine]) => (
-                <form.AppField name="tags">{() => <ContextTagsField user={user} machine={machine} />}</form.AppField>
+            <form.Subscribe selector={(state) => [state.values.user, state.values.client] as const}>
+              {([user, client]) => (
+                <form.AppField name="tags">{() => <ContextTagsField user={user} client={client} />}</form.AppField>
               )}
             </form.Subscribe>
             <form.AppField name="kind">
@@ -242,6 +239,6 @@ export function ContextPicker({
 
 /** A key that changes with the search, for remounting the picker when the URL moves. */
 export const contextKey = (search: ContextSearch): string =>
-  [search.user ?? "", search.machine ?? "", search.path ?? "", search.remote ?? "", ...(search.tags ?? [])].join(
+  [search.user ?? "", search.client ?? "", search.path ?? "", search.remote ?? "", ...(search.tags ?? [])].join(
     "\u0000",
   );

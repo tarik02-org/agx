@@ -5,7 +5,7 @@ import * as Schema from "effect/Schema";
 import { Building2, Plus } from "lucide-react";
 import * as Api from "#/api/Api.ts";
 import { useManages, useNames } from "#/components/config.tsx";
-import { ContextPicker, contextKey, ContextSearch, machinesOf, requestOf } from "#/components/context-picker.tsx";
+import { ContextPicker, contextKey, ContextSearch, clientsOf, requestOf } from "#/components/context-picker.tsx";
 import { LoadAlert } from "#/components/errors.tsx";
 import { EmptyState, ListSkeleton } from "#/components/list.tsx";
 import { Loading, PageHeader, pageTitle } from "#/components/page.tsx";
@@ -75,7 +75,7 @@ function Access() {
   );
 }
 
-/** What one member gets for a machine and project of theirs, with the rules that put each thing there. */
+/** What one member gets for a client and project of theirs, with the rules that put each thing there. */
 function Person() {
   const names = useNames();
   const search = Route.useSearch();
@@ -83,15 +83,15 @@ function Person() {
   const me = useQuery(Api.me);
   const members = useQuery(Api.members);
   const sources = useQuery(Api.skillSources);
-  const machines = useQuery({ ...machinesOf(search.user), enabled: search.user !== undefined });
-  const request = requestOf(search, machines.data ?? []);
+  const clients = useQuery({ ...clientsOf(search.user), enabled: search.user !== undefined });
+  const request = requestOf(search, clients.data ?? []);
   const selection = useQuery({
     ...Api.selection(request),
-    enabled: search.user !== undefined && (machines.isSuccess || machines.isError),
+    enabled: search.user !== undefined && (clients.isSuccess || clients.isError),
   });
   const context: ContextSearch = {
     user: search.user,
-    machine: search.machine,
+    client: search.client,
     path: search.path,
     remote: search.remote,
     tags: search.tags,
@@ -111,7 +111,7 @@ function Person() {
         </CardContent>
       </Card>
       <LoadAlert query={members} what="the members" className="mb-4" />
-      <LoadAlert query={machines} what="their machines" className="mb-4" />
+      <LoadAlert query={clients} what="their clients" className="mb-4" />
       <LoadAlert query={selection} what="their selection" className="mb-4" />
       {search.user === undefined ? (
         <p className="rounded-lg border border-dashed px-4 py-6 text-sm text-muted-foreground">

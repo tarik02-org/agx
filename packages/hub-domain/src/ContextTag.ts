@@ -3,10 +3,10 @@ import type * as Harness from "./Harness.ts";
 import * as Resource from "./Resource.ts";
 
 /**
- * A label on a connection's context, which a rule's `tags` condition matches. A context carries the tags agx hub
- * derives (`harness:<name>`, `harness-name:<name>`, `machine:<name>`, each of the machine's own tags as is), the tags
- * of the harness credential it authenticated with (an API token or OAuth grant: `ci`), and the tags the client sends
- * (with `set_context`, or per request in a header or `_meta`: `project:foo`). Written like resource tags.
+ * A label on a session's context, which a rule's `tags` condition matches. A context carries the tags agx hub
+ * derives (`harness:<name>`, `harness-name:<name>`, `client:<slug>`), the client's own tags (`work`, `ci`), and
+ * the tags the request sends (with `hub_set_context`, or per request in a header or `_meta`: `project:foo`). Written
+ * like resource tags.
  */
 export const ContextTag = Resource.Tag;
 export type ContextTag = Resource.Tag;
@@ -14,13 +14,13 @@ export type ContextTag = Resource.Tag;
 export const ContextTags = Resource.Tags;
 
 /** Where a context tag comes from. */
-export const Source = Schema.Literals(["harness", "machine", "credential", "client"]);
+export const Source = Schema.Literals(["harness", "client", "request"]);
 export type Source = typeof Source.Type;
 
 /**
- * A context tag agx hub has seen, which pickers suggest: harnesses it knows or saw (`harness`), machine names and tags
- * (`machine`), API token and OAuth grant tags (`credential`), and tags clients sent (`client`). The signed-in user's,
- * and for owners and admins every member's.
+ * A context tag agx hub has seen, which pickers suggest: harnesses it knows or saw (`harness`), clients' slugs and
+ * tags (`client`), and tags requests sent (`request`). The signed-in user's, and for owners and admins every
+ * member's.
  */
 export const KnownTag = Schema.Struct({ tag: ContextTag, source: Source });
 export interface KnownTag extends Schema.Schema.Type<typeof KnownTag> {}
@@ -33,17 +33,14 @@ const isTag = Schema.is(Resource.Tag);
 /** The tag naming a harness: `harness:codex`. */
 export const harness = (name: Harness.HarnessName): ContextTag => `harness:${name}`;
 
-/**
- * The tags a machine gives a context: `machine:<name>` (its name as a tag, so `Work Laptop` is `machine:work-laptop`)
- * and each of its own tags.
- */
-export const ofMachine = (machine: {
-  readonly name: string;
+/** The tag naming a client by its slug: `client:work-laptop`. */
+export const client = (slug: string): ContextTag => `client:${slug}`;
+
+/** The tags a client gives a context: `client:<slug>` and each of its own tags, but none under agx hub's keys. */
+export const ofClient = (of: {
+  readonly slug: string;
   readonly tags: ReadonlyArray<string>;
-}): ReadonlyArray<ContextTag> => {
-  const named = Resource.tagOf(`machine:${machine.name}`);
-  return [...new Set([...(isTag(named) && named !== "machine:" ? [named] : []), ...machine.tags])];
-};
+}): ReadonlyArray<ContextTag> => [...new Set([client(of.slug), ...withoutReserved(of.tags)])];
 
 /**
  * The tag naming the harness definition a launcher started (`x-agx-harness-name`): `harness-name:codex-lb`, beside
@@ -52,14 +49,14 @@ export const ofMachine = (machine: {
 export const harnessName = (name: Harness.HarnessName): ContextTag => `harness-name:${name}`;
 
 /**
- * The keys of the tags agx hub derives itself (`harness:<name>`, `harness-name:<name>`, `machine:<name>`), which no one
+ * The keys of the tags agx hub derives itself (`harness:<name>`, `harness-name:<name>`, `client:<slug>`), which no one
  * else may claim.
  */
-export const reservedKeys: ReadonlyArray<string> = ["harness", "harness-name", "machine"];
+export const reservedKeys: ReadonlyArray<string> = ["harness", "harness-name", "client"];
 
 /**
- * `tags` without those under agx hub's own keys: a harness or credential that sent `machine:build-server` would match
- * rules meant for another machine.
+ * `tags` without those under agx hub's own keys: a client or request that sent `client:build-server` would match
+ * rules meant for another client.
  */
 export const withoutReserved = (tags: ReadonlyArray<string>): ReadonlyArray<string> =>
   tags.filter((tag) => !reservedKeys.includes(keyOf(tag)));

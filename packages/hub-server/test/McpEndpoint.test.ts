@@ -1,4 +1,4 @@
-import { HubApi, Bundle, Machine, Resource, Rule, Selection } from "@agx-hub/domain";
+import { HubApi, Bundle, Client, Resource, Rule, Selection } from "@agx-hub/domain";
 import type { Session } from "@agx-hub/domain";
 import { McpClient } from "@agx-hub/mcp";
 import { describe, expect, it } from "@effect/vitest";
@@ -10,10 +10,9 @@ import * as FetchHttpClient from "effect/http/FetchHttpClient";
 import * as HttpClient from "effect/http/HttpClient";
 import * as HttpClientRequest from "effect/http/HttpClientRequest";
 import * as HttpApiClient from "effect/http-api/HttpApiClient";
-import * as ApiTokens from "../src/ApiTokens.ts";
 import * as Configuration from "../src/Configuration.ts";
 import * as HarnessAuth from "../src/HarnessAuth.ts";
-import * as Machines from "../src/Machines.ts";
+import * as Clients from "../src/Clients.ts";
 import * as Organizations from "../src/Organizations.ts";
 import * as TestServer from "./TestServer.ts";
 
@@ -77,21 +76,20 @@ describe("/mcp", () => {
 
     it.effect("reports an unknown token as invalid_token", () =>
       Effect.gen(function* () {
-        const response = yield* postMcp(`Bearer ${ApiTokens.secretPrefix}unknown`);
+        const response = yield* postMcp(`Bearer ${Clients.secretPrefix}unknown`);
         expect(response.status).toBe(401);
         expect(response.headers["www-authenticate"]).toContain('error="invalid_token"');
       }),
     );
 
-    it.effect("serves whoami with the user, organization and machine of an API token", () =>
+    it.effect("serves whoami with the user, organization and client of an API token", () =>
       Effect.gen(function* () {
-        const tokens = yield* ApiTokens.ApiTokens;
         const alice = yield* TestServer.seedUser("alice", { organization });
-        const created = yield* tokens.create(
+        const created = yield* TestServer.createToken(
           alice,
           {
             name: "laptop token",
-            machine: Machine.MachineChoice.cases.New.make({ name: "alice-laptop" }),
+            client: Client.ClientChoice.cases.New.make({ name: "alice-laptop" }),
           },
           acme,
         );
@@ -102,7 +100,7 @@ describe("/mcp", () => {
         expect(result.structuredContent).toMatchObject({
           user: { id: "alice", email: "alice@example.com" },
           organization: { id: "org-acme", name: "Acme", role: "owner" },
-          machine: { id: created.token.machine.id, name: "alice-laptop" },
+          client: { id: created.token.client.id, name: "alice-laptop" },
           credential: HarnessAuth.HarnessCredential.cases.ApiToken.make({ tokenId: created.token.id }),
         });
         const initialized = yield* postMcp(`Bearer ${created.secret}`);
@@ -112,31 +110,30 @@ describe("/mcp", () => {
 
     it.effect("refuses a token once it is revoked", () =>
       Effect.gen(function* () {
-        const tokens = yield* ApiTokens.ApiTokens;
         const bob = yield* TestServer.seedUser("bob", { organization });
-        const created = yield* tokens.create(
+        const created = yield* TestServer.createToken(
           bob,
           {
             name: "ci",
-            machine: Machine.MachineChoice.cases.New.make({ name: "ci" }),
+            client: Client.ClientChoice.cases.New.make({ name: "ci" }),
           },
           acme,
         );
         expect((yield* postMcp(`Bearer ${created.secret}`)).status).toBe(200);
 
-        yield* tokens.revoke(bob, created.token.id);
+        yield* (yield* Clients.Clients).revokeApiToken(bob, created.token.client.id, created.token.id);
         const response = yield* postMcp(`Bearer ${created.secret}`);
         expect(response.status).toBe(401);
         expect(response.headers["www-authenticate"]).toContain('error="invalid_token"');
       }),
     );
 
-    it.effect("serves whoami for an OAuth access token with the machine its grant records", () =>
+    it.effect("serves whoami for an OAuth access token with the client its grant records", () =>
       Effect.gen(function* () {
         const sql = yield* SqlClient.SqlClient;
-        const machines = yield* Machines.Machines;
+        const clients = yield* Clients.Clients;
         const carol = yield* TestServer.seedUser("carol", { organization });
-        const desktop = yield* machines.create(carol, "carol-desktop", acme);
+        const desktop = yield* clients.create(carol, { name: "carol-desktop" }, acme);
         // What Better Auth's authorization server stores for a grant consented on `desktop` (see `Auth`).
         const token = "opaque-access-token";
         const stored = Base64Url.encode(
@@ -154,19 +151,21 @@ describe("/mcp", () => {
         const result = yield* client.callTool("whoami");
         expect(result.structuredContent).toMatchObject({
           user: { id: "carol" },
-          machine: { id: desktop.id, name: "carol-desktop" },
-          credential: HarnessAuth.HarnessCredential.cases.OAuth.make({ clientId: "harness", clientName: null }),
+          client: { id: desktop.id, name: "carol-desktop" },
+          credential: HarnessAuth.HarnessCredential.cases.OAuth.make({
+            oauthClientId: "harness",
+            oauthClientName: null,
+          }),
         });
 
-        // deleting the machine revokes its grants
-        yield* machines.remove(carol, desktop.id);
+        // deleting the client revokes its grants
+        yield* clients.remove(carol, desktop.id);
         expect((yield* postMcp(`Bearer ${token}`)).status).toBe(401);
       }).pipe(Effect.scoped),
     );
 
     it.effect("recomputes the selection and instructions when the agent sets its context", () =>
       Effect.gen(function* () {
-        const tokens = yield* ApiTokens.ApiTokens;
         const configuration = yield* Configuration.Configuration;
         const organizations = yield* Organizations.Organizations;
         const dana = yield* TestServer.seedUser("dana", {
@@ -229,11 +228,11 @@ describe("/mcp", () => {
         const me = Rule.Owner.cases.User.make({});
         yield* add(me, { path: ["/work/acme"] }, "acme-notes");
         yield* add(me, { path: ["/work/acme"] }, "jira");
-        const created = yield* tokens.create(
+        const created = yield* TestServer.createToken(
           dana,
           {
             name: "agent",
-            machine: Machine.MachineChoice.cases.New.make({ name: "dana-laptop" }),
+            client: Client.ClientChoice.cases.New.make({ name: "dana-laptop" }),
           },
           membership.id,
         );
@@ -242,7 +241,7 @@ describe("/mcp", () => {
         expect(before.instructions).toBe("## House style\n\nWrite tests first.");
         const initial = yield* before.callTool("get_context");
         expect(initial.structuredContent).toMatchObject({
-          machine: { name: "dana-laptop" },
+          client: { name: "dana-laptop" },
           session: null,
           context: Selection.Context.cases.None.make({}),
         });
@@ -311,11 +310,10 @@ describe("/mcp", () => {
       }).pipe(Effect.scoped),
     );
 
-    it.effect("acts in the organization of the credential's machine, while the user is a member of it", () =>
+    it.effect("acts in the organization of the credential's client, while the user is a member of it", () =>
       Effect.gen(function* () {
         const sql = yield* SqlClient.SqlClient;
-        const tokens = yield* ApiTokens.ApiTokens;
-        const machines = yield* Machines.Machines;
+        const clients = yield* Clients.Clients;
         const configuration = yield* Configuration.Configuration;
         const organizations = yield* Organizations.Organizations;
         const yuri = yield* TestServer.seedUser("yuri", {
@@ -362,9 +360,9 @@ describe("/mcp", () => {
         if (second === undefined) {
           return yield* Effect.die("no second membership");
         }
-        const created = yield* tokens.create(
+        const created = yield* TestServer.createToken(
           yuri,
-          { name: "agent", machine: Machine.MachineChoice.cases.New.make({ name: "yuri-laptop" }) },
+          { name: "agent", client: Client.ClientChoice.cases.New.make({ name: "yuri-laptop" }) },
           second.id,
         );
 
@@ -373,12 +371,12 @@ describe("/mcp", () => {
         expect((yield* client.callTool("whoami")).structuredContent).toMatchObject({
           user: { id: "yuri" },
           organization: { id: "org-y2", name: "Second", role: "member" },
-          machine: { name: "yuri-laptop" },
+          client: { name: "yuri-laptop" },
         });
         expect(selectedIds(yield* client.callTool("get_context"))).toEqual(["org-y2-notes"]);
 
-        // an OAuth grant on a machine of the second organization acts there too
-        const desktop = yield* machines.create(yuri, "yuri-desktop", second.id);
+        // an OAuth grant on a client of the second organization acts there too
+        const desktop = yield* clients.create(yuri, { name: "yuri-desktop" }, second.id);
         const token = "yuri-access-token";
         const stored = Base64Url.encode(
           yield* Digest.Digest.use((digest) => digest.digest(Digest.sha256, new TextEncoder().encode(token))).pipe(
@@ -393,7 +391,7 @@ describe("/mcp", () => {
         const granted = yield* TestServer.connect(token);
         expect((yield* granted.callTool("whoami")).structuredContent).toMatchObject({
           organization: { id: "org-y2" },
-          machine: { id: desktop.id },
+          client: { id: desktop.id },
         });
         expect(selectedIds(yield* granted.callTool("get_context"))).toEqual(["org-y2-notes"]);
 
@@ -413,7 +411,6 @@ describe("/mcp", () => {
 
     it.effect("keeps the harness a client names and lets harness conditions match it", () =>
       Effect.gen(function* () {
-        const tokens = yield* ApiTokens.ApiTokens;
         const configuration = yield* Configuration.Configuration;
         const organizations = yield* Organizations.Organizations;
         const sql = yield* SqlClient.SqlClient;
@@ -438,9 +435,9 @@ describe("/mcp", () => {
           targets: [Bundle.Item.cases.Resource.make({ resourceId: rid("codex-notes") })],
           mode: "default",
         });
-        const created = yield* tokens.create(
+        const created = yield* TestServer.createToken(
           hana,
-          { name: "agent", machine: Machine.MachineChoice.cases.New.make({ name: "hana-laptop" }) },
+          { name: "agent", client: Client.ClientChoice.cases.New.make({ name: "hana-laptop" }) },
           membership.id,
         );
         const as = (name: string) =>
@@ -468,7 +465,6 @@ describe("/mcp", () => {
 
     it.effect("selects by the context a launcher sends in headers from the first request, until set_context", () =>
       Effect.gen(function* () {
-        const tokens = yield* ApiTokens.ApiTokens;
         const configuration = yield* Configuration.Configuration;
         const organizations = yield* Organizations.Organizations;
         const sql = yield* SqlClient.SqlClient;
@@ -499,9 +495,9 @@ describe("/mcp", () => {
         yield* add({ path: ["/work/acme/api"] }, "path-notes");
         yield* add({ gitRemote: ["github.com/acme/*"] }, "remote-notes");
         yield* add({ tags: ["project:api"] }, "tag-notes");
-        const created = yield* tokens.create(
+        const created = yield* TestServer.createToken(
           jo,
-          { name: "agent", machine: Machine.MachineChoice.cases.New.make({ name: "jo-laptop" }) },
+          { name: "agent", client: Client.ClientChoice.cases.New.make({ name: "jo-laptop" }) },
           membership.id,
         );
         const launched = (session: string) =>
@@ -513,7 +509,7 @@ describe("/mcp", () => {
                 "x-agx-session": session,
                 "X-Agx-Cwd": encodeURIComponent("/work/acme/api"),
                 "X-Agx-Git-Remote": encodeURIComponent("git@github.com:acme/api.git"),
-                "X-Agx-Tags": ["project:api", "machine:build-server"].map(encodeURIComponent).join(","),
+                "X-Agx-Tags": ["project:api", "client:build-server"].map(encodeURIComponent).join(","),
               },
             }),
           ).pipe(Effect.provide(FetchHttpClient.layer));
@@ -528,13 +524,13 @@ describe("/mcp", () => {
             path: "/work/acme/api",
             gitRemote: "git@github.com:acme/api.git",
           }),
-          clientTags: [],
+          requestTags: [],
           headers: { tags: ["project:api"] },
         });
         // SAFETY: `get_context` answers a `ContextSummary`.
         const tags = (initial.structuredContent as { tags: ReadonlyArray<string> }).tags;
         expect(tags).toContain("project:api");
-        expect(tags).not.toContain("machine:build-server");
+        expect(tags).not.toContain("client:build-server");
         // headers are read per request, not kept
         const [kept] = yield* sql<{ context: unknown }>`SELECT context FROM mcp_contexts WHERE user_id = ${jo}`;
         expect(kept?.context ?? Selection.Context.cases.None.make({})).toEqual(Selection.Context.cases.None.make({}));
@@ -543,7 +539,7 @@ describe("/mcp", () => {
         const moved = yield* client.callTool("set_context", { path: "/work/other", tags: ["extra"] });
         expect(moved.structuredContent).toMatchObject({
           context: Selection.Context.cases.Path.make({ path: "/work/other" }),
-          clientTags: ["extra"],
+          requestTags: ["extra"],
         });
         expect(selectedIds(moved)).toEqual(["tag-notes"]);
         expect(selectedIds(yield* client.callTool("get_context"))).toEqual(["tag-notes"]);
@@ -552,7 +548,6 @@ describe("/mcp", () => {
 
     it.effect("takes the harness and its definition's name from a launcher's headers over clientInfo", () =>
       Effect.gen(function* () {
-        const tokens = yield* ApiTokens.ApiTokens;
         const configuration = yield* Configuration.Configuration;
         const organizations = yield* Organizations.Organizations;
         const sql = yield* SqlClient.SqlClient;
@@ -575,9 +570,9 @@ describe("/mcp", () => {
           targets: [Bundle.Item.cases.Resource.make({ resourceId: rid("lb-notes") })],
           mode: "default",
         });
-        const created = yield* tokens.create(
+        const created = yield* TestServer.createToken(
           lev,
-          { name: "agent", machine: Machine.MachineChoice.cases.New.make({ name: "lev-laptop" }) },
+          { name: "agent", client: Client.ClientChoice.cases.New.make({ name: "lev-laptop" }) },
           membership.id,
         );
         const launched = (headers: Record<string, string>) =>
@@ -618,9 +613,8 @@ describe("/mcp", () => {
       }).pipe(Effect.scoped),
     );
 
-    it.effect("ignores machine: and harness: tags a client or credential claims for itself", () =>
+    it.effect("ignores client: and harness: tags a client or credential claims for itself", () =>
       Effect.gen(function* () {
-        const tokens = yield* ApiTokens.ApiTokens;
         const configuration = yield* Configuration.Configuration;
         const organizations = yield* Organizations.Organizations;
         const ivo = yield* TestServer.seedUser("ivo", { organization: { id: "org-i", name: "I", role: "owner" } });
@@ -637,31 +631,31 @@ describe("/mcp", () => {
         );
         yield* configuration.createRule(membership, ivo, {
           owner: Rule.Owner.cases.User.make({}),
-          when: { tags: ["machine:build-server"] },
+          when: { tags: ["client:build-server"] },
           action: "add",
           targets: [Bundle.Item.cases.Resource.make({ resourceId: rid("build-secrets") })],
           mode: "default",
         });
-        const created = yield* tokens.create(
+        const created = yield* TestServer.createToken(
           ivo,
           {
             name: "agent",
-            machine: Machine.MachineChoice.cases.New.make({ name: "ivo-laptop" }),
-            tags: ["machine:build-server", "ci"],
+            client: Client.ClientChoice.cases.New.make({ name: "ivo-laptop" }),
+            tags: ["client:build-server", "ci"],
           },
           membership.id,
         );
         const client = yield* TestServer.connect(created.secret);
         const claimed = yield* client.callTool("set_context", {
-          tags: ["machine:build-server", "harness:codex", "project:foo"],
+          tags: ["client:build-server", "harness:codex", "project:foo"],
         });
         expect(selectedIds(claimed)).toEqual([]);
         // SAFETY: `set_context` answers a `ContextSummary`.
         const tags = (claimed.structuredContent as { tags: ReadonlyArray<string> }).tags;
         expect(tags).toContain("ci");
         expect(tags).toContain("project:foo");
-        expect(tags).toContain("machine:ivo-laptop");
-        expect(tags).not.toContain("machine:build-server");
+        expect(tags).toContain("client:ivo-laptop");
+        expect(tags).not.toContain("client:build-server");
         expect(tags).not.toContain("harness:codex");
       }).pipe(Effect.scoped),
     );

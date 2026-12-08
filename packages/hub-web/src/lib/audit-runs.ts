@@ -1,6 +1,6 @@
 /**
  * The audit log as the Tool calls page lays it out: a heading per day, and runs of calls from the same source (same
- * user, machine, agent and session, to the same server) made one after the other, which fold into one row.
+ * user, client, agent and session, to the same server) made one after the other, which fold into one row.
  */
 import { ToolCall } from "@agx-hub/domain";
 import * as Data from "effect/Data";
@@ -19,7 +19,7 @@ export const Row = Data.taggedEnum<Row>();
 
 const sameSource = (a: ToolCall.AuditEntry, b: ToolCall.AuditEntry): boolean =>
   a.user.id === b.user.id &&
-  a.machine?.id === b.machine?.id &&
+  a.client?.id === b.client?.id &&
   a.agent.harness === b.agent.harness &&
   a.agent.name === b.agent.name &&
   a.agent.session === b.agent.session &&

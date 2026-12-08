@@ -1,5 +1,5 @@
 /**
- * Resolves a selection: which resources a user gets on a machine in a context, and why. Pure, so it is tested
+ * Resolves a selection: which resources a user gets on a client in a context, and why. Pure, so it is tested
  * exhaustively without a database; `Configuration` loads its input.
  *
  * Semantics (after agx's additive directory scopes):
@@ -34,7 +34,7 @@
  *   Each connection is on or off on its own, so one server may be on with several (each served apart, see
  *   `UpstreamTools`); a removal that names none turns every connection of it off. Other kinds ignore connections.
  */
-import type { Bundle, Machine } from "@agx-hub/domain";
+import type { Bundle, Client } from "@agx-hub/domain";
 import { ContextTag, Resource, Rule, Selection } from "@agx-hub/domain";
 import * as DateTime from "effect/DateTime";
 import * as Glob from "effect/Glob";
@@ -59,9 +59,9 @@ export interface Input {
   readonly rules: ReadonlyArray<StoredRule>;
   /** The user's teams; rules of other teams do not apply. */
   readonly teams: ReadonlyArray<Selection.TeamRef>;
-  readonly machine: Machine.Machine | null;
+  readonly client: Client.ClientRef | null;
   readonly context: Selection.Context;
-  /** The context's tags: the machine's, the harness's, the credential's and the client's (see `contextTags`). */
+  /** The context's tags: the client's, the harness's and the request's (see `contextTags`). */
   readonly tags: ReadonlyArray<ContextTag.ContextTag>;
   /** What rules and grants expire against; without it none expires. */
   readonly now?: DateTime.Utc | undefined;
@@ -76,14 +76,14 @@ export interface Grant {
   readonly expiresAt: DateTime.Utc | null;
 }
 
-/** The tags of a context, each once, sorted: what its machine and harness give it, and the tags given besides. */
+/** The tags of a context, each once, sorted: what its client and harness give it, and the tags given besides. */
 export const contextTags = (
-  machine: Machine.Machine | null,
+  client: { readonly slug: string; readonly tags: ReadonlyArray<string> } | null,
   harness: string | null,
   ...given: ReadonlyArray<ReadonlyArray<string>>
 ): ReadonlyArray<ContextTag.ContextTag> =>
   ContextTag.union(
-    machine === null ? [] : ContextTag.ofMachine(machine),
+    client === null ? [] : ContextTag.ofClient(client),
     harness === null ? [] : [ContextTag.harness(harness)],
     ...given,
   );
@@ -576,7 +576,7 @@ export const resolve = (input: Input): Selection.Selection => {
   );
 
   return {
-    machine: input.machine,
+    client: input.client,
     context: input.context,
     tags: input.tags,
     teams: input.teams,
@@ -615,7 +615,7 @@ export const conditionsLabel = (when: Rule.Conditions): string =>
     ...(when.gitRemote === undefined ? [] : [`remote ${when.gitRemote.join(" | ")}`]),
   ].join(", ");
 
-/** A rule's owner and what of its conditions matched: `me when machine:laptop, path /w/*`. */
+/** A rule's owner and what of its conditions matched: `me when client:laptop, path /w/*`. */
 export const ruleLabel = (owner: Rule.Owner, matched: Rule.Conditions, selection: Selection.Selection): string => {
   const conditions = conditionsLabel(matched);
   return conditions === ""

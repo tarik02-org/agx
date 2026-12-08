@@ -43,22 +43,11 @@ export type Key = EventBus.ContextKey;
 
 export const keyOf = (principal: HarnessAuth.Principal, headers: Headers.Headers): Key => {
   const session = Headers.get(headers, sessionHeader).pipe(Option.flatMap(decodeSessionName), Option.getOrNull);
+  const base = { userId: principal.user.id, clientId: principal.client.id, session };
   return HarnessAuth.HarnessCredential.match(principal.credential, {
-    ApiToken: ({ tokenId }) => ({
-      userId: principal.user.id,
-      apiTokenId: tokenId,
-      oauthClientId: null,
-      machineId: null,
-      session,
-    }),
-    // One OAuth client may hold grants for several machines of the user.
-    OAuth: ({ clientId }) => ({
-      userId: principal.user.id,
-      apiTokenId: null,
-      oauthClientId: clientId,
-      machineId: principal.machine.id,
-      session,
-    }),
+    ApiToken: ({ tokenId }) => ({ ...base, apiTokenId: tokenId, oauthClientId: null }),
+    // One OAuth client may hold grants for several clients of the user.
+    OAuth: ({ oauthClientId }) => ({ ...base, apiTokenId: null, oauthClientId }),
   });
 };
 
@@ -167,8 +156,8 @@ export interface Grants extends Schema.Schema.Type<typeof Grants> {}
 export const noGrants: Grants = { resources: [], tools: [] };
 const GrantsJson = Schema.fromJsonString(Grants);
 
-/** The name and version an MCP client gave in its `clientInfo`, as the audit log keeps them. */
-export interface ClientInfo {
+/** The name and version an agent gave in its MCP `clientInfo`, as the audit log keeps them. */
+export interface AgentInfo {
   readonly name: string;
   readonly version: string | null;
 }
@@ -181,7 +170,7 @@ export interface Kept {
   readonly context: Selection.Context;
   readonly tags: ReadonlyArray<ContextTag.ContextTag>;
   readonly harness: Harness.HarnessName | null;
-  readonly client: ClientInfo | null;
+  readonly agent: AgentInfo | null;
   readonly grants: Grants;
 }
 
@@ -200,11 +189,11 @@ export class McpContexts extends Context.Service<
   {
     readonly get: (key: Key) => Effect.Effect<Kept, Database.Failure>;
     readonly set: (key: Key, change: Change) => Effect.Effect<Kept, Database.Failure>;
-    /** Keeps the harness and `clientInfo` a connection said it is, replacing those kept. */
-    readonly setClient: (
+    /** Keeps the harness and `clientInfo` a session said it is, replacing those kept. */
+    readonly setAgent: (
       key: Key,
       harness: Harness.HarnessName | null,
-      client: ClientInfo | null,
+      agent: AgentInfo | null,
     ) => Effect.Effect<void, Database.Failure>;
     /** The ID of the row kept under `key`, made (with no context) if there is none yet. */
     readonly ensure: (key: Key) => Effect.Effect<ContextId, Database.Failure>;
@@ -220,16 +209,16 @@ interface Columns {
   readonly context?: string;
   readonly tags?: string;
   readonly harness?: string | null;
-  readonly client_name?: string | null;
-  readonly client_version?: string | null;
+  readonly agent_name?: string | null;
+  readonly agent_version?: string | null;
 }
 
-/** The columns a key is kept under, in the order of `mcp_contexts_credential_session`. */
+/** The columns a key is kept under. */
 const KeyRow = Schema.Struct({
   user_id: Schema.String,
+  client_id: Schema.String,
   api_token_id: Schema.NullOr(Schema.String),
   oauth_client_id: Schema.NullOr(Schema.String),
-  machine_id: Schema.NullOr(Schema.String),
   session: Schema.NullOr(Schema.String),
 });
 
@@ -238,9 +227,8 @@ export const make = Effect.fn("McpContexts.make")(function* () {
   const random = yield* SecureRandom.SecureRandom;
 
   const matches = (key: Key) => sql`
-    user_id = ${key.userId} AND api_token_id IS NOT DISTINCT FROM ${key.apiTokenId}
-    AND oauth_client_id IS NOT DISTINCT FROM ${key.oauthClientId} AND machine_id IS NOT DISTINCT FROM ${key.machineId}
-    AND session IS NOT DISTINCT FROM ${key.session}
+    user_id = ${key.userId} AND client_id = ${key.clientId} AND api_token_id IS NOT DISTINCT FROM ${key.apiTokenId}
+    AND oauth_client_id IS NOT DISTINCT FROM ${key.oauthClientId} AND session IS NOT DISTINCT FROM ${key.session}
   `;
 
   const none = Schema.encodeEffect(ContextJson)(Selection.Context.cases.None.make({}));
@@ -251,10 +239,10 @@ export const make = Effect.fn("McpContexts.make")(function* () {
     const row = {
       id,
       user_id: key.userId,
+      client_id: key.clientId,
       credential: key.apiTokenId === null ? "oauth" : "api_token",
       api_token_id: key.apiTokenId,
       oauth_client_id: key.oauthClientId,
-      machine_id: key.machineId,
       session: key.session,
       context: yield* none,
       ...columns,
@@ -262,7 +250,7 @@ export const make = Effect.fn("McpContexts.make")(function* () {
     const names = Object.keys(columns);
     const rows = yield* sql<{ id: string }>`
       INSERT INTO mcp_contexts ${sql.insert(row)}
-      ON CONFLICT (api_token_id, oauth_client_id, machine_id, user_id, session) DO UPDATE
+      ON CONFLICT (client_id, api_token_id, oauth_client_id, session) DO UPDATE
       SET ${names.length === 0 ? sql`id = mcp_contexts.id` : sql.csv(names.map((name) => sql`${sql(name)} = excluded.${sql(name)}`))}
       RETURNING id
     `;
@@ -279,12 +267,12 @@ export const make = Effect.fn("McpContexts.make")(function* () {
       context: Selection.Context,
       tags: Schema.Array(ContextTag.ContextTag),
       harness: Schema.NullOr(Harness.HarnessName),
-      client_name: Schema.NullOr(Schema.String),
-      client_version: Schema.NullOr(Schema.String),
+      agent_name: Schema.NullOr(Schema.String),
+      agent_version: Schema.NullOr(Schema.String),
       grants: Grants,
     }),
     execute: (key) => sql`
-      SELECT context, tags, harness, client_name, client_version, grants FROM mcp_contexts WHERE ${matches(key)}
+      SELECT context, tags, harness, agent_name, agent_version, grants FROM mcp_contexts WHERE ${matches(key)}
     `,
   });
 
@@ -295,22 +283,22 @@ export const make = Effect.fn("McpContexts.make")(function* () {
         context: Selection.Context.cases.None.make({}),
         tags: [],
         harness: null,
-        client: null,
+        agent: null,
         grants: noGrants,
       }),
-      onSome: ({ client_name: name, client_version: version, ...row }): Kept => ({
+      onSome: ({ agent_name: name, agent_version: version, ...row }): Kept => ({
         ...row,
-        client: name === null ? null : { name, version },
+        agent: name === null ? null : { name, version },
       }),
     });
   });
 
-  const setClient = Effect.fn("McpContexts.setClient")(function* (
+  const setAgent = Effect.fn("McpContexts.setAgent")(function* (
     key: Key,
     harness: Harness.HarnessName | null,
-    client: ClientInfo | null,
+    agent: AgentInfo | null,
   ) {
-    yield* upsert(key, { harness, client_name: client?.name ?? null, client_version: client?.version ?? null });
+    yield* upsert(key, { harness, agent_name: agent?.name ?? null, agent_version: agent?.version ?? null });
   });
 
   const set = Effect.fn("McpContexts.set")(function* (key: Key, change: Change) {
@@ -330,15 +318,15 @@ export const make = Effect.fn("McpContexts.make")(function* () {
     Request: ContextId,
     Result: KeyRow,
     execute: (id) =>
-      sql`SELECT user_id, api_token_id, oauth_client_id, machine_id, session FROM mcp_contexts WHERE id = ${id}`,
+      sql`SELECT user_id, client_id, api_token_id, oauth_client_id, session FROM mcp_contexts WHERE id = ${id}`,
   });
 
   const keyOfId = Effect.fn("McpContexts.keyOfId")(function* (id: ContextId) {
     return Option.map(yield* findKey(id), (row): Key => ({
       userId: row.user_id,
+      clientId: row.client_id,
       apiTokenId: row.api_token_id,
       oauthClientId: row.oauth_client_id,
-      machineId: row.machine_id,
       session: row.session,
     }));
   });
@@ -361,7 +349,7 @@ export const make = Effect.fn("McpContexts.make")(function* () {
     `;
   });
 
-  return McpContexts.of({ get, set, setClient, ensure, keyOfId, grant });
+  return McpContexts.of({ get, set, setAgent, ensure, keyOfId, grant });
 });
 
 export const layer: Layer.Layer<McpContexts, never, SqlClient.SqlClient> = Layer.effect(McpContexts, make()).pipe(

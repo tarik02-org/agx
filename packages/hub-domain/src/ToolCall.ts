@@ -2,7 +2,7 @@
  * Calls of upstream tools through agx hub: the approvals `ask` tools wait for, and the audit log of every call.
  */
 import * as Schema from "effect/Schema";
-import * as Machine from "./Machine.ts";
+import * as Client from "./Client.ts";
 import * as Resource from "./Resource.ts";
 import * as Rule from "./Rule.ts";
 
@@ -13,7 +13,7 @@ export type ApprovalId = typeof ApprovalId.Type;
 
 /**
  * `pending` until the user decides; an `approved` one lets the same call (same server, tool and arguments) run once
- * from the same machine, within a short window after the decision.
+ * from the same client, within a short window after the decision.
  */
 export const ApprovalStatus = Schema.Literals(["pending", "approved", "denied", "used", "expired"]);
 export type ApprovalStatus = typeof ApprovalStatus.Type;
@@ -60,7 +60,7 @@ export type ApprovalKind = typeof ApprovalKind.Type;
 export const Approval = Schema.Struct({
   id: ApprovalId,
   kind: ApprovalKind,
-  machine: Schema.Struct({ id: Machine.MachineId, name: Schema.String }),
+  client: Schema.Struct({ id: Client.ClientId, name: Schema.String }),
   /** The upstream server; `null` for a change made through agx hub's own management tools. */
   resourceId: Schema.NullOr(Resource.ResourceId),
   /** The server's name, or `agx hub`. */
@@ -120,7 +120,7 @@ export type Outcome = typeof Outcome.Type;
 /**
  * Which agent made a call, as its connection said: the built-in harness (`claude-code`, `codex`; the launcher's
  * `X-Agx-Harness`, else the MCP `clientInfo`), its name (the launcher's harness definition, `codex-lb`, else the
- * client's own name) and version, and the session it named in `X-Agx-Session`. Each is `null` where unknown, and for
+ * MCP client's own name) and version, and the session it named in `X-Agx-Session`. Each is `null` where unknown, and for
  * calls recorded before agx hub kept them.
  */
 export const Agent = Schema.Struct({
@@ -146,7 +146,8 @@ export const AuditCursor = Schema.String.check(Schema.isPattern(/^[0-9]{1,20}\.[
 export const AuditEntry = Schema.Struct({
   id: Schema.String,
   user: Schema.Struct({ id: Schema.String, name: Schema.String, email: Schema.String }),
-  machine: Schema.NullOr(Schema.Struct({ id: Schema.String, name: Schema.String })),
+  /** The client it came through, by its name then; `null` for a change made in the web app. */
+  client: Schema.NullOr(Schema.Struct({ id: Schema.String, name: Schema.String })),
   agent: Agent,
   /** The upstream server; `null` for agx hub's own management tools. */
   resourceId: Schema.NullOr(Schema.String),
@@ -170,7 +171,7 @@ const FilterValue = Schema.String.check(Schema.isMinLength(1), Schema.isMaxLengt
  */
 export const AuditFilter = Schema.Struct({
   user: values(FilterValue),
-  machine: values(FilterValue),
+  client: values(FilterValue),
   server: values(FilterValue),
   tool: values(FilterValue),
   harness: values(FilterValue),
@@ -190,7 +191,7 @@ export const AuditQuery = Schema.Struct({
 /** The values the audit log's filters may take: what the calls one may see hold. */
 export const AuditFacets = Schema.Struct({
   users: Schema.Array(Schema.Struct({ id: Schema.String, name: Schema.String, email: Schema.String })),
-  machines: Schema.Array(Schema.Struct({ id: Schema.String, name: Schema.String })),
+  clients: Schema.Array(Schema.Struct({ id: Schema.String, name: Schema.String })),
   /** Resource IDs, and `hubServer` once agx hub's own tools were called. */
   servers: Schema.Array(Schema.String),
   /** Each tool with the server it was called on (`hubServer` for agx hub's own). */

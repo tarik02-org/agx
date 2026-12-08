@@ -1,4 +1,4 @@
-import { Bundle, Machine, Rule, Skill } from "@agx-hub/domain";
+import { Bundle, Client, Rule, Skill } from "@agx-hub/domain";
 import type { Resource, Session } from "@agx-hub/domain";
 import { McpClient } from "@agx-hub/mcp";
 import { describe, expect, it } from "@effect/vitest";
@@ -11,7 +11,6 @@ import * as SqlClient from "effect/sql/SqlClient";
 import * as TestClock from "effect/testing/TestClock";
 import * as FetchHttpClient from "effect/http/FetchHttpClient";
 import * as HttpServer from "effect/http/HttpServer";
-import * as ApiTokens from "../src/ApiTokens.ts";
 import * as Configuration from "../src/Configuration.ts";
 import * as LocalSkills from "../src/LocalSkills.ts";
 import * as Organizations from "../src/Organizations.ts";
@@ -355,7 +354,6 @@ describe("/mcp local skills", () => {
           const sources = yield* SkillSources.SkillSources;
           const configuration = yield* Configuration.Configuration;
           const organizations = yield* Organizations.Organizations;
-          const tokens = yield* ApiTokens.ApiTokens;
           const repo = yield* TestGit.make();
           yield* repo.commit({ "alpha/SKILL.md": TestGit.skillMd("alpha", "Does alpha things") });
           const userId = yield* TestServer.seedUser("fiona", {
@@ -378,11 +376,11 @@ describe("/mcp local skills", () => {
             targets: [Bundle.Item.cases.Resource.make({ resourceId: "our-alpha" as Resource.ResourceId })],
             mode: "default",
           });
-          const created = yield* tokens.create(
+          const created = yield* TestServer.createToken(
             userId,
             {
               name: "agent",
-              machine: Machine.MachineChoice.cases.New.make({ name: "fiona-laptop" }),
+              client: Client.ClientChoice.cases.New.make({ name: "fiona-laptop" }),
             },
             membership.id,
           );
@@ -437,7 +435,6 @@ describe("/mcp local skills", () => {
           const sources = yield* SkillSources.SkillSources;
           const configuration = yield* Configuration.Configuration;
           const organizations = yield* Organizations.Organizations;
-          const tokens = yield* ApiTokens.ApiTokens;
           const repo = yield* TestGit.make();
           yield* repo.commit({
             "alpha/SKILL.md": TestGit.skillMd("alpha", "Does alpha things"),
@@ -461,9 +458,9 @@ describe("/mcp local skills", () => {
               })
               .pipe(Effect.asVoid, Effect.orDie);
           yield* add("alpha");
-          const created = yield* tokens.create(
+          const created = yield* TestServer.createToken(
             userId,
-            { name: "agent", machine: Machine.MachineChoice.cases.New.make({ name: "gus-laptop" }) },
+            { name: "agent", client: Client.ClientChoice.cases.New.make({ name: "gus-laptop" }) },
             membership.id,
           );
           const received = yield* Queue.unbounded<McpClient.Notification>();

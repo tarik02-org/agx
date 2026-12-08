@@ -37,11 +37,11 @@ const ProtectedResourceMetadata = Schema.Struct({
   scopes_supported: Schema.Array(Schema.String),
 });
 
-/** Answers with the identity the connection authenticated as: user, organization, machine and credential. */
+/** Answers with the identity the connection authenticated as: user, organization, client and credential. */
 export const whoami = McpServer.tool({
   name: "whoami",
   title: "Who am I",
-  description: "Returns the agx hub user, organization and machine this connection acts for.",
+  description: "Returns the agx hub user, organization and client this connection acts for.",
   annotations: { readOnlyHint: true, idempotentHint: true },
   parameters: Schema.Struct({}),
   handler: () =>
@@ -74,16 +74,16 @@ const ResourceSummary = Schema.Struct({
 type ResourceSummary = typeof ResourceSummary.Type;
 
 const ContextSummary = Schema.Struct({
-  machine: Schema.Struct({ id: Schema.String, name: Schema.String }),
+  client: Schema.Struct({ id: Schema.String, name: Schema.String }),
   /** The name from the `X-Agx-Session` header the context is kept under, if the client sent one. */
   session: Schema.NullOr(Schema.String),
   context: Selection.Context,
   /** The harness the connection comes from (the context tag `harness:<name>`); `null` when unknown. */
   harness: Schema.NullOr(Schema.String),
-  /** The context's tags, which rules' tag conditions match: the machine's, the harness's, the credential's, the client's. */
+  /** The context's tags, which rules' tag conditions match: the client's, the harness's, the credential's, the client's. */
   tags: Schema.Array(Schema.String),
   /** The tags this connection set with `set_context`. */
-  clientTags: Schema.Array(Schema.String),
+  requestTags: Schema.Array(Schema.String),
   /**
    * What the request's `X-Agx-*` headers say: the context, used until `set_context` sets one, tags, always part of
    * `tags`, the harness, which wins over `clientInfo`, and the harness definition's name (`harness-name:<name>`).
@@ -154,14 +154,14 @@ const summary = (
   harness: Harness.HarnessName | null,
   servers: ReadonlyArray<UpstreamTools.ServerReport>,
 ): ContextSummary => ({
-  machine: { id: principal.machine.id, name: principal.machine.name },
+  client: { id: principal.client.id, name: principal.client.name },
   session: key.session,
   context: selection.context,
   harness,
   tags: selection.tags,
-  clientTags: kept.tags,
+  requestTags: kept.tags,
   headers,
-  toolLoading: principal.toolLoading,
+  toolLoading: principal.client.toolLoading,
   teams: selection.teams,
   selected: selection.selected.map((entry) => summarize(entry, selection)),
   requestable: selection.requestable.map((entry) => summarize(entry, selection)),
@@ -209,7 +209,7 @@ const ClientInfoCarrier = Schema.Union([
 const decodeClientInfo = Schema.decodeUnknownOption(ClientInfoCarrier);
 const isString = Schema.is(Schema.String);
 
-const clientInfoOf = ({ params }: typeof ClientInfoCarrier.Type): typeof ClientInfo.Type => {
+const agentInfoOf = ({ params }: typeof ClientInfoCarrier.Type): typeof ClientInfo.Type => {
   if ("clientInfo" in params) {
     return params.clientInfo;
   }
@@ -232,9 +232,9 @@ export const tagsOfBody = (body: Schema.Json): ReadonlyArray<ContextTag.ContextT
     },
   });
 
-/** The longest client name and version the audit log keeps, in characters; clients assert them, so they are cut. */
-const clientNameChars = 100;
-const clientVersionChars = 40;
+/** The longest agent name and version the audit log keeps, in characters; agents assert them, so they are cut. */
+const agentNameChars = 100;
+const agentVersionChars = 40;
 
 const clipped = (value: string, chars: number): string | null => {
   const trimmed = Array.from(value.trim()).slice(0, chars).join("").trim();
@@ -242,28 +242,28 @@ const clipped = (value: string, chars: number): string | null => {
 };
 
 /** The `clientInfo` a request's body carries, if any, trimmed and cut for keeping. */
-export const clientOfBody = (body: Schema.Json): McpContexts.ClientInfo | null =>
+export const agentOfBody = (body: Schema.Json): McpContexts.AgentInfo | null =>
   Option.match(decodeClientInfo(body), {
     onNone: () => null,
     onSome: (carrier) => {
-      const info = clientInfoOf(carrier);
-      const name = clipped(info.name, clientNameChars);
+      const info = agentInfoOf(carrier);
+      const name = clipped(info.name, agentNameChars);
       return name === null
         ? null
-        : { name, version: isString(info.version) ? clipped(info.version, clientVersionChars) : null };
+        : { name, version: isString(info.version) ? clipped(info.version, agentVersionChars) : null };
     },
   });
 
 /** The harness a request's body names, if any. */
 export const harnessOfBody = (body: Schema.Json): Harness.HarnessName | null => {
-  const client = clientOfBody(body);
-  return client === null ? null : Harness.normalize(client.name);
+  const agent = agentOfBody(body);
+  return agent === null ? null : Harness.normalize(agent.name);
 };
 
 const SetContextParameters = Schema.Struct({
   path: Schema.optionalKey(
     Selection.Context.cases.Path.fields.path.annotate({
-      description: "The absolute path of the working directory on this machine",
+      description: "The absolute path of the working directory on this client",
     }),
   ),
   gitRemote: Schema.optionalKey(
@@ -276,7 +276,7 @@ const SetContextParameters = Schema.Struct({
     ContextTag.ContextTags.annotate({
       description:
         "Context tags for this connection, replacing the ones set before (e.g. project:foo); [] clears them. " +
-        "Rules match them beside the machine's, the harness's, the credential's and the launcher's",
+        "Rules match them beside the client's, the harness's, the credential's and the launcher's",
     }),
   ),
 });
@@ -366,26 +366,26 @@ export const routes = HttpRouter.use((router) =>
         const headers = McpContexts.fromHeaders(request.headers);
         // A launcher's header wins: through it, every harness may reach agx hub on the launcher's own OAuth client
         // or `clientInfo`.
-        const sent = Option.match(body, { onNone: () => null, onSome: clientOfBody });
+        const sent = Option.match(body, { onNone: () => null, onSome: agentOfBody });
         const named = headers.harness ?? (sent === null ? null : Harness.normalize(sent.name));
         const kept = yield* contexts.get(key);
-        const client = sent ?? kept.client;
+        const info = sent ?? kept.agent;
         if (
           (named !== null && named !== kept.harness) ||
-          (sent !== null && (sent.name !== kept.client?.name || sent.version !== kept.client.version))
+          (sent !== null && (sent.name !== kept.agent?.name || sent.version !== kept.agent.version))
         ) {
-          yield* contexts.setClient(key, named ?? kept.harness, client);
+          yield* contexts.setAgent(key, named ?? kept.harness, info);
         }
         const registered = HarnessAuth.HarnessCredential.guards.OAuth(principal.credential)
-          ? principal.credential.clientName
+          ? principal.credential.oauthClientName
           : null;
         const harness = named ?? kept.harness ?? (registered === null ? null : Harness.normalize(registered));
         const requestTags = Option.match(body, { onNone: () => [], onSome: tagsOfBody });
-        // Which agent this is, for the audit log: the launcher's harness definition, else the client's own name.
+        // Which agent this is, for the audit log: the launcher's harness definition, else the agent's own name.
         const agent: ToolCall.Agent = {
           harness,
-          name: headers.harnessName ?? client?.name ?? null,
-          version: client?.version ?? null,
+          name: headers.harnessName ?? info?.name ?? null,
+          version: info?.version ?? null,
           session: key.session,
         };
 
@@ -393,14 +393,14 @@ export const routes = HttpRouter.use((router) =>
           // An agent that set its context has moved on from the directory it was launched in.
           const context = Selection.Context.guards.None(now.context) ? headers.context : now.context;
           const tags = SelectionEngine.contextTags(
-            principal.machine,
+            principal.client,
             harness,
-            ...[principal.tags, now.tags, headers.tags, requestTags].map(ContextTag.withoutReserved),
+            ...[now.tags, headers.tags, requestTags].map(ContextTag.withoutReserved),
             headers.harnessName === null ? [] : [ContextTag.harnessName(headers.harnessName)],
           );
           return principal.organization === null
             ? Effect.succeed<Selection.Selection>({
-                machine: principal.machine,
+                client: principal.client,
                 context,
                 tags,
                 teams: [],
@@ -412,7 +412,7 @@ export const routes = HttpRouter.use((router) =>
             : configuration.resolve(
                 principal.organization.id,
                 principal.user.id,
-                principal.machine,
+                principal.client,
                 context,
                 tags,
                 now.grants.resources,
@@ -440,7 +440,7 @@ export const routes = HttpRouter.use((router) =>
           name: "get_context",
           title: "Get context",
           description:
-            "Returns the context agx hub serves this connection for (machine, the path and Git remote its launcher sent or set_context set, and its context tags) and the resources selected for it, with why each is on or off.",
+            "Returns the context agx hub serves this connection for (client, the path and Git remote its launcher sent or set_context set, and its context tags) and the resources selected for it, with why each is on or off.",
           annotations: { readOnlyHint: true, idempotentHint: true },
           parameters: Schema.Struct({}),
           handler: () => summaryResult(summary(selection, principal, key, kept, headers, harness, upstream.servers)),
@@ -471,7 +471,7 @@ export const routes = HttpRouter.use((router) =>
         const preparedSkills = yield* skillsServing.forSelection(principal.organization?.id ?? null, selection);
         // Only a credential the user let manage agx hub gets the management tools, and only in an organization.
         const managementTools =
-          principal.manage && principal.organization !== null
+          principal.client.manage && principal.organization !== null
             ? management.toolsFor({
                 principal,
                 member: { userId: principal.user.id, membership: principal.organization },

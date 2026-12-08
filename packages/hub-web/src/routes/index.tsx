@@ -20,7 +20,7 @@ export const Route = createFileRoute("/")({
   component: Home,
 });
 
-type StatPath = "/machines" | "/servers" | "/approvals" | "/connections";
+type StatPath = "/clients" | "/servers" | "/approvals" | "/connections";
 
 function Stat({
   to,
@@ -106,7 +106,7 @@ function Home() {
   const me = useQuery(Api.me);
   const inOrganization = me.data?.organization !== null && me.data?.organization !== undefined;
   const resources = useQuery({ ...Api.resources, enabled: inOrganization });
-  const machines = useQuery(Api.machines);
+  const clients = useQuery(Api.clients);
   const approvals = useQuery({ ...Api.approvals, enabled: inOrganization });
   const connections = useQuery({ ...Api.connections, enabled: inOrganization });
   const sources = useQuery({ ...Api.skillSources, enabled: inOrganization });
@@ -124,16 +124,16 @@ function Home() {
         !drafts.has(connection.resourceId),
     ) ?? [];
   const failing = sources.data?.filter((source) => source.lastCheckError !== null) ?? [];
-  const failed = [resources, machines, approvals, connections, sources, selection].filter((query) => query.isError);
+  const failed = [resources, clients, approvals, connections, sources, selection].filter((query) => query.isError);
   // "All clear" and the checklist only once what they are worked out from has loaded.
   const attentionLoaded = approvals.isSuccess && connections.isSuccess && sources.isSuccess && resources.isSuccess;
-  const stepsLoaded = machines.isSuccess && resources.isSuccess && connections.isSuccess && selection.isSuccess;
+  const stepsLoaded = clients.isSuccess && resources.isSuccess && connections.isSuccess && selection.isSuccess;
   const servers = (resources.data ?? []).filter(
     (resource) => Resource.ResourceSpec.guards.McpServer(resource.spec) && !resource.draft,
   );
   const selected = selection.data?.selected ?? [];
   const steps = [
-    (machines.data?.length ?? 0) > 0,
+    (clients.data?.length ?? 0) > 0,
     servers.length > 0,
     servers.length > 0 && unconnected.length === 0,
     selected.some((entry) => Resource.ResourceSpec.guards.Skill(entry.resource.spec)),
@@ -216,7 +216,7 @@ function Home() {
               <ChecklistItem
                 done={steps[4] === true}
                 title="Check My setup"
-                description="See what your harnesses get, and turn things off per machine or project."
+                description="See what your harnesses get, and turn things off per client or project."
                 action={
                   <Link to="/setup" search={{}} className={cn(buttonVariants({ size: "sm", variant: "outline" }))}>
                     Open My setup
@@ -237,10 +237,10 @@ function Home() {
             detail={`${selected.filter((entry) => Resource.ResourceSpec.guards.McpServer(entry.resource.spec)).length} on for you`}
           />
           <Stat
-            to="/machines"
+            to="/clients"
             icon={Monitor}
-            label="Your machines"
-            value={machines.data?.length}
+            label="Your clients"
+            value={clients.data?.length}
             detail="Where your harnesses run"
           />
           <Stat
@@ -263,7 +263,7 @@ function Home() {
         <Card id="connect">
           <CardHeader>
             <CardTitle>Connect a harness</CardTitle>
-            <CardDescription>One endpoint for every agent, on every machine.</CardDescription>
+            <CardDescription>One endpoint for every agent, on every client.</CardDescription>
           </CardHeader>
           <CardContent>
             <HarnessSetup />

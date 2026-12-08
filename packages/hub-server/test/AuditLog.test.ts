@@ -122,11 +122,11 @@ describe("the audit log", () => {
         const org = { id: "org-audit-filter", name: "Audit filter" };
         const owner = yield* TestServer.harness("audit-owner", {
           organization: { ...org, role: "owner" },
-          machine: "owner-laptop",
+          client: "owner-laptop",
         });
         const member = yield* TestServer.harness("audit-member", {
           organization: { ...org, role: "member" },
-          machine: "member-desktop",
+          client: "member-desktop",
         });
         const call = (
           who: typeof owner,
@@ -139,7 +139,7 @@ describe("the audit log", () => {
             {
               organizationId: who.membership.id,
               userId: who.userId,
-              machineId: who.machineId,
+              client: { id: who.clientId, name: who.clientName },
               resourceId: resourceId === null ? null : rid(resourceId),
               tool,
               agent,
@@ -182,9 +182,10 @@ describe("the audit log", () => {
         // An agent without a name goes by its harness; one with a name by that.
         expect(yield* tools({ harness: ["claude-code"] })).toEqual(["create_issue"]);
         expect(yield* tools({ user: [member.userId] })).toEqual(["search_issues"]);
-        expect(
-          yield* tools({ machine: [member.machineId, owner.machineId], tool: ["search_issues", "danger"] }),
-        ).toEqual(["search_issues", "danger"]);
+        expect(yield* tools({ client: [member.clientId, owner.clientId], tool: ["search_issues", "danger"] })).toEqual([
+          "search_issues",
+          "danger",
+        ]);
         expect(yield* tools({ server: [] })).toHaveLength(5);
 
         const first = yield* asOwner.toolCalls.audit({ query: { limit: 2 } });
@@ -196,7 +197,7 @@ describe("the audit log", () => {
 
         const facets = yield* asOwner.toolCalls.auditFacets();
         expect(facets.users.map((user) => user.id).toSorted()).toEqual([owner.userId, member.userId].toSorted());
-        expect(facets.machines.map((machine) => machine.name).toSorted()).toEqual(["member-desktop", "owner-laptop"]);
+        expect(facets.clients.map((client) => client.name).toSorted()).toEqual(["member-desktop", "owner-laptop"]);
         expect(facets.servers.toSorted()).toEqual([ToolCall.hubServer, "alpha", "beta"].toSorted());
         expect(facets.tools).toContainEqual({ server: "beta", tool: "search_issues" });
         expect(facets.tools).toContainEqual({ server: ToolCall.hubServer, tool: "rename_organization" });

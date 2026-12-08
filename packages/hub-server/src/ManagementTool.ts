@@ -14,7 +14,7 @@ import type * as SqlError from "effect/sql/SqlError";
 import type * as Configuration from "./Configuration.ts";
 import type * as HarnessAuth from "./HarnessAuth.ts";
 import type * as LocalSkills from "./LocalSkills.ts";
-import type * as Machines from "./Machines.ts";
+import type * as Clients from "./Clients.ts";
 import type * as Organizations from "./Organizations.ts";
 import type * as SecretRequests from "./SecretRequests.ts";
 import type * as SkillSources from "./SkillSources.ts";
@@ -29,7 +29,7 @@ export interface Context {
   readonly probe: UpstreamProbe.UpstreamProbe["Service"];
   readonly sources: SkillSources.SkillSources["Service"];
   readonly local: LocalSkills.LocalSkills["Service"];
-  readonly machines: Machines.Machines["Service"];
+  readonly clients: Clients.Clients["Service"];
   readonly secretRequests: SecretRequests.SecretRequests["Service"];
   readonly organizations: Organizations.Organizations["Service"];
 

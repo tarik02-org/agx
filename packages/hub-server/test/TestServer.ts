@@ -1,7 +1,6 @@
 // @effect-diagnostics experimentalApiUsage:off
 // `NodeDns` is marked experimental; it is the resolver Effect has.
-import { Machine } from "@agx-hub/domain";
-import type { ApiToken, Resource, Session } from "@agx-hub/domain";
+import type { Client, Resource, Session } from "@agx-hub/domain";
 import { McpClient } from "@agx-hub/mcp";
 import * as NodeDns from "@effect/platform-node/NodeDns";
 import * as NodeHttpServer from "@effect/platform-node/NodeHttpServer";
@@ -16,7 +15,6 @@ import * as SqlClient from "effect/sql/SqlClient";
 import * as FetchHttpClient from "effect/http/FetchHttpClient";
 import * as HttpRouter from "effect/http/HttpRouter";
 import * as HttpServer from "effect/http/HttpServer";
-import * as ApiTokens from "../src/ApiTokens.ts";
 import * as Auth from "../src/Auth.ts";
 import * as AuthConfig from "../src/AuthConfig.ts";
 import * as BlobStore from "../src/BlobStore.ts";
@@ -25,6 +23,7 @@ import * as Encryption from "../src/Encryption.ts";
 import * as EventBus from "../src/EventBus.ts";
 import * as MasterKey from "../src/MasterKey.ts";
 import * as McpContexts from "../src/McpContexts.ts";
+import * as Clients from "../src/Clients.ts";
 import * as Organizations from "../src/Organizations.ts";
 import * as Server from "../src/Server.ts";
 import * as ServerConfig from "../src/ServerConfig.ts";
@@ -131,41 +130,65 @@ export const connect = (
 };
 
 /**
- * A user `userId` in `organization` (by default the owner of a new `org-<userId>`) with an API token on a new machine
+ * A user `userId` in `organization` (by default the owner of a new `org-<userId>`) with an API token on a new client
  * (by default `<userId>-laptop`): what a harness connects with.
  */
 export const harness = Effect.fn("TestServer.harness")(function* (
   userId: string,
   options: {
     readonly organization?: { readonly id: string; readonly name: string; readonly role: Session.Role };
-    readonly machine?: string;
-    readonly access?: ApiToken.Access;
-    readonly toolLoading?: ApiToken.ToolLoading;
+    readonly client?: string;
+    readonly manage?: boolean;
+    readonly toolLoading?: Client.ToolLoading;
   } = {},
 ) {
   const organizations = yield* Organizations.Organizations;
-  const tokens = yield* ApiTokens.ApiTokens;
+  const clients = yield* Clients.Clients;
   const organization = options.organization ?? { id: `org-${userId}`, name: userId, role: "owner" };
   const id = yield* seedUser(userId, { organization });
   const membership = yield* organizations.membership(id).pipe(Effect.flatMap(Effect.fromOption), Effect.orDie);
-  const created = yield* tokens.create(
+  const client = yield* clients.create(
     id,
     {
-      name: "agent",
-      machine: Machine.MachineChoice.cases.New.make({ name: options.machine ?? `${userId}-laptop` }),
-      access: options.access ?? "read",
+      name: options.client ?? `${userId}-laptop`,
+      manage: options.manage ?? false,
       toolLoading: options.toolLoading ?? "native",
     },
     membership.id,
   );
+  const created = yield* clients.createApiToken(id, client.id, { name: "agent" });
   return {
     userId: id,
     membership,
     member: { userId: id, membership },
     secret: created.secret,
-    machineId: created.token.machine.id,
+    clientId: client.id,
+    clientName: client.name,
     tokenId: created.token.id,
   };
+});
+
+/**
+ * An API token of the user on the chosen client (or one created by name in `organizationId`), the client given
+ * `settings` first: what `Client` credentials a harness connects with.
+ */
+export const createToken = Effect.fn("TestServer.createToken")(function* (
+  userId: Session.UserId,
+  request: {
+    readonly name: string;
+    readonly client: Client.ClientChoice;
+    readonly manage?: boolean;
+    readonly toolLoading?: Client.ToolLoading;
+    readonly tags?: ReadonlyArray<string>;
+  },
+  organizationId: Session.OrganizationId | null,
+) {
+  const clients = yield* Clients.Clients;
+  const chosen = yield* clients.resolve(userId, request.client, organizationId);
+  const { name: _name, client: _client, ...settings } = request;
+  const client = Object.keys(settings).length === 0 ? chosen : yield* clients.update(userId, chosen.id, settings);
+  const created = yield* clients.createApiToken(userId, client.id, { name: request.name });
+  return { secret: created.secret, token: { ...created.token, client } };
 });
 
 /**

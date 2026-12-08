@@ -133,7 +133,7 @@ export function ShareForm({
 }
 
 /**
- * Whether the resource is on for the signed-in user wherever they connect (their selection without a machine or
+ * Whether the resource is on for the signed-in user wherever they connect (their selection without a client or
  * project): by their own rule, or the organization's or a team's.
  */
 export function useMine(resource: Resource.Resource) {
@@ -208,7 +208,7 @@ export function Sharing({ resource }: { readonly resource: Resource.Resource }) 
         <AlertDescription>
           {own
             ? mine
-              ? "It is on in your harnesses everywhere. Turn it off for some machines or projects on My setup."
+              ? "It is on in your harnesses everywhere. Turn it off for some clients or projects on My setup."
               : "It is yours, but not on yet."
             : "It is their personal resource; you see it because you manage the organization."}
         </AlertDescription>

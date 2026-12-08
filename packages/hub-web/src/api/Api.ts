@@ -30,10 +30,8 @@ export const runAuth = <A, E>(call: (client: AuthClient.AuthClient["Service"]) =
 export const keys = {
   signInOptions: ["system", "signInOptions"],
   me: ["session", "me"],
-  machines: ["machines"],
-  machinesOf: (userId: Session.UserId | undefined) => ["machines", userId ?? "own"] as const,
-  tokens: ["tokens"],
-  grants: ["tokens", "grants"],
+  clients: ["clients"],
+  clientsOf: (userId: Session.UserId | undefined) => ["clients", userId ?? "own"] as const,
   settings: ["organization", "settings"],
   members: ["organization", "members"],
   invitations: ["organization", "invitations"],
@@ -65,7 +63,7 @@ export const keys = {
   auditLog: (filter: ToolCall.AuditFilter) => ["audit", "log", filter] as const,
   auditFacets: ["audit", "facets"],
   secretRequest: (requestId: string) => ["secret-requests", requestId] as const,
-  oauthClient: (clientId: string) => ["oauth", "client", clientId] as const,
+  oauthClient: (oauthClientId: string) => ["oauth", "client", oauthClientId] as const,
 } as const;
 
 /** Where the mutation cache shows failures: the app's toasts. */
@@ -143,13 +141,10 @@ export const ruleChanges = [keys.rules, keys.selection];
 
 export const signInOptions = options(keys.signInOptions, (client) => client.system.signInOptions());
 export const me = options(keys.me, (client) => client.session.me());
-export const machines = options(keys.machines, (client) => client.machines.list({ query: {} }));
-/** A member's machines: the signed-in user's own (`undefined`), or for owners and admins another's. */
-export const machinesOf = (userId: Session.UserId | undefined) =>
-  options(keys.machinesOf(userId), (client) => client.machines.list({ query: userId === undefined ? {} : { userId } }));
-export const tokens = options(keys.tokens, (client) => client.tokens.list());
-/** The user's OAuth grants: a harness client signed in on one of their machines. */
-export const grants = options(keys.grants, (client) => client.tokens.grants());
+export const clients = options(keys.clients, (client) => client.clients.list({ query: {} }));
+/** A member's clients: the signed-in user's own (`undefined`), or for owners and admins another's. */
+export const clientsOf = (userId: Session.UserId | undefined) =>
+  options(keys.clientsOf(userId), (client) => client.clients.list({ query: userId === undefined ? {} : { userId } }));
 export const settings = options(keys.settings, (client) => client.organization.settings());
 export const members = options(keys.members, (client) => client.organization.members());
 export const invitations = options(keys.invitations, (client) => client.organization.invitations());
@@ -165,7 +160,7 @@ export const peopleRules = options(keys.peopleRules, (client) => client.rules.pe
 /** The selection for a request. */
 export const selection = (request: Selection.ExplainRequest) =>
   options([...keys.selection, request], (client) => client.selection.explain({ payload: request }));
-/** The context tags agx hub has seen, for tag fields to suggest; token, grant and machine changes refresh it. */
+/** The context tags agx hub has seen, for tag fields to suggest; client changes refresh it. */
 export const contextTags = options(keys.contextTags, (client) => client.selection.contextTags());
 export const teams = options(keys.teams, (client) => client.teams.list());
 export const skillSources = options(keys.skillSources, (client) => client.skills.list());
@@ -225,8 +220,8 @@ export const probe = (url: string) =>
 export const secretRequest = (requestId: SecretRequest.SecretRequestId) =>
   options(keys.secretRequest(requestId), (client) => client.secretRequests.get({ params: { requestId } }));
 
-export const oauthClient = (clientId: string) =>
-  options(keys.oauthClient(clientId), (client) => client.oauth.client({ params: { clientId } }));
+export const oauthClient = (oauthClientId: string) =>
+  options(keys.oauthClient(oauthClientId), (client) => client.oauth.client({ params: { oauthClientId } }));
 
 /** A skill version's files with their text: the locked one, or the one of `commit`. */
 export const skillContents = (sourceId: Skill.SkillSourceId, skillName: string, commit: Skill.CommitSha | undefined) =>

@@ -84,7 +84,7 @@ export interface ServerReport extends Schema.Schema.Type<typeof ServerReport> {}
  * the server that listed it, on any replica, without state. Prefixing the scheme keeps the upstream URI verbatim after
  * the prefix, so the mapping reverses by stripping it (no escaping that a template expansion could break), a template
  * maps to a template that expands the same way, and a client cannot mistake a remote server's `file:` URI for a file
- * on its own machine. `+` is a scheme character and server IDs are slugs, so `agx-hub+<serverId>` is a valid scheme.
+ * on its own client. `+` is a scheme character and server IDs are slugs, so `agx-hub+<serverId>` is a valid scheme.
  */
 export const uriPrefix = (serverId: string): string => `agx-hub+${serverId}:`;
 
@@ -384,7 +384,7 @@ export const make = Effect.fn("UpstreamServing.make")(function* (
                 personal: via === "personal",
               }),
             };
-            if (principal.toolLoading === "search") {
+            if (principal.client.toolLoading === "search") {
               // Listed lazily by `search_tools`; a cached list, if any, gives the count.
               const cachedList = pool.tools.cached(server.key);
               return Effect.map(cachedList, (cached) => ({
@@ -427,7 +427,7 @@ export const make = Effect.fn("UpstreamServing.make")(function* (
       Resource.ResourceSpec.guards.McpServer(entry.resource.spec),
     );
     const searching =
-      (principal.toolLoading === "search" && entries.length > 0) ||
+      (principal.client.toolLoading === "search" && entries.length > 0) ||
       onRequest.length > 0 ||
       session.grants.resources.length > 0;
     const requestable = onRequest.map(({ entry }) => entry.resource.id);

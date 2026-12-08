@@ -178,16 +178,16 @@ export function ConditionChips({
 }
 
 /**
- * The context tags a tag field suggests: those agx hub has seen (harnesses, machines, credentials, clients), the known
- * harnesses as `harness:<name>`, and the user's machines' tags.
+ * The context tags a tag field suggests: those agx hub has seen (harnesses, clients, requests), the known
+ * harnesses as `harness:<name>`, and the user's clients' tags.
  */
 export function useContextTags(): ReadonlyArray<string> {
   const known = useQuery(Api.contextTags);
-  const machines = useQuery(Api.machines);
+  const clients = useQuery(Api.clients);
   return ContextTag.union(
     (known.data ?? []).map((known) => known.tag),
     Harness.known.map(ContextTag.harness),
-    (machines.data ?? []).flatMap(ContextTag.ofMachine),
+    (clients.data ?? []).flatMap(ContextTag.ofClient),
   );
 }
 
@@ -196,11 +196,11 @@ export function useNames() {
   const resources = useQuery(Api.resources);
   const bundles = useQuery(Api.bundles);
   const teams = useQuery(Api.teams);
-  const machines = useQuery(Api.machines);
+  const clients = useQuery(Api.clients);
   const resourceName = (id: string) => resources.data?.find((resource) => resource.id === id)?.name ?? id;
   const bundleName = (id: string) => bundles.data?.find((bundle) => bundle.id === id)?.name ?? id;
   const teamName = (id: string) => teams.data?.find((team) => team.id === id)?.name ?? id;
-  const machineName = (id: string) => machines.data?.find((machine) => machine.id === id)?.name ?? id;
+  const clientName = (id: string) => clients.data?.find((client) => client.id === id)?.name ?? id;
   const contextTags = useContextTags();
   const tags = tagsOf(resources.data ?? []);
   const tagCount = (tag: string) => tags.find((candidate) => candidate.tag === tag)?.count ?? 0;
@@ -216,13 +216,13 @@ export function useNames() {
     resources: resources.data ?? [],
     bundles: bundles.data ?? [],
     teams: teams.data ?? [],
-    machines: machines.data ?? [],
+    clients: clients.data ?? [],
     tags,
     tagCount,
     resourceName,
     bundleName,
     teamName,
-    machineName,
+    clientName,
     contextTags,
     ownerLabel,
   };

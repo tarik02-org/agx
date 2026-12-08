@@ -1,5 +1,5 @@
 import { Bundle, ContextTag, Harness, Organization, Resource, Rule, Session, Team } from "@agx-hub/domain";
-import type { Machine, Selection } from "@agx-hub/domain";
+import type { Client, Selection } from "@agx-hub/domain";
 import * as Context from "effect/Context";
 import * as DateTime from "effect/DateTime";
 import * as SecureRandom from "effect/crypto/SecureRandom";
@@ -12,7 +12,7 @@ import * as SqlClient from "effect/sql/SqlClient";
 import * as SqlSchema from "effect/sql/SqlSchema";
 import * as BundleStore from "./BundleStore.ts";
 import * as EventBus from "./EventBus.ts";
-import * as Machines from "./Machines.ts";
+import * as Clients from "./Clients.ts";
 import * as Organizations from "./Organizations.ts";
 import * as ResourceStore from "./ResourceStore.ts";
 import * as RuleStore from "./RuleStore.ts";
@@ -194,7 +194,7 @@ export class Configuration extends Context.Service<
       membership: Session.Membership,
       userId: Session.UserId,
       request: Selection.SetState,
-    ) => Effect.Effect<Selection.StateSet, RuleError | Machine.MachineNotFound | Failure>;
+    ) => Effect.Effect<Selection.StateSet, RuleError | Client.ClientNotFound | Failure>;
     /**
      * Deletes one of the user's own rules, or, for managers, an org or team rule or another member's rule. Another
      * member's rules are not found for anyone else.
@@ -205,7 +205,7 @@ export class Configuration extends Context.Service<
       ruleId: Rule.RuleId,
     ) => Effect.Effect<void, Session.Forbidden | Rule.RuleNotFound | Failure>;
     /**
-     * Forgets someone who left the organization: deletes their machines there with every credential bound to them,
+     * Forgets someone who left the organization: deletes their clients there with every credential bound to them,
      * their rules and their personal resources.
      */
     readonly forgetMember: (
@@ -232,13 +232,13 @@ export class Configuration extends Context.Service<
     ) => Effect.Effect<void, Session.Forbidden | Organization.MemberNotFound | Failure>;
 
     /**
-     * The selection of the user on the machine in the context with its tags (all of them, see
+     * The selection of the user on the client in the context with its tags (all of them, see
      * `SelectionEngine.contextTags`), from the organization's configuration.
      */
     readonly resolve: (
       organizationId: Session.OrganizationId,
       userId: Session.UserId,
-      machine: Machine.Machine | null,
+      client: Clients.Settings | null,
       context: Selection.Context,
       tags: ReadonlyArray<ContextTag.ContextTag>,
       /** The grants of the connection's session (`McpContexts.Grants`). */
@@ -251,7 +251,7 @@ export class Configuration extends Context.Service<
     ) => Effect.Effect<ReadonlyArray<ContextTag.KnownTag>, Failure>;
     /**
      * The selection as `callerId` asks to see it: their own, or for managers another member's (`request.userId`), on a
-     * machine of that person's.
+     * client of that person's.
      */
     readonly explain: (
       membership: Session.Membership,
@@ -259,7 +259,7 @@ export class Configuration extends Context.Service<
       request: Selection.ExplainRequest,
     ) => Effect.Effect<
       Selection.Selection,
-      Session.Forbidden | Organization.MemberNotFound | Machine.MachineNotFound | Failure
+      Session.Forbidden | Organization.MemberNotFound | Client.ClientNotFound | Failure
     >;
   }
 >()("@agx-hub/server/Configuration") {}
@@ -275,7 +275,7 @@ const announcing =
 
 export const make = Effect.fn("Configuration.make")(function* () {
   const sql = yield* SqlClient.SqlClient;
-  const machines = yield* Machines.Machines;
+  const clients = yield* Clients.Clients;
   const organizations = yield* Organizations.Organizations;
   const events = yield* EventBus.EventBus;
 
@@ -323,7 +323,7 @@ export const make = Effect.fn("Configuration.make")(function* () {
     organizationId: Session.OrganizationId,
     userId: Session.UserId,
   ) {
-    yield* machines.removeAllIn(userId, organizationId);
+    yield* clients.removeAllIn(userId, organizationId);
     yield* sql`DELETE FROM rules WHERE organization_id = ${organizationId} AND user_id = ${userId}`;
     yield* ResourceStore.deleteWhere(sql, sql`organization_id = ${organizationId} AND owner_user_id = ${userId}`);
     yield* dropEmptyRules(organizationId);
@@ -373,7 +373,7 @@ export const make = Effect.fn("Configuration.make")(function* () {
         when,
         action: "add",
         targets,
-      }).pipe(Effect.catchTags({ ...impossibleRuleErrors, MachineNotFound: Effect.die }));
+      }).pipe(Effect.catchTags({ ...impossibleRuleErrors, ClientNotFound: Effect.die }));
       return yield* getResource(organizationId, resourceId);
     }
     if (!isManager(membership)) {
@@ -391,7 +391,7 @@ export const make = Effect.fn("Configuration.make")(function* () {
     `;
     // The mode is part of what a rule is: a resource shared with another mode moves to that mode's rule.
     yield* setState(membership, userId, { owner, action: "add", targets, mode: share.mode }).pipe(
-      Effect.catchTags({ ...impossibleRuleErrors, MachineNotFound: Effect.die }),
+      Effect.catchTags({ ...impossibleRuleErrors, ClientNotFound: Effect.die }),
     );
     return yield* getResource(organizationId, resourceId);
   }, sql.withTransaction);
@@ -401,7 +401,7 @@ export const make = Effect.fn("Configuration.make")(function* () {
   const resolve = Effect.fn("Configuration.resolve")(function* (
     organizationId: Session.OrganizationId,
     userId: Session.UserId,
-    machine: Machine.Machine | null,
+    client: Clients.Settings | null,
     context: Selection.Context,
     tags: ReadonlyArray<ContextTag.ContextTag>,
     grants: ReadonlyArray<SelectionEngine.Grant> = [],
@@ -420,7 +420,7 @@ export const make = Effect.fn("Configuration.make")(function* () {
       bundles,
       rules,
       teams: SelectionEngine.orderTeams(teams),
-      machine,
+      client: client === null ? null : { id: client.id, slug: client.slug, name: client.name },
       context,
       tags,
       now: yield* DateTime.now,
@@ -437,9 +437,9 @@ export const make = Effect.fn("Configuration.make")(function* () {
   ) {
     const userId = request.userId ?? callerId;
     yield* checkActingFor(membership, callerId, userId);
-    const machine = request.machineId === null ? null : yield* machines.get(userId, request.machineId);
-    const tags = SelectionEngine.contextTags(machine, null, request.tags ?? []);
-    return yield* resolve(membership.id, userId, machine, request.context, tags);
+    const client = request.clientId === null ? null : yield* clients.get(userId, request.clientId);
+    const tags = SelectionEngine.contextTags(client, null, request.tags ?? []);
+    return yield* resolve(membership.id, userId, client, request.context, tags);
   });
 
   const KnownRow = Schema.Struct({
@@ -459,13 +459,9 @@ export const make = Effect.fn("Configuration.make")(function* () {
       Request: Schema.Void,
       Result: KnownRow,
       execute: () => sql`
-        SELECT name, tags, 'machine' AS source FROM machines m WHERE user_id IN (${people})
+        SELECT slug AS name, tags, 'client' AS source FROM clients WHERE user_id IN (${people})
         UNION ALL
-        SELECT NULL, tags, 'credential' FROM api_tokens t WHERE user_id IN (${people})
-        UNION ALL
-        SELECT NULL, tags, 'credential' FROM oauth_grant_settings g WHERE user_id IN (${people})
-        UNION ALL
-        SELECT NULL, tags, 'client' FROM mcp_contexts WHERE user_id IN (${people})
+        SELECT NULL, tags, 'request' FROM mcp_contexts WHERE user_id IN (${people})
         UNION ALL
         SELECT NULL, jsonb_build_array('harness:' || harness), 'harness' FROM mcp_contexts
         WHERE harness IS NOT NULL AND user_id IN (${people})
@@ -476,7 +472,7 @@ export const make = Effect.fn("Configuration.make")(function* () {
       known.set(tag, "harness");
     }
     for (const row of rows) {
-      const tags = row.name === null ? row.tags : ContextTag.ofMachine({ name: row.name, tags: row.tags });
+      const tags = row.name === null ? row.tags : ContextTag.ofClient({ slug: row.name, tags: row.tags });
       for (const tag of tags) {
         if (isTag(tag) && !known.has(tag)) {
           known.set(tag, row.source);
@@ -540,5 +536,5 @@ export const make = Effect.fn("Configuration.make")(function* () {
 export const layer: Layer.Layer<
   Configuration,
   never,
-  SqlClient.SqlClient | Machines.Machines | Organizations.Organizations | EventBus.EventBus
+  SqlClient.SqlClient | Clients.Clients | Organizations.Organizations | EventBus.EventBus
 > = Layer.effect(Configuration, make()).pipe(Layer.provide(SecureRandom.layerWebCrypto));

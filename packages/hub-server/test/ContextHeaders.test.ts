@@ -53,7 +53,7 @@ describe("context headers", () => {
       parse({
         "x-agx-cwd": "relative%2Fdir",
         "x-agx-git-remote": "%E0%A4%A",
-        "x-agx-tags": "machine%3Abuild-server,harness%3Acodex,harness-name%3Acodex-lb,%ZZ,,ok,Not%20A%20Tag",
+        "x-agx-tags": "client%3Abuild-server,harness%3Acodex,harness-name%3Acodex-lb,%ZZ,,ok,Not%20A%20Tag",
         "x-agx-harness": "Claude Code",
         "x-agx-harness-name": "codex/lb",
       }),

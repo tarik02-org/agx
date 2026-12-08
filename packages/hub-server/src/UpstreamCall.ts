@@ -37,16 +37,16 @@ export type UpstreamCall = (
   call: McpServer.ToolCall,
 ) => Effect.Effect<McpServer.ToolAnswer, McpError.McpToolError | Database.Failure>;
 
-/** What the user is asked to allow: the server, tool and machine, and a preview of the arguments. */
+/** What the user is asked to allow: the server, tool and client, and a preview of the arguments. */
 export const approvalMessage = (
   serverName: string,
   tool: string,
-  machineName: string,
+  clientName: string,
   args: ToolCall.ArgumentsPreview | null,
 ): string =>
   args === null
-    ? `Allow ${serverName} to run ${tool} on ${machineName} with no arguments?`
-    : `Allow ${serverName} to run ${tool} on ${machineName} with these arguments?\n\n${args.text}` +
+    ? `Allow ${serverName} to run ${tool} on ${clientName} with no arguments?`
+    : `Allow ${serverName} to run ${tool} on ${clientName} with these arguments?\n\n${args.text}` +
       (args.truncated ? `\n\n(The arguments are longer than shown.)` : "");
 
 /**
@@ -72,7 +72,7 @@ export const make = Effect.fn("UpstreamCall.make")(function* (pool: UpstreamPool
       const audit: ToolCalls.Call = {
         organizationId,
         userId: principal.user.id,
-        machineId: principal.machine.id,
+        client: { id: principal.client.id, name: principal.client.name },
         resourceId: server.resource.id,
         tool,
         agent: session.agent,
@@ -92,10 +92,10 @@ export const make = Effect.fn("UpstreamCall.make")(function* (pool: UpstreamPool
       }
       if (policy === "ask") {
         const asked = yield* ToolCalls.ask(toolCalls, {
-          call: { ...audit, machineId: principal.machine.id },
+          call: { ...audit, client: { id: principal.client.id, name: principal.client.name } },
           args,
           toolCall: call,
-          question: (shown) => approvalMessage(server.label, tool, principal.machine.name, shown),
+          question: (shown) => approvalMessage(server.label, tool, principal.client.name, shown),
           subject: `The tool ${tool} of ${server.label}`,
           approvalUrl: (approvalId) => `${origin}/approvals?id=${approvalId}`,
           finish,

@@ -100,7 +100,7 @@ export function WhoGetsIt({ target, manages }: { readonly target: Bundle.Item; r
         </Button>
       ) : null}
       <p className="text-xs text-muted-foreground">
-        Turn things on or off for yourself, per machine, project or context tag, on{" "}
+        Turn things on or off for yourself, per client, project or context tag, on{" "}
         <Link to="/setup" className="text-foreground underline underline-offset-4">
           My setup
         </Link>

@@ -13,17 +13,16 @@ import * as SqlClient from "effect/sql/SqlClient";
  * - `blob_chunks`: a streamed blob in chunks, under the upload's `upload_id` while it arrives (`blob_hash` `NULL`),
  *   then promoted to the hash.
  *
- * Machines and harness credentials
- * - `machines`: the hosts a user runs harnesses on, in the organization every credential bound to one acts in.
- *   `tags` are the labels machine conditions match.
- * - `api_tokens`: long-lived harness credentials. Only the SHA-256 of the secret is kept; `prefix` is its first
- *   characters. Revoking a token deletes it. `manage` lets it change configuration through the management tools;
- *   `tool_loading` and `tags` are what its connections get.
- * - `oauth_grant_settings`: `tool_loading` and `tags` of an MCP OAuth grant, per user, client and machine.
- * - `mcp_contexts`: the context each MCP connection set with `set_context` (`McpContexts`), with its harness, tags,
- *   the session's grants, and the name and version its client gave in `initialize`: the endpoint is stateless, so
- *   any replica must find it. A row belongs to one credential (an API token, or an OAuth client's grant on a machine)
- *   and the session the client named, if any; it goes with the credential.
+ * Clients and their credentials
+ * - `clients`: where a user runs harnesses, in the organization every credential of one acts in. `slug` names it in
+ *   the context tag `client:<slug>` and never changes; `tags`, `tool_loading` and `manage` are what its sessions
+ *   get. A client's OAuth grants are Better Auth's consents and tokens with the client as their `reference_id`.
+ * - `api_tokens`: long-lived client credentials. Only the SHA-256 of the secret is kept; `prefix` is its first
+ *   characters. Revoking a token deletes it.
+ * - `mcp_contexts`: the context each session set with `set_context` (`McpContexts`), with its harness, tags, the
+ *   session's grants, and the name and version its agent gave in `initialize`: the endpoint is stateless, so any
+ *   replica must find it. A row belongs to one credential (an API token, or an OAuth client's grant for a client) and
+ *   the session the harness named, if any; it goes with the credential.
  * - `used_totp_codes`: TOTP codes a sign-in or setup already took, kept while they could still verify.
  *
  * Configuration
@@ -60,9 +59,9 @@ import * as SqlClient from "effect/sql/SqlClient";
  *   decision. `arguments_hash` is the SHA-256 of the canonical server, tool and arguments a retry must match;
  *   `sealed_arguments` their redacted preview, sealed with `approval:<id>`. At most one pending approval per call and
  *   per access request (`tool_approvals_pending_*`), so replicas taking the same one at once share it.
- * - `tool_calls`: the audit log; no arguments. It outlives the machines and resources it names, so it keeps their
- *   IDs without a foreign key. `resource_id` is `NULL` for agx hub's own management tools; `harness`,
- *   `harness_name`, `client_version` and `session` say which agent made the call, where known.
+ * - `tool_calls`: the audit log; no arguments. It outlives the clients and resources it names, so it keeps their IDs
+ *   without a foreign key, and the client's name as it was. `resource_id` is `NULL` for agx hub's own management
+ *   tools; `harness`, `harness_name`, `agent_version` and `session` say which agent made the call, where known.
  *
  * Skills
  * - `skill_sources`: a Git repository, a directory in it and an update policy (`git`), or a source kept and edited in
@@ -77,8 +76,8 @@ import * as SqlClient from "effect/sql/SqlClient";
  *
  * Deleting
  * - Deleting a row deletes it. Foreign keys cascade to what cannot stand without their parent: a bundle's items and a
- *   rule's targets naming a deleted resource or bundle, a resource's connections, secrets and approvals, a machine's
- *   tokens, grant settings, contexts and approvals, a team's rules and credentials, a source's imports and versions.
+ *   rule's targets naming a deleted resource or bundle, a resource's connections, secrets and approvals, a client's
+ *   tokens, contexts and approvals, a team's rules and credentials, a source's imports and versions.
  *   A skill source whose credential is deleted keeps none (`SET NULL`). Only the audit log keeps what it names, by ID.
  *
  * `updated_at`, on every table whose rows are updated, is kept by the `set_updated_at` trigger (`<table>_updated_at`)
@@ -143,109 +142,88 @@ export default Effect.gen(function* () {
   yield* sql`CREATE INDEX blob_chunks_staging ON blob_chunks (created_at) WHERE blob_hash IS NULL`;
 
   yield* sql`
-    CREATE TABLE machines (
+    CREATE TABLE clients (
       id text NOT NULL,
       organization_id text NOT NULL,
       user_id text NOT NULL,
+      slug text NOT NULL,
       name text NOT NULL,
       tags jsonb NOT NULL DEFAULT '[]',
+      tool_loading text NOT NULL DEFAULT 'native',
+      manage boolean NOT NULL DEFAULT false,
       created_at timestamptz NOT NULL DEFAULT now(),
       updated_at timestamptz NOT NULL DEFAULT now(),
-      CONSTRAINT machines_pkey PRIMARY KEY (id),
-      CONSTRAINT machines_organization_id_fkey FOREIGN KEY (organization_id) REFERENCES organizations (id)
+      CONSTRAINT clients_pkey PRIMARY KEY (id),
+      CONSTRAINT clients_organization_id_fkey FOREIGN KEY (organization_id) REFERENCES organizations (id)
         ON DELETE CASCADE,
-      CONSTRAINT machines_user_id_fkey FOREIGN KEY (user_id) REFERENCES users (id) ON DELETE CASCADE,
-      CONSTRAINT machines_name_check CHECK (length(name) BETWEEN 1 AND 100),
-      CONSTRAINT machines_tags_check CHECK (jsonb_typeof(tags) = 'array')
+      CONSTRAINT clients_user_id_fkey FOREIGN KEY (user_id) REFERENCES users (id) ON DELETE CASCADE,
+      CONSTRAINT clients_slug_check CHECK (slug ~ '^[a-z0-9][a-z0-9-]{0,62}$'),
+      CONSTRAINT clients_name_check CHECK (length(name) BETWEEN 1 AND 100),
+      CONSTRAINT clients_tags_check CHECK (jsonb_typeof(tags) = 'array'),
+      CONSTRAINT clients_tool_loading_check CHECK (tool_loading IN ('native', 'search'))
     )
   `;
-  yield* sql`CREATE UNIQUE INDEX machines_user_name ON machines (user_id, lower(name))`;
-  yield* sql`CREATE INDEX machines_organization ON machines (organization_id)`;
+  yield* sql`CREATE UNIQUE INDEX clients_user_slug ON clients (user_id, slug)`;
+  yield* sql`CREATE UNIQUE INDEX clients_user_name ON clients (user_id, lower(name))`;
+  yield* sql`CREATE INDEX clients_organization ON clients (organization_id)`;
 
   yield* sql`
     CREATE TABLE api_tokens (
       id text NOT NULL,
-      user_id text NOT NULL,
-      machine_id text NOT NULL,
+      client_id text NOT NULL,
       name text NOT NULL,
       prefix text NOT NULL,
       secret_hash text NOT NULL,
-      manage boolean NOT NULL DEFAULT false,
-      tool_loading text NOT NULL DEFAULT 'native',
-      tags jsonb NOT NULL DEFAULT '[]',
       last_used_at timestamptz,
       created_at timestamptz NOT NULL DEFAULT now(),
       updated_at timestamptz NOT NULL DEFAULT now(),
       CONSTRAINT api_tokens_pkey PRIMARY KEY (id),
       CONSTRAINT api_tokens_secret_hash_key UNIQUE (secret_hash),
-      CONSTRAINT api_tokens_user_id_fkey FOREIGN KEY (user_id) REFERENCES users (id) ON DELETE CASCADE,
-      CONSTRAINT api_tokens_machine_id_fkey FOREIGN KEY (machine_id) REFERENCES machines (id) ON DELETE CASCADE,
+      CONSTRAINT api_tokens_client_id_fkey FOREIGN KEY (client_id) REFERENCES clients (id) ON DELETE CASCADE,
       CONSTRAINT api_tokens_name_check CHECK (length(name) BETWEEN 1 AND 100),
-      CONSTRAINT api_tokens_secret_hash_check CHECK (secret_hash ~ '^[0-9a-f]{64}$'),
-      CONSTRAINT api_tokens_tool_loading_check CHECK (tool_loading IN ('native', 'search')),
-      CONSTRAINT api_tokens_tags_check CHECK (jsonb_typeof(tags) = 'array')
+      CONSTRAINT api_tokens_secret_hash_check CHECK (secret_hash ~ '^[0-9a-f]{64}$')
     )
   `;
-  yield* sql`CREATE INDEX api_tokens_user ON api_tokens (user_id)`;
-  yield* sql`CREATE INDEX api_tokens_machine ON api_tokens (machine_id)`;
-
-  yield* sql`
-    CREATE TABLE oauth_grant_settings (
-      user_id text NOT NULL,
-      client_id text NOT NULL,
-      machine_id text NOT NULL,
-      tool_loading text NOT NULL DEFAULT 'native',
-      tags jsonb NOT NULL DEFAULT '[]',
-      updated_at timestamptz NOT NULL DEFAULT now(),
-      CONSTRAINT oauth_grant_settings_pkey PRIMARY KEY (user_id, client_id, machine_id),
-      CONSTRAINT oauth_grant_settings_user_id_fkey FOREIGN KEY (user_id) REFERENCES users (id) ON DELETE CASCADE,
-      CONSTRAINT oauth_grant_settings_client_id_fkey FOREIGN KEY (client_id) REFERENCES oauth_clients (client_id)
-        ON DELETE CASCADE,
-      CONSTRAINT oauth_grant_settings_machine_id_fkey FOREIGN KEY (machine_id) REFERENCES machines (id)
-        ON DELETE CASCADE,
-      CONSTRAINT oauth_grant_settings_tool_loading_check CHECK (tool_loading IN ('native', 'search')),
-      CONSTRAINT oauth_grant_settings_tags_check CHECK (jsonb_typeof(tags) = 'array')
-    )
-  `;
-  yield* sql`CREATE INDEX oauth_grant_settings_machine ON oauth_grant_settings (machine_id)`;
+  yield* sql`CREATE INDEX api_tokens_client ON api_tokens (client_id)`;
 
   yield* sql`
     CREATE TABLE mcp_contexts (
       id text NOT NULL,
       user_id text NOT NULL,
+      client_id text NOT NULL,
       credential text NOT NULL,
       api_token_id text,
       oauth_client_id text,
-      machine_id text,
       session text,
       context jsonb NOT NULL,
       tags jsonb NOT NULL DEFAULT '[]',
       grants jsonb NOT NULL DEFAULT '{"resources": [], "tools": []}',
       harness text,
-      client_name text,
-      client_version text,
+      agent_name text,
+      agent_version text,
       created_at timestamptz NOT NULL DEFAULT now(),
       updated_at timestamptz NOT NULL DEFAULT now(),
       CONSTRAINT mcp_contexts_pkey PRIMARY KEY (id),
       CONSTRAINT mcp_contexts_user_id_fkey FOREIGN KEY (user_id) REFERENCES users (id) ON DELETE CASCADE,
+      CONSTRAINT mcp_contexts_client_id_fkey FOREIGN KEY (client_id) REFERENCES clients (id) ON DELETE CASCADE,
       CONSTRAINT mcp_contexts_api_token_id_fkey FOREIGN KEY (api_token_id) REFERENCES api_tokens (id)
         ON DELETE CASCADE,
       CONSTRAINT mcp_contexts_oauth_client_id_fkey FOREIGN KEY (oauth_client_id) REFERENCES oauth_clients (client_id)
         ON DELETE CASCADE,
-      CONSTRAINT mcp_contexts_machine_id_fkey FOREIGN KEY (machine_id) REFERENCES machines (id) ON DELETE CASCADE,
       CONSTRAINT mcp_contexts_credential_check CHECK (credential IN ('api_token', 'oauth')),
       CONSTRAINT mcp_contexts_credential CHECK (
-        (credential = 'api_token' AND api_token_id IS NOT NULL AND oauth_client_id IS NULL AND machine_id IS NULL)
-        OR (credential = 'oauth' AND api_token_id IS NULL AND oauth_client_id IS NOT NULL AND machine_id IS NOT NULL)
+        (credential = 'api_token' AND api_token_id IS NOT NULL AND oauth_client_id IS NULL)
+        OR (credential = 'oauth' AND api_token_id IS NULL AND oauth_client_id IS NOT NULL)
       ),
       CONSTRAINT mcp_contexts_tags_check CHECK (jsonb_typeof(tags) = 'array')
     )
   `;
   yield* sql`
     CREATE UNIQUE INDEX mcp_contexts_credential_session
-    ON mcp_contexts (api_token_id, oauth_client_id, machine_id, user_id, session) NULLS NOT DISTINCT
+    ON mcp_contexts (client_id, api_token_id, oauth_client_id, session) NULLS NOT DISTINCT
   `;
-  yield* sql`CREATE INDEX mcp_contexts_machine ON mcp_contexts (machine_id) WHERE machine_id IS NOT NULL`;
+  yield* sql`CREATE INDEX mcp_contexts_user ON mcp_contexts (user_id)`;
+  yield* sql`CREATE INDEX mcp_contexts_api_token ON mcp_contexts (api_token_id) WHERE api_token_id IS NOT NULL`;
   yield* sql`CREATE INDEX mcp_contexts_oauth_client ON mcp_contexts (oauth_client_id) WHERE oauth_client_id IS NOT NULL`;
 
   yield* sql`
@@ -569,7 +547,7 @@ export default Effect.gen(function* () {
       id text NOT NULL,
       organization_id text NOT NULL,
       user_id text NOT NULL,
-      machine_id text NOT NULL,
+      client_id text NOT NULL,
       context_id text,
       kind text NOT NULL,
       resource_id text,
@@ -589,7 +567,7 @@ export default Effect.gen(function* () {
       CONSTRAINT tool_approvals_organization_id_fkey FOREIGN KEY (organization_id) REFERENCES organizations (id)
         ON DELETE CASCADE,
       CONSTRAINT tool_approvals_user_id_fkey FOREIGN KEY (user_id) REFERENCES users (id) ON DELETE CASCADE,
-      CONSTRAINT tool_approvals_machine_id_fkey FOREIGN KEY (machine_id) REFERENCES machines (id) ON DELETE CASCADE,
+      CONSTRAINT tool_approvals_client_id_fkey FOREIGN KEY (client_id) REFERENCES clients (id) ON DELETE CASCADE,
       CONSTRAINT tool_approvals_context_id_fkey FOREIGN KEY (context_id) REFERENCES mcp_contexts (id)
         ON DELETE CASCADE,
       CONSTRAINT tool_approvals_resource_fkey FOREIGN KEY (organization_id, resource_id)
@@ -604,13 +582,13 @@ export default Effect.gen(function* () {
     )
   `;
   yield* sql`CREATE INDEX tool_approvals_user ON tool_approvals (user_id, created_at DESC)`;
-  yield* sql`CREATE INDEX tool_approvals_machine ON tool_approvals (machine_id)`;
+  yield* sql`CREATE INDEX tool_approvals_client ON tool_approvals (client_id)`;
   yield* sql`CREATE INDEX tool_approvals_context ON tool_approvals (context_id) WHERE context_id IS NOT NULL`;
   yield* sql`CREATE INDEX tool_approvals_resource ON tool_approvals (organization_id, resource_id)`;
   yield* sql`CREATE INDEX tool_approvals_expires ON tool_approvals (expires_at)`;
   yield* sql`
     CREATE UNIQUE INDEX tool_approvals_pending_call ON tool_approvals
-      (organization_id, user_id, machine_id, resource_id, tool, arguments_hash) NULLS NOT DISTINCT
+      (organization_id, user_id, client_id, resource_id, tool, arguments_hash) NULLS NOT DISTINCT
     WHERE kind = 'call' AND status = 'pending'
   `;
   yield* sql`
@@ -623,10 +601,11 @@ export default Effect.gen(function* () {
       id bigint GENERATED ALWAYS AS IDENTITY,
       organization_id text NOT NULL,
       user_id text NOT NULL,
-      machine_id text,
+      client_id text,
+      client_name text,
       harness text,
       harness_name text,
-      client_version text,
+      agent_version text,
       session text,
       resource_id text,
       tool text NOT NULL,

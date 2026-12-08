@@ -32,7 +32,7 @@ export const ListKind = Schema.Literals([
   "connection",
   "credential",
   "team",
-  "machine",
+  "client",
 ]);
 export type ListKind = typeof ListKind.Type;
 
@@ -94,8 +94,8 @@ export const WhenInput = Schema.Union([
     tags: Schema.optionalKey(
       OneOrMore.annotate({
         description:
-          "Context tags: harness:<name> (harness:this for this connection's), machine:<name> (machine:this for this " +
-          "machine), machine tags, credential or client tags (project:foo). Tags with the same key (before :) match " +
+          "Context tags: harness:<name> (harness:this for this session's), client:<slug> (client:this for this " +
+          "session's client), the client's own tags, and request tags (project:foo). Tags with the same key (before :) match " +
           "when the context has any of them; tags with different keys must all match",
       }),
     ),
@@ -109,7 +109,7 @@ export const WhenInput = Schema.Union([
 ]);
 export type WhenInput = typeof WhenInput.Type;
 
-export const EnableAt = Schema.Literals(["me", "machine", "none"]);
+export const EnableAt = Schema.Literals(["me", "client", "none"]);
 export type EnableAt = typeof EnableAt.Type;
 
 export const JsonRecord = Schema.Record(Schema.String, Schema.Json);
@@ -154,8 +154,8 @@ export const Change = Schema.Union([
     mode: Schema.optionalKey(Rule.CascadeMode),
   }),
   Schema.Struct({
-    op: Schema.Literal("update_machine"),
-    machine: Schema.String.annotate({ description: '"this" or the name of one of your machines' }),
+    op: Schema.Literal("update_client"),
+    client: Schema.String.annotate({ description: '"this" or the name of one of your clients' }),
     name: Schema.optionalKey(Schema.String),
     tags: Schema.optionalKey(Resource.Tags),
   }),
@@ -227,8 +227,8 @@ export const describeChange = (change: Change): string => {
       const targets = [...(change.target === undefined ? [] : [change.target]), ...(change.targets ?? [])];
       return `${change.op} ${targets.map(describeTarget).join(", ")} for ${change.owner ?? "me"}`;
     }
-    case "update_machine":
-      return `update machine ${change.machine}`;
+    case "update_client":
+      return `update client ${change.client}`;
     case "disconnect":
       return `disconnect ${change.id} (connection ${change.connection ?? Resource.defaultConnection})`;
     default:
@@ -245,7 +245,7 @@ export const AddServerParameters = Schema.Struct({
   description: Schema.optionalKey(Resource.Description),
   tags: Schema.optionalKey(Resource.Tags),
   enable: Schema.optionalKey(
-    EnableAt.annotate({ description: "On for you everywhere (me, default), on this machine only, or not yet (none)" }),
+    EnableAt.annotate({ description: "On for you everywhere (me, default), on this client only, or not yet (none)" }),
   ),
   organization: Schema.optionalKey(
     Schema.Boolean.annotate({ description: "Owners and admins: add it as the organization's instead of yours" }),
@@ -300,7 +300,7 @@ export const ExplainParameters = Schema.Struct({
   resource_id: Schema.optionalKey(Resource.ResourceId),
   tags: Schema.optionalKey(
     ContextTag.ContextTags.annotate({
-      description: "Context tags to explain with instead of this connection's (the machine's are always there)",
+      description: "Context tags to explain with instead of this connection's (the client's are always there)",
     }),
   ),
   path: Schema.optionalKey(Selection.Context.cases.Path.fields.path),

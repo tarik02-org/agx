@@ -1,4 +1,4 @@
-import { Machine, Session, Skill } from "@agx-hub/domain";
+import { Client, Session, Skill } from "@agx-hub/domain";
 import { describe, expect, it } from "@effect/vitest";
 import * as DateTime from "effect/DateTime";
 import * as Duration from "effect/Duration";
@@ -7,12 +7,11 @@ import * as Option from "effect/Option";
 import * as Schema from "effect/Schema";
 import * as SqlClient from "effect/sql/SqlClient";
 import * as TestClock from "effect/testing/TestClock";
-import * as ApiTokens from "../src/ApiTokens.ts";
 import * as BlobStore from "../src/BlobStore.ts";
 import * as Cleanup from "../src/Cleanup.ts";
 import * as EventBus from "../src/EventBus.ts";
 import * as LocalSkills from "../src/LocalSkills.ts";
-import * as Machines from "../src/Machines.ts";
+import * as Clients from "../src/Clients.ts";
 import * as McpContexts from "../src/McpContexts.ts";
 import * as SkillSources from "../src/SkillSources.ts";
 import * as TestServer from "./TestServer.ts";
@@ -52,7 +51,7 @@ const ahead = (duration: Duration.Input) => DateTime.toDateUtc(DateTime.makeUnsa
 
 const left = (rows: ReadonlyArray<{ readonly id: string }>) => rows.map((row) => row.id);
 
-const newMachine = (name: string) => Machine.MachineChoice.cases.New.make({ name });
+const newClient = (name: string) => Client.ClientChoice.cases.New.make({ name });
 
 /** The kept contexts, each as `EventBus.contextIdentity` of its key, sorted. */
 const keysOf = (sql: SqlClient.SqlClient) =>
@@ -61,10 +60,10 @@ const keysOf = (sql: SqlClient.SqlClient) =>
       user_id: string;
       api_token_id: string | null;
       oauth_client_id: string | null;
-      machine_id: string | null;
+      client_id: string;
       session: string | null;
     }>`
-      SELECT user_id, api_token_id, oauth_client_id, machine_id, session FROM mcp_contexts
+      SELECT user_id, api_token_id, oauth_client_id, client_id, session FROM mcp_contexts
     `,
     (rows) =>
       rows
@@ -73,29 +72,41 @@ const keysOf = (sql: SqlClient.SqlClient) =>
             userId: row.user_id,
             apiTokenId: row.api_token_id,
             oauthClientId: row.oauth_client_id,
-            machineId: row.machine_id,
+            clientId: row.client_id,
             session: row.session,
           }),
         )
         .toSorted(),
   );
 
-const tokenKey = (userId: Session.UserId, apiTokenId: string, session: string | null = null): McpContexts.Key => ({
-  userId,
-  apiTokenId,
-  oauthClientId: null,
-  machineId: null,
-  session,
-});
+const tokenKey = (
+  userId: Session.UserId,
+  clientId: string,
+  apiTokenId: string,
+  session: string | null = null,
+): McpContexts.Key => ({ userId, clientId, apiTokenId, oauthClientId: null, session });
 
 const oauthKey = (
   userId: Session.UserId,
   oauthClientId: string,
-  machineId: string,
+  clientId: string,
   session: string | null = null,
-): McpContexts.Key => ({ userId, apiTokenId: null, oauthClientId, machineId, session });
+): McpContexts.Key => ({ userId, apiTokenId: null, oauthClientId, clientId, session });
 
 const identities = (keys: ReadonlyArray<McpContexts.Key>) => keys.map(EventBus.contextIdentity).toSorted();
+
+/** An API token of `userId` on a new client named `client`, in `org-left`. */
+const token = (userId: Session.UserId, client: string) =>
+  TestServer.createToken(
+    userId,
+    {
+      name: "agent",
+      client: Client.ClientChoice.cases.New.make({ name: client }),
+      manage: false,
+      toolLoading: "native",
+    },
+    Session.OrganizationId.make("org-left"),
+  );
 
 describe("Cleanup", () => {
   it.layer(TestServer.layerServices)((it) => {
@@ -103,13 +114,13 @@ describe("Cleanup", () => {
       Effect.gen(function* () {
         yield* TestClock.setTime(now);
         const sql = yield* SqlClient.SqlClient;
-        const machines = yield* Machines.Machines;
+        const clients = yield* Clients.Clients;
         const userId = yield* TestServer.seedUser("rows", {
           organization: { id: "org-rows", name: "Rows", role: "owner" },
         });
         // SAFETY: the organization inserted above.
         const organizationId = "org-rows" as Session.OrganizationId;
-        const machine = yield* machines.create(userId, "laptop", organizationId);
+        const client = yield* clients.create(userId, { name: "laptop" }, organizationId);
         yield* sql`
           INSERT INTO resources (organization_id, id, kind, name, spec) VALUES ('org-rows', 'srv', 'McpServer', 'Server', '{}')
         `;
@@ -125,9 +136,9 @@ describe("Cleanup", () => {
         yield* flow("live", ahead("10 minutes"));
         const approval = (id: string, status: string, createdAt: Date, decidedAt: Date | null, expiresAt: Date) => sql`
           INSERT INTO tool_approvals
-            (id, kind, organization_id, user_id, machine_id, resource_id, tool, status, created_at, decided_at,
+            (id, kind, organization_id, user_id, client_id, resource_id, tool, status, created_at, decided_at,
              expires_at, arguments_hash)
-          VALUES (${id}, 'call', 'org-rows', ${userId}, ${machine.id}, 'srv', 'echo', ${status}, ${createdAt}, ${decidedAt},
+          VALUES (${id}, 'call', 'org-rows', ${userId}, ${client.id}, 'srv', 'echo', ${status}, ${createdAt}, ${decidedAt},
                   ${expiresAt}, ${id})
         `;
         // used and denied a day ago go; used an hour ago stays, so the Approvals page still shows it for a while
@@ -143,8 +154,8 @@ describe("Cleanup", () => {
         yield* event(ago(Duration.sum(EventBus.logRetention, Duration.minutes(1))));
         yield* event(ago("1 minute"));
         const call = (createdAt: Date) => sql`
-          INSERT INTO tool_calls (organization_id, user_id, machine_id, resource_id, tool, outcome, duration_ms, created_at)
-          VALUES ('org-rows', ${userId}, ${machine.id}, 'srv', 'echo', 'ok', 1, ${createdAt})
+          INSERT INTO tool_calls (organization_id, user_id, client_id, resource_id, tool, outcome, duration_ms, created_at)
+          VALUES ('org-rows', ${userId}, ${client.id}, 'srv', 'echo', 'ok', 1, ${createdAt})
         `;
         yield* call(ago("91 days"));
         yield* call(ago("89 days"));
@@ -169,11 +180,10 @@ describe("Cleanup", () => {
       }),
     );
 
-    it.effect("removes the rules, personal resources and machines of people who left, keeping members'", () =>
+    it.effect("removes the rules, personal resources and clients of people who left, keeping members'", () =>
       Effect.gen(function* () {
         const sql = yield* SqlClient.SqlClient;
-        const machines = yield* Machines.Machines;
-        const tokens = yield* ApiTokens.ApiTokens;
+        const clients = yield* Clients.Clients;
         const organization = { id: "org-left", name: "Left", role: "owner" } as const;
         const stays = yield* TestServer.seedUser("left-stays", { organization });
         const leaves = yield* TestServer.seedUser("left-leaves", { organization: { ...organization, role: "member" } });
@@ -193,26 +203,15 @@ describe("Cleanup", () => {
             INSERT INTO rule_targets (organization_id, rule_id, position, tag) VALUES ('org-left', ${`rul_${id}`}, 0, 'work')
           `;
         }
-        const token = (userId: Session.UserId, machine: string) =>
-          tokens.create(
-            userId,
-            {
-              name: "agent",
-              machine: Machine.MachineChoice.cases.New.make({ name: machine }),
-              access: "read",
-              toolLoading: "native",
-            },
-            Session.OrganizationId.make("org-left"),
-          );
         const kept = yield* token(stays, "stays-laptop");
         const gone = yield* token(leaves, "leaves-laptop");
         yield* sql`DELETE FROM members WHERE organization_id = 'org-left' AND user_id = ${leaves}`;
 
         const cleanup = yield* Cleanup.make(Cleanup.defaults);
         expect(yield* cleanup.runOnce).toMatchObject({ departed: 3 });
-        expect((yield* machines.list(leaves)).length).toBe(0);
-        expect(yield* tokens.authenticate(gone.secret)).toEqual(Option.none());
-        expect(Option.isSome(yield* tokens.authenticate(kept.secret))).toBe(true);
+        expect((yield* clients.list(leaves)).length).toBe(0);
+        expect(yield* clients.authenticate(gone.secret)).toEqual(Option.none());
+        expect(Option.isSome(yield* clients.authenticate(kept.secret))).toBe(true);
         expect(
           left(
             yield* sql<{
@@ -226,36 +225,39 @@ describe("Cleanup", () => {
       }),
     );
 
-    it.effect("forgets the contexts of revoked tokens, deleted machines and lapsed OAuth grants", () =>
+    it.effect("forgets the contexts of revoked tokens, deleted clients and lapsed OAuth grants", () =>
       Effect.gen(function* () {
         yield* TestClock.setTime(now);
         const sql = yield* SqlClient.SqlClient;
-        const machines = yield* Machines.Machines;
-        const tokens = yield* ApiTokens.ApiTokens;
+        const clients = yield* Clients.Clients;
         const userId = yield* TestServer.seedUser("ctx", {
           organization: { id: "org-ctx", name: "Ctx", role: "owner" },
         });
         // SAFETY: the organization inserted above.
         const organizationId = "org-ctx" as Session.OrganizationId;
-        const kept = yield* tokens.create(userId, { name: "kept", machine: newMachine("desk") }, organizationId);
-        const revoked = yield* tokens.create(userId, { name: "revoked", machine: newMachine("old") }, organizationId);
-        const doomed = yield* machines.create(userId, "doomed", organizationId);
-        const onDoomed = yield* tokens.create(
+        const kept = yield* TestServer.createToken(userId, { name: "kept", client: newClient("desk") }, organizationId);
+        const revoked = yield* TestServer.createToken(
           userId,
-          { name: "doomed", machine: Machine.MachineChoice.cases.Existing.make({ machineId: doomed.id }) },
+          { name: "revoked", client: newClient("old") },
+          organizationId,
+        );
+        const doomed = yield* clients.create(userId, { name: "doomed" }, organizationId);
+        const onDoomed = yield* TestServer.createToken(
+          userId,
+          { name: "doomed", client: Client.ClientChoice.cases.Existing.make({ clientId: doomed.id }) },
           organizationId,
         );
         const contexts = yield* McpContexts.McpContexts;
-        const keptKey = tokenKey(userId, kept.token.id);
-        const keptSession = tokenKey(userId, kept.token.id, "a");
+        const keptKey = tokenKey(userId, kept.token.client.id, kept.token.id);
+        const keptSession = tokenKey(userId, kept.token.client.id, kept.token.id, "a");
         yield* sql`INSERT INTO oauth_clients (id, client_id, redirect_uris) VALUES ('cc', 'harness', '[]'::jsonb)`;
         const doomedOAuthKey = oauthKey(userId, "harness", doomed.id, "s");
-        const doomedTokenKey = tokenKey(userId, onDoomed.token.id);
+        const doomedTokenKey = tokenKey(userId, doomed.id, onDoomed.token.id);
         for (const key of [
           keptKey,
           keptSession,
-          tokenKey(userId, revoked.token.id),
-          tokenKey(userId, revoked.token.id, "b"),
+          tokenKey(userId, revoked.token.client.id, revoked.token.id),
+          tokenKey(userId, revoked.token.client.id, revoked.token.id, "b"),
           doomedTokenKey,
           doomedOAuthKey,
         ]) {
@@ -263,14 +265,14 @@ describe("Cleanup", () => {
         }
 
         // revoking and deleting forget at once, every session's context
-        yield* tokens.revoke(userId, revoked.token.id);
+        yield* clients.revokeApiToken(userId, revoked.token.client.id, revoked.token.id);
         expect(yield* keysOf(sql)).toEqual(identities([keptKey, keptSession, doomedTokenKey, doomedOAuthKey]));
-        yield* machines.remove(userId, doomed.id);
+        yield* clients.remove(userId, doomed.id);
         expect(yield* keysOf(sql)).toEqual(identities([keptKey, keptSession]));
 
         // OAuth grants: a live access token, or a live refresh token, keeps the context; neither forgets it
         const desk =
-          (yield* machines.list(userId)).find((found) => found.name === "desk") ?? (yield* Effect.die("desk"));
+          (yield* clients.list(userId)).find((found) => found.name === "desk") ?? (yield* Effect.die("desk"));
         const grant = (clientId: string) => oauthKey(userId, clientId, desk.id);
         yield* sql`INSERT INTO oauth_clients (id, client_id, redirect_uris) VALUES ('cr', 'refreshing', '[]'::jsonb)`;
         yield* sql`INSERT INTO oauth_clients (id, client_id, redirect_uris) VALUES ('cl', 'lapsed', '[]'::jsonb)`;

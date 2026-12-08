@@ -328,11 +328,11 @@ describe("skill tools for members", () => {
           const url = `${http.base}/skills.git`;
 
           const org = { id: "org-skill-tools", name: "Skill tools", role: "member" as const };
-          const member = yield* TestServer.harness("st-member", { organization: org, access: "manage" });
-          const other = yield* TestServer.harness("st-other", { organization: org, access: "manage" });
+          const member = yield* TestServer.harness("st-member", { organization: org, manage: true });
+          const other = yield* TestServer.harness("st-other", { organization: org, manage: true });
           const admin = yield* TestServer.harness("st-admin", {
             organization: { ...org, role: "admin" },
-            access: "manage",
+            manage: true,
           });
           const asMember = yield* TestServer.connect(member.secret);
           const asOther = yield* TestServer.connect(other.secret);

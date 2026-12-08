@@ -1,6 +1,6 @@
 /**
  * Fills a running agx hub with demo data (`pnpm --filter @agx-hub/server seed`): members invited and signed in, two
- * teams, tagged machines and an API token, MCP servers (the demo server of `demo-mcp-server.ts`), a shared
+ * teams, tagged clients and an API token, MCP servers (the demo server of `demo-mcp-server.ts`), a shared
  * credential, a member's personal server, instructions, a prompt, bundles, rules of every owner and condition, a skill
  * source with a few skills, and some tool calls through the MCP endpoint so the audit log and approvals have entries.
  *
@@ -16,7 +16,7 @@
  * - `AGX_HUB_DEMO_MCP_URL`: where agx hub reaches the demo MCP server, default `http://127.0.0.1:4390`;
  * - `AGX_HUB_DEMO_OPS_TOKEN`: the demo ops server's token, default `demo-ops-token`.
  */
-import { HubApi, Bundle, Credential, Machine, Resource, Rule, Skill } from "@agx-hub/domain";
+import { HubApi, Bundle, Credential, Resource, Rule, Skill } from "@agx-hub/domain";
 import type { Organization, Session } from "@agx-hub/domain";
 import { McpClient } from "@agx-hub/mcp";
 import type { McpSchema } from "@agx-hub/mcp";
@@ -203,40 +203,34 @@ const program = Effect.gen(function* () {
       ).pipe(step(`add ${email} to a team`)),
   );
 
-  // Machines and an API token (its secret is what a harness on the build server would send).
-  const laptop = yield* owner.machines.create({ payload: { name: "olivia-macbook" } }).pipe(step("create machine"));
-  const buildServer = yield* owner.machines
-    .create({ payload: { name: "build-server" } })
-    .pipe(step("create machine build-server"));
-  const desktop = yield* owner.machines
+  // Clients and an API token (its secret is what a harness on the build server would send).
+  const laptop = yield* owner.clients.create({ payload: { name: "olivia-macbook" } }).pipe(step("create client"));
+  // Its harness finds tools with hub_search_tools and runs them with hub_call_tool, as the calls below do.
+  const buildServer = yield* owner.clients
+    .create({ payload: { name: "build-server", toolLoading: "search", tags: ["ci"] } })
+    .pipe(step("create client build-server"));
+  const desktop = yield* owner.clients
     .create({ payload: { name: "olivia-desktop" } })
-    .pipe(step("create machine olivia-desktop"));
+    .pipe(step("create client olivia-desktop"));
   yield* Effect.forEach(
     [
       [laptop, ["work"]],
       [desktop, ["work"]],
-      [buildServer, ["server"]],
+      [buildServer, ["ci", "server"]],
     ] as const,
-    ([machine, tags]) =>
-      owner.machines.update({ params: { machineId: machine.id }, payload: { tags } }).pipe(step(`tag ${machine.name}`)),
+    ([client, tags]) =>
+      owner.clients.update({ params: { clientId: client.id }, payload: { tags } }).pipe(step(`tag ${client.name}`)),
   );
-  const token = yield* owner.tokens
-    .create({
-      payload: {
-        name: "CI on build-server",
-        machine: Machine.MachineChoice.cases.Existing.make({ machineId: buildServer.id }),
-        // Its harness finds tools with search_tools and runs them with call_tool, as the calls below do.
-        toolLoading: "search",
-        tags: ["ci", "harness:codex"],
-      },
-    })
+  const token = yield* owner.clients
+    .createApiToken({ params: { clientId: buildServer.id }, payload: { name: "CI" } })
     .pipe(step("create API token"));
   if (alice !== undefined) {
-    yield* alice.tokens
-      .create({
-        payload: { name: "Claude Code", machine: Machine.MachineChoice.cases.New.make({ name: "alice-thinkpad" }) },
-      })
-      .pipe(step("create Alice's machine and token"));
+    const thinkpad = yield* alice.clients
+      .create({ payload: { name: "alice-thinkpad" } })
+      .pipe(step("create Alice's client"));
+    yield* alice.clients
+      .createApiToken({ params: { clientId: thinkpad.id }, payload: { name: "Claude Code" } })
+      .pipe(step("create Alice's token"));
   }
 
   // A shared credential: the Ops server's service account.
@@ -433,7 +427,7 @@ const program = Effect.gen(function* () {
     rule(me, "add", resourceItem("linear")),
     rule(me, "add", resourceItem("review-pr")),
     rule(me, "remove", resourceItem("linear"), "default", { tags: ["server"] }),
-    rule(me, "add", resourceItem("ops"), "default", { tags: [`machine:${buildServer.name}`] }),
+    rule(me, "add", resourceItem("ops"), "default", { tags: [`client:${buildServer.name}`] }),
     rule(me, "add", resourceItem("sentry"), "default", {
       tags: ["work"],
       path: ["/home/olivia/work/acme/**", "/home/olivia/work/acme-legacy/**"],

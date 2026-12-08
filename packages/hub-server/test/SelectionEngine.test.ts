@@ -1,4 +1,4 @@
-import type { Machine, Team } from "@agx-hub/domain";
+import type { Client, Team } from "@agx-hub/domain";
 import { Bundle, Resource, Rule, Selection } from "@agx-hub/domain";
 import { describe, expect, it } from "@effect/vitest";
 import * as DateTime from "effect/DateTime";
@@ -49,12 +49,15 @@ const R = (id: string) => Bundle.Item.cases.Resource.make({ resourceId: rid(id) 
 const B = (id: string) => Bundle.Item.cases.Bundle.make({ bundleId: bid(id) });
 
 // SAFETY: test fixtures.
-const machineId = (id: string) => id as Machine.MachineId;
+const clientId = (id: string) => id as Client.ClientId;
 // SAFETY: test fixtures.
 const teamId = (id: string) => id as Team.TeamId;
 
-const laptop: Machine.Machine = { id: machineId("mch_laptop"), name: "laptop", tags: ["work"], createdAt: epoch };
-const desktop: Machine.Machine = { id: machineId("mch_desktop"), name: "desktop", tags: [], createdAt: epoch };
+// SAFETY: test fixtures.
+const slug = (value: string) => value as Client.ClientSlug;
+
+const laptop = { id: clientId("cli_laptop"), slug: slug("laptop"), name: "laptop", tags: ["work"] };
+const desktop = { id: clientId("cli_desktop"), slug: slug("desktop"), name: "desktop", tags: [] };
 
 /** Whose a rule is and when it applies. */
 interface Scope {
@@ -69,11 +72,11 @@ const scopes = {
   org: orgScope,
   team: (id: string): Scope => ({ owner: Owner.cases.Team.make({ teamId: teamId(id) }), when: {} }),
   user: userScope,
-  /** On the machine of this name: its `machine:<name>` tag. */
-  machine: (name: string): Scope => ({ owner: me, when: { tags: [`machine:${name}`] } }),
-  path: (pathGlob: string, machine: string | null = null): Scope => ({
+  /** On the client of this name: its `client:<name>` tag. */
+  client: (name: string): Scope => ({ owner: me, when: { tags: [`client:${name}`] } }),
+  path: (pathGlob: string, client: string | null = null): Scope => ({
     owner: me,
-    when: machine === null ? { path: [pathGlob] } : { path: [pathGlob], tags: [`machine:${machine}`] },
+    when: client === null ? { path: [pathGlob] } : { path: [pathGlob], tags: [`client:${client}`] },
   }),
   remote: (pattern: string): Scope => ({ owner: me, when: { gitRemote: [pattern] } }),
   when: (when: Rule.Conditions, owner: Rule.Owner = me): Scope => ({ owner, when }),
@@ -113,31 +116,32 @@ const none = Selection.Context.cases.None.make({});
 const atPath = (path: string) => Selection.Context.cases.Path.make({ path });
 const atRemote = (gitRemote: string) => Selection.Context.cases.GitRemote.make({ gitRemote });
 
-/** Resolves on `laptop` by default; the context's tags are the machine's, the harness's and `tags`. */
+/** Resolves on `laptop` by default; the context's tags are the client's, the harness's and `tags`. */
 const resolve = ({
   harness = null,
   tags = [],
   ...input
-}: Partial<Omit<SelectionEngine.Input, "tags">> & {
+}: Partial<Omit<SelectionEngine.Input, "tags" | "client">> & {
+  readonly client?: (Client.ClientRef & { readonly tags: ReadonlyArray<string> }) | null;
   readonly rules: SelectionEngine.Input["rules"];
   readonly harness?: string | null;
   readonly tags?: ReadonlyArray<string>;
 }) => {
-  const machine = input.machine === undefined ? laptop : input.machine;
+  const client = input.client === undefined ? laptop : input.client;
   return SelectionEngine.resolve({
     resources: [server("github"), server("jira"), instructions("style"), skill("review"), prompt("standup")],
     bundles: [],
     teams: [],
     context: none,
     ...input,
-    machine,
-    tags: SelectionEngine.contextTags(machine, harness, tags),
+    client,
+    tags: SelectionEngine.contextTags(client, harness, tags),
   });
 };
 
 /** Turns jira on at the current place of `context`, where a grant would. */
 const atPlaceOf = (context: Selection.Context) => [
-  add(scopes.when(AccessGrants.placeOf(context, laptop.name)), R("jira")),
+  add(scopes.when(AccessGrants.placeOf(context, laptop.slug)), R("jira")),
 ];
 
 const selectedIds = (selection: Selection.Selection) => selection.selected.map((entry) => entry.resource.id);
@@ -184,7 +188,7 @@ describe("SelectionEngine.resolve", () => {
         context: atPath("/work/api"),
         rules: [
           add(scopes.org, R("github")),
-          remove(scopes.machine(laptop.name), R("github")),
+          remove(scopes.client(laptop.name), R("github")),
           add(scopes.path("/work/*"), R("github")),
         ],
       });
@@ -264,7 +268,7 @@ describe("SelectionEngine.resolve", () => {
         rules: [
           add(scopes.team(platform.id), R("github"), "enforce"),
           remove(scopes.user, R("github")),
-          remove(scopes.machine(laptop.name), R("github")),
+          remove(scopes.client(laptop.name), R("github")),
           remove(scopes.path("/work/**"), R("github")),
         ],
       });
@@ -331,7 +335,7 @@ describe("SelectionEngine.resolve", () => {
 
     it("treats a mode below team level as default", () => {
       const selection = resolve({
-        rules: [add(scopes.user, R("jira"), "enforce"), remove(scopes.machine(laptop.name), R("jira"))],
+        rules: [add(scopes.user, R("jira"), "enforce"), remove(scopes.client(laptop.name), R("jira"))],
       });
       expect(selectedIds(selection)).toEqual([]);
       expect(selection.excluded[0]?.steps.map((step) => step.mode)).toEqual(["default", "default"]);
@@ -427,12 +431,12 @@ describe("SelectionEngine.resolve", () => {
     });
   });
 
-  describe("machine and context rules", () => {
-    it("applies machine rules only on that machine", () => {
-      const rules = [add(scopes.machine(laptop.name), R("jira"))];
+  describe("client and context rules", () => {
+    it("applies client rules only on that client", () => {
+      const rules = [add(scopes.client(laptop.name), R("jira"))];
       expect(selectedIds(resolve({ rules }))).toEqual(["jira"]);
-      expect(selectedIds(resolve({ rules, machine: desktop }))).toEqual([]);
-      expect(selectedIds(resolve({ rules, machine: null }))).toEqual([]);
+      expect(selectedIds(resolve({ rules, client: desktop }))).toEqual([]);
+      expect(selectedIds(resolve({ rules, client: null }))).toEqual([]);
     });
 
     it("matches a path rule against the path and every directory above it", () => {
@@ -469,16 +473,16 @@ describe("SelectionEngine.resolve", () => {
       expect(selectedIds(resolve({ rules: dotted, context: atPath("/home/u/.config/app") }))).toEqual(["jira"]);
     });
 
-    it("limits a path rule to its machine", () => {
+    it("limits a path rule to its client", () => {
       const rules = [add(scopes.path("/work/**", desktop.name), R("jira"))];
-      expect(selectedIds(resolve({ rules, context: atPath("/work/x"), machine: desktop }))).toEqual(["jira"]);
-      expect(selectedIds(resolve({ rules, context: atPath("/work/x"), machine: laptop }))).toEqual([]);
+      expect(selectedIds(resolve({ rules, context: atPath("/work/x"), client: desktop }))).toEqual(["jira"]);
+      expect(selectedIds(resolve({ rules, context: atPath("/work/x"), client: laptop }))).toEqual([]);
     });
 
-    it("applies a path rule without a machine on every machine", () => {
+    it("applies a path rule without a client on every client", () => {
       const rules = [add(scopes.path("/home/u/work/acme"), R("jira"))];
-      for (const machine of [laptop, desktop, null]) {
-        expect(selectedIds(resolve({ rules, context: atPath("/home/u/work/acme/api"), machine }))).toEqual(["jira"]);
+      for (const client of [laptop, desktop, null]) {
+        expect(selectedIds(resolve({ rules, context: atPath("/home/u/work/acme/api"), client }))).toEqual(["jira"]);
       }
       expect(selectedIds(resolve({ rules, context: none }))).toEqual([]);
     });
@@ -526,7 +530,7 @@ describe("SelectionEngine.resolve", () => {
           remove(scopes.remote("github.com/acme/*"), R("github"), "r5"),
           add(scopes.user, R("github"), "default", "r3"),
           add(scopes.team(platform.id), B("base"), "default", "r2"),
-          remove(scopes.machine(laptop.name), B("base"), "r4"),
+          remove(scopes.client(laptop.name), B("base"), "r4"),
           add(scopes.org, R("github"), "optional", "r1"),
         ],
       });
@@ -564,7 +568,7 @@ describe("SelectionEngine.resolve", () => {
         },
         {
           ruleId: "r4",
-          ...where(scopes.machine(laptop.name)),
+          ...where(scopes.client(laptop.name)),
           action: "remove",
           mode: "default",
           via: ["base"],
@@ -691,9 +695,9 @@ describe("SelectionEngine connections", () => {
 
   it("removes one named connection, or every one when a removal names none", () => {
     const both = [add(scopes.org, R("jira")), add(scopes.user, RC("jira", "client-x"))];
-    const one = resolve({ rules: [...both, remove(scopes.machine(laptop.name), RC("jira", "default"))] });
+    const one = resolve({ rules: [...both, remove(scopes.client(laptop.name), RC("jira", "default"))] });
     expect(connectionsOf(one, "jira")).toEqual(["client-x"]);
-    const none = resolve({ rules: [...both, remove(scopes.machine(laptop.name), R("jira"))] });
+    const none = resolve({ rules: [...both, remove(scopes.client(laptop.name), R("jira"))] });
     expect(excludedIds(none)).toEqual(["jira"]);
     expect(none.excluded[0]?.steps.map((step) => [step.connection, step.outcome])).toEqual([
       ["default", "included"],
@@ -708,7 +712,7 @@ describe("SelectionEngine connections", () => {
       rules: [
         add(scopes.org, R("jira"), "enforce"),
         add(scopes.user, RC("jira", "client-x")),
-        remove(scopes.machine(laptop.name), R("jira")),
+        remove(scopes.client(laptop.name), R("jira")),
       ],
     });
     expect(connectionsOf(selection, "jira")).toEqual(["default"]);
@@ -724,15 +728,15 @@ describe("SelectionEngine connections", () => {
 describe("SelectionEngine conditions", () => {
   it("needs every condition (AND) and any value of one (OR)", () => {
     const rules = [
-      add(scopes.when({ tags: ["machine:desktop", "machine:laptop"], path: ["/a/**", "/b/**"] }), R("jira")),
+      add(scopes.when({ tags: ["client:desktop", "client:laptop"], path: ["/a/**", "/b/**"] }), R("jira")),
     ];
-    // either machine will do, and either path
+    // either client will do, and either path
     expect(selectedIds(resolve({ rules, context: atPath("/a/x") }))).toEqual(["jira"]);
     expect(selectedIds(resolve({ rules, context: atPath("/b/x") }))).toEqual(["jira"]);
-    expect(selectedIds(resolve({ rules, context: atPath("/b/x"), machine: desktop }))).toEqual(["jira"]);
-    // a path that matches nothing, or no machine, fails the whole rule
+    expect(selectedIds(resolve({ rules, context: atPath("/b/x"), client: desktop }))).toEqual(["jira"]);
+    // a path that matches nothing, or no client, fails the whole rule
     expect(selectedIds(resolve({ rules, context: atPath("/c/x") }))).toEqual([]);
-    expect(selectedIds(resolve({ rules, context: atPath("/a/x"), machine: null }))).toEqual([]);
+    expect(selectedIds(resolve({ rules, context: atPath("/a/x"), client: null }))).toEqual([]);
     expect(selectedIds(resolve({ rules, context: none }))).toEqual([]);
   });
 
@@ -741,16 +745,16 @@ describe("SelectionEngine conditions", () => {
     // laptop is tagged work
     expect(selectedIds(resolve({ rules, harness: "codex" }))).toEqual(["jira"]);
     expect(selectedIds(resolve({ rules, harness: "cursor" }))).toEqual(["jira"]);
-    expect(selectedIds(resolve({ rules, harness: "codex", machine: desktop }))).toEqual([]);
+    expect(selectedIds(resolve({ rules, harness: "codex", client: desktop }))).toEqual([]);
     expect(selectedIds(resolve({ rules }))).toEqual([]);
   });
 
-  it("matches a machine by its name tag or by its own tags", () => {
+  it("matches a client by its name tag or by its own tags", () => {
     const byTag = [add(scopes.when({ tags: ["work"] }), R("jira"))];
     expect(selectedIds(resolve({ rules: byTag }))).toEqual(["jira"]);
-    expect(selectedIds(resolve({ rules: byTag, machine: desktop }))).toEqual([]);
-    const byName = [add(scopes.machine(desktop.name), R("jira"))];
-    expect(selectedIds(resolve({ rules: byName, machine: desktop }))).toEqual(["jira"]);
+    expect(selectedIds(resolve({ rules: byTag, client: desktop }))).toEqual([]);
+    const byName = [add(scopes.client(desktop.name), R("jira"))];
+    expect(selectedIds(resolve({ rules: byName, client: desktop }))).toEqual(["jira"]);
     expect(selectedIds(resolve({ rules: byName }))).toEqual([]);
   });
 
@@ -775,7 +779,7 @@ describe("SelectionEngine conditions", () => {
         ),
       ],
     });
-    expect(selection.tags).toEqual(["harness:codex", "machine:laptop", "work"]);
+    expect(selection.tags).toEqual(["client:laptop", "harness:codex", "work"]);
     expect(selection.selected[0]?.steps[0]).toMatchObject({
       owner: me,
       matched: { tags: ["harness:codex", "work"], gitRemote: ["github.com/acme/*"] },
@@ -788,13 +792,13 @@ describe("SelectionEngine conditions", () => {
   it("labels a rule's tag groups, and a rule without conditions by its owner", () => {
     const selection = resolve({
       teams: [{ id: teamId("t"), name: "Backend" }],
-      rules: [add(scopes.machine(laptop.name), R("jira")), add(scopes.team("t"), R("github"), "enforce")],
+      rules: [add(scopes.client(laptop.name), R("jira")), add(scopes.team("t"), R("github"), "enforce")],
     });
     const lines = selection.selected.map((entry) => SelectionEngine.describeStep(entry.steps[0]!, selection));
-    expect(lines).toEqual(["team Backend: add (enforce) -> enforced", "me when machine:laptop: add -> included"]);
+    expect(lines).toEqual(["team Backend: add (enforce) -> enforced", "me when client:laptop: add -> included"]);
     expect(
-      SelectionEngine.conditionsLabel({ tags: ["machine:gone", "machine:laptop", "work"], path: ["/a", "/b"] }),
-    ).toBe("machine:gone | machine:laptop, work, path /a | /b");
+      SelectionEngine.conditionsLabel({ tags: ["client:gone", "client:laptop", "work"], path: ["/a", "/b"] }),
+    ).toBe("client:gone | client:laptop, work, path /a | /b");
   });
 });
 

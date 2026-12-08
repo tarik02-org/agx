@@ -21,7 +21,7 @@ const call = (
 ): ToolCall.AuditEntry => ({
   id,
   user: { id: overrides.user ?? "jo", name: "Jo", email: "jo@example.com" },
-  machine: { id: "m-1", name: "acme-laptop" },
+  client: { id: "cli_1", name: "acme-laptop" },
   agent: { harness: "codex", name: "client-x", version: null, session: overrides.session ?? "s-1" },
   resourceId: overrides.server === undefined ? "tracker" : overrides.server,
   tool: overrides.tool ?? "search",

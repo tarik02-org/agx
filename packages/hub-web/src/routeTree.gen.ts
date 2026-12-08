@@ -15,19 +15,17 @@ import { Route as AccountRouteImport } from './routes/account'
 import { Route as ApprovalsRouteImport } from './routes/approvals'
 import { Route as AuditRouteImport } from './routes/audit'
 import { Route as BootstrapRouteImport } from './routes/bootstrap'
+import { Route as ClientsRouteImport } from './routes/clients'
 import { Route as ConnectionsRouteImport } from './routes/connections'
 import { Route as ConsentRouteImport } from './routes/consent'
 import { Route as CredentialsRouteImport } from './routes/credentials'
 import { Route as ExplainRouteImport } from './routes/explain'
-import { Route as HarnessesRouteImport } from './routes/harnesses'
-import { Route as MachinesRouteImport } from './routes/machines'
 import { Route as MembersRouteImport } from './routes/members'
 import { Route as ResourcesRouteImport } from './routes/resources'
 import { Route as SettingsRouteImport } from './routes/settings'
 import { Route as SetupRouteImport } from './routes/setup'
 import { Route as SignInRouteImport } from './routes/sign-in'
 import { Route as TeamsRouteImport } from './routes/teams'
-import { Route as TokensRouteImport } from './routes/tokens'
 import { Route as BundlesIndexRouteImport } from './routes/bundles.index'
 import { Route as BundlesBundleIdRouteImport } from './routes/bundles.$bundleId'
 import { Route as CatalogResourceIdRouteImport } from './routes/catalog.$resourceId'
@@ -76,6 +74,11 @@ const BootstrapRoute = BootstrapRouteImport.update({
   path: '/bootstrap',
   getParentRoute: () => rootRouteImport,
 } as any)
+const ClientsRoute = ClientsRouteImport.update({
+  id: '/clients',
+  path: '/clients',
+  getParentRoute: () => rootRouteImport,
+} as any)
 const ConnectionsRoute = ConnectionsRouteImport.update({
   id: '/connections',
   path: '/connections',
@@ -94,16 +97,6 @@ const CredentialsRoute = CredentialsRouteImport.update({
 const ExplainRoute = ExplainRouteImport.update({
   id: '/explain',
   path: '/explain',
-  getParentRoute: () => rootRouteImport,
-} as any)
-const HarnessesRoute = HarnessesRouteImport.update({
-  id: '/harnesses',
-  path: '/harnesses',
-  getParentRoute: () => rootRouteImport,
-} as any)
-const MachinesRoute = MachinesRouteImport.update({
-  id: '/machines',
-  path: '/machines',
   getParentRoute: () => rootRouteImport,
 } as any)
 const MembersRoute = MembersRouteImport.update({
@@ -134,11 +127,6 @@ const SignInRoute = SignInRouteImport.update({
 const TeamsRoute = TeamsRouteImport.update({
   id: '/teams',
   path: '/teams',
-  getParentRoute: () => rootRouteImport,
-} as any)
-const TokensRoute = TokensRouteImport.update({
-  id: '/tokens',
-  path: '/tokens',
   getParentRoute: () => rootRouteImport,
 } as any)
 const BundlesIndexRoute = BundlesIndexRouteImport.update({
@@ -236,19 +224,17 @@ export interface FileRoutesByFullPath {
   '/approvals': typeof ApprovalsRoute
   '/audit': typeof AuditRoute
   '/bootstrap': typeof BootstrapRoute
+  '/clients': typeof ClientsRoute
   '/connections': typeof ConnectionsRoute
   '/consent': typeof ConsentRoute
   '/credentials': typeof CredentialsRoute
   '/explain': typeof ExplainRoute
-  '/harnesses': typeof HarnessesRoute
-  '/machines': typeof MachinesRoute
   '/members': typeof MembersRoute
   '/resources': typeof ResourcesRoute
   '/settings': typeof SettingsRoute
   '/setup': typeof SetupRoute
   '/sign-in': typeof SignInRoute
   '/teams': typeof TeamsRoute
-  '/tokens': typeof TokensRoute
   '/bundles/$bundleId': typeof BundlesBundleIdRoute
   '/catalog/$resourceId': typeof CatalogResourceIdRoute
   '/instructions/new': typeof InstructionsNewRoute
@@ -274,19 +260,17 @@ export interface FileRoutesByTo {
   '/approvals': typeof ApprovalsRoute
   '/audit': typeof AuditRoute
   '/bootstrap': typeof BootstrapRoute
+  '/clients': typeof ClientsRoute
   '/connections': typeof ConnectionsRoute
   '/consent': typeof ConsentRoute
   '/credentials': typeof CredentialsRoute
   '/explain': typeof ExplainRoute
-  '/harnesses': typeof HarnessesRoute
-  '/machines': typeof MachinesRoute
   '/members': typeof MembersRoute
   '/resources': typeof ResourcesRoute
   '/settings': typeof SettingsRoute
   '/setup': typeof SetupRoute
   '/sign-in': typeof SignInRoute
   '/teams': typeof TeamsRoute
-  '/tokens': typeof TokensRoute
   '/bundles/$bundleId': typeof BundlesBundleIdRoute
   '/catalog/$resourceId': typeof CatalogResourceIdRoute
   '/instructions/new': typeof InstructionsNewRoute
@@ -313,19 +297,17 @@ export interface FileRoutesById {
   '/approvals': typeof ApprovalsRoute
   '/audit': typeof AuditRoute
   '/bootstrap': typeof BootstrapRoute
+  '/clients': typeof ClientsRoute
   '/connections': typeof ConnectionsRoute
   '/consent': typeof ConsentRoute
   '/credentials': typeof CredentialsRoute
   '/explain': typeof ExplainRoute
-  '/harnesses': typeof HarnessesRoute
-  '/machines': typeof MachinesRoute
   '/members': typeof MembersRoute
   '/resources': typeof ResourcesRoute
   '/settings': typeof SettingsRoute
   '/setup': typeof SetupRoute
   '/sign-in': typeof SignInRoute
   '/teams': typeof TeamsRoute
-  '/tokens': typeof TokensRoute
   '/bundles/$bundleId': typeof BundlesBundleIdRoute
   '/catalog/$resourceId': typeof CatalogResourceIdRoute
   '/instructions/new': typeof InstructionsNewRoute
@@ -353,19 +335,17 @@ export interface FileRouteTypes {
     | '/approvals'
     | '/audit'
     | '/bootstrap'
+    | '/clients'
     | '/connections'
     | '/consent'
     | '/credentials'
     | '/explain'
-    | '/harnesses'
-    | '/machines'
     | '/members'
     | '/resources'
     | '/settings'
     | '/setup'
     | '/sign-in'
     | '/teams'
-    | '/tokens'
     | '/bundles/$bundleId'
     | '/catalog/$resourceId'
     | '/instructions/new'
@@ -391,19 +371,17 @@ export interface FileRouteTypes {
     | '/approvals'
     | '/audit'
     | '/bootstrap'
+    | '/clients'
     | '/connections'
     | '/consent'
     | '/credentials'
     | '/explain'
-    | '/harnesses'
-    | '/machines'
     | '/members'
     | '/resources'
     | '/settings'
     | '/setup'
     | '/sign-in'
     | '/teams'
-    | '/tokens'
     | '/bundles/$bundleId'
     | '/catalog/$resourceId'
     | '/instructions/new'
@@ -429,19 +407,17 @@ export interface FileRouteTypes {
     | '/approvals'
     | '/audit'
     | '/bootstrap'
+    | '/clients'
     | '/connections'
     | '/consent'
     | '/credentials'
     | '/explain'
-    | '/harnesses'
-    | '/machines'
     | '/members'
     | '/resources'
     | '/settings'
     | '/setup'
     | '/sign-in'
     | '/teams'
-    | '/tokens'
     | '/bundles/$bundleId'
     | '/catalog/$resourceId'
     | '/instructions/new'
@@ -468,19 +444,17 @@ export interface RootRouteChildren {
   ApprovalsRoute: typeof ApprovalsRoute
   AuditRoute: typeof AuditRoute
   BootstrapRoute: typeof BootstrapRoute
+  ClientsRoute: typeof ClientsRoute
   ConnectionsRoute: typeof ConnectionsRoute
   ConsentRoute: typeof ConsentRoute
   CredentialsRoute: typeof CredentialsRoute
   ExplainRoute: typeof ExplainRoute
-  HarnessesRoute: typeof HarnessesRoute
-  MachinesRoute: typeof MachinesRoute
   MembersRoute: typeof MembersRoute
   ResourcesRoute: typeof ResourcesRoute
   SettingsRoute: typeof SettingsRoute
   SetupRoute: typeof SetupRoute
   SignInRoute: typeof SignInRoute
   TeamsRoute: typeof TeamsRoute
-  TokensRoute: typeof TokensRoute
   BundlesBundleIdRoute: typeof BundlesBundleIdRoute
   CatalogResourceIdRoute: typeof CatalogResourceIdRoute
   InstructionsNewRoute: typeof InstructionsNewRoute
@@ -544,6 +518,13 @@ declare module '@tanstack/react-router' {
       preLoaderRoute: typeof BootstrapRouteImport
       parentRoute: typeof rootRouteImport
     }
+    '/clients': {
+      id: '/clients'
+      path: '/clients'
+      fullPath: '/clients'
+      preLoaderRoute: typeof ClientsRouteImport
+      parentRoute: typeof rootRouteImport
+    }
     '/connections': {
       id: '/connections'
       path: '/connections'
@@ -570,20 +551,6 @@ declare module '@tanstack/react-router' {
       path: '/explain'
       fullPath: '/explain'
       preLoaderRoute: typeof ExplainRouteImport
-      parentRoute: typeof rootRouteImport
-    }
-    '/harnesses': {
-      id: '/harnesses'
-      path: '/harnesses'
-      fullPath: '/harnesses'
-      preLoaderRoute: typeof HarnessesRouteImport
-      parentRoute: typeof rootRouteImport
-    }
-    '/machines': {
-      id: '/machines'
-      path: '/machines'
-      fullPath: '/machines'
-      preLoaderRoute: typeof MachinesRouteImport
       parentRoute: typeof rootRouteImport
     }
     '/members': {
@@ -626,13 +593,6 @@ declare module '@tanstack/react-router' {
       path: '/teams'
       fullPath: '/teams'
       preLoaderRoute: typeof TeamsRouteImport
-      parentRoute: typeof rootRouteImport
-    }
-    '/tokens': {
-      id: '/tokens'
-      path: '/tokens'
-      fullPath: '/tokens'
-      preLoaderRoute: typeof TokensRouteImport
       parentRoute: typeof rootRouteImport
     }
     '/bundles/': {
@@ -764,19 +724,17 @@ const rootRouteChildren: RootRouteChildren = {
   ApprovalsRoute: ApprovalsRoute,
   AuditRoute: AuditRoute,
   BootstrapRoute: BootstrapRoute,
+  ClientsRoute: ClientsRoute,
   ConnectionsRoute: ConnectionsRoute,
   ConsentRoute: ConsentRoute,
   CredentialsRoute: CredentialsRoute,
   ExplainRoute: ExplainRoute,
-  HarnessesRoute: HarnessesRoute,
-  MachinesRoute: MachinesRoute,
   MembersRoute: MembersRoute,
   ResourcesRoute: ResourcesRoute,
   SettingsRoute: SettingsRoute,
   SetupRoute: SetupRoute,
   SignInRoute: SignInRoute,
   TeamsRoute: TeamsRoute,
-  TokensRoute: TokensRoute,
   BundlesBundleIdRoute: BundlesBundleIdRoute,
   CatalogResourceIdRoute: CatalogResourceIdRoute,
   InstructionsNewRoute: InstructionsNewRoute,

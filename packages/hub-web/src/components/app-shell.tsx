@@ -2,7 +2,6 @@ import { useQuery, useQueryClient } from "@tanstack/react-query";
 import { Link, useNavigate, useRouterState } from "@tanstack/react-router";
 import * as Predicate from "effect/Predicate";
 import {
-  Bot,
   Building2,
   CircleUserRound,
   History,
@@ -19,7 +18,6 @@ import {
   ShieldCheck,
   SlidersHorizontal,
   Sparkles,
-  Ticket,
   Users,
   UsersRound,
 } from "lucide-react";
@@ -53,9 +51,7 @@ type NavPath =
   | "/teams"
   | "/access"
   | "/settings"
-  | "/machines"
-  | "/tokens"
-  | "/harnesses"
+  | "/clients"
   | "/account";
 
 interface NavItem {
@@ -106,9 +102,7 @@ const nav: ReadonlyArray<{ readonly label: string | null; readonly items: Readon
   {
     label: "You",
     items: [
-      { to: "/machines", label: "Machines", icon: Monitor },
-      { to: "/tokens", label: "API tokens", icon: Ticket },
-      { to: "/harnesses", label: "Signed-in harnesses", icon: Bot },
+      { to: "/clients", label: "Clients", icon: Monitor },
       { to: "/account", label: "Account", icon: CircleUserRound },
     ],
   },

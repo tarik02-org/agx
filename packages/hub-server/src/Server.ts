@@ -6,7 +6,6 @@ import * as HttpRouter from "effect/http/HttpRouter";
 import * as HttpApiBuilder from "effect/http-api/HttpApiBuilder";
 import * as AccessGrants from "./AccessGrants.ts";
 import * as AccountHandlers from "./AccountHandlers.ts";
-import * as ApiTokens from "./ApiTokens.ts";
 import * as Auth from "./Auth.ts";
 import * as Authentication from "./Authentication.ts";
 import * as Configuration from "./Configuration.ts";
@@ -14,7 +13,7 @@ import * as Cleanup from "./Cleanup.ts";
 import * as ConfigurationHandlers from "./ConfigurationHandlers.ts";
 import * as HarnessAuth from "./HarnessAuth.ts";
 import * as LocalSkills from "./LocalSkills.ts";
-import * as Machines from "./Machines.ts";
+import * as Clients from "./Clients.ts";
 import * as McpChanges from "./McpChanges.ts";
 import * as McpContexts from "./McpContexts.ts";
 import * as McpEndpoint from "./McpEndpoint.ts";
@@ -60,8 +59,7 @@ export const layerServices = Layer.mergeAll(McpChanges.layer, McpManagement.laye
   Layer.provideMerge(SkillStore.layer),
   Layer.provideMerge(Git.layerConfig),
   Layer.provideMerge(Layer.mergeAll(HarnessAuth.layer, Configuration.layer)),
-  Layer.provideMerge(ApiTokens.layer),
-  Layer.provideMerge(Layer.mergeAll(Machines.layer, Organizations.layer, McpContexts.layer, NetworkGuard.layer)),
+  Layer.provideMerge(Layer.mergeAll(Clients.layer, Organizations.layer, McpContexts.layer, NetworkGuard.layer)),
 );
 
 const layerApi = HttpApiBuilder.layer(HubApi.HubApi, { openapiPath: "/api/openapi.json" }).pipe(

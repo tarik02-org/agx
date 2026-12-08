@@ -1,4 +1,4 @@
-import { Credential, HubApi, Machine, Resource, Team } from "@agx-hub/domain";
+import { Credential, HubApi, Client, Resource, Team } from "@agx-hub/domain";
 import type { Session } from "@agx-hub/domain";
 import { describe, expect, it } from "@effect/vitest";
 import * as Context from "effect/Context";
@@ -22,17 +22,16 @@ import * as HttpRouter from "effect/http/HttpRouter";
 import * as HttpServerRequest from "effect/http/HttpServerRequest";
 import * as HttpServerResponse from "effect/http/HttpServerResponse";
 import * as HttpApiClient from "effect/http-api/HttpApiClient";
-import * as ApiTokens from "../src/ApiTokens.ts";
 import * as AuthConfig from "../src/AuthConfig.ts";
 import * as Configuration from "../src/Configuration.ts";
-import * as Machines from "../src/Machines.ts";
+import * as Clients from "../src/Clients.ts";
 import * as Organizations from "../src/Organizations.ts";
 import * as UpstreamCredentials from "../src/UpstreamCredentials.ts";
 import * as UpstreamProbe from "../src/UpstreamProbe.ts";
 import * as FakeUpstreams from "./FakeUpstreams.ts";
 import * as TestServer from "./TestServer.ts";
 
-const newMachine = (name: string) => Machine.MachineChoice.cases.New.make({ name });
+const newClient = (name: string) => Client.ClientChoice.cases.New.make({ name });
 
 /** A user who owns an organization of their own, and it. */
 const seedOwner = Effect.fn("seedOwner")(function* (id: string) {
@@ -41,65 +40,66 @@ const seedOwner = Effect.fn("seedOwner")(function* (id: string) {
   return { userId, organizationId: `org-${id}` as Session.OrganizationId };
 });
 
-describe("Machines", () => {
+describe("Clients", () => {
   it.layer(TestServer.layerServices)((it) => {
-    it.effect("creates, lists, renames and deletes a user's machines", () =>
+    it.effect("creates, lists, renames and deletes a user's clients", () =>
       Effect.gen(function* () {
-        const machines = yield* Machines.Machines;
+        const clients = yield* Clients.Clients;
         const { userId: alice, organizationId } = yield* seedOwner("m-alice");
-        const laptop = yield* machines.create(alice, "laptop", organizationId);
-        const desktop = yield* machines.create(alice, "Desktop", organizationId);
-        expect((yield* machines.list(alice)).map((machine) => machine.name)).toEqual(["Desktop", "laptop"]);
+        const laptop = yield* clients.create(alice, { name: "laptop" }, organizationId);
+        const desktop = yield* clients.create(alice, { name: "Desktop" }, organizationId);
+        expect((yield* clients.list(alice)).map((client) => client.name)).toEqual(["Desktop", "laptop"]);
 
-        const renamed = yield* machines.update(alice, laptop.id, { name: "work-laptop" });
+        const renamed = yield* clients.update(alice, laptop.id, { name: "work-laptop" });
         expect(renamed).toMatchObject({ id: laptop.id, name: "work-laptop" });
 
-        yield* machines.remove(alice, desktop.id);
-        expect((yield* machines.list(alice)).map((machine) => machine.id)).toEqual([laptop.id]);
-        expect((yield* machines.get(alice, desktop.id).pipe(Effect.flip))._tag).toBe("MachineNotFound");
+        yield* clients.remove(alice, desktop.id);
+        expect((yield* clients.list(alice)).map((client) => client.id)).toEqual([laptop.id]);
+        expect((yield* clients.get(alice, desktop.id).pipe(Effect.flip))._tag).toBe("ClientNotFound");
       }),
     );
 
     it.effect("refuses a name the user already has, ignoring case", () =>
       Effect.gen(function* () {
-        const machines = yield* Machines.Machines;
+        const clients = yield* Clients.Clients;
         const { userId: bob, organizationId } = yield* seedOwner("m-bob");
-        const first = yield* machines.create(bob, "ci", organizationId);
-        const other = yield* machines.create(bob, "other", organizationId);
-        expect((yield* machines.create(bob, "CI", organizationId).pipe(Effect.flip))._tag).toBe("MachineNameTaken");
-        expect((yield* machines.update(bob, other.id, { name: "Ci" }).pipe(Effect.flip))._tag).toBe("MachineNameTaken");
-        // renaming a machine to its own name, in another case, is fine
-        expect((yield* machines.update(bob, first.id, { name: "CI" })).name).toBe("CI");
+        const first = yield* clients.create(bob, { name: "ci" }, organizationId);
+        const other = yield* clients.create(bob, { name: "other" }, organizationId);
+        expect((yield* clients.create(bob, { name: "CI" }, organizationId).pipe(Effect.flip))._tag).toBe(
+          "ClientNameTaken",
+        );
+        expect((yield* clients.update(bob, other.id, { name: "Ci" }).pipe(Effect.flip))._tag).toBe("ClientNameTaken");
+        // renaming a client to its own name, in another case, is fine
+        expect((yield* clients.update(bob, first.id, { name: "CI" })).name).toBe("CI");
       }),
     );
 
-    it.effect("keeps each user's machines to themselves", () =>
+    it.effect("keeps each user's clients to themselves", () =>
       Effect.gen(function* () {
-        const machines = yield* Machines.Machines;
+        const clients = yield* Clients.Clients;
         const carol = yield* seedOwner("m-carol");
         const { userId: dave, organizationId } = yield* seedOwner("m-dave");
-        const carols = yield* machines.create(carol.userId, "shared-name", carol.organizationId);
+        const carols = yield* clients.create(carol.userId, { name: "shared-name" }, carol.organizationId);
         // the same name is free for another user
-        yield* machines.create(dave, "shared-name", organizationId);
-        expect((yield* machines.get(dave, carols.id).pipe(Effect.flip))._tag).toBe("MachineNotFound");
-        expect((yield* machines.update(dave, carols.id, { name: "mine" }).pipe(Effect.flip))._tag).toBe(
-          "MachineNotFound",
+        yield* clients.create(dave, { name: "shared-name" }, organizationId);
+        expect((yield* clients.get(dave, carols.id).pipe(Effect.flip))._tag).toBe("ClientNotFound");
+        expect((yield* clients.update(dave, carols.id, { name: "mine" }).pipe(Effect.flip))._tag).toBe(
+          "ClientNotFound",
         );
-        expect((yield* machines.remove(dave, carols.id).pipe(Effect.flip))._tag).toBe("MachineNotFound");
-        expect(yield* machines.list(dave)).toHaveLength(1);
+        expect((yield* clients.remove(dave, carols.id).pipe(Effect.flip))._tag).toBe("ClientNotFound");
+        expect(yield* clients.list(dave)).toHaveLength(1);
       }),
     );
 
-    it.effect("creates no machine for a user in no organization, for its credentials would act nowhere", () =>
+    it.effect("creates no client for a user in no organization, for its credentials would act nowhere", () =>
       Effect.gen(function* () {
-        const machines = yield* Machines.Machines;
-        const tokens = yield* ApiTokens.ApiTokens;
+        const clients = yield* Clients.Clients;
         const loner = yield* TestServer.seedUser("m-loner");
-        expect((yield* machines.create(loner, "laptop", null).pipe(Effect.flip))._tag).toBe("NoOrganization");
+        expect((yield* clients.create(loner, { name: "laptop" }, null).pipe(Effect.flip))._tag).toBe("NoOrganization");
         expect(
-          (yield* tokens.create(loner, { name: "ci", machine: newMachine("ci") }, null).pipe(Effect.flip))._tag,
+          (yield* TestServer.createToken(loner, { name: "ci", client: newClient("ci") }, null).pipe(Effect.flip))._tag,
         ).toBe("NoOrganization");
-        expect(yield* machines.list(loner)).toEqual([]);
+        expect(yield* clients.list(loner)).toEqual([]);
       }),
     );
   });
@@ -107,70 +107,83 @@ describe("Machines", () => {
 
 describe("ApiTokens", () => {
   it.layer(TestServer.layerServices)((it) => {
-    it.effect("creates a token on a new machine, shows its secret once and authenticates it", () =>
+    it.effect("creates a token on a new client, shows its secret once and authenticates it", () =>
       Effect.gen(function* () {
-        const tokens = yield* ApiTokens.ApiTokens;
-        const machines = yield* Machines.Machines;
+        const clients = yield* Clients.Clients;
         const { userId: erin, organizationId } = yield* seedOwner("t-erin");
-        const created = yield* tokens.create(erin, { name: "codex", machine: newMachine("buildbox") }, organizationId);
+        const created = yield* TestServer.createToken(
+          erin,
+          { name: "codex", client: newClient("buildbox") },
+          organizationId,
+        );
 
-        expect(created.secret.startsWith(ApiTokens.secretPrefix)).toBe(true);
+        expect(created.secret.startsWith(Clients.secretPrefix)).toBe(true);
         expect(created.secret.startsWith(created.token.prefix)).toBe(true);
-        expect(created.token.machine.name).toBe("buildbox");
-        expect((yield* machines.list(erin)).map((machine) => machine.id)).toEqual([created.token.machine.id]);
+        expect(created.token.client.name).toBe("buildbox");
+        expect((yield* clients.list(erin)).map((client) => client.id)).toEqual([created.token.client.id]);
 
-        const listed = yield* tokens.list(erin);
+        const tokensOf = Effect.map(clients.list(erin), (listed) => listed.flatMap((client) => client.apiTokens));
+        const listed = yield* tokensOf;
         expect(listed.map((token) => token.id)).toEqual([created.token.id]);
         expect(listed[0]).not.toHaveProperty("secret");
 
-        const holder = yield* tokens.authenticate(created.secret);
-        expect(Option.getOrThrow(holder)).toMatchObject({ userId: erin, machine: { name: "buildbox" } });
-        expect((yield* tokens.list(erin))[0]?.lastUsedAt).not.toBeNull();
-        expect(yield* tokens.authenticate(`${created.secret}x`)).toEqual(Option.none());
+        const holder = yield* clients.authenticate(created.secret);
+        expect(Option.getOrThrow(holder)).toMatchObject({ userId: erin, client: { name: "buildbox" } });
+        expect((yield* tokensOf)[0]?.lastUsedAt).not.toBeNull();
+        expect(yield* clients.authenticate(`${created.secret}x`)).toEqual(Option.none());
       }),
     );
 
-    it.effect("binds a token to an existing machine, and only the user's own", () =>
+    it.effect("binds a token to an existing client, and only the user's own", () =>
       Effect.gen(function* () {
-        const tokens = yield* ApiTokens.ApiTokens;
-        const machines = yield* Machines.Machines;
+        const clients = yield* Clients.Clients;
         const { userId: frank, organizationId } = yield* seedOwner("t-frank");
         const grace = yield* seedOwner("t-grace");
-        const laptop = yield* machines.create(frank, "laptop", organizationId);
-        const existing = Machine.MachineChoice.cases.Existing.make({ machineId: laptop.id });
+        const laptop = yield* clients.create(frank, { name: "laptop" }, organizationId);
+        const existing = Client.ClientChoice.cases.Existing.make({ clientId: laptop.id });
 
-        const created = yield* tokens.create(frank, { name: "claude", machine: existing }, organizationId);
-        expect(created.token.machine.id).toBe(laptop.id);
-        const stolen = yield* tokens
-          .create(grace.userId, { name: "nope", machine: existing }, grace.organizationId)
-          .pipe(Effect.flip);
-        expect(stolen._tag).toBe("MachineNotFound");
+        const created = yield* TestServer.createToken(frank, { name: "claude", client: existing }, organizationId);
+        expect(created.token.client.id).toBe(laptop.id);
+        const stolen = yield* TestServer.createToken(
+          grace.userId,
+          { name: "nope", client: existing },
+          grace.organizationId,
+        ).pipe(Effect.flip);
+        expect(stolen._tag).toBe("ClientNotFound");
       }),
     );
 
     it.effect("stops authenticating a revoked token, and revokes only the owner's tokens", () =>
       Effect.gen(function* () {
-        const tokens = yield* ApiTokens.ApiTokens;
+        const clients = yield* Clients.Clients;
         const { userId: heidi, organizationId } = yield* seedOwner("t-heidi");
         const ivan = yield* TestServer.seedUser("t-ivan");
-        const created = yield* tokens.create(heidi, { name: "ci", machine: newMachine("ci") }, organizationId);
+        const created = yield* TestServer.createToken(heidi, { name: "ci", client: newClient("ci") }, organizationId);
+        const clientId = created.token.client.id;
 
-        expect((yield* tokens.revoke(ivan, created.token.id).pipe(Effect.flip))._tag).toBe("ApiTokenNotFound");
-        yield* tokens.revoke(heidi, created.token.id);
-        expect(yield* tokens.authenticate(created.secret)).toEqual(Option.none());
-        expect(yield* tokens.list(heidi)).toEqual([]);
-        expect((yield* tokens.revoke(heidi, created.token.id).pipe(Effect.flip))._tag).toBe("ApiTokenNotFound");
+        expect((yield* clients.revokeApiToken(ivan, clientId, created.token.id).pipe(Effect.flip))._tag).toBe(
+          "ClientNotFound",
+        );
+        yield* clients.revokeApiToken(heidi, clientId, created.token.id);
+        expect(yield* clients.authenticate(created.secret)).toEqual(Option.none());
+        expect((yield* clients.get(heidi, clientId)).apiTokens).toEqual([]);
+        expect((yield* clients.revokeApiToken(heidi, clientId, created.token.id).pipe(Effect.flip))._tag).toBe(
+          "ApiTokenNotFound",
+        );
       }),
     );
 
-    it.effect("revokes a machine's tokens with the machine", () =>
+    it.effect("revokes a client's tokens with the client", () =>
       Effect.gen(function* () {
-        const tokens = yield* ApiTokens.ApiTokens;
-        const machines = yield* Machines.Machines;
+        const clients = yield* Clients.Clients;
         const { userId: judy, organizationId } = yield* seedOwner("t-judy");
-        const created = yield* tokens.create(judy, { name: "ci", machine: newMachine("doomed") }, organizationId);
-        yield* machines.remove(judy, created.token.machine.id);
-        expect(yield* tokens.authenticate(created.secret)).toEqual(Option.none());
+        const created = yield* TestServer.createToken(
+          judy,
+          { name: "ci", client: newClient("doomed") },
+          organizationId,
+        );
+        yield* clients.remove(judy, created.token.client.id);
+        expect(yield* clients.authenticate(created.secret)).toEqual(Option.none());
       }),
     );
   });

@@ -4,7 +4,7 @@ import * as HttpServerRequest from "effect/http/HttpServerRequest";
 import * as HttpApiBuilder from "effect/http-api/HttpApiBuilder";
 import * as Auth from "./Auth.ts";
 import * as AccountHandlers from "./AccountHandlers.ts";
-import * as Machines from "./Machines.ts";
+import * as Clients from "./Clients.ts";
 import * as Database from "./Database.ts";
 
 const invalid = (error: Auth.AuthError): Effect.Effect<never, Session.InvalidRequest> =>
@@ -12,38 +12,37 @@ const invalid = (error: Auth.AuthError): Effect.Effect<never, Session.InvalidReq
     ? Effect.fail(new Session.InvalidRequest({ message: error.description }))
     : Effect.die(error);
 
-/** The consent page of the authorization server: who is asking, and the user's answer with the machine picked. */
+/** The consent page of the authorization server: who is asking, and the user's answer with the client picked. */
 export const layer = HttpApiBuilder.group(HubApi.HubApi, "oauth", (handlers) =>
   Effect.gen(function* () {
     const auth = yield* Auth.Auth;
-    const machines = yield* Machines.Machines;
+    const clients = yield* Clients.Clients;
     const current = yield* AccountHandlers.actor;
     return handlers
       .handle("client", ({ params }) =>
         Effect.gen(function* () {
           const request = yield* HttpServerRequest.HttpServerRequest;
-          return yield* auth.oauthClient(request.headers, params.clientId);
+          return yield* auth.oauthClient(request.headers, params.oauthClientId);
         }).pipe(Effect.catchTag("AuthError", invalid), Database.orDie),
       )
       .handle("consent", ({ payload }) =>
         Effect.gen(function* () {
           const request = yield* HttpServerRequest.HttpServerRequest;
           const session = yield* Session.CurrentSession;
-          if (payload.accept && payload.machine === undefined) {
-            return yield* new Session.InvalidRequest({ message: "Pick the machine this harness runs on" });
+          if (payload.accept && payload.client === undefined) {
+            return yield* new Session.InvalidRequest({ message: "Pick the client this harness runs on" });
           }
-          // A machine created here belongs to the organization the user acts in, and the grant acts in its machine's.
+          // A client created here belongs to the organization the user acts in, and the grant acts in its client's.
           const { organizationId } = yield* current;
-          const machine =
-            payload.accept && payload.machine !== undefined
-              ? yield* machines.resolve(session.user.id, payload.machine, organizationId)
+          const client =
+            payload.accept && payload.client !== undefined
+              ? yield* clients.resolve(session.user.id, payload.client, organizationId)
               : undefined;
           return yield* auth
             .consent(request.headers, session.sessionId, {
               oauthQuery: payload.oauthQuery,
               accept: payload.accept,
-              machineId: machine?.id,
-              scopes: payload.scopes,
+              clientId: client?.id,
             })
             .pipe(Effect.catchTag("AuthError", invalid));
         }).pipe(Database.orDie),

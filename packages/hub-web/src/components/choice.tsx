@@ -1,6 +1,6 @@
 /**
  * Picking one value from a list, over shadcn's Select (a short, fixed list) and Combobox (a list worth searching:
- * resources, people, machines, teams, credentials). Both take the same options: a string value, the label shown,
+ * resources, people, clients, teams, credentials). Both take the same options: a string value, the label shown,
  * and an optional line under it. `""` is "nothing chosen" and shows the placeholder.
  */
 import { Plus, Search } from "lucide-react";

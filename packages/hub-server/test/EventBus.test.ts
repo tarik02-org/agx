@@ -53,7 +53,7 @@ const configChanged = EventBus.Event.cases.ConfigChanged.make({ organizationId: 
 const upstreamChanged = EventBus.Event.cases.UpstreamChanged.make({ url: "http://up/mcp", list: "tools" });
 const contextChanged = (session: string) =>
   EventBus.Event.cases.ContextChanged.make({
-    context: { userId: "u", apiTokenId: "tok", oauthClientId: null, machineId: null, session },
+    context: { userId: "u", clientId: "cli", apiTokenId: "tok", oauthClientId: null, session },
   });
 
 /** Waits for the bus to hold `count` listening connections. */

@@ -1,4 +1,4 @@
-import { Bundle, Credential, Machine, Resource, Rule, Selection } from "@agx-hub/domain";
+import { Bundle, Credential, Client, Resource, Rule, Selection } from "@agx-hub/domain";
 import type { Session, Skill } from "@agx-hub/domain";
 import { McpClient } from "@agx-hub/mcp";
 import { describe, expect, it } from "@effect/vitest";
@@ -11,7 +11,6 @@ import * as FetchHttpClient from "effect/http/FetchHttpClient";
 import * as HttpServer from "effect/http/HttpServer";
 import * as ChildProcess from "effect/process/ChildProcess";
 import * as ChildProcessSpawner from "effect/process/ChildProcessSpawner";
-import * as ApiTokens from "../src/ApiTokens.ts";
 import * as Configuration from "../src/Configuration.ts";
 import * as Git from "../src/Git.ts";
 import * as GitCredentials from "../src/GitCredentials.ts";
@@ -340,7 +339,6 @@ describe("/mcp served skill names", () => {
         const sources = yield* SkillSources.SkillSources;
         const configuration = yield* Configuration.Configuration;
         const organizations = yield* Organizations.Organizations;
-        const tokens = yield* ApiTokens.ApiTokens;
         const team = yield* TestGit.make();
         yield* team.commit({ "alpha/SKILL.md": TestGit.skillMd("alpha", "The team's alpha") });
         const vendor = yield* TestGit.make();
@@ -377,11 +375,11 @@ describe("/mcp served skill names", () => {
             mode: "default",
           });
         }
-        const created = yield* tokens.create(
+        const created = yield* TestServer.createToken(
           userId,
           {
             name: "agent",
-            machine: Machine.MachineChoice.cases.New.make({ name: "dup-laptop" }),
+            client: Client.ClientChoice.cases.New.make({ name: "dup-laptop" }),
           },
           membership.id,
         );

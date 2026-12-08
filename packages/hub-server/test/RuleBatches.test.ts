@@ -1,4 +1,4 @@
-import { Bundle, ContextTag, Machine, Resource, Rule, Selection } from "@agx-hub/domain";
+import { Bundle, ContextTag, Client, Resource, Rule, Selection } from "@agx-hub/domain";
 import { McpClient } from "@agx-hub/mcp";
 import type { McpSchema } from "@agx-hub/mcp";
 import { describe, expect, it } from "@effect/vitest";
@@ -9,9 +9,8 @@ import * as FetchHttpClient from "effect/http/FetchHttpClient";
 import * as HttpClient from "effect/http/HttpClient";
 import * as HttpClientRequest from "effect/http/HttpClientRequest";
 import * as HttpServer from "effect/http/HttpServer";
-import * as ApiTokens from "../src/ApiTokens.ts";
 import * as Configuration from "../src/Configuration.ts";
-import * as Machines from "../src/Machines.ts";
+import * as Clients from "../src/Clients.ts";
 import * as Organizations from "../src/Organizations.ts";
 import * as SelectionEngine from "../src/SelectionEngine.ts";
 import * as TestServer from "./TestServer.ts";
@@ -50,7 +49,7 @@ const structured = (result: McpSchema.CallToolResult): { readonly [key: string]:
 
 const Summary = Schema.Struct({
   tags: Schema.Array(Schema.String),
-  clientTags: Schema.Array(Schema.String),
+  requestTags: Schema.Array(Schema.String),
   selected: Schema.Array(Schema.Struct({ id: Schema.String, provenance: Schema.Array(Schema.String) })),
 });
 const summaryOf = (result: McpSchema.CallToolResult) => Schema.decodeUnknownEffect(Summary)(structured(result));
@@ -61,11 +60,11 @@ describe("rules in batches", () => {
       Effect.gen(function* () {
         const configuration = yield* Configuration.Configuration;
         const { userId, membership } = yield* seed("state", ["a", "b"]);
-        const onLaptop: Rule.Conditions = { tags: ["machine:laptop"] };
+        const onLaptop: Rule.Conditions = { tags: ["client:laptop"] };
         const at = {
-          machineId: null,
+          clientId: null,
           context: Selection.Context.cases.None.make({}),
-          tags: [ContextTag.ContextTag.make("machine:laptop")],
+          tags: [ContextTag.ContextTag.make("client:laptop")],
         };
         const set = (action: Rule.Action, when: Rule.Conditions, extra: Partial<Selection.SetState> = {}) =>
           configuration.setState(membership, userId, { owner: me, when, action, targets: [R("a")], ...extra });
@@ -161,13 +160,13 @@ describe("rules in batches", () => {
       }),
     );
 
-    it.effect("follow a machine's new name, and go with the machine they were only for", () =>
+    it.effect("keep matching a renamed client by its slug, and go with the client they were only for", () =>
       Effect.gen(function* () {
         const configuration = yield* Configuration.Configuration;
-        const machines = yield* Machines.Machines;
+        const clients = yield* Clients.Clients;
         const { userId, membership } = yield* seed("mach", ["a", "b"]);
-        const laptop = yield* machines.create(userId, "Old Laptop", membership.id);
-        const desk = yield* machines.create(userId, "desk", membership.id);
+        const laptop = yield* clients.create(userId, { name: "Old Laptop" }, membership.id);
+        const desk = yield* clients.create(userId, { name: "desk" }, membership.id);
         const rule = (tags: ReadonlyArray<string>, target: string) =>
           configuration.createRule(membership, userId, {
             owner: me,
@@ -176,30 +175,30 @@ describe("rules in batches", () => {
             targets: [R(target)],
             mode: "default",
           });
-        const only = yield* rule(["machine:old-laptop"], "a");
-        const either = yield* rule(["machine:old-laptop", "machine:desk", "work"], "b");
+        const only = yield* rule(["client:old-laptop"], "a");
+        const either = yield* rule(["client:old-laptop", "client:desk", "work"], "b");
 
-        yield* machines.update(userId, laptop.id, { name: "Zed Laptop" });
-        const renamed = yield* configuration.listRules(membership.id, userId);
-        expect(renamed.map((found) => found.when.tags)).toEqual([
-          ["machine:zed-laptop"],
-          ["machine:desk", "machine:zed-laptop", "work"],
+        const renamed = yield* clients.update(userId, laptop.id, { name: "Zed Laptop" });
+        expect(renamed.slug).toBe("old-laptop");
+        expect((yield* configuration.listRules(membership.id, userId)).map((found) => found.when.tags)).toEqual([
+          ["client:old-laptop"],
+          ["client:desk", "client:old-laptop", "work"],
         ]);
-        const on = (machine: Machine.Machine) =>
+        const on = (client: Client.Client) =>
           configuration
             .resolve(
               membership.id,
               userId,
-              machine,
+              client,
               Selection.Context.cases.None.make({}),
-              SelectionEngine.contextTags(machine, null, ["work"]),
+              SelectionEngine.contextTags(client, null, ["work"]),
             )
             .pipe(Effect.map((selection) => selection.selected.map((entry) => entry.resource.id)));
-        expect(yield* on(yield* machines.get(userId, laptop.id))).toEqual(["a", "b"]);
+        expect(yield* on(yield* clients.get(userId, laptop.id))).toEqual(["a", "b"]);
 
-        yield* machines.remove(userId, laptop.id);
+        yield* clients.remove(userId, laptop.id);
         const left = yield* configuration.listRules(membership.id, userId);
-        expect(left.map((found) => [found.id, found.when.tags])).toEqual([[either.id, ["machine:desk", "work"]]]);
+        expect(left.map((found) => [found.id, found.when.tags])).toEqual([[either.id, ["client:desk", "work"]]]);
         expect(left.some((found) => found.id === only.id)).toBe(false);
         expect(yield* on(desk)).toEqual(["b"]);
       }),
@@ -207,12 +206,11 @@ describe("rules in batches", () => {
 
     it.effect("are what hub_apply enable and disable edit, and update_rule changes", () =>
       Effect.gen(function* () {
-        const tokens = yield* ApiTokens.ApiTokens;
         const configuration = yield* Configuration.Configuration;
         const { userId, membership } = yield* seed("apply", ["a", "b", "c", "d"]);
-        const created = yield* tokens.create(
+        const created = yield* TestServer.createToken(
           userId,
-          { name: "agent", machine: Machine.MachineChoice.cases.New.make({ name: "apply-box" }), access: "manage" },
+          { name: "agent", client: Client.ClientChoice.cases.New.make({ name: "apply-box" }), manage: true },
           membership.id,
         );
         const client = yield* Effect.flatMap(baseUrl, (url) =>
@@ -225,12 +223,12 @@ describe("rules in batches", () => {
         const apply = (...changes: ReadonlyArray<Schema.Json>) =>
           client.callTool("hub_apply", { changes }).pipe(Effect.map(structured));
         const rules = () => configuration.listRules(membership.id, userId);
-        const when = { tags: ["harness:this", "machine:this"] };
+        const when = { tags: ["harness:this", "client:this"] };
 
         yield* apply({ op: "enable", targets: [{ resource: "a" }, { resource: "b" }], when });
         yield* apply({ op: "enable", target: { resource: "c" }, when });
         const [batch] = yield* rules();
-        expect(batch?.when).toEqual({ tags: ["harness:codex", "machine:apply-box"] });
+        expect(batch?.when).toEqual({ tags: ["client:apply-box", "harness:codex"] });
         expect(targetIds(batch ?? null)).toEqual(["a", "b", "c"]);
 
         // Turning off what this rule turns on takes it out of the rule; no removal rule is written.
@@ -269,9 +267,8 @@ describe("rules in batches", () => {
       }).pipe(Effect.scoped),
     );
 
-    it.effect("match the credential's tags and the tags a client sends", () =>
+    it.effect("match the client's tags and the tags a request sends", () =>
       Effect.gen(function* () {
-        const tokens = yield* ApiTokens.ApiTokens;
         const configuration = yield* Configuration.Configuration;
         const { userId, membership } = yield* seed("ctx", ["ci-notes", "foo-notes", "bar-notes"]);
         const rule = (tags: ReadonlyArray<string>, target: string) =>
@@ -285,13 +282,13 @@ describe("rules in batches", () => {
         yield* rule(["ci"], "ci-notes");
         yield* rule(["ci", "project:foo"], "foo-notes");
         yield* rule(["project:bar"], "bar-notes");
-        const created = yield* tokens.create(
+        const created = yield* TestServer.createToken(
           userId,
-          { name: "ci", machine: Machine.MachineChoice.cases.New.make({ name: "runner" }) },
+          { name: "ci", client: Client.ClientChoice.cases.New.make({ name: "runner" }) },
           membership.id,
         );
-        expect(created.token.tags).toEqual([]);
-        const updated = yield* tokens.update(userId, created.token.id, { tags: ["ci", "ci"] });
+        expect(created.token.client.tags).toEqual([]);
+        const updated = yield* (yield* Clients.Clients).update(userId, created.token.client.id, { tags: ["ci", "ci"] });
         expect(updated).toMatchObject({ tags: ["ci"], toolLoading: "native" });
 
         const client = yield* Effect.flatMap(baseUrl, (url) =>
@@ -299,18 +296,18 @@ describe("rules in batches", () => {
         ).pipe(Effect.provide(FetchHttpClient.layer));
         const before = yield* summaryOf(yield* client.callTool("get_context"));
         // The test client names itself agx hub.
-        expect(before.tags).toEqual(["ci", "harness:agx-hub", "machine:runner"]);
+        expect(before.tags).toEqual(["ci", "client:runner", "harness:agx-hub"]);
         expect(before.selected.map((entry) => entry.id)).toEqual(["ci-notes"]);
 
         const set = yield* summaryOf(yield* client.callTool("set_context", { tags: ["project:foo"] }));
-        expect(set.clientTags).toEqual(["project:foo"]);
+        expect(set.requestTags).toEqual(["project:foo"]);
         expect(set.selected.map((entry) => entry.id)).toEqual(["ci-notes", "foo-notes"]);
         expect(set.selected.find((entry) => entry.id === "foo-notes")?.provenance).toEqual([
           "me when ci, project:foo: add -> included",
         ]);
         // A path alone keeps the tags set before.
         const moved = yield* summaryOf(yield* client.callTool("set_context", { path: "/w/foo" }));
-        expect(moved.clientTags).toEqual(["project:foo"]);
+        expect(moved.requestTags).toEqual(["project:foo"]);
 
         // Tags a request sends in its `_meta` count for that request only.
         const url = yield* baseUrl;

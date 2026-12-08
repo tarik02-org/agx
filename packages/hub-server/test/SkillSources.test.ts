@@ -1,4 +1,4 @@
-import { Bundle, Machine, Resource, Rule } from "@agx-hub/domain";
+import { Bundle, Client, Resource, Rule } from "@agx-hub/domain";
 import type { Session, Skill } from "@agx-hub/domain";
 import { McpClient } from "@agx-hub/mcp";
 import { describe, expect, it } from "@effect/vitest";
@@ -9,7 +9,6 @@ import * as Schema from "effect/Schema";
 import * as SqlClient from "effect/sql/SqlClient";
 import * as FetchHttpClient from "effect/http/FetchHttpClient";
 import * as HttpServer from "effect/http/HttpServer";
-import * as ApiTokens from "../src/ApiTokens.ts";
 import * as Configuration from "../src/Configuration.ts";
 import * as LocalSkills from "../src/LocalSkills.ts";
 import * as Organizations from "../src/Organizations.ts";
@@ -372,7 +371,6 @@ describe("/mcp skills", () => {
         const sources = yield* SkillSources.SkillSources;
         const configuration = yield* Configuration.Configuration;
         const organizations = yield* Organizations.Organizations;
-        const tokens = yield* ApiTokens.ApiTokens;
         const repo = yield* TestGit.make();
         yield* repo.commit(baseTree, executables);
         const erin = yield* TestServer.seedUser("erin", {
@@ -412,11 +410,11 @@ describe("/mcp skills", () => {
           targets: [Bundle.Item.cases.Resource.make({ resourceId: "alpha" as Resource.ResourceId })],
           mode: "default",
         });
-        const created = yield* tokens.create(
+        const created = yield* TestServer.createToken(
           erin,
           {
             name: "agent",
-            machine: Machine.MachineChoice.cases.New.make({ name: "erin-laptop" }),
+            client: Client.ClientChoice.cases.New.make({ name: "erin-laptop" }),
           },
           membership.id,
         );

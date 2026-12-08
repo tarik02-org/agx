@@ -1,4 +1,4 @@
-import { Bundle, Machine, Resource, Rule } from "@agx-hub/domain";
+import { Bundle, Client, Resource, Rule } from "@agx-hub/domain";
 import { McpClient } from "@agx-hub/mcp";
 import type { McpSchema } from "@agx-hub/mcp";
 import { describe, expect, it } from "@effect/vitest";
@@ -10,7 +10,6 @@ import * as Queue from "effect/Queue";
 import * as Ref from "effect/Ref";
 import * as TestClock from "effect/testing/TestClock";
 import * as SqlClient from "effect/sql/SqlClient";
-import * as ApiTokens from "../src/ApiTokens.ts";
 import * as Configuration from "../src/Configuration.ts";
 import * as Organizations from "../src/Organizations.ts";
 import * as FakeEvents from "./FakeEvents.ts";
@@ -28,17 +27,16 @@ const reviewTemplate = "Review {{url}} with a focus on {{focus}}. Ignore {{unkno
 /** An owner of a new organization with an API token, gamma and delta selected, and a prompt of agx hub's own. */
 const setup = Effect.fn("setup")(function* (prefix: string, gammaTimeoutSeconds?: number) {
   const organizations = yield* Organizations.Organizations;
-  const tokens = yield* ApiTokens.ApiTokens;
   const configuration = yield* Configuration.Configuration;
   const userId = yield* TestServer.seedUser(`${prefix}-owner`, {
     organization: { id: `org-${prefix}`, name: prefix, role: "owner" },
   });
   const membership = yield* organizations.membership(userId).pipe(Effect.flatMap(Effect.fromOption), Effect.orDie);
-  const created = yield* tokens.create(
+  const created = yield* TestServer.createToken(
     userId,
     {
       name: "agent",
-      machine: Machine.MachineChoice.cases.New.make({ name: `${prefix}-laptop` }),
+      client: Client.ClientChoice.cases.New.make({ name: `${prefix}-laptop` }),
     },
     membership.id,
   );

@@ -1,4 +1,4 @@
-import { HubApi, Credential, Machine, Resource, SecretRequest, Skill } from "@agx-hub/domain";
+import { HubApi, Credential, Client, Resource, SecretRequest, Skill } from "@agx-hub/domain";
 import { Session } from "@agx-hub/domain";
 import type { McpClient, McpSchema } from "@agx-hub/mcp";
 import { describe, expect, it } from "@effect/vitest";
@@ -17,10 +17,8 @@ import * as TestClock from "effect/testing/TestClock";
 import * as HttpClient from "effect/http/HttpClient";
 import * as HttpClientRequest from "effect/http/HttpClientRequest";
 import * as HttpApiClient from "effect/http-api/HttpApiClient";
-import * as ApiTokens from "../src/ApiTokens.ts";
-import * as Auth from "../src/Auth.ts";
 import * as Configuration from "../src/Configuration.ts";
-import * as Machines from "../src/Machines.ts";
+import * as Clients from "../src/Clients.ts";
 import * as Organizations from "../src/Organizations.ts";
 import * as FakeUpstreams from "./FakeUpstreams.ts";
 import * as TestServer from "./TestServer.ts";
@@ -77,13 +75,13 @@ describe("agx hub's management tools", () => {
     it.effect("are listed only for credentials with the manage permission", () =>
       Effect.gen(function* () {
         const org = { id: "org-perm", name: "Perm", role: "member" as const };
-        const reader = yield* TestServer.harness("perm-reader", { organization: org, access: "read" });
-        const manager = yield* TestServer.harness("perm-manager", { organization: org, access: "manage" });
+        const reader = yield* TestServer.harness("perm-reader", { organization: org, manage: false });
+        const manager = yield* TestServer.harness("perm-manager", { organization: org, manage: true });
 
         const readTools = (yield* (yield* TestServer.connect(reader.secret)).listTools).map((tool) => tool.name);
         expect(readTools).toEqual(["whoami", "get_context", "set_context"]);
         const whoami = yield* (yield* TestServer.connect(reader.secret)).callTool("whoami");
-        expect(structured(whoami)).toMatchObject({ manage: false });
+        expect(structured(whoami)).toMatchObject({ client: { manage: false } });
 
         const client = yield* TestServer.connect(manager.secret);
         const tools = yield* client.listTools;
@@ -105,50 +103,51 @@ describe("agx hub's management tools", () => {
         });
         expect(tools.find((tool) => tool.name === "hub_list")?.annotations).toMatchObject({ readOnlyHint: true });
         expect(client.instructions).toContain("hub_apply");
-        expect((yield* client.callTool("whoami")).structuredContent).toMatchObject({ manage: true });
+        expect((yield* client.callTool("whoami")).structuredContent).toMatchObject({ client: { manage: true } });
       }).pipe(Effect.scoped),
     );
 
-    it.effect("are listed for an OAuth grant only with the agx-hub:manage scope", () =>
+    it.effect("are listed for an OAuth grant only when its client may manage", () =>
       Effect.gen(function* () {
         const sql = yield* SqlClient.SqlClient;
-        const machines = yield* Machines.Machines;
+        const clients = yield* Clients.Clients;
         const org = { id: "org-scope", name: "Scope", role: "member" as const };
         const userId = yield* TestServer.seedUser("scope-user", { organization: org });
-        const desktop = yield* machines.create(userId, "scope-desktop", Session.OrganizationId.make(org.id));
+        const organizationId = Session.OrganizationId.make(org.id);
+        const desktop = yield* clients.create(userId, { name: "scope-desktop" }, organizationId);
+        const managing = yield* clients.create(userId, { name: "scope-manager", manage: true }, organizationId);
         yield* sql`INSERT INTO oauth_clients (id, client_id, redirect_uris) VALUES ('cs', 'scoped', '[]'::jsonb)`;
-        // What Better Auth stores for grants consented with and without the scope (see `Auth`, `HarnessAuth`).
-        const grant = Effect.fn("grant")(function* (id: string, token: string, scopes: ReadonlyArray<string>) {
+        // What Better Auth stores for a grant consented for a client (see `Auth`, `HarnessAuth`).
+        const grant = Effect.fn("grant")(function* (id: string, token: string, clientId: string) {
           const stored = Base64Url.encode(
             yield* Digest.Digest.use((digest) => digest.digest(Digest.sha256, new TextEncoder().encode(token))).pipe(
               Effect.provide(Digest.layerWebCrypto),
             ),
           );
-          const json = yield* Schema.encodeEffect(Schema.fromJsonString(Schema.Array(Schema.String)))(scopes);
           yield* sql`
             INSERT INTO oauth_access_tokens (id, token, client_id, user_id, reference_id, scopes, created_at, expires_at)
-            VALUES (${id}, ${stored}, 'scoped', ${userId}, ${desktop.id}, ${json}::jsonb, now(), now() + interval '1 hour')
+            VALUES (${id}, ${stored}, 'scoped', ${userId}, ${clientId}, '["openid"]'::jsonb, now(), now() + interval '1 hour')
           `;
         });
-        yield* grant("g-read", "read-grant", ["openid", "offline_access"]);
-        yield* grant("g-manage", "manage-grant", ["openid", "offline_access", Auth.manageScope]);
+        yield* grant("g-read", "read-grant", desktop.id);
+        yield* grant("g-manage", "manage-grant", managing.id);
 
         const read = yield* TestServer.connect("read-grant");
         expect((yield* read.listTools).map((tool) => tool.name)).toEqual(["whoami", "get_context", "set_context"]);
         const manage = yield* TestServer.connect("manage-grant");
         expect((yield* manage.listTools).map((tool) => tool.name)).toContain("hub_apply");
-        expect((yield* manage.callTool("whoami")).structuredContent).toMatchObject({ manage: true });
+        expect((yield* manage.callTool("whoami")).structuredContent).toMatchObject({ client: { manage: true } });
       }).pipe(Effect.scoped),
     );
 
     it.effect("let members change their own resources and owners and admins the organization's", () =>
       Effect.gen(function* () {
         const org = { id: "org-roles", name: "Roles", role: "member" as const };
-        const member = yield* TestServer.harness("roles-member", { organization: org, access: "manage" });
-        const other = yield* TestServer.harness("roles-other", { organization: org, access: "manage" });
+        const member = yield* TestServer.harness("roles-member", { organization: org, manage: true });
+        const other = yield* TestServer.harness("roles-other", { organization: org, manage: true });
         const admin = yield* TestServer.harness("roles-admin", {
           organization: { ...org, role: "admin" },
-          access: "manage",
+          manage: true,
         });
         const asMember = yield* TestServer.connect(member.secret);
         const asOther = yield* TestServer.connect(other.secret);
@@ -205,8 +204,8 @@ describe("agx hub's management tools", () => {
     it.effect("keep a member's personal skill source from other members, read or named by a resource", () =>
       Effect.gen(function* () {
         const org = { id: "org-private-skills", name: "Private skills", role: "member" as const };
-        const owner = yield* TestServer.harness("ps-owner", { organization: org, access: "manage" });
-        const thief = yield* TestServer.harness("ps-thief", { organization: org, access: "manage" });
+        const owner = yield* TestServer.harness("ps-owner", { organization: org, manage: true });
+        const thief = yield* TestServer.harness("ps-thief", { organization: org, manage: true });
         const written = yield* (yield* webAs(owner.userId)).skills.createSkill({
           payload: {
             target: Skill.LocalTarget.cases.New.make({ id: Skill.SkillSourceId.make("diary"), name: "Diary" }),
@@ -281,7 +280,7 @@ describe("agx hub's management tools", () => {
     it.effect("apply a batch atomically, against the revision the caller read", () =>
       Effect.gen(function* () {
         const org = { id: "org-batch", name: "Batch", role: "owner" as const };
-        const owner = yield* TestServer.harness("batch-owner", { organization: org, access: "manage" });
+        const owner = yield* TestServer.harness("batch-owner", { organization: org, manage: true });
         const client = yield* TestServer.connect(owner.secret);
         const configuration = yield* Configuration.Configuration;
         const member = yield* memberOf(owner.userId);
@@ -322,14 +321,14 @@ describe("agx hub's management tools", () => {
             expected_revision: current,
             changes: [
               { op: "create_resource", id: "two", name: "Two", spec: instructions("2"), enable: "none" },
-              { op: "enable", target: { resource: "two" }, when: { tags: "machine:this" } },
+              { op: "enable", target: { resource: "two" }, when: { tags: "client:this" } },
             ],
           }),
         );
         expect(applied["revision"]).not.toBe(current);
         expect(applied["applied"]).toEqual([
           expect.objectContaining({ op: "create_resource", id: "two", rule: null }),
-          expect.objectContaining({ op: "enable", owner: "me", when: "machine:batch-owner-laptop" }),
+          expect.objectContaining({ op: "enable", owner: "me", when: "client:batch-owner-laptop" }),
         ]);
       }).pipe(Effect.scoped),
     );
@@ -337,7 +336,7 @@ describe("agx hub's management tools", () => {
     it.effect("ask before destructive changes, through an elicitation or the approvals page", () =>
       Effect.gen(function* () {
         const org = { id: "org-ask", name: "Ask", role: "owner" as const };
-        const owner = yield* TestServer.harness("ask-owner", { organization: org, access: "manage" });
+        const owner = yield* TestServer.harness("ask-owner", { organization: org, manage: true });
         const plain = yield* TestServer.connect(owner.secret);
         yield* plain.callTool("hub_apply", {
           changes: [{ op: "create_resource", id: "gone", name: "Gone", spec: instructions("x") }],
@@ -370,7 +369,7 @@ describe("agx hub's management tools", () => {
       Effect.gen(function* () {
         const url = yield* FakeUpstreams.Origin;
         const org = { id: "org-add", name: "Add", role: "member" as const };
-        const member = yield* TestServer.harness("add-member", { organization: org, access: "manage" });
+        const member = yield* TestServer.harness("add-member", { organization: org, manage: true });
         const client = yield* TestServer.connect(member.secret);
 
         const added = structured(
@@ -402,8 +401,8 @@ describe("agx hub's management tools", () => {
       Effect.gen(function* () {
         const url = yield* FakeUpstreams.Origin;
         const org = { id: "org-paste", name: "Paste", role: "member" as const };
-        const alice = yield* TestServer.harness("paste-alice", { organization: org, access: "manage" });
-        const bob = yield* TestServer.harness("paste-bob", { organization: org, access: "manage" });
+        const alice = yield* TestServer.harness("paste-alice", { organization: org, manage: true });
+        const bob = yield* TestServer.harness("paste-bob", { organization: org, manage: true });
         const client = yield* TestServer.connect(alice.secret);
 
         const added = structured(
@@ -474,7 +473,7 @@ describe("agx hub's management tools", () => {
       Effect.gen(function* () {
         const url = yield* FakeUpstreams.Origin;
         const org = { id: "org-url", name: "Url", role: "member" as const };
-        const member = yield* TestServer.harness("url-member", { organization: org, access: "manage" });
+        const member = yield* TestServer.harness("url-member", { organization: org, manage: true });
         yield* (yield* TestServer.connect(member.secret)).callTool("hub_add_mcp_server", {
           url: `${url}/up/token-only/mcp`,
           name: "Keyed",
@@ -501,7 +500,7 @@ describe("agx hub's management tools", () => {
       () =>
         Effect.gen(function* () {
           const org = { id: "org-notify", name: "Notify", role: "member" as const };
-          const member = yield* TestServer.harness("notify-member", { organization: org, access: "manage" });
+          const member = yield* TestServer.harness("notify-member", { organization: org, manage: true });
           const received = yield* Queue.unbounded<McpClient.Notification>();
           const listener = yield* TestServer.connect(member.secret, {
             onNotification: (notification) => Queue.offer(received, notification),
@@ -539,14 +538,13 @@ describe("agx hub's management tools", () => {
       30_000,
     );
 
-    it.effect("make rules with conditions: paths on every machine unless one is named, tags, harnesses, here", () =>
+    it.effect("make rules with conditions: paths on every client unless one is named, tags, harnesses, here", () =>
       Effect.gen(function* () {
         const org = { id: "org-paths", name: "Paths", role: "member" as const };
-        const member = yield* TestServer.harness("paths-member", { organization: org, access: "manage" });
-        const tokens = yield* ApiTokens.ApiTokens;
-        const desk = yield* tokens.create(
+        const member = yield* TestServer.harness("paths-member", { organization: org, manage: true });
+        const desk = yield* TestServer.createToken(
           member.userId,
-          { name: "desk", machine: Machine.MachineChoice.cases.New.make({ name: "desk" }), access: "manage" },
+          { name: "desk", client: Client.ClientChoice.cases.New.make({ name: "desk" }), manage: true },
           // SAFETY: the organization was seeded with this ID.
           org.id as Session.OrganizationId,
         );
@@ -557,18 +555,18 @@ describe("agx hub's management tools", () => {
             { op: "create_resource", id: "everywhere", name: "Everywhere", spec: instructions("a"), enable: "none" },
             { op: "create_resource", id: "here", name: "Here", spec: instructions("b"), enable: "none" },
             { op: "enable", target: { resource: "everywhere" }, when: { path: "/home/u/work/acme" } },
-            { op: "enable", target: { resource: "here" }, when: { path: ["/home/u/work/acme"], tags: "machine:this" } },
+            { op: "enable", target: { resource: "here" }, when: { path: ["/home/u/work/acme"], tags: "client:this" } },
           ],
         });
         expect(yield* selectedAt(laptop, "/home/u/work/acme/api")).toEqual(["everywhere", "here"]);
         expect(yield* selectedAt(onDesk, "/home/u/work/acme/api")).toEqual(["everywhere"]);
 
-        // A machine by name is its machine: tag, a plain tag a machine tag; this connection's context is here.
+        // A client by name is its client: tag, a plain tag a client tag; this connection's context is here.
         yield* laptop.callTool("set_context", { gitRemote: "git@github.com:acme/api.git" });
         yield* laptop.callTool("hub_apply", {
           changes: [
-            { op: "enable", target: { resource: "here" }, when: { path: "/srv", tags: ["server", "machine:desk"] } },
-            { op: "update_machine", machine: "this", tags: ["work"] },
+            { op: "enable", target: { resource: "here" }, when: { path: "/srv", tags: ["server", "client:desk"] } },
+            { op: "update_client", client: "this", tags: ["work"] },
             {
               op: "enable",
               target: { resource: "everywhere" },
@@ -583,15 +581,15 @@ describe("agx hub's management tools", () => {
         `;
         expect(rules.map((row) => row.conditions)).toEqual([
           { path: ["/home/u/work/acme"] },
-          { path: ["/home/u/work/acme"], tags: ["machine:paths-member-laptop"] },
-          { path: ["/srv"], tags: ["machine:desk", "server"] },
+          { path: ["/home/u/work/acme"], tags: ["client:paths-member-laptop"] },
+          { path: ["/srv"], tags: ["client:desk", "server"] },
           { tags: ["harness:codex", "harness:opencode", "work"] },
           { gitRemote: ["github.com/acme/api"] },
         ]);
-        const listed = structured(yield* laptop.callTool("hub_list", { kind: "machine" }));
+        const listed = structured(yield* laptop.callTool("hub_list", { kind: "client" }));
         expect(listed["items"]).toEqual([
-          { id: desk.token.machine.id, name: "desk", tags: [], this: false },
-          expect.objectContaining({ id: member.machineId, tags: ["work"], this: true }),
+          { id: desk.token.client.id, name: "desk", tags: [], this: false },
+          expect.objectContaining({ id: member.clientId, tags: ["work"], this: true }),
         ]);
         expect(
           yield* callError(laptop, "hub_apply", {
@@ -606,7 +604,7 @@ describe("agx hub's management tools", () => {
         const url = yield* FakeUpstreams.Origin;
         const member = yield* TestServer.harness("slow-member", {
           organization: { id: "org-slow", name: "Slow", role: "member" },
-          access: "manage",
+          manage: true,
         });
         const client = yield* TestServer.connect(member.secret);
         const adding = yield* Effect.forkChild(
@@ -623,13 +621,13 @@ describe("agx hub's management tools", () => {
     it.effect("explain why a resource is on or off", () =>
       Effect.gen(function* () {
         const org = { id: "org-why", name: "Why", role: "member" as const };
-        const member = yield* TestServer.harness("why-member", { organization: org, access: "manage" });
+        const member = yield* TestServer.harness("why-member", { organization: org, manage: true });
         const client = yield* TestServer.connect(member.secret);
         yield* client.callTool("hub_apply", {
           changes: [
             { op: "create_resource", id: "on", name: "On", spec: instructions("on") },
             { op: "create_resource", id: "off", name: "Off", spec: instructions("off"), enable: "none" },
-            { op: "disable", target: { resource: "on" }, when: { tags: "machine:this" } },
+            { op: "disable", target: { resource: "on" }, when: { tags: "client:this" } },
           ],
         });
         const on = structured(yield* client.callTool("hub_explain", { resource_id: "on" }));
@@ -639,14 +637,14 @@ describe("agx hub's management tools", () => {
         )(on);
         expect(why.resource.why).toEqual([
           "me: add -> included",
-          "me when machine:why-member-laptop: remove -> removed",
+          "me when client:why-member-laptop: remove -> removed",
         ]);
         const off = structured(yield* client.callTool("hub_explain", { resource_id: "off" }));
         expect(off).toMatchObject({ resource: { on: false, why: [expect.stringContaining("No rule turns it on")] } });
 
         // Enabling where it was disabled drops the removal rather than stacking an addition on it.
         yield* client.callTool("hub_apply", {
-          changes: [{ op: "enable", target: { resource: "on" }, when: { tags: "machine:this" } }],
+          changes: [{ op: "enable", target: { resource: "on" }, when: { tags: "client:this" } }],
         });
         const sql = yield* SqlClient.SqlClient;
         const rows = yield* sql<{ count: string }>`

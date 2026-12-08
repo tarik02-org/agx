@@ -1,4 +1,4 @@
-import type { Machine } from "@agx-hub/domain";
+import type { Client } from "@agx-hub/domain";
 import { Bundle, ContextTag, Resource, Rule, Selection } from "@agx-hub/domain";
 import { describe, expect, it } from "@effect/vitest";
 import * as DateTime from "effect/DateTime";
@@ -25,11 +25,11 @@ const instructions = (id: string): Resource.Resource => ({
 const R = (id: string) => Bundle.Item.cases.Resource.make({ resourceId: rid(id) });
 
 // SAFETY: a test fixture.
-const laptop: Machine.Machine = {
-  id: "mch_l" as Machine.MachineId,
+const laptop = {
+  id: "cli_l" as Client.ClientId,
+  slug: "work-laptop" as Client.ClientSlug,
   name: "Work Laptop",
   tags: ["work"],
-  createdAt: epoch,
 };
 
 const me = Rule.Owner.cases.User.make({});
@@ -71,7 +71,7 @@ const select = (
     bundles: [],
     rules,
     teams: [],
-    machine: laptop,
+    client: laptop,
     context,
     tags: SelectionEngine.contextTags(laptop, null, tags),
   });
@@ -79,15 +79,15 @@ const select = (
 const on = (selection: Selection.Selection) => selection.selected.map((entry) => entry.resource.id);
 
 describe("context tags", () => {
-  it("derive the machine's name and tags and the harness, each once and sorted", () => {
+  it("derive the client's name and tags and the harness, each once and sorted", () => {
     expect(SelectionEngine.contextTags(laptop, "codex", ["ci", "work"], ["project:foo"])).toEqual([
       "ci",
+      "client:work-laptop",
       "harness:codex",
-      "machine:work-laptop",
       "project:foo",
       "work",
     ]);
-    expect(ContextTag.ofMachine({ name: "!!!", tags: [] })).toEqual([]);
+    expect(ContextTag.ofClient({ slug: "ci", tags: ["client:other", "ci"] })).toEqual(["client:ci", "ci"]);
   });
 
   it("match a rule when every key group has one of its tags in the context", () => {
@@ -103,7 +103,7 @@ describe("context tags", () => {
       bundles: [],
       rules,
       teams: [],
-      machine: null,
+      client: null,
       context: Selection.Context.cases.None.make({}),
       tags: ["harness:codex"],
     });
@@ -129,21 +129,21 @@ describe("context tags", () => {
   });
 
   it("explain which tags held each group, and apply a rule's targets in order", () => {
-    const batch = rule({ tags: ["harness:codex", "harness:opencode", "machine:work-laptop", "work"] }, "add", [
+    const batch = rule({ tags: ["harness:codex", "harness:opencode", "client:work-laptop", "work"] }, "add", [
       R("b"),
       R("a"),
     ]);
     const selection = select([batch], ["harness:codex"]);
     const [a, b] = selection.selected;
-    expect(a?.steps[0]?.matched).toEqual({ tags: ["harness:codex", "machine:work-laptop", "work"] });
+    expect(a?.steps[0]?.matched).toEqual({ tags: ["harness:codex", "client:work-laptop", "work"] });
     expect(b?.steps[0]?.ruleId).toBe(batch.id);
     expect(a?.steps.map((step) => SelectionEngine.describeStep(step, selection))).toEqual([
-      "me when harness:codex, machine:work-laptop, work: add -> included",
+      "me when harness:codex, client:work-laptop, work: add -> included",
     ]);
     expect(SelectionEngine.conditionsLabel(batch.when)).toBe(
-      "harness:codex | harness:opencode, machine:work-laptop, work",
+      "harness:codex | harness:opencode, client:work-laptop, work",
     );
-    expect(selection.tags).toEqual(["harness:codex", "machine:work-laptop", "work"]);
+    expect(selection.tags).toEqual(["client:work-laptop", "harness:codex", "work"]);
   });
 
   it("combine tags with path conditions, all of which must hold", () => {

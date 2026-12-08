@@ -42,17 +42,16 @@ type Failure = Database.Failure;
 
 /**
  * The current place of a context, where `hours` and `always` grants turn something on: the same place My setup's
- * switches use by default, its most specific: the project (path or Git remote), else the machine.
+ * switches use by default, its most specific: the project (path or Git remote), else the client.
  */
-export const placeOf = (context: Selection.Context, machineName: string): Rule.Conditions =>
+export const placeOf = (context: Selection.Context, clientSlug: string): Rule.Conditions =>
   Selection.Context.match(context, {
     // Conditions hold globs; the place is this path or remote alone, whatever `[` or `*` it has.
     Path: ({ path }) => Rule.conditionsOf({ path: [Glob.escape(path)] }),
     GitRemote: ({ gitRemote }) =>
       Rule.conditionsOf({ gitRemote: [Glob.escape(SelectionEngine.normalizeGitRemote(gitRemote))] }),
     None: () => {
-      const named = ContextTag.ofMachine({ name: machineName, tags: [] }).at(0);
-      return named === undefined ? {} : Rule.conditionsOf({ tags: [named] });
+      return Rule.conditionsOf({ tags: [ContextTag.client(clientSlug)] });
     },
   });
 
@@ -63,7 +62,7 @@ export const placeLabel = (place: Rule.Conditions): string =>
     : place.gitRemote !== undefined
       ? `in ${place.gitRemote.join(", ")}`
       : place.tags !== undefined
-        ? `on ${place.tags.map((tag) => tag.replace(/^machine:/, "")).join(", ")}`
+        ? `on ${place.tags.map((tag) => tag.replace(/^client:/, "")).join(", ")}`
         : "everywhere";
 
 /** A resource granted to one session. */
@@ -233,7 +232,7 @@ export const make = Effect.fn("AccessGrants.make")(function* () {
               ],
               expiresAt,
             })
-            .pipe(Effect.catchTag("MachineNotFound", Effect.die));
+            .pipe(Effect.catchTag("ClientNotFound", Effect.die));
         }
       }),
     );
@@ -300,7 +299,7 @@ export const make = Effect.fn("AccessGrants.make")(function* () {
   const requestTool = (session: RequestSession): McpServer.Tool<never> => {
     const { principal, member, key, selection } = session;
     const requestable = requestableOf(selection);
-    const place = placeOf(selection.context, principal.machine.name);
+    const place = placeOf(selection.context, principal.client.slug);
     return McpServer.tool({
       name: "request_access",
       title: "Request access",
@@ -354,7 +353,7 @@ export const make = Effect.fn("AccessGrants.make")(function* () {
               elicitations: {
                 [requestElicitation]: {
                   message:
-                    `Your agent on ${principal.machine.name} asks for ${kindLabel(resource.spec._tag)} ` +
+                    `Your agent on ${principal.client.name} asks for ${kindLabel(resource.spec._tag)} ` +
                     `${resource.name}${connection === Resource.defaultConnection ? "" : ` (${connection})`}:\n\n` +
                     `${params.reason}\n\n"Some hours" and "always" turn it on for you ${placeLabel(place)}.`,
                   requestedSchema: accessForm,
@@ -382,7 +381,7 @@ export const make = Effect.fn("AccessGrants.make")(function* () {
           const approvalId = yield* toolCalls.requestAccess({
             organizationId: member.membership.id,
             userId: member.userId,
-            machineId: principal.machine.id,
+            clientId: principal.client.id,
             resourceId: resource.id,
             connection,
             reason: params.reason,

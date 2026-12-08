@@ -68,7 +68,7 @@ const skillMatches = (row: SkillRow, query: string): boolean => {
 function SkillSources() {
   const sources = useQuery(Api.skillSources);
   const resources = useQuery(Api.resources);
-  // On or off as the user connects without a machine or a project: what their harnesses get by default.
+  // On or off as the user connects without a client or a project: what their harnesses get by default.
   const selection = useQuery(Api.selection(requestOf({}, [])));
   const search = Route.useSearch();
   const navigate = Route.useNavigate();

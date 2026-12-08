@@ -1,14 +1,13 @@
 import type { Team } from "@agx-hub/domain";
-import { Bundle, Machine, Resource, Rule, Selection } from "@agx-hub/domain";
+import { Bundle, Client, Resource, Rule, Selection } from "@agx-hub/domain";
 import { describe, expect, it } from "@effect/vitest";
 import * as SecureRandom from "effect/crypto/SecureRandom";
 import * as Effect from "effect/Effect";
 import * as Option from "effect/Option";
 import * as SqlClient from "effect/sql/SqlClient";
-import * as ApiTokens from "../src/ApiTokens.ts";
 import * as Configuration from "../src/Configuration.ts";
 import * as CredentialStore from "../src/CredentialStore.ts";
-import * as Machines from "../src/Machines.ts";
+import * as Clients from "../src/Clients.ts";
 import * as Organizations from "../src/Organizations.ts";
 import * as TestServer from "./TestServer.ts";
 
@@ -65,7 +64,7 @@ describe("deletion", () => {
             items: [R("notes"), R("style")],
           });
           yield* configuration.createRule(owner.membership, owner.userId, addRule(R("notes"), [R("style")]));
-          const explain = configuration.explain(owner.membership, owner.userId, { machineId: null, context: none });
+          const explain = configuration.explain(owner.membership, owner.userId, { clientId: null, context: none });
           expect(selected(yield* explain).toSorted()).toEqual(["notes", "style"]);
 
           yield* configuration.removeResourceAs(owner.member, rid("notes"));
@@ -128,35 +127,33 @@ describe("deletion", () => {
       }),
     );
 
-    it.effect("stops a deleted machine's credentials authenticating, and frees its name", () =>
+    it.effect("stops a deleted client's credentials authenticating, and frees its name", () =>
       Effect.gen(function* () {
         const sql = yield* SqlClient.SqlClient;
-        const machines = yield* Machines.Machines;
-        const tokens = yield* ApiTokens.ApiTokens;
-        const owner = yield* seedOwner("sd-machine");
-        const laptop = yield* machines.create(owner.userId, "Laptop", owner.membership.id);
-        const token = yield* tokens.create(
+        const clients = yield* Clients.Clients;
+        const owner = yield* seedOwner("sd-client");
+        const laptop = yield* clients.create(owner.userId, { name: "Laptop" }, owner.membership.id);
+        const token = yield* TestServer.createToken(
           owner.userId,
           {
             name: "agent",
-            machine: Machine.MachineChoice.cases.Existing.make({ machineId: laptop.id }),
-            access: "read",
+            client: Client.ClientChoice.cases.Existing.make({ clientId: laptop.id }),
+            manage: false,
             toolLoading: "native",
           },
           owner.membership.id,
         );
-        expect(Option.isSome(yield* tokens.authenticate(token.secret))).toBe(true);
+        expect(Option.isSome(yield* clients.authenticate(token.secret))).toBe(true);
 
-        yield* machines.remove(owner.userId, laptop.id);
-        expect(yield* tokens.authenticate(token.secret)).toEqual(Option.none());
-        expect(yield* tokens.list(owner.userId)).toEqual([]);
-        expect((yield* machines.get(owner.userId, laptop.id).pipe(Effect.flip))._tag).toBe("MachineNotFound");
+        yield* clients.remove(owner.userId, laptop.id);
+        expect(yield* clients.authenticate(token.secret)).toEqual(Option.none());
+        expect((yield* clients.get(owner.userId, laptop.id).pipe(Effect.flip))._tag).toBe("ClientNotFound");
 
-        const another = yield* machines.create(owner.userId, "Laptop", owner.membership.id);
+        const another = yield* clients.create(owner.userId, { name: "Laptop" }, owner.membership.id);
         expect(another.id).not.toBe(laptop.id);
-        yield* machines.remove(owner.userId, another.id);
-        expect(yield* machines.list(owner.userId)).toEqual([]);
-        expect(yield* sql`SELECT count(*)::int AS count FROM api_tokens WHERE user_id = ${owner.userId}`).toEqual([
+        yield* clients.remove(owner.userId, another.id);
+        expect(yield* clients.list(owner.userId)).toEqual([]);
+        expect(yield* sql`SELECT count(*)::int AS count FROM api_tokens WHERE id = ${token.token.id}`).toEqual([
           { count: 0 },
         ]);
       }),
@@ -190,7 +187,7 @@ describe("deletion", () => {
           INSERT INTO upstream_credentials (id, organization_id, owner, team_id, name, kind, sealed)
           VALUES ('crd_team', ${organizationId}, 'Team', ${teamId}, 'Team token', 'none', '\\x00')
         `;
-        const explain = configuration.explain(owner.membership, owner.userId, { machineId: null, context: none });
+        const explain = configuration.explain(owner.membership, owner.userId, { clientId: null, context: none });
         expect(selected(yield* explain)).toEqual(["team-notes"]);
         const visible = store.findVisible({ organizationId, userId: owner.userId });
         expect((yield* visible).map((row) => row.id)).toEqual(["crd_team"]);

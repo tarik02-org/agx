@@ -1,5 +1,4 @@
-import { Bundle, Credential, Machine, Resource, Rule } from "@agx-hub/domain";
-import type { ApiToken } from "@agx-hub/domain";
+import { Bundle, Credential, Client, Resource, Rule } from "@agx-hub/domain";
 import type { Session } from "@agx-hub/domain";
 import type { McpClient, McpSchema } from "@agx-hub/mcp";
 import { describe, expect, it } from "@effect/vitest";
@@ -14,7 +13,7 @@ import * as TestClock from "effect/testing/TestClock";
 import * as FetchHttpClient from "effect/http/FetchHttpClient";
 import * as Headers from "effect/http/Headers";
 import * as HttpClient from "effect/http/HttpClient";
-import * as ApiTokens from "../src/ApiTokens.ts";
+import * as Clients from "../src/Clients.ts";
 import * as Configuration from "../src/Configuration.ts";
 import * as Encryption from "../src/Encryption.ts";
 import * as Organizations from "../src/Organizations.ts";
@@ -43,11 +42,11 @@ const oauth = (redirect: Resource.OAuthRedirect, loopbackPort = 3000) => [
   }),
 ];
 
-/** An owner of a new organization with an API token on a new machine. */
-const setup = (prefix: string, toolLoading: ApiToken.ToolLoading = "native") =>
+/** An owner of a new organization with an API token on a new client. */
+const setup = (prefix: string, toolLoading: Client.ToolLoading = "native") =>
   TestServer.harness(`${prefix}-owner`, {
     organization: { id: `org-${prefix}`, name: prefix, role: "owner" },
-    machine: `${prefix}-laptop`,
+    client: `${prefix}-laptop`,
     toolLoading,
   });
 
@@ -151,8 +150,7 @@ describe("upstream servers through /mcp", () => {
   it.layer(TestServer.layer.pipe(Layer.provideMerge(FakeUpstreams.layer)))((it) => {
     it.effect("lists a native credential's tools namespaced, reports a failing server, and switches to search", () =>
       Effect.gen(function* () {
-        const tokens = yield* ApiTokens.ApiTokens;
-        const { userId, membership, secret, tokenId } = yield* setup("nat");
+        const { userId, membership, secret, clientId } = yield* setup("nat");
         yield* addServer(membership, userId, "alpha", {
           path: "/up/alpha/mcp",
           policy: { default: "allow", tools: { danger: "block" } },
@@ -179,8 +177,10 @@ describe("upstream servers through /mcp", () => {
           { id: "broken", status: "error", tools: 0 },
         ]);
 
-        // the credential's tool loading, not the server, decides: the same servers through search
-        expect((yield* tokens.update(userId, tokenId, { toolLoading: "search" })).toolLoading).toBe("search");
+        // the client's tool loading, not the server, decides: the same servers through search
+        expect((yield* (yield* Clients.Clients).update(userId, clientId, { toolLoading: "search" })).toolLoading).toBe(
+          "search",
+        );
         expect((yield* client.listTools).map((tool) => tool.name)).toEqual([
           "whoami",
           "get_context",
@@ -252,15 +252,14 @@ describe("upstream servers through /mcp", () => {
           ["beta", "create_issue", "ok"],
           ["alpha", "echo", "ok"],
         ]);
-        expect(audit[0]).toMatchObject({ user: { id: userId }, machine: { name: "agg-laptop" } });
+        expect(audit[0]).toMatchObject({ user: { id: userId }, client: { name: "agg-laptop" } });
       }).pipe(Effect.scoped),
     );
 
-    it.effect("serves the upstream servers of the token's machine's organization, not the first one joined", () =>
+    it.effect("serves the upstream servers of the token's client's organization, not the first one joined", () =>
       Effect.gen(function* () {
         const sql = yield* SqlClient.SqlClient;
         const organizations = yield* Organizations.Organizations;
-        const tokens = yield* ApiTokens.ApiTokens;
         const toolCalls = yield* ToolCalls.ToolCalls;
         const first = yield* setup("two-first");
         yield* addServer(first.membership, first.userId, "beta", { path: "/up/beta/mcp" });
@@ -275,9 +274,9 @@ describe("upstream servers through /mcp", () => {
           .membershipIn(first.userId, "org-two-second" as Session.OrganizationId)
           .pipe(Effect.flatMap(Effect.fromOption), Effect.orDie);
         yield* addServer(second, first.userId, "alpha", { path: "/up/alpha/mcp" });
-        const created = yield* tokens.create(
+        const created = yield* TestServer.createToken(
           first.userId,
-          { name: "agent", machine: Machine.MachineChoice.cases.New.make({ name: "second-laptop" }) },
+          { name: "agent", client: Client.ClientChoice.cases.New.make({ name: "second-laptop" }) },
           second.id,
         );
 

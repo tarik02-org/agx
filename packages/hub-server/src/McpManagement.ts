@@ -28,7 +28,7 @@ import * as Configuration from "./Configuration.ts";
 import * as EventBus from "./EventBus.ts";
 import type * as HarnessAuth from "./HarnessAuth.ts";
 import * as LocalSkills from "./LocalSkills.ts";
-import * as Machines from "./Machines.ts";
+import * as Clients from "./Clients.ts";
 import * as ManagementApply from "./ManagementApply.ts";
 import * as ManagementConnect from "./ManagementConnect.ts";
 import * as ManagementExplain from "./ManagementExplain.ts";
@@ -78,7 +78,7 @@ export const make = Effect.fn("McpManagement.make")(function* () {
   const probe = yield* UpstreamProbe.UpstreamProbe;
   const sources = yield* SkillSources.SkillSources;
   const local = yield* LocalSkills.LocalSkills;
-  const machines = yield* Machines.Machines;
+  const clients = yield* Clients.Clients;
   const secretRequests = yield* SecretRequests.SecretRequests;
   const toolCalls = yield* ToolCalls.ToolCalls;
   const organizations = yield* Organizations.Organizations;
@@ -107,7 +107,7 @@ export const make = Effect.fn("McpManagement.make")(function* () {
           {
             organizationId: caller.member.membership.id,
             userId: caller.member.userId,
-            machineId: caller.principal.machine.id,
+            client: { id: caller.principal.client.id, name: caller.principal.client.name },
             resourceId: null,
             tool,
             agent: caller.agent,
@@ -131,7 +131,7 @@ export const make = Effect.fn("McpManagement.make")(function* () {
       probe,
       sources,
       local,
-      machines,
+      clients,
       secretRequests,
       organizations,
       principal,
@@ -161,14 +161,14 @@ export const make = Effect.fn("McpManagement.make")(function* () {
           call: {
             organizationId,
             userId: member.userId,
-            machineId: principal.machine.id,
+            client: { id: principal.client.id, name: principal.client.name },
             resourceId: null,
             tool,
           },
           args,
           toolCall: call,
           question: () =>
-            `Allow your agent on ${principal.machine.name} to make these changes in agx hub?\n\n` +
+            `Allow your agent on ${principal.client.name} to make these changes in agx hub?\n\n` +
             what.map((line) => `- ${line}`).join("\n"),
           subject: `This change (${what.join("; ")})`,
           approvalUrl: (approvalId) => `${origin}/approvals?id=${approvalId}`,
@@ -200,7 +200,7 @@ export const layer: Layer.Layer<
   | UpstreamProbe.UpstreamProbe
   | SkillSources.SkillSources
   | LocalSkills.LocalSkills
-  | Machines.Machines
+  | Clients.Clients
   | SecretRequests.SecretRequests
   | ToolCalls.ToolCalls
   | Organizations.Organizations

@@ -33,8 +33,8 @@ import { seenSetupKey } from "#/lib/onboarding.ts";
 const SetupSearch = Schema.Struct({
   ...ContextSearch.fields,
   /**
-   * When the switches' rules apply: `everywhere`, `machine` (the machine picked, by its `machine:<name>` tag),
-   * `tag:<tag>` (a tag of the machine, or a context tag picked, such as `harness:codex`) or `project` (the path or
+   * When the switches' rules apply: `everywhere`, `client` (the client picked, by its `client:<name>` tag),
+   * `tag:<tag>` (a tag of the client, or a context tag picked, such as `harness:codex`) or `project` (the path or
    * remote picked).
    */
   at: Schema.optional(Schema.String),
@@ -56,10 +56,12 @@ interface Choice {
 /** The conditions the page offers the switches, most specific first; "everywhere" is always one. */
 const choicesOf = (
   context: ContextSearch,
-  machine: { readonly id: string; readonly name: string; readonly tags: ReadonlyArray<string> } | undefined,
+  client:
+    | { readonly id: string; readonly slug: string; readonly name: string; readonly tags: ReadonlyArray<string> }
+    | undefined,
 ): ReadonlyArray<Choice> => {
-  const named = machine === undefined ? undefined : ContextTag.ofMachine({ name: machine.name, tags: [] }).at(0);
-  const tagged = [...new Set([...(machine?.tags ?? []), ...contextTagsOf(context)])].filter((tag) => tag !== named);
+  const named = client === undefined ? undefined : ContextTag.client(client.slug);
+  const tagged = [...new Set([...(client?.tags ?? []), ...contextTagsOf(context)])].filter((tag) => tag !== named);
   return [
     ...(context.path === undefined
       ? []
@@ -69,13 +71,13 @@ const choicesOf = (
     ...(context.remote === undefined
       ? []
       : [{ value: "project", label: `In ${context.remote}`, when: { gitRemote: [Glob.escape(context.remote)] } }]),
-    ...(machine === undefined || named === undefined
+    ...(client === undefined || named === undefined
       ? []
-      : [{ value: "machine", label: `On ${machine.name}`, when: { tags: [named] } }]),
+      : [{ value: "client", label: `On ${client.name}`, when: { tags: [named] } }]),
     ...tagged.map((tag) => ({
       value: `tag:${tag}`,
-      label: (machine?.tags ?? []).includes(tag)
-        ? `On machines tagged ${tag}`
+      label: (client?.tags ?? []).includes(tag)
+        ? `On clients tagged ${tag}`
         : ContextTag.keyOf(tag) === "harness"
           ? `From ${tag.slice("harness:".length)}`
           : `Tagged ${tag}`,
@@ -122,9 +124,9 @@ const lockOf = (entry: Selection.Entry, state: State, when: Rule.Conditions, nam
 };
 
 /**
- * My setup: exactly what the signed-in user's harnesses get for a machine, project and context tags, as the selection
+ * My setup: exactly what the signed-in user's harnesses get for a client, project and context tags, as the selection
  * view, with a switch per resource. A switch changes the user's own rule under the conditions chosen (everywhere, the
- * machine, a machine tag, a picked tag such as the harness's, the project) through `rules.setState`: it takes the
+ * client, a client tag, a picked tag such as the harness's, the project) through `rules.setState`: it takes the
  * resource out of an opposite rule with the same conditions first, and adds it to the rule for its new state only if
  * this context still needs one, so rules stay one per conditions and action. Enforced items are locked. Things that
  * are off are added from the header.
@@ -134,22 +136,22 @@ function Setup() {
   const search = Route.useSearch();
   const navigate = Route.useNavigate();
   const dialog = useRuleDialogs();
-  const machines = useQuery(Api.machines);
+  const clients = useQuery(Api.clients);
   const rules = useQuery(Api.rules);
   const sources = useQuery(Api.skillSources);
   const connections = useQuery(Api.connections);
   const context: ContextSearch = {
-    machine: search.machine,
+    client: search.client,
     path: search.path,
     remote: search.remote,
     tags: search.tags,
   };
-  const machine = machines.data?.find((candidate) => candidate.id === search.machine);
+  const client = clients.data?.find((candidate) => candidate.id === search.client);
   const selection = useQuery({
-    ...Api.selection(requestOf(context, machines.data ?? [])),
-    enabled: machines.isSuccess || machines.isError,
+    ...Api.selection(requestOf(context, clients.data ?? [])),
+    enabled: clients.isSuccess || clients.isError,
   });
-  const choices = choicesOf(context, machine);
+  const choices = choicesOf(context, client);
   const choice = choices.find((candidate) => candidate.value === search.at) ?? choices[0];
   const when = choice?.when ?? {};
   useEffect(() => {
@@ -165,7 +167,7 @@ function Setup() {
             when,
             action: actionOf[state],
             targets: [Bundle.Item.cases.Resource.make({ resourceId: entry.resource.id })],
-            at: requestOf(context, machines.data ?? []),
+            at: requestOf(context, clients.data ?? []),
           },
         }),
       ),
@@ -188,7 +190,7 @@ function Setup() {
     <>
       <PageHeader
         title="My setup"
-        description="Exactly what your harnesses get on a machine, in a project and with context tags (a harness, say), and why. Set things on, on request (your harness asks you first) or off for yourself."
+        description="Exactly what your harnesses get on a client, in a project and with context tags (a harness, say), and why. Set things on, on request (your harness asks you first) or off for yourself."
       >
         <div className="flex flex-wrap gap-2">
           <DropdownMenu>
@@ -237,7 +239,7 @@ function Setup() {
               void navigate({
                 search: (prev) => ({
                   ...prev,
-                  machine: next.machine,
+                  client: next.client,
                   path: next.path,
                   remote: next.remote,
                   tags: next.tags,
@@ -259,7 +261,7 @@ function Setup() {
           </div>
         </CardContent>
       </Card>
-      <LoadAlert query={machines} what="your machines" className="mb-4" />
+      <LoadAlert query={clients} what="your clients" className="mb-4" />
       <LoadAlert query={rules} what="your rules" className="mb-4" />
       <LoadAlert query={selection} what="your selection" className="mb-4" />
       {selection.isPending ? <Loading /> : null}

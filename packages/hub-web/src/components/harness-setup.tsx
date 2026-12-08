@@ -1,6 +1,6 @@
 /**
  * How to point a harness at agx hub's one MCP endpoint, for the common ones and any MCP client. Harnesses that speak
- * MCP OAuth register themselves and send the user to agx hub to sign in and pick a machine; others use an API token.
+ * MCP OAuth register themselves and send the user to agx hub to sign in and pick a client; others use an API token.
  */
 import { Link } from "@tanstack/react-router";
 import { CopyButton } from "#/components/copy-button.tsx";
@@ -52,10 +52,10 @@ export function HarnessSetup() {
       <TabsContent value="other" className="grid gap-2 text-sm">
         <p className="text-muted-foreground">
           The usual JSON configuration. Clients without MCP OAuth send an{" "}
-          <Link to="/tokens" className="text-foreground underline underline-offset-4">
+          <Link to="/clients" className="text-foreground underline underline-offset-4">
             API token
           </Link>{" "}
-          as <span className="font-mono">Authorization: Bearer bk_…</span> instead.
+          of a client as <span className="font-mono">Authorization: Bearer agxh_…</span> instead.
         </p>
         <CopyText block text={`{\n  "mcpServers": {\n    "agx-hub": { "type": "http", "url": "${url}" }\n  }\n}`} />
       </TabsContent>

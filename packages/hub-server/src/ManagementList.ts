@@ -52,7 +52,7 @@ const listItems = (
   query: string | undefined,
 ) =>
   Effect.gen(function* (): Effect.fn.Return<ReadonlyArray<Schema.JsonObject>, ManagementTool.Failure> {
-    const { configuration, credentials, machines, member, organizationId, sources } = context;
+    const { configuration, credentials, clients, member, organizationId, sources } = context;
     switch (kind) {
       case "resource":
       case "server":
@@ -79,14 +79,14 @@ const listItems = (
         return (yield* configuration.listRules(organizationId, member.userId)).map((rule) =>
           ruleSummary(context, rule),
         );
-      case "machine":
-        return (yield* machines.list(member.userId))
-          .filter((machine) => ManagementInput.matchesQuery(query, [machine.name, ...machine.tags]))
-          .map((machine): Schema.JsonObject => ({
-            id: machine.id,
-            name: machine.name,
-            tags: [...machine.tags],
-            this: machine.id === context.principal.machine.id,
+      case "client":
+        return (yield* clients.list(member.userId))
+          .filter((client) => ManagementInput.matchesQuery(query, [client.name, ...client.tags]))
+          .map((client): Schema.JsonObject => ({
+            id: client.id,
+            name: client.name,
+            tags: [...client.tags],
+            this: client.id === context.principal.client.id,
           }));
       case "skill_source":
         return (yield* sources.list(organizationId, context.viewer))

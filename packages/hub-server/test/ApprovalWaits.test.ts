@@ -253,7 +253,7 @@ describe("calls waiting for approval in the web app", () => {
         const grants = yield* AccessGrants.AccessGrants;
         const configuration = yield* Configuration.Configuration;
         const org = { id: "org-wait-apply", name: "Wait apply", role: "owner" as const };
-        const owner = yield* TestServer.harness("wait-apply-owner", { organization: org, access: "manage" });
+        const owner = yield* TestServer.harness("wait-apply-owner", { organization: org, manage: true });
         const client = yield* TestServer.connect(owner.secret);
         yield* client.callTool("hub_apply", {
           changes: [

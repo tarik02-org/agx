@@ -1,4 +1,4 @@
-import { Bundle, Machine, Resource, Rule, ToolCall } from "@agx-hub/domain";
+import { Bundle, Client, Resource, Rule, ToolCall } from "@agx-hub/domain";
 import type { Session } from "@agx-hub/domain";
 import type { McpClient, McpSchema } from "@agx-hub/mcp";
 import { describe, expect, it } from "@effect/vitest";
@@ -10,7 +10,6 @@ import * as Result from "effect/Result";
 import * as SqlClient from "effect/sql/SqlClient";
 import * as TestClock from "effect/testing/TestClock";
 import * as AccessGrants from "../src/AccessGrants.ts";
-import * as ApiTokens from "../src/ApiTokens.ts";
 import * as Cleanup from "../src/Cleanup.ts";
 import * as Configuration from "../src/Configuration.ts";
 import * as McpContexts from "../src/McpContexts.ts";
@@ -27,11 +26,11 @@ const textOf = (result: McpSchema.CallToolResult) =>
 const toolNames = (client: McpClient.McpClient["Service"]) =>
   Effect.map(client.listTools, (tools) => tools.map((tool) => tool.name));
 
-/** An owner of a new organization `org-<prefix>` with an API token on a new machine. */
+/** An owner of a new organization `org-<prefix>` with an API token on a new client. */
 const setup = (prefix: string) =>
   TestServer.harness(`${prefix}-owner`, {
     organization: { id: `org-${prefix}`, name: prefix, role: "owner" },
-    machine: `${prefix}-laptop`,
+    client: `${prefix}-laptop`,
   });
 
 /** The fake `alpha` server (`echo`, `danger`, …) as resource `id`, which the organization offers on request. */
@@ -110,7 +109,7 @@ describe("resources on request", () => {
           resourceId: "alpha",
           connection: "default",
           reason: "to echo things",
-          place: { tags: ["machine:web-laptop"] },
+          place: { tags: ["client:web-laptop"] },
           tool: "",
         });
         // asking again waits on the same request
@@ -138,15 +137,14 @@ describe("resources on request", () => {
 
     it.effect("tells a resource on request apart from one no rule turns on in hub_explain and hub_get", () =>
       Effect.gen(function* () {
-        const tokens = yield* ApiTokens.ApiTokens;
         const { userId, membership } = yield* setup("explain-req");
         yield* offerServer(membership, userId, "alpha");
-        const managing = yield* tokens.create(
+        const managing = yield* TestServer.createToken(
           userId,
           {
             name: "manager",
-            machine: Machine.MachineChoice.cases.New.make({ name: "explain-req-desk" }),
-            access: "manage",
+            client: Client.ClientChoice.cases.New.make({ name: "explain-req-desk" }),
+            manage: true,
           },
           membership.id,
         );
@@ -173,12 +171,18 @@ describe("resources on request", () => {
       Effect.gen(function* () {
         const toolCalls = yield* ToolCalls.ToolCalls;
         const contexts = yield* McpContexts.McpContexts;
-        const { userId, membership, member, machineId } = yield* setup("races");
+        const { userId, membership, member, clientId } = yield* setup("races");
         yield* offerServer(membership, userId, "alpha");
-        const call = { organizationId: membership.id, userId, machineId, resourceId: rid("alpha"), tool: "echo" };
+        const call = {
+          organizationId: membership.id,
+          userId,
+          client: { id: clientId, name: "races" },
+          resourceId: rid("alpha"),
+          tool: "echo",
+        };
         const sql = yield* SqlClient.SqlClient;
         yield* sql`INSERT INTO oauth_clients (id, client_id, redirect_uris) VALUES ('races', 'races', '[]'::jsonb)`;
-        const key = { userId, apiTokenId: null, oauthClientId: "races", machineId, session: null };
+        const key = { userId, apiTokenId: null, oauthClientId: "races", clientId, session: null };
         const contextId = yield* contexts.ensure(key);
 
         const checks = yield* Effect.all(
@@ -192,7 +196,7 @@ describe("resources on request", () => {
         const request = {
           organizationId: membership.id,
           userId,
-          machineId,
+          clientId,
           resourceId: rid("alpha"),
           connection: Resource.defaultConnection,
           reason: "to echo",
@@ -293,7 +297,7 @@ describe("resources on request", () => {
         expect(answer).toContain("allowed Server alpha for 3 hours on inline-laptop");
         expect(answer).toContain("call_tool with server alpha");
         expect(yield* toolNames(allowing)).toContain("alpha__echo");
-        expect(yield* ownRules(member)).toMatchObject([{ when: { tags: ["machine:inline-laptop"] } }]);
+        expect(yield* ownRules(member)).toMatchObject([{ when: { tags: ["client:inline-laptop"] } }]);
         // inline answers leave nothing on the Approvals page
         expect(yield* toolCalls.approvals(member)).toEqual([]);
       }).pipe(Effect.scoped),

@@ -39,7 +39,7 @@ const values = Schema.optional(Schema.Array(Schema.String));
 /** The filters, each any of several values (`ToolCall.AuditFilter`). */
 const AuditSearch = Schema.Struct({
   user: values,
-  machine: values,
+  client: values,
   harness: values,
   server: values,
   tool: values,
@@ -63,8 +63,8 @@ const filterOf = (search: AuditSearch): ToolCall.AuditFilter => {
   if (isChosen(search.user)) {
     filter.user = search.user;
   }
-  if (isChosen(search.machine)) {
-    filter.machine = search.machine;
+  if (isChosen(search.client)) {
+    filter.client = search.client;
   }
   if (isChosen(search.harness)) {
     filter.harness = search.harness;
@@ -133,7 +133,7 @@ function AgentName({ agent }: { readonly agent: ToolCall.Agent }) {
 }
 
 /**
- * Where a call came from: the machine and the agent on it on one line, and under it the session the agent named, when
+ * Where a call came from: the client and the agent on it on one line, and under it the session the agent named, when
  * it named one (cut off, the whole name in its tooltip).
  */
 function Source({ entry }: { readonly entry: ToolCall.AuditEntry }) {
@@ -141,7 +141,7 @@ function Source({ entry }: { readonly entry: ToolCall.AuditEntry }) {
   return (
     <div className="grid min-w-0 leading-tight">
       <span className="truncate">
-        {entry.machine?.name ?? "web app"}
+        {entry.client?.name ?? "web app"}
         <span className="text-muted-foreground"> · </span>
         <AgentName agent={entry.agent} />
       </span>
@@ -217,8 +217,8 @@ function Audit() {
         title="Tool calls"
         description={
           manages
-            ? "Calls of upstream tools in your organization: who made them, from which machine and agent, and how they ended. Arguments are not kept."
-            : "Your calls of upstream tools: from which machine and agent, and how they ended. Arguments are not kept."
+            ? "Calls of upstream tools in your organization: who made them, from which client and agent, and how they ended. Arguments are not kept."
+            : "Your calls of upstream tools: from which client and agent, and how they ended. Arguments are not kept."
         }
       />
       <div className="mb-3 flex flex-wrap items-center gap-1.5">
@@ -235,10 +235,10 @@ function Audit() {
           />
         ) : null}
         <MultiFilter
-          label="Machine"
-          options={(facets.data?.machines ?? []).map((machine) => ({ value: machine.id, label: machine.name }))}
-          value={search.machine ?? []}
-          onChange={setFilter("machine")}
+          label="Client"
+          options={(facets.data?.clients ?? []).map((client) => ({ value: client.id, label: client.name }))}
+          value={search.client ?? []}
+          onChange={setFilter("client")}
         />
         <MultiFilter
           label="Agent"
@@ -299,7 +299,7 @@ function Audit() {
               <TableRow className="hover:bg-transparent">
                 <TableHead className="h-8 pr-2 pl-3 text-xs">When</TableHead>
                 {manages ? <TableHead className="h-8 px-2 text-xs">Who</TableHead> : null}
-                <TableHead className="h-8 px-2 text-xs">Machine and agent</TableHead>
+                <TableHead className="h-8 px-2 text-xs">Client and agent</TableHead>
                 <TableHead className="h-8 px-2 text-xs">Call</TableHead>
                 <TableHead className="h-8 px-2 text-xs">Outcome</TableHead>
                 <TableHead className="h-8 pr-3 pl-2 text-right text-xs">Duration</TableHead>

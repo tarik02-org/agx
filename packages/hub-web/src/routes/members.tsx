@@ -112,7 +112,7 @@ function Members() {
         onClose={close}
         title={(member) => `Remove ${member.user.name} from ${organization?.name ?? "the organization"}?`}
         description={() =>
-          "They lose access at once. Their machines here are deleted with their API tokens and signed-in harnesses, and their teams, own rules and personal resources go. Inviting them again starts them afresh."
+          "They lose access at once. Their clients here are deleted with their API tokens and signed-in harnesses, and their teams, own rules and personal resources go. Inviting them again starts them afresh."
         }
         confirmLabel="Remove member"
         pendingLabel="Removing…"

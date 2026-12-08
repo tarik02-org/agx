@@ -594,7 +594,7 @@ function FinishStep({ resource }: { readonly resource: Resource.Resource }) {
         <p className="text-sm">
           <span className="font-medium">Just me.</span>{" "}
           <span className="text-muted-foreground">
-            Only you get it. You can turn it off per machine or project on My setup, and share it later.
+            Only you get it. You can turn it off per client or project on My setup, and share it later.
           </span>
         </p>
       </div>

@@ -88,7 +88,7 @@ const organization = HttpApiBuilder.group(HubApi.HubApi, "organization", (handle
             {
               organizationId: found.id,
               userId: user.id,
-              machineId: null,
+              client: null,
               resourceId: null,
               tool: "rename_organization",
             },
