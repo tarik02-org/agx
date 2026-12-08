@@ -11,7 +11,7 @@ Releases are published as `ghcr.io/tarik02-org/agx-hub:<version>` (also `:<major
 ```sh
 docker run -d -p 4380:4380 \
   -e AGX_HUB_DATABASE_URL=postgres://agx_hub:…@db:5432/agx_hub \
-  -e AGX_HUB_MASTER_KEY=… -e AGX_HUB_AUTH_SECRET=… \
+  -e AGX_HUB_SECRET=… \
   -e AGX_HUB_PUBLIC_URL=https://agx-hub.example.com \
   -e AGX_HUB_BOOTSTRAP_EMAIL=you@example.com -e AGX_HUB_ORGANIZATION_NAME=Acme \
   -e AGX_HUB_OIDC_PROVIDERS='[{"id":"google","name":"Google","discoveryUrl":"https://accounts.google.com/.well-known/openid-configuration","clientId":"…","clientSecret":"…"}]' \
@@ -38,9 +38,9 @@ The bootstrap page works only while the database has no users; the token can be 
 
 Register `<AGX_HUB_PUBLIC_URL>/api/auth/callback/<id>` as each provider's callback URL, where `<id>` is its `id` in `AGX_HUB_OIDC_PROVIDERS`.
 
-## Keep the master key safe
+## Keep the secret safe
 
-`AGX_HUB_MASTER_KEY` decrypts every stored credential, OAuth token and approval preview. Back it up apart from the database; losing it loses them, and leaking it exposes them. See [design.md § Security notes](design.md#6-security-notes).
+Every key agx hub uses is derived from `AGX_HUB_SECRET`: the one that decrypts every stored credential, OAuth token and approval preview, and the one that signs sessions and encrypts second factors. Back it up apart from the database; losing it loses what it encrypts, and leaking it exposes them. See [design.md § Security notes](design.md#6-security-notes).
 
 ## Network guard
 

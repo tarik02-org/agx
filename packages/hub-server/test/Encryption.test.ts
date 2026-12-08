@@ -1,10 +1,12 @@
 import { describe, expect, it } from "@effect/vitest";
 import * as ConfigProvider from "effect/ConfigProvider";
 import * as Effect from "effect/Effect";
-import * as Base64 from "effect/encoding/Base64";
+import * as Context from "effect/Context";
+import * as Redacted from "effect/Redacted";
 import * as Layer from "effect/Layer";
 import * as Encryption from "../src/Encryption.ts";
 import * as MasterKey from "../src/MasterKey.ts";
+import * as RootSecret from "../src/RootSecret.ts";
 
 // fresh: `Encryption.layer` is one value, and the memo map `it.layer` shares would hand back the first key's instance
 const withKey = (fill: number) => Layer.fresh(Encryption.layer).pipe(Layer.provide(MasterKey.layerTest(fill)));
@@ -94,26 +96,43 @@ describe("Encryption", () => {
 const fromEnv = (env: Record<string, string>) =>
   MasterKey.make().pipe(Effect.provide(ConfigProvider.layer(ConfigProvider.fromUnknown(env))));
 
+const secret = "a-root-secret-of-more-than-thirty-two-characters";
+
 describe("MasterKey", () => {
-  it.effect("reads a base64 key of 32 bytes", () =>
+  it.effect("derives the same key from the same AGX_HUB_SECRET, and another from another", () =>
     Effect.gen(function* () {
-      const key = yield* fromEnv({ AGX_HUB_MASTER_KEY: Base64.encode(new Uint8Array(32).fill(3)) });
-      expect(key.keyVersion).toBe(1);
-      expect(String(key.key)).not.toContain("3");
+      const first = yield* Layer.build(
+        Encryption.layer.pipe(Layer.provide(Layer.effect(MasterKey.MasterKey, fromEnv({ AGX_HUB_SECRET: secret })))),
+      );
+      const again = yield* Layer.build(
+        Encryption.layer.pipe(Layer.provide(Layer.effect(MasterKey.MasterKey, fromEnv({ AGX_HUB_SECRET: secret })))),
+      );
+      const other = yield* Layer.build(
+        Encryption.layer.pipe(
+          Layer.provide(Layer.effect(MasterKey.MasterKey, fromEnv({ AGX_HUB_SECRET: `${secret}!` }))),
+        ),
+      );
+      const sealed = yield* Context.get(first, Encryption.Encryption).encryptString("hello", "id");
+      expect(yield* Context.get(again, Encryption.Encryption).decryptString(sealed, "id")).toBe("hello");
+      expect((yield* Effect.flip(Context.get(other, Encryption.Encryption).decryptString(sealed, "id")))._tag).toBe(
+        "DecryptionFailed",
+      );
+    }).pipe(Effect.scoped),
+  );
+
+  it.effect("derives a key apart from Better Auth's secret", () =>
+    Effect.gen(function* () {
+      const forEncryption = yield* RootSecret.derive(Redacted.make(secret), "encryption");
+      const forAuth = yield* RootSecret.derive(Redacted.make(secret), "better-auth");
+      expect(forEncryption).toHaveLength(32);
+      expect(forAuth).not.toEqual(forEncryption);
     }),
   );
 
-  it.effect("rejects a key of the wrong length", () =>
+  it.effect("rejects a secret shorter than 32 characters", () =>
     Effect.gen(function* () {
-      const error = yield* Effect.flip(fromEnv({ AGX_HUB_MASTER_KEY: Base64.encode(new Uint8Array(16)) }));
-      expect(error).toBeInstanceOf(MasterKey.InvalidMasterKey);
-    }),
-  );
-
-  it.effect("rejects a key that is not base64", () =>
-    Effect.gen(function* () {
-      const error = yield* Effect.flip(fromEnv({ AGX_HUB_MASTER_KEY: "not base64!" }));
-      expect(error).toBeInstanceOf(MasterKey.InvalidMasterKey);
+      const error = yield* Effect.flip(fromEnv({ AGX_HUB_SECRET: "too short" }));
+      expect(error).toBeInstanceOf(RootSecret.InvalidSecret);
     }),
   );
 });

@@ -10,6 +10,8 @@ import * as Option from "effect/Option";
 import * as Redacted from "effect/Redacted";
 import * as Result from "effect/Result";
 import * as Schema from "effect/Schema";
+import * as Base64Url from "effect/encoding/Base64Url";
+import * as RootSecret from "./RootSecret.ts";
 
 /** An OpenID Connect provider users sign in with, found through its discovery document. */
 export const OidcProvider = Schema.Struct({
@@ -28,7 +30,7 @@ export class AuthConfig extends Context.Service<
   {
     /** Where browsers and harnesses reach the hub: the origin of the web app, the API and `/mcp`. */
     readonly publicUrl: URL;
-    /** Signs Better Auth's cookies and OAuth state; 32 characters or more. */
+    /** Better Auth's secret, derived from `AGX_HUB_SECRET` (`RootSecret`). */
     readonly secret: Redacted.Redacted<string>;
     /** Accepted once, on a database without users, as the first owner. */
     readonly bootstrapEmail: Option.Option<string>;
@@ -82,10 +84,7 @@ const Providers = Schema.fromJsonString(Schema.Array(OidcProvider));
 
 export const make = Effect.fn("AuthConfig.make")(function* () {
   const publicUrl = yield* Config.URL("AGX_HUB_PUBLIC_URL").pipe(Config.withDefault(new URL("http://localhost:4380")));
-  const secret = yield* Config.Redacted("AGX_HUB_AUTH_SECRET");
-  if (Redacted.value(secret).length < 32) {
-    return yield* new InvalidAuthSecret({ message: "AGX_HUB_AUTH_SECRET must be 32 characters or more" });
-  }
+  const secret = Redacted.make(Base64Url.encode(yield* RootSecret.derive(yield* RootSecret.config, "better-auth")));
   const bootstrapEmail = yield* Config.option(Config.String("AGX_HUB_BOOTSTRAP_EMAIL"));
   const bootstrapToken = yield* Config.option(Config.Redacted("AGX_HUB_BOOTSTRAP_TOKEN"));
   if (Option.exists(bootstrapToken, (token) => Redacted.value(token).length < 32)) {

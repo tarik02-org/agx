@@ -17,7 +17,7 @@ Releases, nightlies and pull request previews, the image included: [Releasing](.
 
 ```sh
 docker compose -f packages/hub-server/compose.yaml up -d   # or: podman compose …
-cp packages/hub-server/.env.example packages/hub-server/.env   # then fill in AGX_HUB_MASTER_KEY and AGX_HUB_AUTH_SECRET
+cp packages/hub-server/.env.example packages/hub-server/.env   # then fill in AGX_HUB_SECRET
 pnpm --filter @agx-hub/server start  # http://127.0.0.1:4380; migrates the database on start
 pnpm --filter @agx-hub/web dev       # http://localhost:3000; proxies /api, /mcp, /oauth and /.well-known to the server
 ```

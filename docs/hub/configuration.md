@@ -7,8 +7,7 @@ agx hub reads its configuration from the environment. For development, [`.env.ex
 | Variable                        | Default                 | Meaning                                                                          |
 | ------------------------------- | ----------------------- | -------------------------------------------------------------------------------- |
 | `AGX_HUB_DATABASE_URL`          | required                | PostgreSQL connection URL                                                        |
-| `AGX_HUB_MASTER_KEY`            | required                | 32 bytes, base64 (`openssl rand -base64 32`); encrypts data at rest              |
-| `AGX_HUB_AUTH_SECRET`           | required                | 32+ characters; signs sessions and OAuth state                                   |
+| `AGX_HUB_SECRET`                | required                | 32+ characters (`openssl rand -base64 33`); every key is derived from it         |
 | `AGX_HUB_PUBLIC_URL`            | `http://localhost:4380` | Origin browsers and harnesses use                                                |
 | `AGX_HUB_BOOTSTRAP_EMAIL`       | none                    | First owner, accepted once on an empty database                                  |
 | `AGX_HUB_BOOTSTRAP_TOKEN`       | none                    | 32+ characters; `/bootstrap?token=…` creates the first owner with a password     |
@@ -29,6 +28,8 @@ agx hub reads its configuration from the environment. For development, [`.env.ex
 | `AGX_HUB_INSTRUCTIONS_BUDGET`   | `4000`                  | Most UTF-16 code units of MCP server instructions; at least 1000                 |
 | `AGX_HUB_APPROVAL_WAIT`         | `5 minutes`             | How long a call needing approval in the web app waits for it; `0 seconds`: never |
 | `AGX_HUB_VERSION`               | `dev`                   | Reported by `/api/health`                                                        |
+
+`AGX_HUB_SECRET` is the one secret of a deployment. agx hub derives each key it needs from it with HKDF-SHA-256 (salt `agx-hub`, info `agx-hub:<purpose>`): `encryption`, the master key that seals credentials, OAuth tokens and approval previews at rest (AES-256-GCM), and `better-auth`, Better Auth's secret, which signs sessions and OAuth state and encrypts second factors. Changing it ends every session and makes everything sealed before unreadable; [upgrading-0.3.md](upgrading-0.3.md) moves a deployment from the two secrets of before 0.3 to it.
 
 `AGX_HUB_PUBLIC_URL` is the OAuth issuer, the passkey relying party and the origin the server accepts browser requests from. `AGX_HUB_ALLOWED_NETWORKS` and its caveat are explained in [deploying.md](deploying.md#network-guard). What does not fit `AGX_HUB_INSTRUCTIONS_BUDGET` is served as the `instructions` skill ([harnesses.md](harnesses.md#server-instructions)).
 

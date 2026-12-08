@@ -48,8 +48,7 @@ services:
     environment:
       AGX_HUB_DATABASE_URL: postgres://agx_hub:agx_hub@postgres:5432/agx_hub
       # From `.env`: see .env.example.
-      AGX_HUB_MASTER_KEY: ${AGX_HUB_MASTER_KEY:?set AGX_HUB_MASTER_KEY in .env}
-      AGX_HUB_AUTH_SECRET: ${AGX_HUB_AUTH_SECRET:?set AGX_HUB_AUTH_SECRET in .env}
+      AGX_HUB_SECRET: ${AGX_HUB_SECRET:?set AGX_HUB_SECRET in .env}
       AGX_HUB_PUBLIC_URL: http://localhost:4380
       AGX_HUB_BOOTSTRAP_EMAIL: owner@example.com
       AGX_HUB_ORGANIZATION_NAME: Acme

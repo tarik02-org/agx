@@ -19,7 +19,7 @@ It lives in the agx repository and is released with it: every release has the ag
 agx hub, PostgreSQL, a mock OpenID Connect provider and a demo upstream MCP server, all in containers, then demo data. From the repository's root:
 
 ```sh
-cp packages/hub-server/.env.example packages/hub-server/.env   # fill in AGX_HUB_MASTER_KEY and AGX_HUB_AUTH_SECRET
+cp packages/hub-server/.env.example packages/hub-server/.env   # fill in AGX_HUB_SECRET
 docker compose -f packages/hub-server/compose.yaml --profile app up -d --build   # or: podman compose …; http://localhost:4380
 pnpm install
 AGX_HUB_SEED_URL=http://localhost:4380 pnpm --filter @agx-hub/server seed
