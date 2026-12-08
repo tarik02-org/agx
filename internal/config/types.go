@@ -224,8 +224,8 @@ func (c MCPServer) ShareMode() string {
 type MCPContext struct {
 	Cwd       bool `yaml:"cwd"        json:"cwd,omitempty"        jsonschema_description:"Send the launch directory as X-Agx-Cwd."`
 	GitRemote bool `yaml:"git_remote" json:"git_remote,omitempty" jsonschema_description:"Send the directory's Git remote, origin else the first, as X-Agx-Git-Remote."`
-	Session   bool `yaml:"session"    json:"session,omitempty"    jsonschema_description:"Send the launch ID as X-Agx-Session."`
-	Harness   bool `yaml:"harness"    json:"harness,omitempty"    jsonschema_description:"Send the launch's built-in harness as X-Agx-Harness and its definition as X-Agx-Harness-Name."`
+	Launch    bool `yaml:"launch"     json:"launch,omitempty"     jsonschema_description:"Send the launch ID as X-Agx-Launch."`
+	Harness   bool `yaml:"harness"    json:"harness,omitempty"    jsonschema_description:"Send the launch's built-in harness as X-Agx-Harness (claude as claude-code) and its definition as X-Agx-Harness-Definition."`
 	Tags      bool `yaml:"tags"       json:"tags,omitempty"       jsonschema_description:"Send the launch directory's scope tags as X-Agx-Tags."`
 }
 

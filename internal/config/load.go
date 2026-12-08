@@ -1185,7 +1185,7 @@ func (c *Config) Validate() error {
 				)
 			}
 			switch strings.ToLower(name) {
-			case "x-agx-cwd", "x-agx-git-remote", "x-agx-session", "x-agx-harness", "x-agx-harness-name", "x-agx-tags":
+			case "x-agx-cwd", "x-agx-git-remote", "x-agx-launch", "x-agx-harness", "x-agx-harness-definition", "x-agx-tags":
 				return errorAt(at, "MCP server %s: header %s is sent by agx; use context", id, name)
 			case "x-agx-instructions":
 				return errorAt(at, "MCP server %s: header %s is managed by agx; use instructions", id, name)

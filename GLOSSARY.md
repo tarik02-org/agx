@@ -68,7 +68,7 @@ not at all.
 _Avoid_: Remote skill, hub skill
 
 **Launch context**: What an HTTP MCP server may ask to learn about a launch
-(directory, Git remote, session, harness, scope tags), sent as request headers.
+(directory, Git remote, launch, harness, scope tags), sent as request headers.
 
 **Built-in agx server**: The MCP server offered to each launch for browsing
 resources, saving configuration and using temporary attachments.

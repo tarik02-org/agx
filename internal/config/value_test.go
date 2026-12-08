@@ -206,9 +206,9 @@ func TestTagPlacement(t *testing.T) {
 			want:    "header X-Agx-Tags is sent by agx; use context",
 		},
 		{
-			name:    "context session header",
-			content: "mcp:\n  c:\n    url: 'https://example.com/mcp'\n    context: {session: true}\n    headers:\n      X-Agx-Session: x\n",
-			want:    "header X-Agx-Session is sent by agx; use context",
+			name:    "context launch header",
+			content: "mcp:\n  c:\n    url: 'https://example.com/mcp'\n    context: {launch: true}\n    headers:\n      X-Agx-Launch: x\n",
+			want:    "header X-Agx-Launch is sent by agx; use context",
 		},
 		{
 			name:    "stdio context",

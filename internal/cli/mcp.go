@@ -116,10 +116,10 @@ func mcpAddCommand(a *app) *cobra.Command {
 			launchContext := map[string]any{}
 			for _, part := range contextParts {
 				key, ok := map[string]string{
-					"cwd": "cwd", "git-remote": "git_remote", "session": "session", "harness": "harness", "tags": "tags",
+					"cwd": "cwd", "git-remote": "git_remote", "launch": "launch", "harness": "harness", "tags": "tags",
 				}[part]
 				if !ok {
-					return &usageError{fmt.Errorf("--context takes cwd, git-remote, session, harness, or tags")}
+					return &usageError{fmt.Errorf("--context takes cwd, git-remote, launch, harness, or tags")}
 				}
 				launchContext[key] = true
 			}
@@ -226,7 +226,7 @@ func mcpAddCommand(a *app) *cobra.Command {
 		"OAuth public client ID, for servers that do not register clients automatically")
 	cmd.Flags().BoolVar(&noBrowser, "no-browser", false, "print the login URL without opening a browser")
 	cmd.Flags().StringSliceVar(&contextParts, "context", nil,
-		"HTTP: launch context to send as headers: cwd, git-remote, session, harness, tags (comma-separated or repeated)")
+		"HTTP: launch context to send as headers: cwd, git-remote, launch, harness, tags (comma-separated or repeated)")
 	cmd.Flags().StringVar(&description, "description", "", "what the server offers, shown by agx mcp tools")
 	cmd.Flags().StringVar(&load, "load", "",
 		"native (in the harness's tool list) or on_demand (reached with agx mcp call); default native")
