@@ -168,7 +168,7 @@ executables named after harness definitions, so a definition works from any shel
   channel. agx follows the server's change notifications.
 - **Launch context.** An HTTP server may ask for the launch's directory, Git remote, launch ID,
   harness, and scope tags, sent as request headers.
-- **Session MCP.** Every launch gets a built-in `agx` server: browse resources, save
+- **Built-in agx server.** Every launch gets a built-in `agx` server: browse resources, save
   configuration, attach a server to the running launch, search tools, and call them.
 - **On-demand calls.** `agx mcp tools`, `agx mcp call`, and `agx mcp types` reach the same
   servers from a shell or a script, with the daemon holding credentials.

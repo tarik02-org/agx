@@ -951,7 +951,7 @@ func (m *merger) addMCP(id ID, server MCPServer, at Source, inline bool) error {
 	c := m.c
 	name := qualify(m.ns, id)
 	if name == AgxMCP {
-		return errorAt(at, "MCP server agx is reserved for session management")
+		return errorAt(at, "MCP server agx is reserved for the built-in agx server")
 	}
 	existing, exists := c.MCP[name]
 	if apply, err := m.conflict(

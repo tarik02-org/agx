@@ -179,7 +179,7 @@ agx launch show <id>     # one launch, with the state of each of its MCP servers
 agx launch revoke <id>   # cut off its MCP access; the harness keeps running
 ```
 
-`launch show` is the place to see why an MCP server does not work in a session,
+`launch show` is the place to see why an MCP server does not work in a launch,
 for example `needs-auth` with the command to log in. A `codex app-server`
 process shows one launch per thread, indented under the process.
 
@@ -200,7 +200,7 @@ host closes its terminal or pipes; SIGTERM and SIGINT reach the harness.
 A launch attached to the next daemon gets the MCP servers its directory selects
 at that moment. If the configuration changed while it ran, a server removed
 from it stops answering, a changed one is served as it is now, and one added
-to it needs a new session to appear in the harness; `agx mcp call` reaches it
+to it needs a new launch to appear in the harness; `agx mcp call` reaches it
 at once.
 
 A wrapper whose launch the daemon refuses to take back, because the launch's

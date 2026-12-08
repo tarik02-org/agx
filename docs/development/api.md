@@ -245,7 +245,7 @@ paths, and variants; reject unspecified enums and unset `oneof` fields. Status
 and explanation messages must never include secret values or raw native prompts.
 MCP clients receive native MCP/HTTP errors rather than Connect envelopes.
 
-## Built-in session MCP server
+## Built-in agx server
 
 `/launch/<id>/mcp/agx` is an SDK Streamable HTTP MCP endpoint authenticated with
 that launch's grant. Adapters inject it as native server `agx`; the parent of a

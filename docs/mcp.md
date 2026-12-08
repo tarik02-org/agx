@@ -376,8 +376,8 @@ scopes:
 
 ## Sharing a local server
 
-Each harness session normally starts its own copy of a local server, and so does
-`agx mcp call` from a shell. For servers whose value is warm state, such as a
+Each MCP session a harness opens normally starts its own copy of a local
+server, and so does `agx mcp call` from a shell. For servers whose value is warm state, such as a
 file search server that indexes the project, one process per project serves
 better:
 
@@ -390,7 +390,7 @@ mcp:
 
 | `share`          | One process for                                                                                                                                                  |
 | ---------------- | ---------------------------------------------------------------------------------------------------------------------------------------------------------------- |
-| `none` (default) | each harness session and each `agx mcp call` session                                                                                                             |
+| `none` (default) | each MCP session of a harness and each `agx mcp call` session                                                                                                    |
 | `directory`      | every launch in the same directory                                                                                                                               |
 | `repo`           | every launch in the same repository, from any of its subdirectories; each worktree is a repository of its own, and outside a repository it acts like `directory` |
 | `global`         | every launch, wherever it runs                                                                                                                                   |

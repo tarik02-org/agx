@@ -87,6 +87,7 @@ and harness at a point in time.
 process or held by a configuration consumer independently of a process. Its MCP
 servers follow the current configuration; a process launch keeps the snapshot its
 harness loaded for everything else.
+_Avoid_: Session (a session is the conversation a launch may hold or resume)
 
 **Thread launch**: A launch for one thread or session of a harness process that
 serves many (Codex app-server, an ACP agent), with its own directory, MCP

@@ -62,7 +62,7 @@ rule removed it. Harness-specific rules only show with `agx explain --harness
 **An MCP server's tools fail with an authorization error.**
 Run `agx secret login <id>` for an OAuth server, or store a new token with
 `agx secret set <id>` for a `keychain` one. `agx launch show
-<launch-id>` shows each server's state in a running session, for example
+<launch-id>` shows each server's state in a running launch, for example
 `needs-auth`.
 
 **An MCP server does not start or answer.**
