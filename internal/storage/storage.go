@@ -114,8 +114,11 @@ func open(ctx context.Context, path, kind string) (*sql.DB, error) {
 	err = db.QueryRowContext(ctx, "PRAGMA user_version").Scan(&version)
 	sources := provider.ListSources()
 	latest := sources[len(sources)-1].Version
-	if err == nil && version > 0 && version < sources[0].Version {
-		err = &LegacyError{Path: path, Version: version}
+	if err == nil && kind == "state" {
+		var legacy bool
+		if legacy, err = legacyState(ctx, db); err == nil && legacy {
+			err = &LegacyError{Path: path, Version: version}
+		}
 	}
 	if err == nil && version > latest {
 		err = fmt.Errorf("database schema %d is newer than supported schema %d", version, latest)
@@ -202,4 +205,16 @@ func connect(path string) (*sql.DB, error) {
 	db.SetMaxOpenConns(4)
 	db.SetMaxIdleConns(4)
 	return db, nil
+}
+
+// legacyState reports whether db is a state database an agx before the squashed baseline left.
+// Every schema of that history, and none since, has the per-root configurations table; its schema
+// numbers overlap the baseline's, so they cannot tell it apart.
+func legacyState(ctx context.Context, db *sql.DB) (bool, error) {
+	var legacy bool
+	err := db.QueryRowContext(
+		ctx,
+		"SELECT EXISTS(SELECT 1 FROM sqlite_master WHERE type = 'table' AND name = 'configurations')",
+	).Scan(&legacy)
+	return legacy, err
 }

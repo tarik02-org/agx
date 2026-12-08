@@ -4,6 +4,7 @@ import (
 	"context"
 	"database/sql"
 	"errors"
+	"fmt"
 	"io/fs"
 	"os"
 	"os/exec"
@@ -64,7 +65,7 @@ func TestConcurrentInitialization(t *testing.T) {
 
 func TestMigrationsPreserveStateAndRollbackFailure(t *testing.T) {
 	path := State(t.TempDir())
-	initial, err := fs.ReadFile(migrations, "state/009_state.sql")
+	initial, err := fs.ReadFile(migrations, "state/001_state.sql")
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -263,26 +264,29 @@ func TestReadsDoNotWaitForWriters(t *testing.T) {
 // A state database an agx before the squashed schema left is refused, untouched, with a message
 // telling what to do with it; a fresh one binds to its first root configuration.
 func TestOpenRefusesStateBeforeBaseline(t *testing.T) {
-	path := State(t.TempDir())
-	db, err := connect(path)
-	if err != nil {
-		t.Fatal(err)
-	}
-	if _, err := db.ExecContext(
-		t.Context(),
-		"CREATE TABLE configurations (root TEXT); PRAGMA user_version = 8",
-	); err != nil {
-		t.Fatal(err)
-	}
-	_ = db.Close()
-	var legacy *LegacyError
-	if _, err := Open(t.Context(), path, "/work/acme/agx.yaml"); !errors.As(err, &legacy) || legacy.Version != 8 ||
-		!strings.Contains(err.Error(), "remove or rename") {
-		t.Fatalf("opening a legacy state database: %v", err)
+	// Its first schema shares the baseline's number; its last is past it.
+	for _, version := range []int{1, 8} {
+		path := State(t.TempDir())
+		db, err := connect(path)
+		if err != nil {
+			t.Fatal(err)
+		}
+		if _, err := db.ExecContext(
+			t.Context(),
+			fmt.Sprintf("CREATE TABLE configurations (root TEXT); PRAGMA user_version = %d", version),
+		); err != nil {
+			t.Fatal(err)
+		}
+		_ = db.Close()
+		var legacy *LegacyError
+		if _, err := Open(t.Context(), path, "/work/acme/agx.yaml"); !errors.As(err, &legacy) ||
+			legacy.Version != int64(version) || !strings.Contains(err.Error(), "remove or rename") {
+			t.Fatalf("opening a legacy state database of schema %d: %v", version, err)
+		}
 	}
 
-	path = State(t.TempDir())
-	db, err = Open(t.Context(), path, "/work/acme/agx.yaml")
+	path := State(t.TempDir())
+	db, err := Open(t.Context(), path, "/work/acme/agx.yaml")
 	if err != nil {
 		t.Fatal(err)
 	}

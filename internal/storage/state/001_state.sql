@@ -1,5 +1,5 @@
 -- +goose Up
--- The baseline: schemas 1 to 8 squashed. A database of an earlier schema is refused (storage.Open).
+-- The baseline: the schemas of agx 0.2 squashed. A database of that history is refused (storage.Open).
 CREATE TABLE secrets (key TEXT PRIMARY KEY, ciphertext TEXT NOT NULL);
 
 -- The root configuration a state directory belongs to; its daemon is the only one using it.
@@ -262,4 +262,4 @@ CREATE TABLE local_package_dependencies (
     PRIMARY KEY(package, position)
 );
 
-PRAGMA user_version = 9;
+PRAGMA user_version = 1;

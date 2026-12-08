@@ -329,8 +329,9 @@ running launches attach to the new daemon. Only a newer client replaces a daemon
 
 `cache.db` holds `session_files`, `provider_sessions`, and `icons`. Migrations are embedded Goose
 SQL in `internal/storage/state` and `internal/storage/cache`; sqlc generates the queries. The
-state schema starts at the baseline `009_state.sql`, the squashed history of agx 0.2; a database
-of an earlier schema is refused with a `storage.LegacyError` naming the file to move away.
+state schema starts at the baseline `001_state.sql`, the squashed history of agx 0.2; a database
+of that history (recognised by its `configurations` table) is refused with a
+`storage.LegacyError` naming the file to move away.
 
 State is `$XDG_STATE_HOME/agx` or `AGX_STATE`; a non-default cache keeps it in `<cache>/state`.
 Runtime files are in the cache, so clients find the daemon without opening the state directory.
