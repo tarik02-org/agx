@@ -1,8 +1,8 @@
 # Configuration
 
 agx combines local configuration managed by its commands with declarative
-YAML overlays. Local definitions and scope rules live in `state.db`, keyed by
-the canonical root configuration path. The root YAML file lists overlays and
+YAML overlays. Local definitions and scope rules live in `state.db` of the state
+directory, which belongs to one root configuration. The root YAML file lists overlays and
 holds daemon settings; it may be absent.
 
 YAML overlays take precedence: a same-name definition replaces the entire local

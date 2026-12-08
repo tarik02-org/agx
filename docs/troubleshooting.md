@@ -140,3 +140,10 @@ agx install
 Stored secrets and OAuth logins live encrypted in `state.db` and survive cache
 rebuilds. Remove one with `agx secret logout <id>`, or every stored credential
 with `agx secret logout --all`, which preserves configuration and launch history.
+
+## "database … has schema … from an earlier agx"
+
+The state database was written by agx 0.2 or earlier, whose schema this version
+does not upgrade. Follow [the daemon's upgrade note](daemon.md#upgrading-from-agx-02): export
+local configuration with the earlier agx if you still need it, then move
+`state.db` out of the state directory and start again.

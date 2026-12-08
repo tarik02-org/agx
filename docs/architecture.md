@@ -274,15 +274,13 @@ flowchart LR
    the file.
 2. Take the **state lock** `<state>/daemon.lock`, so no second daemon uses the state directory
    through another cache.
-3. **Stop an earlier daemon** of an agx from before state directories were the daemon's identity,
-   found through the old runtime directory named after the configuration, and wait up to five
-   seconds for it to exit.
-4. **Open the databases once**: `state.db` (migrated, bound to the root configuration on first
-   open; another root is refused) and `cache.db`. A failure to open either stops startup.
-5. **Load configuration** (local configuration plus YAML overlays). An invalid configuration does
+3. **Open the databases once**: `state.db` (migrated, bound to the root configuration on first
+   open; another root, or a schema before the baseline, is refused) and `cache.db`. A failure to
+   open either stops startup.
+4. **Load configuration** (local configuration plus YAML overlays). An invalid configuration does
    not stop the daemon; it serves with defaults and reports the error.
-6. **Load saved state** (port, revocations) and bind the previous port when free, else any port.
-7. Write the private **discovery** file (`daemon.json`: URL, management token, version, PID,
+5. **Load saved state** (port, revocations) and bind the previous port when free, else any port.
+6. Write the private **discovery** file (`daemon.json`: URL, management token, version, PID,
    configuration) before serving, then serve.
 
 **Running.** Every second the daemon expires lapsed leases and idle pooled client sessions, and
@@ -323,14 +321,16 @@ running launches attach to the new daemon. Only a newer client replaces a daemon
 `state.db` tables, in broad strokes:
 
 - `secrets`: sealed credentials and keychain values.
-- `configurations`, `local_*`: local configuration, its revision, and local package locks.
+- `local_configuration`, `local_*`: local configuration, its revision, and local package locks.
 - `root_configuration`: the root the database is bound to.
 - `launches`, `launch_sessions`: launch records and the sessions matched to them.
 - `daemon_state`, `revocations`: the daemon's port and launches revoked in the last week.
 - `launch_attachments`: temporary MCP attachments, sealed under the launch grant's hash.
 
 `cache.db` holds `session_files`, `provider_sessions`, and `icons`. Migrations are embedded Goose
-SQL in `internal/storage/state` and `internal/storage/cache`; sqlc generates the queries.
+SQL in `internal/storage/state` and `internal/storage/cache`; sqlc generates the queries. The
+state schema starts at the baseline `009_state.sql`, the squashed history of agx 0.2; a database
+of an earlier schema is refused with a `storage.LegacyError` naming the file to move away.
 
 State is `$XDG_STATE_HOME/agx` or `AGX_STATE`; a non-default cache keeps it in `<cache>/state`.
 Runtime files are in the cache, so clients find the daemon without opening the state directory.

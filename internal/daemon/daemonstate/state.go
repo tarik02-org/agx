@@ -15,14 +15,13 @@ import (
 // within seconds of a daemon coming back, so this outlasts any daemon downtime that matters.
 const RevokedRetention = 7 * 24 * time.Hour
 
-// Store keeps the state of the daemon of configuration, the root configuration db is bound to.
+// Store keeps the state of the daemon of the state database db.
 type Store struct {
-	db            *sql.DB
-	configuration string
+	db *sql.DB
 }
 
-func New(db *sql.DB, configuration string) Store {
-	return Store{db: db, configuration: configuration}
+func New(db *sql.DB) Store {
+	return Store{db: db}
 }
 
 // State is what a daemon keeps for the next one. Launches are not in it: their wrappers attach

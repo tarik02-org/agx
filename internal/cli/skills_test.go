@@ -86,7 +86,6 @@ func TestRemoveSkillPackage(t *testing.T) {
 	if _, err := configstore.Write(
 		t.Context(),
 		storagetest.State(t, os.Getenv("AGX_STATE")),
-		os.Getenv("AGX_CONFIG"),
 		local,
 	); err != nil {
 		t.Fatal(err)
@@ -109,7 +108,7 @@ func TestRemoveSkillPackage(t *testing.T) {
 
 func readLocal(t *testing.T) *config.Local {
 	t.Helper()
-	local, err := configstore.Read(t.Context(), storagetest.State(t, os.Getenv("AGX_STATE")), os.Getenv("AGX_CONFIG"))
+	local, err := configstore.Read(t.Context(), storagetest.State(t, os.Getenv("AGX_STATE")))
 	if err != nil {
 		t.Fatal(err)
 	}

@@ -125,9 +125,9 @@ func storedLocalValue(kind, value string) any {
 	return map[string]any{"$" + kind: value}
 }
 
-func readLocalRows(ctx context.Context, q *statedb.Queries, root string) (*config.Local, error) {
+func readLocalRows(ctx context.Context, q *statedb.Queries) (*config.Local, error) {
 	out := config.EmptyLocal()
-	revision, err := q.GetConfigRevision(ctx, root)
+	revision, err := q.GetConfigRevision(ctx)
 	if errors.Is(err, sql.ErrNoRows) {
 		return out, nil
 	}
@@ -135,7 +135,7 @@ func readLocalRows(ctx context.Context, q *statedb.Queries, root string) (*confi
 		return nil, err
 	}
 	out.Revision = revision
-	rows, err := q.ListLocalDefinitions(ctx, root)
+	rows, err := q.ListLocalDefinitions(ctx)
 	if err != nil {
 		return nil, err
 	}
@@ -154,16 +154,16 @@ func readLocalRows(ctx context.Context, q *statedb.Queries, root string) (*confi
 		}
 		definitions[row.Key] = localDefinition{kind: config.Kind(row.Kind), body: body}
 	}
-	if err := readLocalResources(ctx, q, root, definitions); err != nil {
+	if err := readLocalResources(ctx, q, definitions); err != nil {
 		return nil, err
 	}
-	if err := readLocalChildren(ctx, q, root, definitions); err != nil {
+	if err := readLocalChildren(ctx, q, definitions); err != nil {
 		return nil, err
 	}
-	if err := readLocalSelections(ctx, q, root, out, definitions); err != nil {
+	if err := readLocalSelections(ctx, q, out, definitions); err != nil {
 		return nil, err
 	}
-	if err := readLocalLocks(ctx, q, root, out); err != nil {
+	if err := readLocalLocks(ctx, q, out); err != nil {
 		return nil, err
 	}
 	return out, nil

@@ -132,9 +132,7 @@ also holds `daemon.lock` in the state directory while it runs, so a second
 daemon of it, even through another cache, refuses to start. The saved port and
 revocations live in `<state>/state.db`. The first root configuration a state
 directory is used with is recorded there; a command or daemon using it with
-another fails and names the state directory's configuration. A database that
-daemons of several configurations shared, as earlier versions did, belongs to the
-default root configuration; one that only one configuration used belongs to it. Daemons of
+another fails and names the state directory's configuration. Daemons of
 different state directories run at the same time and may share the package
 and artifact cache.
 
@@ -160,6 +158,16 @@ This recovery also applies when initial autostart was disabled, but never when
 unreadable database remains an error; wrappers never write a
 fallback history file. The daemon can start with invalid YAML so diagnostics,
 history reporting and credential reset remain available.
+
+## Upgrading from agx 0.2
+
+The state database of agx 0.2 and earlier is not upgraded: a daemon of this
+version refuses to start on it and names the file. Before upgrading, save local
+configuration with that version's `agx config export > local.yaml`; then stop
+its daemon, move `state.db` away (`mv state.db state.db.old` in the state
+directory), and start again. Add the exported file as a fragment, renaming any
+MCP server's `context.session` to `context.launch`, and log in to MCP servers
+and set stored secrets again: they were sealed in the old file.
 
 ## Launches
 

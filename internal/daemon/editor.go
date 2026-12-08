@@ -282,8 +282,8 @@ func (s *Server) UpdateConfiguration(
 			return nil, editError(fmt.Errorf("change %d: %w", i+1, err))
 		}
 	}
-	if _, err := session.Commit(ctx, func(ctx context.Context, root string, local *config.Local) (int64, error) {
-		return configstore.Write(ctx, s.state, root, local)
+	if _, err := session.Commit(ctx, func(ctx context.Context, local *config.Local) (int64, error) {
+		return configstore.Write(ctx, s.state, local)
 	}); err != nil {
 		return nil, editError(err)
 	}

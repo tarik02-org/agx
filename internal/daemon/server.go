@@ -236,9 +236,6 @@ func Serve(
 		return errors.Join(fmt.Errorf("state directory %s is in use by another daemon", paths.State), err)
 	}
 	defer func() { _ = stateLock.Unlock() }()
-	if err := stopEarlierDaemon(ctx, paths); err != nil {
-		return err
-	}
 	// The databases stay open until the daemon exits: the last writes, such as OAuth credentials
 	// stored by s.manager.Close, come at the end of shutdown.
 	stateDB, err := storage.Open(ctx, storage.State(paths.State), paths.Config)
@@ -267,7 +264,7 @@ func Serve(
 	}
 	// Holding the startup lock, no other daemon writes these directories.
 	removeAbandonedTemporaries(paths.State, time.Now())
-	state, err := daemonstate.New(stateDB, paths.Config).Load(time.Now())
+	state, err := daemonstate.New(stateDB).Load(time.Now())
 	if err != nil {
 		return fmt.Errorf("load daemon state: %w", err)
 	}
@@ -933,7 +930,7 @@ func (s *Server) serveMCP(w http.ResponseWriter, r *http.Request) {
 	}
 	if parts[1] == string(config.AgxMCP) {
 		r.Body = http.MaxBytesReader(w, r.Body, 4<<20)
-		s.sessionHandler(l).ServeHTTP(w, r)
+		s.agxHandler(l).ServeHTTP(w, r)
 		return
 	}
 	s.mu.Lock()
@@ -1242,7 +1239,7 @@ func removeAbandonedTemporaries(dir string, now time.Time) {
 }
 
 // store is where the daemon keeps what the daemon after it needs.
-func (s *Server) store() daemonstate.Store { return daemonstate.New(s.state, s.paths.Config) }
+func (s *Server) store() daemonstate.Store { return daemonstate.New(s.state) }
 
 // saveState keeps the port and revocations together; s.mu must be held.
 func (s *Server) saveState() {

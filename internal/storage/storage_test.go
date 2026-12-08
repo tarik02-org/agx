@@ -8,12 +8,15 @@ import (
 	"os"
 	"os/exec"
 	"runtime"
+	"strings"
 	"sync"
 	"testing"
 	"testing/fstest"
 	"time"
 
 	"github.com/gofrs/flock"
+
+	"github.com/tarik02-org/agx/internal/platform"
 )
 
 func TestConcurrentInitialization(t *testing.T) {
@@ -61,12 +64,12 @@ func TestConcurrentInitialization(t *testing.T) {
 
 func TestMigrationsPreserveStateAndRollbackFailure(t *testing.T) {
 	path := State(t.TempDir())
-	initial, err := fs.ReadFile(migrations, "state/001_state.sql")
+	initial, err := fs.ReadFile(migrations, "state/009_state.sql")
 	if err != nil {
 		t.Fatal(err)
 	}
 	base := fstest.MapFS{"001_state.sql": &fstest.MapFile{Data: initial}}
-	if err := migrate(t.Context(), path, base, nil); err != nil {
+	if err := migrate(t.Context(), path, base); err != nil {
 		t.Fatal(err)
 	}
 	db, err := connect(path)
@@ -85,7 +88,7 @@ func TestMigrationsPreserveStateAndRollbackFailure(t *testing.T) {
 			),
 		},
 	}
-	if err := migrate(t.Context(), path, schema, nil); err != nil {
+	if err := migrate(t.Context(), path, schema); err != nil {
 		t.Fatal(err)
 	}
 	db, err = connect(path)
@@ -106,7 +109,7 @@ func TestMigrationsPreserveStateAndRollbackFailure(t *testing.T) {
 			"-- +goose Up\nDELETE FROM secrets;\nINSERT INTO missing_table VALUES (1);\nPRAGMA user_version = 3;\n",
 		),
 	}
-	if err := migrate(t.Context(), path, schema, nil); err == nil {
+	if err := migrate(t.Context(), path, schema); err == nil {
 		t.Fatal("broken migration succeeded")
 	}
 	db, err = connect(path)
@@ -181,7 +184,7 @@ func TestCancelledMigrationWaitKeepsState(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	if err := migrate(ctx, path, schema, nil); !errors.Is(err, context.DeadlineExceeded) {
+	if err := migrate(ctx, path, schema); !errors.Is(err, context.DeadlineExceeded) {
 		t.Fatalf("cancelled migration: %v", err)
 	}
 }
@@ -254,5 +257,36 @@ func TestReadsDoNotWaitForWriters(t *testing.T) {
 	}
 	if ciphertext != "encrypted" || time.Since(started) > time.Second {
 		t.Fatalf("read during a write = %q after %s", ciphertext, time.Since(started))
+	}
+}
+
+// A state database an agx before the squashed schema left is refused, untouched, with a message
+// telling what to do with it; a fresh one binds to its first root configuration.
+func TestOpenRefusesStateBeforeBaseline(t *testing.T) {
+	path := State(t.TempDir())
+	db, err := connect(path)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if _, err := db.ExecContext(t.Context(), "CREATE TABLE configurations (root TEXT); PRAGMA user_version = 8"); err != nil {
+		t.Fatal(err)
+	}
+	_ = db.Close()
+	var legacy *LegacyError
+	if _, err := Open(t.Context(), path, "/work/acme/agx.yaml"); !errors.As(err, &legacy) || legacy.Version != 8 ||
+		!strings.Contains(err.Error(), "remove or rename") {
+		t.Fatalf("opening a legacy state database: %v", err)
+	}
+
+	path = State(t.TempDir())
+	db, err = Open(t.Context(), path, "/work/acme/agx.yaml")
+	if err != nil {
+		t.Fatal(err)
+	}
+	_ = db.Close()
+	var bound *platform.BoundError
+	if _, err := Open(t.Context(), path, "/work/other/agx.yaml"); !errors.As(err, &bound) ||
+		bound.Bound != "/work/acme/agx.yaml" {
+		t.Fatalf("opening for another root configuration: %v", err)
 	}
 }
