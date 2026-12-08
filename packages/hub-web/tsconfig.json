@@ -1,0 +1,13 @@
+{
+  // The browser app: DOM libs and JSX on top of the shared strict base.
+  "extends": "../../tsconfig.hub.json",
+  "compilerOptions": {
+    "outDir": "build/dts",
+    "rootDir": "src",
+    "lib": ["ES2024", "DOM", "DOM.Iterable"],
+    "jsx": "react-jsx",
+    "types": ["vite-plus/client"]
+  },
+  "include": ["src"],
+  "references": [{ "path": "../hub-domain" }]
+}

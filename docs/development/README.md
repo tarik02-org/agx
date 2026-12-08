@@ -18,7 +18,7 @@ These notes are for people working on agx itself. For using agx, start at the
 
 ## Building and testing
 
-`nix develop` provides Go, Buf, golangci-lint, and gopls; otherwise install Go
+`nix develop` provides Go, Buf, golangci-lint, gopls, GoReleaser, Node.js, and pnpm; otherwise install Go
 1.26 and golangci-lint 2.12.
 
 ```sh
@@ -64,6 +64,18 @@ messages and service descriptors live in `packages/client/gen`. Regenerate them 
 `buf generate`; TypeScript consumers need `@bufbuild/protobuf` and can build
 Connect clients with `@connectrpc/connect`. Generator versions are pinned in
 [buf.gen.yaml](../../buf.gen.yaml).
+
+## The TypeScript workspace
+
+The pnpm workspace under `packages/` holds agx's client and OpenCode plugin, agx hub
+(`packages/hub-*`, see [its development notes](../hub/development.md)) and the release
+tool. [AGENTS.md](../../AGENTS.md) lists the packages and their rules.
+
+```sh
+pnpm install
+pnpm check      # the hub's types, format, lint, agx's types, and the hub's and release tool's tests
+pnpm test       # the OpenCode plugin's tests, against a built agx (needs Go)
+```
 
 ## Releasing
 

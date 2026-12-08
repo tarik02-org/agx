@@ -25,22 +25,22 @@
   },
   "devDependencies": {
     "@effect/language-service": "catalog:",
-    "@effect/platform-node": "catalog:",
-    "@opencode/cli": "catalog:",
-    "@opencode/client": "catalog:",
-    "@opencode/plugin": "catalog:",
-    "@opencode/protocol": "catalog:",
-    "@opencode/schema": "catalog:",
+    "@effect/platform-node": "catalog:opencode",
+    "@opencode/cli": "catalog:opencode",
+    "@opencode/client": "catalog:opencode",
+    "@opencode/plugin": "catalog:opencode",
+    "@opencode/protocol": "catalog:opencode",
+    "@opencode/schema": "catalog:opencode",
     "@types/node": "catalog:",
-    "effect": "catalog:",
+    "effect": "catalog:opencode",
     "typescript": "catalog:",
     "unplugin-license": "catalog:",
     "vite-plus": "catalog:"
   },
   "peerDependencies": {
-    "@opencode/plugin": "catalog:",
-    "@opencode/protocol": "catalog:",
-    "@opencode/schema": "catalog:",
-    "effect": "catalog:"
+    "@opencode/plugin": "catalog:opencode",
+    "@opencode/protocol": "catalog:opencode",
+    "@opencode/schema": "catalog:opencode",
+    "effect": "catalog:opencode"
   }
 }

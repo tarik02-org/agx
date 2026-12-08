@@ -1,0 +1,209 @@
+// @effect-diagnostics experimentalApiUsage:off
+// `NodeDns` is marked experimental; it is the resolver Effect has.
+import { Machine } from "@agx-hub/domain";
+import type { ApiToken, Resource, Session } from "@agx-hub/domain";
+import { McpClient } from "@agx-hub/mcp";
+import * as NodeDns from "@effect/platform-node/NodeDns";
+import * as NodeHttpServer from "@effect/platform-node/NodeHttpServer";
+import * as NodeServices from "@effect/platform-node/NodeServices";
+import * as Mac from "effect/crypto/Mac";
+import * as SecureRandom from "effect/crypto/SecureRandom";
+import * as Effect from "effect/Effect";
+import * as Base64 from "effect/encoding/Base64";
+import * as Layer from "effect/Layer";
+import * as Redacted from "effect/Redacted";
+import * as SqlClient from "effect/sql/SqlClient";
+import * as FetchHttpClient from "effect/http/FetchHttpClient";
+import * as HttpRouter from "effect/http/HttpRouter";
+import * as HttpServer from "effect/http/HttpServer";
+import * as ApiTokens from "../src/ApiTokens.ts";
+import * as Auth from "../src/Auth.ts";
+import * as AuthConfig from "../src/AuthConfig.ts";
+import * as BlobStore from "../src/BlobStore.ts";
+import * as Configuration from "../src/Configuration.ts";
+import * as Encryption from "../src/Encryption.ts";
+import * as EventBus from "../src/EventBus.ts";
+import * as MasterKey from "../src/MasterKey.ts";
+import * as McpContexts from "../src/McpContexts.ts";
+import * as Organizations from "../src/Organizations.ts";
+import * as Server from "../src/Server.ts";
+import * as ServerConfig from "../src/ServerConfig.ts";
+import * as TestDatabase from "./TestDatabase.ts";
+
+/** Encryption under a fixed test master key. */
+export const layerEncryption = Encryption.layer.pipe(Layer.provide(MasterKey.layerTest()));
+
+/** The services over a fresh migrated PGlite database, without an HTTP server; upstream requests use `fetch`. */
+export const layerServices = Server.layerServices.pipe(
+  Layer.provideMerge(BlobStore.layer),
+  Layer.provideMerge(Layer.mergeAll(TestDatabase.layer, layerEncryption, NodeServices.layer, EventBus.layerMemory)),
+  Layer.provide(Layer.mergeAll(AuthConfig.layerTest(), ServerConfig.layerTest(), FetchHttpClient.layer, NodeDns.layer)),
+);
+
+/** The whole server on a random local port, over a fresh PGlite database, with its services for seeding. */
+export const layerWith = (
+  authConfig: Partial<AuthConfig.AuthConfig["Service"]> = {},
+  serverConfig: Partial<ServerConfig.ServerConfig["Service"]> = {},
+) =>
+  HttpRouter.serve(Server.layerRoutes).pipe(
+    Layer.provideMerge(Server.layerServices),
+    Layer.provideMerge(BlobStore.layer),
+    Layer.provideMerge(Auth.layer),
+    Layer.provideMerge(layerEncryption),
+    Layer.provideMerge(Layer.mergeAll(TestDatabase.layer, NodeServices.layer, EventBus.layerMemory)),
+    Layer.provide(AuthConfig.layerTest(authConfig)),
+    Layer.provide(ServerConfig.layerTest({ version: "1.2.3", ...serverConfig })),
+    Layer.provide(Layer.merge(FetchHttpClient.layer, NodeDns.layer)),
+    Layer.provideMerge(NodeHttpServer.layerTest),
+  );
+
+/** The whole server on a random local port, over a fresh PGlite database, with its services for seeding. */
+export const layer = layerWith();
+
+/**
+ * Inserts a user as Better Auth would after their first sign-in, optionally a member of a new organization. Rows go
+ * in directly: these tests are about agx hub's code, not Better Auth's.
+ */
+export const seedUser = Effect.fn("TestServer.seedUser")(function* (
+  id: string,
+  options: { readonly organization?: { readonly id: string; readonly name: string; readonly role: Session.Role } } = {},
+) {
+  const sql = yield* SqlClient.SqlClient;
+  yield* sql`
+    INSERT INTO users (id, name, email, email_verified) VALUES (${id}, ${`User ${id}`}, ${`${id}@example.com`}, true)
+  `;
+  const organization = options.organization;
+  if (organization !== undefined) {
+    yield* sql`
+      INSERT INTO organizations (id, name, slug, created_at)
+      VALUES (${organization.id}, ${organization.name}, ${organization.id}, now())
+      ON CONFLICT DO NOTHING
+    `;
+    yield* sql`
+      INSERT INTO members (id, organization_id, user_id, role, created_at)
+      VALUES (${`${id}-${organization.id}`}, ${organization.id}, ${id}, ${organization.role}, now())
+    `;
+  }
+  // SAFETY: the row inserted above has this ID.
+  return id as Session.UserId;
+});
+
+/**
+ * Signs `userId` in as a browser would be: a Better Auth session row and its signed session cookie, as the `cookie`
+ * header value. Better Auth signs the cookie with HMAC-SHA256 under the auth secret (better-call's `signCookieValue`).
+ */
+export const signIn = Effect.fn("TestServer.signIn")(
+  function* (userId: Session.UserId) {
+    const sql = yield* SqlClient.SqlClient;
+    const config = yield* AuthConfig.AuthConfig;
+    const mac = yield* Mac.Mac;
+    const token = `token-${userId}`;
+    yield* sql`
+    INSERT INTO sessions (id, token, user_id, expires_at, created_at, updated_at)
+    VALUES (${`session-${userId}`}, ${token}, ${userId}, now() + interval '1 day', now(), now())
+  `;
+    const encoder = new TextEncoder();
+    const key = yield* Mac.key(Mac.hmacSha256, encoder.encode(Redacted.value(config.secret)));
+    const signature = Base64.encode(yield* mac.sign(key, encoder.encode(token)));
+    return `better-auth.session_token=${encodeURIComponent(`${token}.${signature}`)}`;
+  },
+  Effect.provide(
+    Layer.mergeAll(Mac.layerWebCrypto.pipe(Layer.provide(SecureRandom.layerWebCrypto)), AuthConfig.layerTest()),
+  ),
+);
+
+/** The test server's own address, e.g. `http://127.0.0.1:41234`. */
+export const url = HttpServer.addressFormattedWith((address) =>
+  Effect.succeed(address.replace("0.0.0.0", "127.0.0.1")),
+);
+
+/** A harness connected to agx hub's `/mcp` with an API token, in the session `session` names. */
+export const connect = (
+  secret: string,
+  options: Omit<McpClient.Options, "url" | "headers"> & { readonly session?: string } = {},
+) => {
+  const { session, ...rest } = options;
+  const authorization = `Bearer ${secret}`;
+  const headers = session === undefined ? { authorization } : { authorization, [McpContexts.sessionHeader]: session };
+  return Effect.flatMap(url, (base) => McpClient.make({ url: `${base}/mcp`, headers, ...rest })).pipe(
+    Effect.provide(FetchHttpClient.layer),
+  );
+};
+
+/**
+ * A user `userId` in `organization` (by default the owner of a new `org-<userId>`) with an API token on a new machine
+ * (by default `<userId>-laptop`): what a harness connects with.
+ */
+export const harness = Effect.fn("TestServer.harness")(function* (
+  userId: string,
+  options: {
+    readonly organization?: { readonly id: string; readonly name: string; readonly role: Session.Role };
+    readonly machine?: string;
+    readonly access?: ApiToken.Access;
+    readonly toolLoading?: ApiToken.ToolLoading;
+  } = {},
+) {
+  const organizations = yield* Organizations.Organizations;
+  const tokens = yield* ApiTokens.ApiTokens;
+  const organization = options.organization ?? { id: `org-${userId}`, name: userId, role: "owner" };
+  const id = yield* seedUser(userId, { organization });
+  const membership = yield* organizations.membership(id).pipe(Effect.flatMap(Effect.fromOption), Effect.orDie);
+  const created = yield* tokens.create(
+    id,
+    {
+      name: "agent",
+      machine: Machine.MachineChoice.cases.New.make({ name: options.machine ?? `${userId}-laptop` }),
+      access: options.access ?? "read",
+      toolLoading: options.toolLoading ?? "native",
+    },
+    membership.id,
+  );
+  return {
+    userId: id,
+    membership,
+    member: { userId: id, membership },
+    secret: created.secret,
+    machineId: created.token.machine.id,
+    tokenId: created.token.id,
+  };
+});
+
+/**
+ * An owner of `organizationId`, as `userId`, for tests that set configuration up directly: what they create is the
+ * organization's, or `userId`'s own when personal.
+ */
+export const ownerOf = (organizationId: string, userId = "test-owner"): Configuration.Member => ({
+  // SAFETY: test fixtures name organizations and users they seeded.
+  userId: userId as Session.UserId,
+  membership: {
+    // SAFETY: as above.
+    id: organizationId as Session.OrganizationId,
+    name: organizationId,
+    slug: organizationId,
+    role: "owner",
+  },
+});
+
+/** Creates a resource of the organization (`ownerId` `null`) or a member's personal one, with an owner's rights. */
+export const createResource = (organizationId: string, request: Resource.CreateResource, ownerId: string | null) =>
+  Configuration.Configuration.use((configuration) =>
+    configuration.createResourceAs(ownerOf(organizationId, ownerId ?? undefined), {
+      // oxlint-disable-next-line typescript/no-misused-spread -- a plain decoded struct, not a class instance
+      ...request,
+      personal: ownerId !== null,
+    }),
+  );
+
+export const updateResource = (
+  organizationId: string,
+  resourceId: Resource.ResourceId,
+  request: Resource.UpdateResource,
+) =>
+  Configuration.Configuration.use((configuration) =>
+    configuration.updateResourceAs(ownerOf(organizationId), resourceId, request),
+  );
+
+export const removeResource = (organizationId: string, resourceId: Resource.ResourceId) =>
+  Configuration.Configuration.use((configuration) =>
+    configuration.removeResourceAs(ownerOf(organizationId), resourceId),
+  );

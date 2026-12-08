@@ -1,0 +1,264 @@
+import { useQuery, useQueryClient } from "@tanstack/react-query";
+import { Link, useNavigate, useRouterState } from "@tanstack/react-router";
+import * as Predicate from "effect/Predicate";
+import {
+  Bot,
+  Building2,
+  CircleUserRound,
+  History,
+  House,
+  KeyRound,
+  LogOut,
+  Menu,
+  MessageSquareText,
+  Monitor,
+  Package,
+  Plug,
+  ScrollText,
+  Settings,
+  ShieldCheck,
+  SlidersHorizontal,
+  Sparkles,
+  Ticket,
+  Users,
+  UsersRound,
+} from "lucide-react";
+import type { LucideIcon } from "lucide-react";
+import { useEffect, useState } from "react";
+import type { ReactNode } from "react";
+import * as Api from "#/api/Api.ts";
+import { LoadAlert } from "#/components/errors.tsx";
+import { LogoMark, Wordmark } from "#/components/logo.tsx";
+import { ThemeToggle } from "#/components/theme-toggle.tsx";
+import { Button } from "#/components/ui/button.tsx";
+import { Sheet, SheetContent, SheetTitle, SheetTrigger } from "#/components/ui/sheet.tsx";
+
+/** Pages a signed-out visitor may see; the shell does not wrap them. */
+const publicPaths = ["/sign-in", "/invite/", "/consent", "/bootstrap"];
+
+export const isPublicPath = (pathname: string) => publicPaths.some((path) => pathname.startsWith(path));
+
+type NavPath =
+  | "/"
+  | "/setup"
+  | "/servers"
+  | "/skills"
+  | "/instructions"
+  | "/prompts"
+  | "/bundles"
+  | "/connections"
+  | "/approvals"
+  | "/audit"
+  | "/members"
+  | "/teams"
+  | "/access"
+  | "/settings"
+  | "/machines"
+  | "/tokens"
+  | "/harnesses"
+  | "/account";
+
+interface NavItem {
+  readonly to: NavPath;
+  readonly label: string;
+  readonly icon: LucideIcon;
+}
+
+/**
+ * The sidebar, for one person first: your setup and what you add, your sign-ins and activity, then the organization's
+ * pages, then you.
+ */
+const nav: ReadonlyArray<{ readonly label: string | null; readonly items: ReadonlyArray<NavItem> }> = [
+  {
+    label: null,
+    items: [
+      { to: "/", label: "Home", icon: House },
+      { to: "/setup", label: "My setup", icon: SlidersHorizontal },
+    ],
+  },
+  {
+    label: "Catalog",
+    items: [
+      { to: "/servers", label: "MCP servers", icon: Plug },
+      { to: "/skills", label: "Skills", icon: Sparkles },
+      { to: "/instructions", label: "Instructions", icon: ScrollText },
+      { to: "/prompts", label: "Prompts", icon: MessageSquareText },
+      { to: "/bundles", label: "Bundles", icon: Package },
+    ],
+  },
+  {
+    label: "Connections",
+    items: [
+      { to: "/connections", label: "Sign-ins & credentials", icon: KeyRound },
+      { to: "/approvals", label: "Approvals", icon: ShieldCheck },
+      { to: "/audit", label: "Tool calls", icon: History },
+    ],
+  },
+  {
+    label: "Organization",
+    items: [
+      { to: "/access", label: "Who gets what", icon: Building2 },
+      { to: "/members", label: "Members", icon: Users },
+      { to: "/teams", label: "Teams", icon: UsersRound },
+      { to: "/settings", label: "Settings", icon: Settings },
+    ],
+  },
+  {
+    label: "You",
+    items: [
+      { to: "/machines", label: "Machines", icon: Monitor },
+      { to: "/tokens", label: "API tokens", icon: Ticket },
+      { to: "/harnesses", label: "Signed-in harnesses", icon: Bot },
+      { to: "/account", label: "Account", icon: CircleUserRound },
+    ],
+  },
+];
+
+/** A count beside a sidebar link, such as the approvals waiting for the user. */
+function useCounts(): Partial<Record<NavPath, number>> {
+  const approvals = useQuery({ ...Api.approvals, refetchInterval: 15_000 });
+  const pending = approvals.data?.filter((approval) => approval.status === "pending").length ?? 0;
+  return pending === 0 ? {} : { "/approvals": pending };
+}
+
+/** The sidebar's content: the organization, the pages, and the signed-in user. */
+function SidebarContent({
+  onSignOut,
+  onNavigate,
+}: {
+  readonly onSignOut: () => void;
+  readonly onNavigate?: () => void;
+}) {
+  const me = useQuery(Api.me);
+  const counts = useCounts();
+  return (
+    <div className="flex h-full min-h-0 flex-col">
+      <Link to="/" className="flex h-14 shrink-0 items-center gap-2 px-5" onClick={onNavigate}>
+        <Wordmark />
+        {me.data === undefined || me.data.organization === null ? null : (
+          <span className="min-w-0 truncate text-sm text-muted-foreground">· {me.data.organization.name}</span>
+        )}
+      </Link>
+      <nav className="min-h-0 flex-1 overflow-y-auto px-3 py-2" aria-label="Pages">
+        {nav.map((group) => (
+          <div key={group.label ?? "top"} className="mb-4">
+            {group.label === null ? null : (
+              <div className="px-2 pb-1 text-xs font-medium text-muted-foreground">{group.label}</div>
+            )}
+            <ul className="grid gap-0.5">
+              {group.items.map((item) => (
+                <li key={item.to}>
+                  <Link
+                    to={item.to}
+                    search={{}}
+                    onClick={onNavigate}
+                    className="flex h-9 items-center gap-2.5 rounded-md px-2 text-sm text-muted-foreground transition-colors hover:bg-accent hover:text-foreground lg:h-8 [&_svg]:size-4"
+                    activeProps={{ className: "bg-accent font-medium text-foreground!" }}
+                    activeOptions={{ exact: item.to === "/", includeSearch: false }}
+                  >
+                    <item.icon />
+                    <span className="flex-1">{item.label}</span>
+                    {counts[item.to] === undefined ? null : (
+                      <span className="rounded-full bg-primary px-1.5 text-xs leading-5 font-medium text-primary-foreground">
+                        {counts[item.to]}
+                      </span>
+                    )}
+                  </Link>
+                </li>
+              ))}
+            </ul>
+          </div>
+        ))}
+      </nav>
+      <div className="flex shrink-0 items-center gap-2 border-t p-3">
+        {me.data === undefined ? (
+          <div className="flex-1" />
+        ) : (
+          <div className="min-w-0 flex-1 text-sm leading-tight">
+            <div className="truncate font-medium">{me.data.user.name}</div>
+            <div className="truncate text-xs text-muted-foreground">{me.data.user.email}</div>
+          </div>
+        )}
+        <ThemeToggle />
+        <Button variant="ghost" size="icon" aria-label="Sign out" title="Sign out" onClick={onSignOut}>
+          <LogOut />
+        </Button>
+      </div>
+    </div>
+  );
+}
+
+/** The signed-in app: the sidebar, the page, and a redirect to sign-in when the session is gone. */
+export function AppShell({ children }: { readonly children: ReactNode }) {
+  const me = useQuery(Api.me);
+  const navigate = useNavigate();
+  const queryClient = useQueryClient();
+  const pathname = useRouterState({ select: (state) => state.location.pathname });
+  const unauthorized = me.isError && Predicate.isTagged(me.error, "Unauthorized");
+  // Below `lg` the sidebar is a sheet; whether it is open is not worth a history entry.
+  const [menu, setMenu] = useState(false);
+
+  useEffect(() => {
+    if (unauthorized) {
+      void navigate({ to: "/sign-in", search: { redirect: pathname } });
+    }
+  }, [unauthorized, navigate, pathname]);
+
+  const signOut = () =>
+    void Api.runAuth((auth) => auth.signOut).then(() => {
+      queryClient.clear();
+      return navigate({ to: "/sign-in", search: {} });
+    });
+
+  if (me.isPending || unauthorized) {
+    return (
+      <div className="flex min-h-svh flex-col items-center justify-center gap-3" role="status">
+        <LogoMark className="size-8 animate-pulse" />
+        <span className="sr-only">Loading…</span>
+      </div>
+    );
+  }
+  return (
+    <div className="flex min-h-svh flex-col lg:flex-row">
+      <aside className="hidden w-60 shrink-0 border-r bg-sidebar lg:block">
+        <div className="sticky top-0 h-svh">
+          <SidebarContent onSignOut={signOut} />
+        </div>
+      </aside>
+      <header className="sticky top-0 z-40 flex h-14 items-center gap-2 border-b bg-sidebar/95 px-3 backdrop-blur supports-backdrop-filter:bg-sidebar/80 lg:hidden">
+        <Sheet open={menu} onOpenChange={setMenu}>
+          <SheetTrigger render={<Button variant="ghost" size="icon" aria-label="Open the menu" />}>
+            <Menu />
+          </SheetTrigger>
+          <SheetContent side="left" className="p-0">
+            <SheetTitle className="sr-only">Menu</SheetTitle>
+            <SidebarContent onSignOut={signOut} onNavigate={() => setMenu(false)} />
+          </SheetContent>
+        </Sheet>
+        <Link to="/" className="flex min-w-0 items-center gap-2">
+          <Wordmark />
+          {me.data?.organization === null || me.data?.organization === undefined ? null : (
+            <span className="min-w-0 truncate text-sm text-muted-foreground">· {me.data.organization.name}</span>
+          )}
+        </Link>
+      </header>
+      <main className="min-w-0 flex-1">
+        <div className="mx-auto w-full max-w-5xl px-4 py-4 sm:px-6 lg:px-8 lg:py-5">
+          <LoadAlert query={me} what="your session" className="mb-6" />
+          {children}
+        </div>
+      </main>
+    </div>
+  );
+}
+
+/** The frame of the pages outside the app: sign-in, invitations, consent. */
+export function PublicShell({ children }: { readonly children: ReactNode }) {
+  return (
+    <div className="flex min-h-svh flex-col items-center justify-center gap-6 bg-sidebar px-4 py-10">
+      <Wordmark className="text-lg" markClassName="size-7" />
+      <div className="w-full max-w-md">{children}</div>
+      <ThemeToggle />
+    </div>
+  );
+}

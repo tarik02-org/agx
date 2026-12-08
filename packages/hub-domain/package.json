@@ -1,0 +1,22 @@
+{
+  "name": "@agx-hub/domain",
+  "version": "0.0.0",
+  "private": true,
+  "description": "Contracts shared by the server and the web app: schemas and the HTTP API",
+  "license": "MIT",
+  "type": "module",
+  "sideEffects": false,
+  "exports": {
+    ".": "./src/index.ts",
+    "./*": "./src/*.ts",
+    "./package.json": "./package.json"
+  },
+  "dependencies": {
+    "effect": "catalog:",
+    "yaml": "catalog:"
+  },
+  "devDependencies": {
+    "@effect/vitest": "catalog:",
+    "vite-plus": "catalog:"
+  }
+}

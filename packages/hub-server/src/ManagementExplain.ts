@@ -1,0 +1,88 @@
+/** `hub_explain`: what agx hub serves the caller in a context, and the rules that decided it. */
+import { Resource, Selection } from "@agx-hub/domain";
+import { McpServer } from "@agx-hub/mcp";
+import * as Effect from "effect/Effect";
+import * as Schema from "effect/Schema";
+import * as ManagementInput from "./ManagementInput.ts";
+import * as ManagementTool from "./ManagementTool.ts";
+import * as SelectionEngine from "./SelectionEngine.ts";
+
+export const explain = (context: ManagementTool.Context): McpServer.Tool<never> =>
+  McpServer.tool({
+    name: "hub_explain",
+    title: "Explain the selection",
+    description:
+      "Explains what agx hub serves you on this machine and why: the rules that turned each resource on or off. " +
+      "resource_id explains one resource, including why it is missing; path or git_remote explains another context " +
+      "than this connection's.\n" +
+      'Examples: {"resource_id":"github"} · {"path":"/home/me/work/api"}',
+    annotations: { readOnlyHint: true, idempotentHint: true },
+    parameters: ManagementInput.ExplainParameters,
+    handler: (params) =>
+      Effect.gen(function* () {
+        const { member, principal } = context;
+        const selectionContext =
+          params.path === undefined && params.git_remote === undefined
+            ? context.selection.context
+            : Selection.contextOf(params.path, params.git_remote);
+        const selection = yield* context.configuration.explain(member.membership, member.userId, {
+          machineId: principal.machine.id,
+          context: selectionContext,
+          tags: params.tags ?? context.selection.tags,
+        });
+        const servers = yield* context.credentials.connections(member);
+        // A server the user connects to themselves needs the connection each rule named; others ignore names.
+        const connectionsJson = (entry: Selection.Entry): ReadonlyArray<Schema.JsonObject> => {
+          const server = servers.find((candidate) => candidate.resourceId === entry.resource.id);
+          return entry.connections.map((name): Schema.JsonObject => ({
+            name,
+            status: server === undefined ? "not_personal" : ManagementInput.statusOf(server, name),
+          }));
+        };
+        const entryJson = (entry: Selection.Entry, on: boolean): Schema.JsonObject => {
+          const base = {
+            id: entry.resource.id,
+            kind: entry.resource.spec._tag,
+            name: entry.resource.name,
+            on,
+            on_request: on ? [] : entry.requestable,
+            why: entry.steps.map((step) => SelectionEngine.describeStep(step, selection)),
+          };
+          return Resource.ResourceSpec.match(entry.resource.spec, {
+            McpServer: (): Schema.JsonObject => (on ? { ...base, connections: connectionsJson(entry) } : base),
+            Skill: (spec): Schema.JsonObject => ({ ...base, served_name: Resource.servedNameOf(spec) }),
+            Instructions: ({ order }): Schema.JsonObject => ({ ...base, order }),
+            Prompt: (): Schema.JsonObject => base,
+          });
+        };
+        const contextJson = yield* ManagementInput.toJson(Selection.Context, selectionContext);
+        if (params.resource_id !== undefined) {
+          const id = params.resource_id;
+          const selected = selection.selected.find((entry) => entry.resource.id === id);
+          const entry =
+            selected ??
+            [...selection.requestable, ...selection.excluded].find((candidate) => candidate.resource.id === id);
+          if (entry !== undefined) {
+            return yield* ManagementTool.answer({
+              context: contextJson,
+              resource: entryJson(entry, selected !== undefined),
+            });
+          }
+          const resource = yield* context.configuration.visibleResource(member, id);
+          const reason = resource.draft
+            ? "It is a draft that nobody gets yet: share it with me (hub_apply share) to finish it."
+            : resource.ownerId !== null && resource.ownerId !== member.userId
+              ? "It is another member's personal resource: only they get it until it is shared."
+              : "No rule turns it on here: hub_apply enable does.";
+          return yield* ManagementTool.answer({ context: contextJson, resource: { id, on: false, why: [reason] } });
+        }
+        return yield* ManagementTool.answer({
+          context: contextJson,
+          machine: principal.machine.name,
+          selected: selection.selected.map((entry) => entryJson(entry, true)),
+          on_request: selection.requestable.map((entry) => entryJson(entry, false)),
+          excluded: selection.excluded.map((entry) => entryJson(entry, false)),
+          issues: yield* ManagementInput.toJson(Schema.Array(Selection.Issue), selection.issues),
+        });
+      }).pipe(ManagementTool.asToolError("hub_explain")),
+  });

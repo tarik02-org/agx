@@ -1,0 +1,61 @@
+# Managing agx hub from an agent
+
+Next to the web app, a harness can manage agx hub itself: add and connect MCP servers, import and edit skills, tag things and turn them on or off. It acts as its user, through the same services and permission checks as the web app:
+
+- members change their own resources, rules and personal skill sources;
+- owners and admins also change the organization's resources, bundles and skill sources.
+
+## Permission
+
+Only credentials allowed to manage agx hub get the management tools. Others see just `whoami`, `get_context`, `set_context` and what they are served.
+
+- **API token**: choose **Use agx hub** or **Use and manage agx hub** when creating it. Tokens made before this choice existed are read-only.
+- **MCP OAuth grant**: carries the `agx-hub:manage` scope. agx hub lists it in `scopes_supported`, and a client that asks for no scopes gets every scope, so the consent page shows **Let it manage agx hub**, on by default; the user can turn it off.
+
+It is on by default for OAuth because the user consents interactively for their own harness, the tools can do nothing the user could not do in the web app, and destructive changes still ask first.
+
+## Tools
+
+| Tool                 | Purpose                                                                                                                                                                                                                                                                                                              |
+| -------------------- | -------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| `hub_list`           | Resources (by kind, tag, query), bundles, rules, skill sources, connections, credentials, teams or machines, paged; answers the configuration revision                                                                                                                                                               |
+| `hub_get`            | One resource, bundle, rule, skill source, skill (with its files) or connection in full, with why it is on or off; never a secret                                                                                                                                                                                     |
+| `hub_apply`          | A batch of changes in one transaction, against `expected_revision`: create, update, tag, delete resources; enable or disable targets for me, a team or the org, `when` conditions hold (`"here"`: this context), in the owner's one rule for them; `update_rule`; share; bundles; machine names and tags; disconnect |
+| `hub_add_mcp_server` | Probes a URL, adds the server as yours with the auth the probe suggests, turns it on, and answers the sign-in link                                                                                                                                                                                                   |
+| `hub_connect`        | Starts your connection to a server (`connection`: its name, `default` unless given; a new name adds one): an OAuth link, or a one-time link to paste a token or headers; a URL-mode elicitation where the harness supports one                                                                                       |
+| `hub_import_skills`  | Previews or imports a Git repository's skills as a skill source: a member's own, or the organization's from owners and admins                                                                                                                                                                                        |
+| `hub_edit_skill`     | Creates, edits (changed files only, with a message) or deletes a skill of a local source: members in their own sources                                                                                                                                                                                               |
+| `hub_explain`        | Why each resource, or one, is on or off on this machine, here or for another path or remote                                                                                                                                                                                                                          |
+
+The server instructions tell a managing harness about the tools, and each tool's description carries short examples.
+
+## Guarantees
+
+- **Atomic and current**: every write to resources, bundles and rules bumps the organization's configuration revision (a database trigger, whoever writes). `hub_apply` locks it, compares it with `expected_revision` and runs every change in one transaction, so a batch made from a stale read, or one whose change fails, applies nothing.
+- **Secrets never pass through the model**: no tool takes a token, header or client secret. Token and header methods get a one-time link to an agx hub page instead ([DESIGN.md § Security notes](design.md#6-security-notes)); harnesses that declare URL-mode elicitation get it as one.
+- **Destructive changes ask first**: deleting a resource or bundle, dropping a connection and deleting a skill go through the same step as `ask` tools ([upstream-servers.md](upstream-servers.md#approvals)): an elicitation where the harness answers one, else the call waits for the decision on the Approvals page and then applies the change, falling back to "approve, then call again" only when no decision comes within `AGX_HUB_APPROVAL_WAIT`. Management calls that change something are in the audit log as `agx hub / <tool>`.
+- **Changes show up at once**: they are announced like changes made in the web app, so connected harnesses get `list_changed` and list the new servers, skills and prompts in the same session.
+
+## Example session
+
+With a harness whose token may manage agx hub:
+
+> **You**: Add the Linear MCP server and turn it on only on this machine.
+>
+> **Agent** calls `hub_add_mcp_server {"url": "https://mcp.linear.app/mcp", "enable": "machine"}` and gets `{"id": "linear", "sign_in": "oauth at https://mcp.linear.app", "link": "https://mcp.linear.app/authorize?…"}`.
+>
+> **Agent**: I added Linear. Sign in here: https://mcp.linear.app/authorize?…
+>
+> _(you sign in; agx hub sends `tools/list_changed`, and `linear__*` tools appear)_
+>
+> **You**: Import our team's skills from github.com/acme/skills and turn them on for me.
+>
+> **Agent** calls `hub_import_skills {"repository_url": "https://github.com/acme/skills"}`, then `hub_list {}` (revision 41), then `hub_apply {"expected_revision": 41, "changes": [{"op": "enable", "target": {"tag": "repo:acme/skills"}}]}`.
+>
+> **You**: Why don't I get the `deploy` prompt here?
+>
+> **Agent** calls `hub_explain {"resource_id": "deploy"}`: `me when path /work/site: remove -> removed`.
+>
+> **You**: Turn the Linear server on in this project, but only in Codex.
+>
+> **Agent** calls `hub_apply {"changes": [{"op": "enable", "target": {"resource": "linear"}, "when": {"path": "here", "tags": "harness:this"}}]}`.

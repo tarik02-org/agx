@@ -50,11 +50,11 @@
   "devDependencies": {
     "@effect/language-service": "catalog:",
     "@types/node": "catalog:",
-    "effect": "catalog:",
+    "effect": "catalog:opencode",
     "typescript": "catalog:",
     "vite-plus": "catalog:"
   },
   "peerDependencies": {
-    "effect": "catalog:"
+    "effect": "catalog:opencode"
   }
 }

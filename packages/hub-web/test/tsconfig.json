@@ -1,0 +1,12 @@
+{
+  "extends": "../../../tsconfig.hub.json",
+  "compilerOptions": {
+    "outDir": "../build/dts/test",
+    "rootDir": ".",
+    "lib": ["ES2024", "DOM", "DOM.Iterable"],
+    // the tests import components' modules (`.tsx`), which need the app's JSX setting to resolve
+    "jsx": "react-jsx"
+  },
+  "include": ["."],
+  "references": [{ "path": ".." }, { "path": "../../hub-domain" }]
+}

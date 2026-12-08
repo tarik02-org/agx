@@ -1,0 +1,266 @@
+import { HubApi, Organization, Session, Team } from "@agx-hub/domain";
+import * as Effect from "effect/Effect";
+import * as Layer from "effect/Layer";
+import * as Option from "effect/Option";
+import * as HttpServerRequest from "effect/http/HttpServerRequest";
+import * as HttpApiBuilder from "effect/http-api/HttpApiBuilder";
+import * as Auth from "./Auth.ts";
+import * as Configuration from "./Configuration.ts";
+import * as EventBus from "./EventBus.ts";
+import * as Organizations from "./Organizations.ts";
+import * as Database from "./Database.ts";
+
+/**
+ * `member`: the signed-in user and their organization, or `NoOrganization`; `manager`: the same, only for owners and
+ * admins.
+ */
+export const access = Effect.gen(function* () {
+  const organizations = yield* Organizations.Organizations;
+  const member = Effect.gen(function* () {
+    const { user } = yield* Session.CurrentSession;
+    const found = yield* organizations.membership(user.id);
+    if (Option.isNone(found)) {
+      return yield* new Organization.NoOrganization({ message: "You belong to no organization yet" });
+    }
+    return { user, membership: found.value };
+  });
+  const manager = Effect.gen(function* () {
+    const found = yield* member;
+    if (!Configuration.isManager(found.membership)) {
+      return yield* new Session.Forbidden({
+        message: "Only owners and admins change the organization's configuration",
+      });
+    }
+    return found;
+  });
+  return { member, manager };
+});
+
+const resources = HttpApiBuilder.group(HubApi.HubApi, "resources", (handlers) =>
+  Effect.gen(function* () {
+    const { member } = yield* access;
+    const configuration = yield* Configuration.Configuration;
+    const asMember = Effect.map(member, ({ user, membership }): Configuration.Member => ({
+      userId: user.id,
+      membership,
+    }));
+    return handlers
+      .handle("list", () => Effect.flatMap(asMember, configuration.visibleResources).pipe(Database.orDie))
+      .handle("create", ({ payload }) =>
+        Effect.flatMap(asMember, (found) => configuration.createResourceAs(found, payload)).pipe(Database.orDie),
+      )
+      .handle("update", ({ params, payload }) =>
+        Effect.flatMap(asMember, (found) => configuration.updateResourceAs(found, params.resourceId, payload)).pipe(
+          Database.orDie,
+        ),
+      )
+      .handle("delete", ({ params }) =>
+        Effect.flatMap(asMember, (found) => configuration.removeResourceAs(found, params.resourceId)).pipe(
+          Database.orDie,
+        ),
+      )
+      .handle("share", ({ params, payload }) =>
+        Effect.flatMap(member, ({ user, membership }) =>
+          configuration.shareResource(membership, user.id, params.resourceId, payload),
+        ).pipe(Database.orDie),
+      )
+      .handle("history", ({ params }) =>
+        Effect.flatMap(asMember, (found) => configuration.instructionHistory(found, params.resourceId)).pipe(
+          Database.orDie,
+        ),
+      )
+      .handle("rollback", ({ params, payload }) =>
+        Effect.flatMap(asMember, (found) => configuration.rollbackInstruction(found, params.resourceId, payload)).pipe(
+          Database.orDie,
+        ),
+      );
+  }),
+);
+
+const bundles = HttpApiBuilder.group(HubApi.HubApi, "bundles", (handlers) =>
+  Effect.gen(function* () {
+    const { member } = yield* access;
+    const configuration = yield* Configuration.Configuration;
+    return handlers
+      .handle("list", () =>
+        Effect.flatMap(member, ({ membership }) => configuration.listBundles(membership.id)).pipe(Database.orDie),
+      )
+      .handle("create", ({ payload }) =>
+        Effect.flatMap(member, ({ membership }) => configuration.createBundle(membership, payload)).pipe(
+          Database.orDie,
+        ),
+      )
+      .handle("update", ({ params, payload }) =>
+        Effect.flatMap(member, ({ membership }) =>
+          configuration.updateBundle(membership, params.bundleId, payload),
+        ).pipe(Database.orDie),
+      )
+      .handle("delete", ({ params }) =>
+        Effect.flatMap(member, ({ membership }) => configuration.removeBundle(membership, params.bundleId)).pipe(
+          Database.orDie,
+        ),
+      );
+  }),
+);
+
+const rules = HttpApiBuilder.group(HubApi.HubApi, "rules", (handlers) =>
+  Effect.gen(function* () {
+    const { member } = yield* access;
+    const configuration = yield* Configuration.Configuration;
+    return handlers
+      .handle("list", () =>
+        Effect.gen(function* () {
+          const { user, membership } = yield* member;
+          const found = yield* configuration.listRules(membership.id, user.id);
+          return found.map(({ seq: _seq, ...rule }) => rule);
+        }).pipe(Database.orDie),
+      )
+      .handle("people", () =>
+        Effect.gen(function* () {
+          const { membership } = yield* member;
+          const found = yield* configuration.listPeopleRules(membership);
+          return found.map(({ seq: _seq, ...rule }) => rule);
+        }).pipe(Database.orDie),
+      )
+      .handle("create", ({ payload }) =>
+        Effect.flatMap(member, ({ user, membership }) => configuration.createRule(membership, user.id, payload)).pipe(
+          Database.orDie,
+        ),
+      )
+      .handle("update", ({ params, payload }) =>
+        Effect.flatMap(member, ({ user, membership }) =>
+          configuration.updateRule(membership, user.id, params.ruleId, payload),
+        ).pipe(Database.orDie),
+      )
+      .handle("edit", ({ params, payload }) =>
+        Effect.flatMap(member, ({ user, membership }) =>
+          configuration.editRule(membership, user.id, params.ruleId, payload),
+        ).pipe(Database.orDie),
+      )
+      .handle("setState", ({ payload }) =>
+        Effect.flatMap(member, ({ user, membership }) => configuration.setState(membership, user.id, payload)).pipe(
+          Database.orDie,
+        ),
+      )
+      .handle("delete", ({ params }) =>
+        Effect.flatMap(member, ({ user, membership }) =>
+          configuration.removeRule(membership, user.id, params.ruleId),
+        ).pipe(Database.orDie),
+      );
+  }),
+);
+
+/** What Better Auth refused about a team, in the API's terms. */
+const fromAuthError = (error: Auth.AuthError): Effect.Effect<never, Session.Forbidden | Session.InvalidRequest> =>
+  error.status === 403
+    ? Effect.fail(new Session.Forbidden({ message: error.description }))
+    : error.status !== undefined && error.status >= 400 && error.status < 500
+      ? Effect.fail(new Session.InvalidRequest({ message: error.description }))
+      : Effect.die(error);
+
+const teams = HttpApiBuilder.group(HubApi.HubApi, "teams", (handlers) =>
+  Effect.gen(function* () {
+    const { member, manager } = yield* access;
+    const auth = yield* Auth.Auth;
+    const organizations = yield* Organizations.Organizations;
+    const configuration = yield* Configuration.Configuration;
+    const events = yield* EventBus.EventBus;
+    const headers = Effect.map(HttpServerRequest.HttpServerRequest, (request) => request.headers);
+    // Team rules reach members through their teams: a membership change changes their selections.
+    const teamsChanged = (organizationId: Session.OrganizationId, userId: Session.UserId | null) =>
+      events.publish(EventBus.Event.cases.SelectionChanged.make({ organizationId, userId }));
+
+    const existing = Effect.fn("TeamHandlers.existing")(function* (
+      organizationId: Session.OrganizationId,
+      teamId: Team.TeamId,
+    ) {
+      const found = yield* organizations.team(organizationId, teamId);
+      if (Option.isNone(found)) {
+        return yield* new Team.TeamNotFound({ teamId });
+      }
+      return found.value;
+    });
+
+    return handlers
+      .handle("list", () =>
+        Effect.flatMap(member, ({ membership }) => organizations.teams(membership.id)).pipe(Database.orDie),
+      )
+      .handle("create", ({ payload }) =>
+        Effect.gen(function* () {
+          const { membership } = yield* manager;
+          const teamId = yield* auth
+            .createTeam(yield* headers, { organizationId: membership.id, name: payload.name })
+            .pipe(Effect.catchTag("AuthError", fromAuthError));
+          // SAFETY: Better Auth answered the ID of the team it created.
+          return yield* existing(membership.id, teamId as Team.TeamId).pipe(Effect.orDie);
+        }).pipe(Database.orDie),
+      )
+      .handle("update", ({ params, payload }) =>
+        Effect.gen(function* () {
+          const { membership } = yield* manager;
+          yield* existing(membership.id, params.teamId);
+          yield* auth
+            .updateTeam(yield* headers, { organizationId: membership.id, teamId: params.teamId, name: payload.name })
+            .pipe(Effect.catchTag("AuthError", fromAuthError));
+          return yield* existing(membership.id, params.teamId);
+        }).pipe(Database.orDie),
+      )
+      .handle("delete", ({ params }) =>
+        Effect.gen(function* () {
+          const { membership } = yield* manager;
+          yield* configuration.removeTeam(membership.id, params.teamId);
+        }).pipe(Database.orDie),
+      )
+      .handle("addMember", ({ params, payload }) =>
+        Effect.gen(function* () {
+          const { membership } = yield* manager;
+          yield* existing(membership.id, params.teamId);
+          yield* auth
+            .addTeamMember(yield* headers, {
+              organizationId: membership.id,
+              teamId: params.teamId,
+              userId: payload.userId,
+            })
+            .pipe(Effect.catchTag("AuthError", fromAuthError));
+          yield* teamsChanged(membership.id, payload.userId);
+          return yield* existing(membership.id, params.teamId);
+        }).pipe(Database.orDie),
+      )
+      .handle("removeMember", ({ params }) =>
+        Effect.gen(function* () {
+          const { membership } = yield* manager;
+          yield* existing(membership.id, params.teamId);
+          yield* auth
+            .removeTeamMember(yield* headers, {
+              organizationId: membership.id,
+              teamId: params.teamId,
+              userId: params.userId,
+            })
+            .pipe(Effect.catchTag("AuthError", fromAuthError));
+          yield* teamsChanged(membership.id, params.userId);
+          return yield* existing(membership.id, params.teamId);
+        }).pipe(Database.orDie),
+      );
+  }),
+);
+
+const selection = HttpApiBuilder.group(HubApi.HubApi, "selection", (handlers) =>
+  Effect.gen(function* () {
+    const { member } = yield* access;
+    const configuration = yield* Configuration.Configuration;
+    return handlers
+      .handle("explain", ({ payload }) =>
+        Effect.flatMap(member, ({ user, membership }) => configuration.explain(membership, user.id, payload)).pipe(
+          Database.orDie,
+        ),
+      )
+      .handle("contextTags", () =>
+        Effect.flatMap(member, ({ user, membership }) => configuration.knownContextTags(membership, user.id)).pipe(
+          Database.orDie,
+        ),
+      );
+  }),
+);
+
+/** The organization's configuration: resources, bundles, rules, teams, and the selection they resolve to. */
+export const layer = Layer.mergeAll(resources, bundles, rules, teams, selection);

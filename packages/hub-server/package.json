@@ -1,0 +1,35 @@
+{
+  "name": "@agx-hub/server",
+  "version": "0.0.0",
+  "private": true,
+  "description": "The agx hub server: HTTP API, MCP endpoint and background workers",
+  "license": "MIT",
+  "type": "module",
+  "exports": {
+    "./*": "./src/*.ts",
+    "./package.json": "./package.json"
+  },
+  "scripts": {
+    "start": "node --env-file-if-exists=.env src/main.ts",
+    "seed": "node --env-file-if-exists=.env scripts/seed.ts",
+    "demo:mcp": "node --env-file-if-exists=.env scripts/demo-mcp-server.ts"
+  },
+  "dependencies": {
+    "@agx-hub/domain": "workspace:^",
+    "@agx-hub/mcp": "workspace:^",
+    "@better-auth/oauth-provider": "catalog:",
+    "@better-auth/passkey": "catalog:",
+    "@effect/platform-node": "catalog:",
+    "@effect/sql-pg": "catalog:",
+    "@noble/hashes": "catalog:",
+    "better-auth": "catalog:",
+    "effect": "catalog:",
+    "kysely": "catalog:"
+  },
+  "devDependencies": {
+    "@effect/sql-pglite": "catalog:",
+    "@effect/vitest": "catalog:",
+    "@types/node": "catalog:",
+    "vite-plus": "catalog:"
+  }
+}

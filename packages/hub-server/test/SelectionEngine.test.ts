@@ -1,0 +1,961 @@
+import type { Machine, Team } from "@agx-hub/domain";
+import { Bundle, Resource, Rule, Selection } from "@agx-hub/domain";
+import { describe, expect, it } from "@effect/vitest";
+import * as DateTime from "effect/DateTime";
+import * as AccessGrants from "../src/AccessGrants.ts";
+import * as SelectionEngine from "../src/SelectionEngine.ts";
+
+const epoch = DateTime.makeUnsafe(0);
+
+// SAFETY: test fixtures; the IDs are valid slugs.
+const rid = (id: string) => id as Resource.ResourceId;
+// SAFETY: test fixtures; the IDs are valid slugs.
+const bid = (id: string) => id as Bundle.BundleId;
+
+const resource = (
+  id: string,
+  spec: Resource.ResourceSpec,
+  tags: ReadonlyArray<string> = [],
+  autoTags: ReadonlyArray<string> = [],
+): Resource.Resource => ({
+  id: rid(id),
+  name: id.toUpperCase(),
+  description: "",
+  spec,
+  ownerId: null,
+  draft: false,
+  tags,
+  autoTags,
+  createdAt: epoch,
+  updatedAt: epoch,
+});
+
+const server = (id: string) =>
+  resource(
+    id,
+    Resource.ResourceSpec.cases.McpServer.make({
+      url: `https://${id}.example`,
+      auth: [Resource.McpAuthMethod.cases.None.make({})],
+      policy: Resource.defaultPolicy,
+    }),
+  );
+const instructions = (id: string, content = `# ${id}`) =>
+  resource(id, Resource.ResourceSpec.cases.Instructions.make({ content, order: 500 }));
+const skill = (id: string) =>
+  resource(id, Resource.ResourceSpec.cases.Skill.make({ sourceId: null, skillName: null, servedName: null }));
+const prompt = (id: string) => resource(id, Resource.ResourceSpec.cases.Prompt.make({ arguments: [], template: "hi" }));
+
+const R = (id: string) => Bundle.Item.cases.Resource.make({ resourceId: rid(id) });
+const B = (id: string) => Bundle.Item.cases.Bundle.make({ bundleId: bid(id) });
+
+// SAFETY: test fixtures.
+const machineId = (id: string) => id as Machine.MachineId;
+// SAFETY: test fixtures.
+const teamId = (id: string) => id as Team.TeamId;
+
+const laptop: Machine.Machine = { id: machineId("mch_laptop"), name: "laptop", tags: ["work"], createdAt: epoch };
+const desktop: Machine.Machine = { id: machineId("mch_desktop"), name: "desktop", tags: [], createdAt: epoch };
+
+/** Whose a rule is and when it applies. */
+interface Scope {
+  readonly owner: Rule.Owner;
+  readonly when: Rule.Conditions;
+}
+const { Owner } = Rule;
+const me = Owner.cases.User.make({});
+const orgScope: Scope = { owner: Owner.cases.Org.make({}), when: {} };
+const userScope: Scope = { owner: me, when: {} };
+const scopes = {
+  org: orgScope,
+  team: (id: string): Scope => ({ owner: Owner.cases.Team.make({ teamId: teamId(id) }), when: {} }),
+  user: userScope,
+  /** On the machine of this name: its `machine:<name>` tag. */
+  machine: (name: string): Scope => ({ owner: me, when: { tags: [`machine:${name}`] } }),
+  path: (pathGlob: string, machine: string | null = null): Scope => ({
+    owner: me,
+    when: machine === null ? { path: [pathGlob] } : { path: [pathGlob], tags: [`machine:${machine}`] },
+  }),
+  remote: (pattern: string): Scope => ({ owner: me, when: { gitRemote: [pattern] } }),
+  when: (when: Rule.Conditions, owner: Rule.Owner = me): Scope => ({ owner, when }),
+};
+/** A step's owner and matched conditions, when every value of the rule matched. */
+const where = (scope: Scope) => ({ owner: scope.owner, matched: scope.when });
+
+let seq = 0;
+const rule = (
+  scope: Scope,
+  action: Rule.Action,
+  target: Bundle.Item,
+  mode: Rule.CascadeMode = "default",
+  id?: string,
+): SelectionEngine.StoredRule => {
+  seq += 1;
+  // SAFETY: test fixtures.
+  const ruleId = (id ?? `rul_${seq}`) as Rule.RuleId;
+  return {
+    id: ruleId,
+    seq,
+    ...scope,
+    action,
+    targets: [target],
+    mode,
+    tighten: {},
+    expiresAt: null,
+    userId: null,
+    createdAt: epoch,
+  };
+};
+const add = (scope: Scope, target: Bundle.Item, mode: Rule.CascadeMode = "default", id?: string) =>
+  rule(scope, "add", target, mode, id);
+const remove = (scope: Scope, target: Bundle.Item, id?: string) => rule(scope, "remove", target, "default", id);
+
+const none = Selection.Context.cases.None.make({});
+const atPath = (path: string) => Selection.Context.cases.Path.make({ path });
+const atRemote = (gitRemote: string) => Selection.Context.cases.GitRemote.make({ gitRemote });
+
+/** Resolves on `laptop` by default; the context's tags are the machine's, the harness's and `tags`. */
+const resolve = ({
+  harness = null,
+  tags = [],
+  ...input
+}: Partial<Omit<SelectionEngine.Input, "tags">> & {
+  readonly rules: SelectionEngine.Input["rules"];
+  readonly harness?: string | null;
+  readonly tags?: ReadonlyArray<string>;
+}) => {
+  const machine = input.machine === undefined ? laptop : input.machine;
+  return SelectionEngine.resolve({
+    resources: [server("github"), server("jira"), instructions("style"), skill("review"), prompt("standup")],
+    bundles: [],
+    teams: [],
+    context: none,
+    ...input,
+    machine,
+    tags: SelectionEngine.contextTags(machine, harness, tags),
+  });
+};
+
+/** Turns jira on at the current place of `context`, where a grant would. */
+const atPlaceOf = (context: Selection.Context) => [
+  add(scopes.when(AccessGrants.placeOf(context, laptop.name)), R("jira")),
+];
+
+const selectedIds = (selection: Selection.Selection) => selection.selected.map((entry) => entry.resource.id);
+const excludedIds = (selection: Selection.Selection) => selection.excluded.map((entry) => entry.resource.id);
+const outcomes = (selection: Selection.Selection, id: string) =>
+  [...selection.selected, ...selection.requestable, ...selection.excluded]
+    .find((entry) => entry.resource.id === id)
+    ?.steps.map((step) => step.outcome);
+
+const T = (tag: string) => Bundle.Item.cases.Tag.make({ tag });
+/** A resource with people's tags and agx hub's. */
+const tagged = (
+  base: Resource.Resource,
+  tags: ReadonlyArray<string>,
+  autoTags: ReadonlyArray<string> = [],
+): Resource.Resource => resource(base.id, base.spec, tags, autoTags);
+
+describe("SelectionEngine.resolve", () => {
+  describe("additions and removals", () => {
+    it("selects nothing without rules", () => {
+      const selection = resolve({ rules: [] });
+      expect(selection.selected).toEqual([]);
+      expect(selection.excluded).toEqual([]);
+      expect(selection.issues).toEqual([]);
+    });
+
+    it("orders the selection by kind, then ID", () => {
+      const selection = resolve({
+        rules: [add(scopes.org, R("standup")), add(scopes.org, R("style")), add(scopes.org, R("review"))].concat([
+          add(scopes.user, R("jira")),
+          add(scopes.user, R("github")),
+        ]),
+      });
+      expect(selectedIds(selection)).toEqual(["github", "jira", "review", "style", "standup"]);
+    });
+
+    it("lets a deeper scope remove what a shallower one added, and a still deeper one add it back", () => {
+      const removed = resolve({ rules: [add(scopes.org, R("github")), remove(scopes.user, R("github"))] });
+      expect(selectedIds(removed)).toEqual([]);
+      expect(excludedIds(removed)).toEqual(["github"]);
+      expect(outcomes(removed, "github")).toEqual(["included", "removed"]);
+
+      const readded = resolve({
+        context: atPath("/work/api"),
+        rules: [
+          add(scopes.org, R("github")),
+          remove(scopes.machine(laptop.name), R("github")),
+          add(scopes.path("/work/*"), R("github")),
+        ],
+      });
+      expect(selectedIds(readded)).toEqual(["github"]);
+      expect(outcomes(readded, "github")).toEqual(["included", "removed", "included"]);
+    });
+
+    it("applies rules shallow to deep whatever order they were created in", () => {
+      // the user's removal was created first, the org's addition later: the user's still wins
+      const selection = resolve({ rules: [remove(scopes.user, R("jira")), add(scopes.org, R("jira"))] });
+      expect(selectedIds(selection)).toEqual([]);
+      expect(outcomes(selection, "jira")).toEqual(["included", "removed"]);
+    });
+
+    it("applies rules within one scope in creation order", () => {
+      const removedLast = resolve({ rules: [add(scopes.user, R("jira")), remove(scopes.user, R("jira"))] });
+      expect(selectedIds(removedLast)).toEqual([]);
+      const addedLast = resolve({ rules: [remove(scopes.user, R("jira")), add(scopes.user, R("jira"))] });
+      expect(selectedIds(addedLast)).toEqual(["jira"]);
+    });
+
+    it("records a removal of something never added", () => {
+      const selection = resolve({ rules: [remove(scopes.user, R("jira"))] });
+      expect(excludedIds(selection)).toEqual(["jira"]);
+      expect(outcomes(selection, "jira")).toEqual(["removed"]);
+    });
+  });
+
+  describe("tags", () => {
+    const resources = [
+      tagged(server("github"), ["work"], ["host:github.example"]),
+      tagged(server("jira"), [], ["host:jira.example"]),
+      tagged(instructions("style"), ["work"]),
+      skill("review"),
+    ];
+
+    it("reaches every resource with the tag, its own or agx hub's, and records the tag", () => {
+      const selection = resolve({
+        resources,
+        rules: [add(scopes.user, T("work")), add(scopes.user, T("host:jira.example"))],
+      });
+      expect(selectedIds(selection)).toEqual(["github", "jira", "style"]);
+      expect(selection.selected.map((entry) => entry.steps.map((step) => step.tag))).toEqual([
+        ["work"],
+        ["host:jira.example"],
+        ["work"],
+      ]);
+      expect(selection.issues).toEqual([]);
+    });
+
+    it("includes resources tagged later, and lets a deeper rule remove one of them", () => {
+      const rules = [add(scopes.org, T("work")), remove(scopes.user, R("style"))];
+      expect(selectedIds(resolve({ resources, rules }))).toEqual(["github"]);
+      const later = [...resources, tagged(prompt("standup"), ["work"])];
+      expect(selectedIds(resolve({ resources: later, rules }))).toEqual(["github", "standup"]);
+    });
+
+    it("reaches tagged resources through a bundle, and a tag nobody has reaches nothing", () => {
+      const selection = resolve({
+        resources,
+        bundles: [{ id: bid("everyday"), items: [T("work"), T("unused")] }],
+        rules: [add(scopes.user, B("everyday"))],
+      });
+      expect(selectedIds(selection)).toEqual(["github", "style"]);
+      expect(selection.selected[0]?.steps[0]).toMatchObject({ via: ["everyday"], tag: "work" });
+      expect(selection.issues).toEqual([]);
+    });
+  });
+
+  describe("cascade modes", () => {
+    const platform = { id: teamId("team_platform"), name: "Platform" };
+
+    it("enforce: no deeper rule can remove it, and the attempts are recorded as blocked", () => {
+      const selection = resolve({
+        teams: [platform],
+        context: atPath("/work/api"),
+        rules: [
+          add(scopes.team(platform.id), R("github"), "enforce"),
+          remove(scopes.user, R("github")),
+          remove(scopes.machine(laptop.name), R("github")),
+          remove(scopes.path("/work/**"), R("github")),
+        ],
+      });
+      expect(selectedIds(selection)).toEqual(["github"]);
+      expect(outcomes(selection, "github")).toEqual(["enforced", "blocked", "blocked", "blocked"]);
+    });
+
+    it("enforce at org level holds against team removals", () => {
+      const selection = resolve({
+        teams: [platform],
+        rules: [add(scopes.org, R("style"), "enforce"), remove(scopes.team(platform.id), R("style"))],
+      });
+      expect(selectedIds(selection)).toEqual(["style"]);
+      expect(outcomes(selection, "style")).toEqual(["enforced", "blocked"]);
+    });
+
+    it("enforce blocks the removal of a bundle that contains it, but not of the bundle's other resources", () => {
+      const selection = resolve({
+        bundles: [{ id: bid("base"), items: [R("github"), R("jira")] }],
+        teams: [platform],
+        rules: [
+          add(scopes.team(platform.id), R("github"), "enforce"),
+          add(scopes.org, B("base")),
+          remove(scopes.user, B("base")),
+        ],
+      });
+      expect(selectedIds(selection)).toEqual(["github"]);
+      expect(excludedIds(selection)).toEqual(["jira"]);
+      expect(outcomes(selection, "github")).toEqual(["included", "enforced", "blocked"]);
+    });
+
+    it("default: on, and a member may remove it", () => {
+      const kept = resolve({ teams: [platform], rules: [add(scopes.team(platform.id), R("jira"))] });
+      expect(selectedIds(kept)).toEqual(["jira"]);
+      const removed = resolve({
+        teams: [platform],
+        rules: [add(scopes.team(platform.id), R("jira")), remove(scopes.user, R("jira"))],
+      });
+      expect(selectedIds(removed)).toEqual([]);
+    });
+
+    it("optional: off and offered until a member adds it", () => {
+      const offered = resolve({ teams: [platform], rules: [add(scopes.team(platform.id), R("jira"), "optional")] });
+      expect(selectedIds(offered)).toEqual([]);
+      expect(excludedIds(offered)).toEqual(["jira"]);
+      expect(outcomes(offered, "jira")).toEqual(["offered"]);
+
+      const taken = resolve({
+        teams: [platform],
+        rules: [add(scopes.team(platform.id), R("jira"), "optional"), add(scopes.user, R("jira"))],
+      });
+      expect(selectedIds(taken)).toEqual(["jira"]);
+      expect(outcomes(taken, "jira")).toEqual(["offered", "included"]);
+    });
+
+    it("optional does not turn off what a shallower rule turned on", () => {
+      const selection = resolve({
+        teams: [platform],
+        rules: [add(scopes.org, R("jira")), add(scopes.team(platform.id), R("jira"), "optional")],
+      });
+      expect(selectedIds(selection)).toEqual(["jira"]);
+      expect(outcomes(selection, "jira")).toEqual(["included", "offered"]);
+    });
+
+    it("treats a mode below team level as default", () => {
+      const selection = resolve({
+        rules: [add(scopes.user, R("jira"), "enforce"), remove(scopes.machine(laptop.name), R("jira"))],
+      });
+      expect(selectedIds(selection)).toEqual([]);
+      expect(selection.excluded[0]?.steps.map((step) => step.mode)).toEqual(["default", "default"]);
+    });
+
+    it("applies only the user's teams, in the order given", () => {
+      const alpha = { id: teamId("team_a"), name: "Alpha" };
+      const beta = { id: teamId("team_b"), name: "Beta" };
+      const rules = [
+        // created first, but Beta's rules apply after Alpha's
+        remove(scopes.team(beta.id), R("jira")),
+        add(scopes.team(alpha.id), R("jira")),
+        add(scopes.team("team_other"), R("github")),
+      ];
+      const selection = resolve({ teams: SelectionEngine.orderTeams([beta, alpha]), rules });
+      expect(selection.teams.map((team) => team.name)).toEqual(["Alpha", "Beta"]);
+      expect(selectedIds(selection)).toEqual([]);
+      expect(outcomes(selection, "jira")).toEqual(["included", "removed"]);
+      expect(outcomes(selection, "github")).toBeUndefined();
+    });
+  });
+
+  describe("bundles", () => {
+    const bundles = [
+      { id: bid("base"), items: [R("github"), R("style")] },
+      { id: bid("web"), items: [B("base"), R("jira")] },
+      { id: bid("all"), items: [B("web"), R("review")] },
+    ];
+
+    it("expands nested bundles and records the path of each resource", () => {
+      const selection = resolve({ bundles, rules: [add(scopes.org, B("all"))] });
+      expect(selectedIds(selection)).toEqual(["github", "jira", "review", "style"]);
+      const via = (id: string) => selection.selected.find((entry) => entry.resource.id === id)?.steps[0]?.via;
+      expect(via("github")).toEqual(["all", "web", "base"]);
+      expect(via("jira")).toEqual(["all", "web"]);
+      expect(via("review")).toEqual(["all"]);
+    });
+
+    it("expands bundles before removals: a deeper scope drops one resource of an inherited bundle", () => {
+      const selection = resolve({ bundles, rules: [add(scopes.org, B("web")), remove(scopes.user, R("style"))] });
+      expect(selectedIds(selection)).toEqual(["github", "jira"]);
+      expect(excludedIds(selection)).toEqual(["style"]);
+    });
+
+    it("removing a bundle removes each resource it reaches, even ones another rule added", () => {
+      const selection = resolve({
+        bundles,
+        rules: [add(scopes.org, R("github")), add(scopes.org, R("review")), remove(scopes.user, B("base"))],
+      });
+      expect(selectedIds(selection)).toEqual(["review"]);
+      expect(excludedIds(selection)).toEqual(["github", "style"]);
+    });
+
+    it("counts a resource a bundle reaches twice once, through the first path", () => {
+      const selection = resolve({
+        bundles: [
+          { id: bid("twice"), items: [R("github"), B("inner")] },
+          { id: bid("inner"), items: [R("github")] },
+        ],
+        rules: [add(scopes.org, B("twice"))],
+      });
+      expect(selection.selected[0]?.steps).toHaveLength(1);
+      expect(selection.selected[0]?.steps[0]?.via).toEqual(["twice"]);
+    });
+
+    it("reports a cycle and still applies the rest of the bundle", () => {
+      const selection = resolve({
+        bundles: [
+          { id: bid("a"), items: [R("github"), B("b")] },
+          { id: bid("b"), items: [R("jira"), B("a")] },
+        ],
+        rules: [add(scopes.org, B("a"), "default", "rul_cycle")],
+      });
+      expect(selectedIds(selection)).toEqual(["github", "jira"]);
+      expect(selection.issues).toHaveLength(1);
+      expect(Selection.Issue.guards.BundleCycle(selection.issues[0])).toBe(true);
+      expect(selection.issues[0]).toMatchObject({ ruleId: "rul_cycle", path: ["a", "b", "a"] });
+    });
+
+    it("reports missing resources and bundles", () => {
+      const selection = resolve({
+        bundles: [{ id: bid("broken"), items: [R("gone"), B("vanished"), R("jira")] }],
+        rules: [add(scopes.org, B("broken"), "default", "rul_b"), add(scopes.org, R("nope"), "default", "rul_n")],
+      });
+      expect(selectedIds(selection)).toEqual(["jira"]);
+      expect(selection.issues.map((issue) => issue._tag)).toEqual([
+        "MissingResource",
+        "MissingBundle",
+        "MissingResource",
+      ]);
+      expect(selection.issues[0]).toMatchObject({ ruleId: "rul_b", resourceId: "gone", via: ["broken"] });
+      expect(selection.issues[2]).toMatchObject({ ruleId: "rul_n", resourceId: "nope", via: [] });
+    });
+  });
+
+  describe("machine and context rules", () => {
+    it("applies machine rules only on that machine", () => {
+      const rules = [add(scopes.machine(laptop.name), R("jira"))];
+      expect(selectedIds(resolve({ rules }))).toEqual(["jira"]);
+      expect(selectedIds(resolve({ rules, machine: desktop }))).toEqual([]);
+      expect(selectedIds(resolve({ rules, machine: null }))).toEqual([]);
+    });
+
+    it("matches a path rule against the path and every directory above it", () => {
+      const rules = [add(scopes.path("/work/acme"), R("jira"))];
+      expect(selectedIds(resolve({ rules, context: atPath("/work/acme") }))).toEqual(["jira"]);
+      expect(selectedIds(resolve({ rules, context: atPath("/work/acme/api/src") }))).toEqual(["jira"]);
+      expect(selectedIds(resolve({ rules, context: atPath("/work/acme-old") }))).toEqual([]);
+      expect(selectedIds(resolve({ rules, context: atPath("/work") }))).toEqual([]);
+      expect(selectedIds(resolve({ rules, context: none }))).toEqual([]);
+    });
+
+    it("keeps a grant's place to its own path or remote, whatever wildcards they hold", () => {
+      const odd = atPlaceOf(atPath("/work/[draft]"));
+      expect(selectedIds(resolve({ rules: odd, context: atPath("/work/[draft]") }))).toEqual(["jira"]);
+      expect(selectedIds(resolve({ rules: odd, context: atPath("/work/d") }))).toEqual([]);
+      const starred = atPlaceOf(atPath("/work/*"));
+      expect(selectedIds(resolve({ rules: starred, context: atPath("/work/other") }))).toEqual([]);
+      const remote = atPlaceOf(atRemote("https://github.com/acme/[x].git"));
+      expect(selectedIds(resolve({ rules: remote, context: atRemote("git@github.com:acme/[x].git") }))).toEqual([
+        "jira",
+      ]);
+      expect(selectedIds(resolve({ rules: remote, context: atRemote("git@github.com:acme/x.git") }))).toEqual([]);
+    });
+
+    it("matches path wildcards", () => {
+      const star = [add(scopes.path("/work/*/api"), R("jira"))];
+      expect(selectedIds(resolve({ rules: star, context: atPath("/work/acme/api") }))).toEqual(["jira"]);
+      expect(selectedIds(resolve({ rules: star, context: atPath("/work/acme/web") }))).toEqual([]);
+      const globstar = [add(scopes.path("/home/*/src/**/*.d"), R("jira"))];
+      expect(selectedIds(resolve({ rules: globstar, context: atPath("/home/u/src/a/b/x.d/deeper") }))).toEqual([
+        "jira",
+      ]);
+      const dotted = [add(scopes.path("/home/u/*"), R("jira"))];
+      expect(selectedIds(resolve({ rules: dotted, context: atPath("/home/u/.config/app") }))).toEqual(["jira"]);
+    });
+
+    it("limits a path rule to its machine", () => {
+      const rules = [add(scopes.path("/work/**", desktop.name), R("jira"))];
+      expect(selectedIds(resolve({ rules, context: atPath("/work/x"), machine: desktop }))).toEqual(["jira"]);
+      expect(selectedIds(resolve({ rules, context: atPath("/work/x"), machine: laptop }))).toEqual([]);
+    });
+
+    it("applies a path rule without a machine on every machine", () => {
+      const rules = [add(scopes.path("/home/u/work/acme"), R("jira"))];
+      for (const machine of [laptop, desktop, null]) {
+        expect(selectedIds(resolve({ rules, context: atPath("/home/u/work/acme/api"), machine }))).toEqual(["jira"]);
+      }
+      expect(selectedIds(resolve({ rules, context: none }))).toEqual([]);
+    });
+
+    it("matches Git remote patterns against the normalized remote", () => {
+      const rules = [add(scopes.remote("github.com/acme/*"), R("github"))];
+      for (const remote of [
+        "git@github.com:acme/api.git",
+        "https://github.com/acme/api",
+        "https://user@GitHub.com/acme/api.git/",
+        "ssh://git@github.com:22/acme/api.git",
+      ]) {
+        expect(selectedIds(resolve({ rules, context: atRemote(remote) })), remote).toEqual(["github"]);
+      }
+      expect(selectedIds(resolve({ rules, context: atRemote("git@github.com:other/api.git") }))).toEqual([]);
+      expect(selectedIds(resolve({ rules, context: atRemote("git@gitlab.com:acme/api.git") }))).toEqual([]);
+      expect(selectedIds(resolve({ rules, context: atPath("/work/acme/api") }))).toEqual([]);
+    });
+
+    it("does not match a path rule against a Git remote context", () => {
+      const rules = [add(scopes.path("/**"), R("jira"))];
+      expect(selectedIds(resolve({ rules, context: atRemote("github.com/acme/api") }))).toEqual([]);
+    });
+
+    it("applies less specific context rules first", () => {
+      const rules = [
+        // created first, but deeper: applies last
+        remove(scopes.path("/work/acme/api"), R("jira")),
+        add(scopes.path("/work/**"), R("jira")),
+      ];
+      const selection = resolve({ rules, context: atPath("/work/acme/api") });
+      expect(selectedIds(selection)).toEqual([]);
+      expect(outcomes(selection, "jira")).toEqual(["included", "removed"]);
+    });
+  });
+
+  describe("provenance", () => {
+    it("records every step with its rule, scope, mode and bundle path, in application order", () => {
+      const platform = { id: teamId("team_p"), name: "Platform" };
+      const selection = resolve({
+        teams: [platform],
+        bundles: [{ id: bid("base"), items: [R("github")] }],
+        context: atRemote("git@github.com:acme/api.git"),
+        rules: [
+          remove(scopes.remote("github.com/acme/*"), R("github"), "r5"),
+          add(scopes.user, R("github"), "default", "r3"),
+          add(scopes.team(platform.id), B("base"), "default", "r2"),
+          remove(scopes.machine(laptop.name), B("base"), "r4"),
+          add(scopes.org, R("github"), "optional", "r1"),
+        ],
+      });
+      expect(selection.excluded).toHaveLength(1);
+      expect(selection.excluded[0]?.steps).toEqual([
+        {
+          ruleId: "r1",
+          ...where(scopes.org),
+          action: "add",
+          mode: "optional",
+          via: [],
+          tag: null,
+          connection: "default",
+          outcome: "offered",
+        },
+        {
+          ruleId: "r2",
+          ...where(scopes.team(platform.id)),
+          action: "add",
+          mode: "default",
+          via: ["base"],
+          tag: null,
+          connection: "default",
+          outcome: "included",
+        },
+        {
+          ruleId: "r3",
+          ...where(scopes.user),
+          action: "add",
+          mode: "default",
+          via: [],
+          tag: null,
+          connection: "default",
+          outcome: "included",
+        },
+        {
+          ruleId: "r4",
+          ...where(scopes.machine(laptop.name)),
+          action: "remove",
+          mode: "default",
+          via: ["base"],
+          tag: null,
+          connection: "default",
+          outcome: "removed",
+        },
+        {
+          ruleId: "r5",
+          ...where(scopes.remote("github.com/acme/*")),
+          action: "remove",
+          mode: "default",
+          via: [],
+          tag: null,
+          connection: "default",
+          outcome: "removed",
+        },
+      ]);
+    });
+
+    it("is deterministic", () => {
+      const rules = [add(scopes.org, R("style")), add(scopes.org, R("github")), add(scopes.user, R("jira"))];
+      expect(resolve({ rules })).toEqual(resolve({ rules: [...rules].reverse() }));
+    });
+  });
+});
+
+/** A skill resource for `sourceId`'s skill `teach`, created at `createdAt` milliseconds. */
+const linked = (id: string, sourceId: string, servedName: string | null, createdAt: number): Resource.Resource => ({
+  id: rid(id),
+  name: id,
+  description: "",
+  spec: Resource.ResourceSpec.cases.Skill.make({ sourceId, skillName: "teach", servedName }),
+  ownerId: null,
+  draft: false,
+  tags: [],
+  autoTags: [],
+  createdAt: DateTime.makeUnsafe(createdAt),
+  updatedAt: DateTime.makeUnsafe(createdAt),
+});
+const conflicts = (selection: Selection.Selection) => selection.issues.filter(Selection.Issue.guards.SkillNameConflict);
+const served = (selection: Selection.Selection) =>
+  SelectionEngine.servedSkillsOf(selection).map((ref) => [ref.resourceId, ref.servedName]);
+
+describe("SelectionEngine served skill names", () => {
+  const resources = [linked("mp-teach", "mattpocock", null, 2), linked("teach", "pstack", null, 1)];
+
+  it("serves one skill per served name: the older resource's when rules are as specific", () => {
+    const selection = resolve({ resources, rules: [add(scopes.org, R("mp-teach")), add(scopes.org, R("teach"))] });
+    expect(selectedIds(selection)).toEqual(["mp-teach", "teach"]);
+    expect(served(selection)).toEqual([["teach", "teach"]]);
+    expect(conflicts(selection)).toEqual([
+      Selection.Issue.cases.SkillNameConflict.make({
+        servedName: "teach",
+        resourceId: rid("mp-teach"),
+        keptBy: rid("teach"),
+      }),
+    ]);
+  });
+
+  it("lets the more specific rule's skill have the name, whatever the rules' age", () => {
+    const rules = [add(scopes.path("/w"), R("mp-teach")), add(scopes.team("t"), R("teach"))];
+    const selection = resolve({
+      resources,
+      rules,
+      teams: [{ id: teamId("t"), name: "T" }],
+      context: atPath("/w/x"),
+    });
+    expect(served(selection)).toEqual([["mp-teach", "teach"]]);
+    expect(conflicts(selection).map((issue) => issue.keptBy)).toEqual(["mp-teach"]);
+  });
+
+  it("serves both under different served names, without a conflict", () => {
+    const renamed = [linked("mp-teach", "mattpocock", "teach-mp", 2), linked("teach", "pstack", null, 1)];
+    const selection = resolve({
+      resources: renamed,
+      rules: [add(scopes.org, R("mp-teach")), add(scopes.org, R("teach"))],
+    });
+    expect(served(selection)).toEqual([
+      ["mp-teach", "teach-mp"],
+      ["teach", "teach"],
+    ]);
+    expect(conflicts(selection)).toEqual([]);
+  });
+});
+
+describe("SelectionEngine.normalizeGitRemote", () => {
+  it.each([
+    ["git@github.com:org/repo.git", "github.com/org/repo"],
+    ["https://github.com/org/repo", "github.com/org/repo"],
+    ["https://github.com/org/repo.git/", "github.com/org/repo"],
+    ["ssh://git@GitHub.com:2222/org/repo", "github.com/org/repo"],
+    ["github.com/org/repo", "github.com/org/repo"],
+    ["github.com/org/*", "github.com/org/*"],
+    ["git@gitlab.example.com:group/sub/repo.git", "gitlab.example.com/group/sub/repo"],
+  ])("%s is %s", (remote, normalized) => {
+    expect(SelectionEngine.normalizeGitRemote(remote)).toBe(normalized);
+  });
+});
+
+const RC = (id: string, connection: string) => Bundle.Item.cases.Resource.make({ resourceId: rid(id), connection });
+const connectionsOf = (selection: Selection.Selection, id: string) =>
+  selection.selected.find((entry) => entry.resource.id === id)?.connections;
+
+describe("SelectionEngine connections", () => {
+  it("uses the default connection unless a rule names one", () => {
+    expect(connectionsOf(resolve({ rules: [add(scopes.user, R("jira"))] }), "jira")).toEqual(["default"]);
+    expect(connectionsOf(resolve({ rules: [add(scopes.user, RC("jira", "client-x"))] }), "jira")).toEqual(["client-x"]);
+  });
+
+  it("serves one server with two connections, default first, each pair once", () => {
+    const selection = resolve({
+      rules: [
+        add(scopes.path("/work/client"), RC("jira", "client-x")),
+        add(scopes.org, R("jira")),
+        add(scopes.user, RC("jira", "client-x")),
+        add(scopes.user, RC("jira", "default")),
+      ],
+      context: atPath("/work/client/app"),
+    });
+    expect(selectedIds(selection)).toEqual(["jira"]);
+    expect(connectionsOf(selection, "jira")).toEqual(["default", "client-x"]);
+  });
+
+  it("removes one named connection, or every one when a removal names none", () => {
+    const both = [add(scopes.org, R("jira")), add(scopes.user, RC("jira", "client-x"))];
+    const one = resolve({ rules: [...both, remove(scopes.machine(laptop.name), RC("jira", "default"))] });
+    expect(connectionsOf(one, "jira")).toEqual(["client-x"]);
+    const none = resolve({ rules: [...both, remove(scopes.machine(laptop.name), R("jira"))] });
+    expect(excludedIds(none)).toEqual(["jira"]);
+    expect(none.excluded[0]?.steps.map((step) => [step.connection, step.outcome])).toEqual([
+      ["default", "included"],
+      ["client-x", "included"],
+      ["default", "removed"],
+      ["client-x", "removed"],
+    ]);
+  });
+
+  it("keeps an enforced connection on while another one goes", () => {
+    const selection = resolve({
+      rules: [
+        add(scopes.org, R("jira"), "enforce"),
+        add(scopes.user, RC("jira", "client-x")),
+        remove(scopes.machine(laptop.name), R("jira")),
+      ],
+    });
+    expect(connectionsOf(selection, "jira")).toEqual(["default"]);
+  });
+
+  it("ignores connections for kinds other than MCP servers", () => {
+    const selection = resolve({ rules: [add(scopes.user, RC("style", "work"))] });
+    expect(connectionsOf(selection, "style")).toEqual([]);
+    expect(selection.selected[0]?.steps[0]?.connection).toBeNull();
+  });
+});
+
+describe("SelectionEngine conditions", () => {
+  it("needs every condition (AND) and any value of one (OR)", () => {
+    const rules = [
+      add(scopes.when({ tags: ["machine:desktop", "machine:laptop"], path: ["/a/**", "/b/**"] }), R("jira")),
+    ];
+    // either machine will do, and either path
+    expect(selectedIds(resolve({ rules, context: atPath("/a/x") }))).toEqual(["jira"]);
+    expect(selectedIds(resolve({ rules, context: atPath("/b/x") }))).toEqual(["jira"]);
+    expect(selectedIds(resolve({ rules, context: atPath("/b/x"), machine: desktop }))).toEqual(["jira"]);
+    // a path that matches nothing, or no machine, fails the whole rule
+    expect(selectedIds(resolve({ rules, context: atPath("/c/x") }))).toEqual([]);
+    expect(selectedIds(resolve({ rules, context: atPath("/a/x"), machine: null }))).toEqual([]);
+    expect(selectedIds(resolve({ rules, context: none }))).toEqual([]);
+  });
+
+  it("needs every tag group (AND) and any tag of one (OR)", () => {
+    const rules = [add(scopes.when({ tags: ["harness:codex", "harness:cursor", "work"] }), R("jira"))];
+    // laptop is tagged work
+    expect(selectedIds(resolve({ rules, harness: "codex" }))).toEqual(["jira"]);
+    expect(selectedIds(resolve({ rules, harness: "cursor" }))).toEqual(["jira"]);
+    expect(selectedIds(resolve({ rules, harness: "codex", machine: desktop }))).toEqual([]);
+    expect(selectedIds(resolve({ rules }))).toEqual([]);
+  });
+
+  it("matches a machine by its name tag or by its own tags", () => {
+    const byTag = [add(scopes.when({ tags: ["work"] }), R("jira"))];
+    expect(selectedIds(resolve({ rules: byTag }))).toEqual(["jira"]);
+    expect(selectedIds(resolve({ rules: byTag, machine: desktop }))).toEqual([]);
+    const byName = [add(scopes.machine(desktop.name), R("jira"))];
+    expect(selectedIds(resolve({ rules: byName, machine: desktop }))).toEqual(["jira"]);
+    expect(selectedIds(resolve({ rules: byName }))).toEqual([]);
+  });
+
+  it("matches the harness", () => {
+    const rules = [add(scopes.when({ tags: ["harness:codex", "harness:cursor"] }), R("style"))];
+    expect(selectedIds(resolve({ rules, harness: "codex" }))).toEqual(["style"]);
+    expect(selectedIds(resolve({ rules, harness: "claude-code" }))).toEqual([]);
+    expect(selectedIds(resolve({ rules, harness: null }))).toEqual([]);
+  });
+
+  it("records which values of each condition matched", () => {
+    const selection = resolve({
+      harness: "codex",
+      context: atRemote("git@github.com:acme/api.git"),
+      rules: [
+        add(
+          scopes.when({
+            tags: ["harness:codex", "server", "work"],
+            gitRemote: ["github.com/acme/*", "gitlab.com/*"],
+          }),
+          R("jira"),
+        ),
+      ],
+    });
+    expect(selection.tags).toEqual(["harness:codex", "machine:laptop", "work"]);
+    expect(selection.selected[0]?.steps[0]).toMatchObject({
+      owner: me,
+      matched: { tags: ["harness:codex", "work"], gitRemote: ["github.com/acme/*"] },
+    });
+    expect(SelectionEngine.describeStep(selection.selected[0]!.steps[0]!, selection)).toBe(
+      "me when harness:codex, work, remote github.com/acme/*: add -> included",
+    );
+  });
+
+  it("labels a rule's tag groups, and a rule without conditions by its owner", () => {
+    const selection = resolve({
+      teams: [{ id: teamId("t"), name: "Backend" }],
+      rules: [add(scopes.machine(laptop.name), R("jira")), add(scopes.team("t"), R("github"), "enforce")],
+    });
+    const lines = selection.selected.map((entry) => SelectionEngine.describeStep(entry.steps[0]!, selection));
+    expect(lines).toEqual(["team Backend: add (enforce) -> enforced", "me when machine:laptop: add -> included"]);
+    expect(
+      SelectionEngine.conditionsLabel({ tags: ["machine:gone", "machine:laptop", "work"], path: ["/a", "/b"] }),
+    ).toBe("machine:gone | machine:laptop, work, path /a | /b");
+  });
+});
+
+describe("SelectionEngine precedence", () => {
+  const platform = { id: teamId("team_p"), name: "Platform" };
+
+  it("applies org, then team, then the user's own rules, whatever their conditions", () => {
+    const selection = resolve({
+      teams: [platform],
+      harness: "codex",
+      rules: [
+        remove(scopes.user, R("jira")),
+        add(
+          scopes.when({ tags: ["harness:codex", "work"] }, Owner.cases.Team.make({ teamId: platform.id })),
+          R("jira"),
+        ),
+        remove(scopes.when({ tags: ["harness:codex"] }, Owner.cases.Org.make({})), R("jira")),
+      ],
+    });
+    expect(selectedIds(selection)).toEqual([]);
+    expect(excludedIds(selection)).toEqual(["jira"]);
+    expect(outcomes(selection, "jira")).toEqual(["removed", "included", "removed"]);
+  });
+
+  it("lets more conditions win within a tier, whatever the rules' age", () => {
+    const rules = [
+      add(scopes.when({ tags: ["work"], path: ["/w/**"] }), R("jira")),
+      remove(scopes.when({ path: ["/w/**"] }), R("jira")),
+      add(scopes.user, R("jira")),
+    ];
+    const selection = resolve({ rules, context: atPath("/w/x") });
+    expect(selectedIds(selection)).toEqual(["jira"]);
+    expect(outcomes(selection, "jira")).toEqual(["included", "removed", "included"]);
+  });
+
+  it("then the deeper path pattern, then the newer rule", () => {
+    const deeper = resolve({
+      context: atPath("/w/acme/api"),
+      rules: [remove(scopes.path("/w/acme/**"), R("jira")), add(scopes.path("/w/**"), R("jira"))],
+    });
+    expect(selectedIds(deeper)).toEqual([]);
+    const newer = resolve({
+      context: atPath("/w/acme/api"),
+      rules: [remove(scopes.path("/w/**"), R("jira")), add(scopes.path("/w/**"), R("jira"))],
+    });
+    expect(selectedIds(newer)).toEqual(["jira"]);
+  });
+
+  it("keeps an org enforce against the user's more specific removal", () => {
+    const selection = resolve({
+      context: atPath("/w/x"),
+      harness: "codex",
+      rules: [
+        add(scopes.org, R("github"), "enforce"),
+        remove(scopes.when({ tags: ["harness:codex", "work"], path: ["/w/**"] }), R("github")),
+      ],
+    });
+    expect(selectedIds(selection)).toEqual(["github"]);
+    expect(outcomes(selection, "github")).toEqual(["enforced", "blocked"]);
+  });
+});
+
+const request = (scope: Scope, target: Bundle.Item, id?: string) => rule(scope, "request", target, "default", id);
+const requestableIds = (selection: Selection.Selection) => selection.requestable.map((entry) => entry.resource.id);
+const tightening = (base: SelectionEngine.StoredRule, tighten: Rule.Tightenings): SelectionEngine.StoredRule => ({
+  ...base,
+  tighten,
+});
+
+describe("resources on request", () => {
+  it("follows rule precedence among on, on request and off", () => {
+    // the user's tier beats the org's, either way
+    const offered = resolve({ rules: [add(scopes.org, R("github")), request(scopes.user, R("github"))] });
+    expect(selectedIds(offered)).toEqual([]);
+    expect(requestableIds(offered)).toEqual(["github"]);
+    expect(outcomes(offered, "github")).toEqual(["included", "requestable"]);
+    const opened = resolve({ rules: [request(scopes.org, R("github")), add(scopes.user, R("github"))] });
+    expect(selectedIds(opened)).toEqual(["github"]);
+    expect(requestableIds(opened)).toEqual([]);
+
+    // more conditions win, then the deeper path, then the newer rule
+    const here = resolve({
+      context: atPath("/w/acme"),
+      rules: [request(scopes.path("/w/acme"), R("jira")), remove(scopes.user, R("jira"))],
+    });
+    expect(requestableIds(here)).toEqual(["jira"]);
+    const deeper = resolve({
+      context: atPath("/w/acme/api"),
+      rules: [add(scopes.path("/w/acme/**"), R("jira")), request(scopes.path("/w/**"), R("jira"))],
+    });
+    expect(selectedIds(deeper)).toEqual(["jira"]);
+    const newer = resolve({
+      rules: [remove(scopes.user, R("jira")), request(scopes.user, R("jira"))],
+    });
+    expect(requestableIds(newer)).toEqual(["jira"]);
+    expect(excludedIds(newer)).toEqual([]);
+    const removedAfter = resolve({ rules: [request(scopes.user, R("jira")), remove(scopes.user, R("jira"))] });
+    expect(excludedIds(removedAfter)).toEqual(["jira"]);
+    expect(requestableIds(removedAfter)).toEqual([]);
+
+    // an enforced resource stays on
+    const enforced = resolve({ rules: [add(scopes.org, R("github"), "enforce"), request(scopes.user, R("github"))] });
+    expect(selectedIds(enforced)).toEqual(["github"]);
+    expect(outcomes(enforced, "github")).toEqual(["enforced", "blocked"]);
+  });
+
+  it("turns on what a session was granted from on request, and nothing else", () => {
+    const rules = [request(scopes.org, R("github")), remove(scopes.org, R("jira")), add(scopes.org, R("style"))];
+    const grants: ReadonlyArray<SelectionEngine.Grant> = [
+      { resourceId: rid("github"), connection: Resource.defaultConnection, expiresAt: null },
+      { resourceId: rid("jira"), connection: Resource.defaultConnection, expiresAt: null },
+    ];
+    const selection = resolve({ rules, grants });
+    expect(selectedIds(selection)).toEqual(["github", "style"]);
+    expect(selection.selected[0]).toMatchObject({ connections: ["default"], granted: ["default"] });
+    expect(excludedIds(selection)).toEqual(["jira"]);
+
+    // a grant runs out with its expiry
+    const later = DateTime.makeUnsafe(10_000);
+    const expired = resolve({ rules, grants: [{ ...grants[0]!, expiresAt: DateTime.makeUnsafe(5000) }], now: later });
+    expect(requestableIds(expired)).toEqual(["github"]);
+  });
+
+  it("leaves out rules past their expiry", () => {
+    const grant = { ...add(scopes.user, R("github")), expiresAt: DateTime.makeUnsafe(5000) };
+    const rules = [request(scopes.org, R("github")), grant];
+    expect(selectedIds(resolve({ rules, now: DateTime.makeUnsafe(4999) }))).toEqual(["github"]);
+    expect(requestableIds(resolve({ rules, now: DateTime.makeUnsafe(5000) }))).toEqual(["github"]);
+  });
+
+  it("tightens tool policy to the strictest of the server's own and every applying rule's", () => {
+    const strict = resource(
+      "github",
+      Resource.ResourceSpec.cases.McpServer.make({
+        url: "https://github.example",
+        auth: [Resource.McpAuthMethod.cases.None.make({})],
+        policy: { default: "allow", tools: { delete_repo: "block", merge: "ask" } },
+      }),
+    );
+    const selection = resolve({
+      resources: [strict],
+      harness: "codex",
+      rules: [
+        tightening(add(scopes.org, R("github")), { [rid("github")]: { default: "allow", tools: { push: "ask" } } }),
+        // a rule cannot loosen: allow here is no tightening, and block on the server stays
+        tightening(add(scopes.user, R("github")), {
+          [rid("github")]: { default: "allow", tools: { delete_repo: "allow", merge: "allow" } },
+        }),
+        tightening(request(scopes.when({ tags: ["harness:codex"] }), R("github")), {
+          [rid("github")]: { default: "ask", tools: { push: "block" } },
+        }),
+        // a rule that does not apply tightens nothing
+        tightening(add(scopes.when({ tags: ["harness:opencode"] }), R("github")), {
+          [rid("github")]: { default: "block", tools: {} },
+        }),
+      ],
+    });
+    const [entry] = selection.requestable;
+    expect(entry?.policy).toEqual({ default: "ask", tools: { delete_repo: "block", push: "block" } });
+    expect(entry?.tightenings.map((item) => item.owner._tag)).toEqual(["Org", "User", "User"]);
+    expect(Resource.policyOf(entry!.policy!, "merge")).toBe("ask");
+    expect(Resource.policyOf(entry!.policy!, "list")).toBe("ask");
+  });
+});

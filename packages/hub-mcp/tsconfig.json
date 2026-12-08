@@ -1,0 +1,11 @@
+{
+  // Platform-neutral: the web `fetch` types (Request, Response, AbortSignal) come from @types/node,
+  // but no `node:` module or Node global is used.
+  "extends": "../../tsconfig.hub.json",
+  "compilerOptions": {
+    "outDir": "build/dts",
+    "rootDir": "src",
+    "types": ["node"]
+  },
+  "include": ["src"]
+}

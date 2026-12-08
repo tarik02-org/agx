@@ -1,16 +1,25 @@
 {
   "name": "agx-workspace",
+  "version": "0.2.2",
   "private": true,
+  "license": "MIT",
   "type": "module",
   "scripts": {
     "build": "vp run -r build",
+    "changeset": "node packages/release/src/main.ts changeset",
     "check": "vp run check:workspace",
+    "format": "vp fmt",
     "lint": "vp run lint:workspace",
     "test": "vp run -r test",
-    "format": "vp fmt"
+    "typecheck": "effect-tsgo tsc -b"
   },
   "devDependencies": {
+    "@cloudflare/oxlint-config": "catalog:",
+    "@effect/tsgo": "catalog:",
+    "@oxlint/plugins": "catalog:",
+    "@spacemansh/anti-slop": "catalog:",
     "@types/node": "catalog:",
+    "effect": "catalog:",
     "typescript": "catalog:",
     "vite-plus": "catalog:"
   },
