@@ -5,6 +5,7 @@ import * as Option from "effect/Option";
 import * as PubSub from "effect/PubSub";
 import * as Ref from "effect/Ref";
 import * as Stream from "effect/Stream";
+import * as SubscriptionRef from "effect/SubscriptionRef";
 import * as SqlClient from "effect/sql/SqlClient";
 import * as TestClock from "effect/testing/TestClock";
 import * as EventBus from "../src/EventBus.ts";
@@ -36,11 +37,11 @@ const pgliteTransport = Effect.gen(function* () {
 const droppable = <E>(transport: EventBus.Transport<E>) =>
   Effect.gen(function* () {
     const cut = yield* PubSub.unbounded<void>();
-    const connections = yield* Ref.make(0);
+    const connections = yield* SubscriptionRef.make(0);
     const wrapped: EventBus.Transport<E> = {
       ...transport,
       listen: Effect.gen(function* () {
-        yield* Ref.update(connections, (n) => n + 1);
+        yield* SubscriptionRef.update(connections, (n) => n + 1);
         const cuts = yield* PubSub.subscribe(cut);
         const deliveries = yield* transport.listen;
         return Stream.interruptWhen(deliveries, PubSub.take(cuts));
@@ -57,12 +58,12 @@ const contextChanged = (launch: string) =>
   });
 
 /** Waits for the bus to hold `count` listening connections. */
-const connected = (connections: Ref.Ref<number>, count: number) =>
-  Effect.gen(function* () {
-    while ((yield* Ref.get(connections)) < count) {
-      yield* Effect.sleep("20 millis");
-    }
-  }).pipe(Effect.timeout("10 seconds"));
+const connected = (connections: SubscriptionRef.SubscriptionRef<number>, count: number) =>
+  SubscriptionRef.changes(connections).pipe(
+    Stream.filter((n) => n >= count),
+    Stream.runHead,
+    Effect.timeout("10 seconds"),
+  );
 
 describe("EventBus", () => {
   it.layer(PgliteClient.layer())((it) => {

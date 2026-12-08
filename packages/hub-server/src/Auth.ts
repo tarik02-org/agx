@@ -46,6 +46,7 @@ import * as HttpRouter from "effect/http/HttpRouter";
 import * as HttpServerRequest from "effect/http/HttpServerRequest";
 import type * as HttpServerResponse from "effect/http/HttpServerResponse";
 import * as AuthConfig from "./AuthConfig.ts";
+import * as AuthTables from "./AuthTables.ts";
 import * as Database from "./Database.ts";
 import * as Sha256 from "./Sha256.ts";
 import * as SqlKysely from "./SqlKysely.ts";
@@ -391,197 +392,6 @@ const isOrganizationRoute = (pathname: string): boolean => {
 
 const invalidCode = () => new APIError("UNAUTHORIZED", { code: "INVALID_CODE", message: "Invalid code" });
 
-/**
- * Better Auth's models and fields under agx hub's naming, plural snake_case tables and snake_case columns like its own
- * tables. Fields whose name is one word already keep it.
- */
-const names = {
-  user: {
-    modelName: "users",
-    fields: { emailVerified: "email_verified", createdAt: "created_at", updatedAt: "updated_at" },
-  },
-  session: {
-    modelName: "sessions",
-    fields: {
-      expiresAt: "expires_at",
-      createdAt: "created_at",
-      updatedAt: "updated_at",
-      ipAddress: "ip_address",
-      userAgent: "user_agent",
-      userId: "user_id",
-    },
-  },
-  account: {
-    modelName: "accounts",
-    fields: {
-      accountId: "account_id",
-      providerId: "provider_id",
-      userId: "user_id",
-      accessToken: "access_token",
-      refreshToken: "refresh_token",
-      idToken: "id_token",
-      accessTokenExpiresAt: "access_token_expires_at",
-      refreshTokenExpiresAt: "refresh_token_expires_at",
-      createdAt: "created_at",
-      updatedAt: "updated_at",
-    },
-  },
-  verification: {
-    modelName: "verifications",
-    fields: { expiresAt: "expires_at", createdAt: "created_at", updatedAt: "updated_at" },
-  },
-  organization: {
-    session: { fields: { activeOrganizationId: "active_organization_id", activeTeamId: "active_team_id" } },
-    organization: { modelName: "organizations", fields: { createdAt: "created_at" } },
-    member: {
-      modelName: "members",
-      fields: { organizationId: "organization_id", userId: "user_id", createdAt: "created_at" },
-    },
-    invitation: {
-      modelName: "invitations",
-      fields: {
-        organizationId: "organization_id",
-        teamId: "team_id",
-        expiresAt: "expires_at",
-        createdAt: "created_at",
-        inviterId: "inviter_id",
-      },
-    },
-    team: {
-      modelName: "teams",
-      fields: {
-        organizationId: "organization_id",
-        memberCount: "member_count",
-        createdAt: "created_at",
-        updatedAt: "updated_at",
-      },
-    },
-    teamMember: {
-      modelName: "team_members",
-      fields: { teamId: "team_id", userId: "user_id", membershipKey: "membership_key", createdAt: "created_at" },
-    },
-  },
-  twoFactor: {
-    user: { fields: { twoFactorEnabled: "two_factor_enabled" } },
-    twoFactor: {
-      modelName: "two_factors",
-      fields: {
-        backupCodes: "backup_codes",
-        userId: "user_id",
-        failedVerificationCount: "failed_verification_count",
-        lockedUntil: "locked_until",
-      },
-    },
-  },
-  passkey: {
-    passkey: {
-      modelName: "passkeys",
-      fields: {
-        publicKey: "public_key",
-        userId: "user_id",
-        credentialID: "credential_id",
-        deviceType: "device_type",
-        backedUp: "backed_up",
-        createdAt: "created_at",
-      },
-    },
-  },
-  oauthProvider: {
-    oauthClient: {
-      modelName: "oauth_clients",
-      fields: {
-        clientId: "client_id",
-        clientSecret: "client_secret",
-        clientDiscoveryId: "client_discovery_id",
-        skipConsent: "skip_consent",
-        enableEndSession: "enable_end_session",
-        subjectType: "subject_type",
-        clientCredentialsScopes: "client_credentials_scopes",
-        userId: "user_id",
-        createdAt: "created_at",
-        updatedAt: "updated_at",
-        softwareId: "software_id",
-        softwareVersion: "software_version",
-        softwareStatement: "software_statement",
-        redirectUris: "redirect_uris",
-        postLogoutRedirectUris: "post_logout_redirect_uris",
-        backchannelLogoutUri: "backchannel_logout_uri",
-        backchannelLogoutSessionRequired: "backchannel_logout_session_required",
-        tokenEndpointAuthMethod: "token_endpoint_auth_method",
-        applicationType: "application_type",
-        jwksUri: "jwks_uri",
-        grantTypes: "grant_types",
-        responseTypes: "response_types",
-        requirePKCE: "require_pkce",
-        dpopBoundAccessTokens: "dpop_bound_access_tokens",
-        referenceId: "reference_id",
-      },
-    },
-    oauthAccessToken: {
-      modelName: "oauth_access_tokens",
-      fields: {
-        clientId: "client_id",
-        sessionId: "session_id",
-        userId: "user_id",
-        referenceId: "reference_id",
-        authorizationCodeId: "authorization_code_id",
-        requestedUserInfoClaims: "requested_user_info_claims",
-        refreshId: "refresh_id",
-        expiresAt: "expires_at",
-        createdAt: "created_at",
-      },
-    },
-    oauthRefreshToken: {
-      modelName: "oauth_refresh_tokens",
-      fields: {
-        clientId: "client_id",
-        sessionId: "session_id",
-        userId: "user_id",
-        referenceId: "reference_id",
-        authorizationCodeId: "authorization_code_id",
-        requestedUserInfoClaims: "requested_user_info_claims",
-        expiresAt: "expires_at",
-        createdAt: "created_at",
-        rotatedAt: "rotated_at",
-        rotationReplayResponse: "rotation_replay_response",
-        rotationReplayExpiresAt: "rotation_replay_expires_at",
-        authTime: "auth_time",
-      },
-    },
-    oauthConsent: {
-      modelName: "oauth_consents",
-      fields: {
-        clientId: "client_id",
-        userId: "user_id",
-        referenceId: "reference_id",
-        requestedUserInfoClaims: "requested_user_info_claims",
-        createdAt: "created_at",
-        updatedAt: "updated_at",
-      },
-    },
-    oauthResource: {
-      modelName: "oauth_resources",
-      fields: {
-        accessTokenTtl: "access_token_ttl",
-        refreshTokenTtl: "refresh_token_ttl",
-        signingAlgorithm: "signing_algorithm",
-        signingKeyId: "signing_key_id",
-        allowedScopes: "allowed_scopes",
-        customClaims: "custom_claims",
-        dpopBoundAccessTokensRequired: "dpop_bound_access_tokens_required",
-        createdAt: "created_at",
-        updatedAt: "updated_at",
-        policyVersion: "policy_version",
-      },
-    },
-    oauthClientResource: {
-      modelName: "oauth_client_resources",
-      fields: { clientId: "client_id", resourceId: "resource_id", createdAt: "created_at" },
-    },
-    oauthClientAssertion: { modelName: "oauth_client_assertions", fields: { expiresAt: "expires_at" } },
-  },
-} as const;
-
 const makeOptions = (
   config: AuthConfig.AuthConfig["Service"],
   dialect: SqlKysely.Dialect,
@@ -700,9 +510,9 @@ const makeOptions = (
     secret: Redacted.value(config.secret),
     trustedOrigins: [origin, ...config.trustedOrigins],
     database: { dialect, type: "postgres" as const, transaction: true },
-    user: names.user,
-    session: names.session,
-    verification: names.verification,
+    user: AuthTables.names.user,
+    session: AuthTables.names.session,
+    verification: AuthTables.names.verification,
     emailAndPassword: {
       enabled: config.passwordAuth,
       minPasswordLength: Session.passwordLength.min,
@@ -725,7 +535,7 @@ const makeOptions = (
           ),
         ),
     },
-    account: { ...names.account, accountLinking },
+    account: { ...AuthTables.names.account, accountLinking },
     databaseHooks: {
       user: {
         create: {
@@ -746,9 +556,9 @@ const makeOptions = (
     plugins: [
       admissionPlugin,
       // Asked for after a password sign-in only: passkeys and identity providers bring their own second factor.
-      twoFactor({ issuer: "agx hub", schema: names.twoFactor }),
+      twoFactor({ issuer: "agx hub", schema: AuthTables.names.twoFactor }),
       organization({
-        schema: names.organization,
+        schema: AuthTables.names.organization,
         // One organization per hub: nobody creates another, and nobody deletes this one with everything in it.
         allowUserToCreateOrganization: false,
         disableOrganizationDeletion: true,
@@ -762,7 +572,7 @@ const makeOptions = (
         rpID: config.publicUrl.hostname,
         rpName: "agx hub",
         origin,
-        schema: names.passkey,
+        schema: AuthTables.names.passkey,
       }),
       genericOAuth({
         config: config.providers.map((provider) => ({
@@ -775,7 +585,7 @@ const makeOptions = (
           pkce: true,
         })),
       }),
-      oauthProvider({ ...oauthOptions, schema: names.oauthProvider }),
+      oauthProvider({ ...oauthOptions, schema: AuthTables.names.oauthProvider }),
     ],
   };
 };
