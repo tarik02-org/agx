@@ -359,7 +359,7 @@ export const routes = HttpRouter.use((router) =>
         const request = yield* HttpServerRequest.HttpServerRequest;
         const principal = yield* harnessAuth.authenticate(request.headers);
         const key = McpContexts.keyOf(principal, request.headers);
-        const notifier = yield* changes.notifierFor(key.key);
+        const notifier = yield* changes.notifierFor(EventBus.contextIdentity(key));
 
         // The body is cached, so `McpServer` reads it again for free.
         const body = request.method === "POST" ? yield* Effect.option(request.json) : Option.none();
@@ -374,7 +374,7 @@ export const routes = HttpRouter.use((router) =>
           (named !== null && named !== kept.harness) ||
           (sent !== null && (sent.name !== kept.client?.name || sent.version !== kept.client.version))
         ) {
-          yield* contexts.setClient(key, principal.user.id, named ?? kept.harness, client);
+          yield* contexts.setClient(key, named ?? kept.harness, client);
         }
         const registered = HarnessAuth.HarnessCredential.guards.OAuth(principal.credential)
           ? principal.credential.clientName
@@ -421,7 +421,7 @@ export const routes = HttpRouter.use((router) =>
 
         const selection = yield* resolve(kept);
         const upstream = yield* upstreamTools.forConnection(principal, selection, {
-          key: key.key,
+          key,
           grants: kept.grants,
           agent,
         });
@@ -429,7 +429,7 @@ export const routes = HttpRouter.use((router) =>
         for (const skill of SelectionEngine.servedSkillsOf(selection)) {
           servedSkills.set(skill.sourceId, [...(servedSkills.get(skill.sourceId) ?? []), skill.servedName]);
         }
-        yield* changes.watch(key.key, {
+        yield* changes.watch(EventBus.contextIdentity(key), {
           organizationId: principal.organization?.id ?? null,
           userId: principal.user.id,
           serverIds: upstream.serverIds,
@@ -456,14 +456,14 @@ export const routes = HttpRouter.use((router) =>
           handler: (params) =>
             Effect.gen(function* () {
               const change = yield* toChange(params);
-              const now = yield* contexts.set(key, principal.user.id, change);
+              const now = yield* contexts.set(key, change);
               const next = yield* resolve(now);
               const nextUpstream = yield* upstreamTools.forConnection(principal, next, {
-                key: key.key,
+                key,
                 grants: now.grants,
                 agent,
               });
-              yield* events.publish(EventBus.Event.cases.ContextChanged.make({ key: key.key }));
+              yield* events.publish(EventBus.Event.cases.ContextChanged.make({ context: key }));
               return yield* summaryResult(summary(next, principal, key, now, headers, harness, nextUpstream.servers));
             }).pipe(Effect.catchTags({ SqlError: Effect.die, SchemaError: Effect.die })),
         });
@@ -484,7 +484,7 @@ export const routes = HttpRouter.use((router) =>
           principal.organization === null ? null : { userId: principal.user.id, membership: principal.organization };
         const requestTools =
           member !== null && (AccessGrants.requestableOf(selection).length > 0 || kept.grants.resources.length > 0)
-            ? [accessGrants.requestTool({ principal, member, key: key.key, selection })]
+            ? [accessGrants.requestTool({ principal, member, key, selection })]
             : [];
         const fullInstructions = McpContexts.wantsFullInstructions(request.headers);
         const instructions = ServerInstructions.assemble(
@@ -514,7 +514,7 @@ export const routes = HttpRouter.use((router) =>
             instructions: instructions.text,
             skills: skills.skills,
             notifier,
-            clientKey: key.key,
+            clientKey: EventBus.contextIdentity(key),
             onCancel: (call) => events.publish(EventBus.Event.cases.CallCancelled.make({ call })),
             onListen: upstream.listen,
           })

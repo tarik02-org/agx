@@ -5,8 +5,6 @@ import * as Schema from "effect/Schema";
 import * as SqlClient from "effect/sql/SqlClient";
 import * as SqlSchema from "effect/sql/SqlSchema";
 import type * as Statement from "effect/sql/Statement";
-import * as CredentialStore from "./CredentialStore.ts";
-import * as Live from "./Live.ts";
 import * as MemberAccess from "./MemberAccess.ts";
 import type * as Database from "./Database.ts";
 
@@ -43,7 +41,7 @@ const resourceColumns = `r.id, r.name, r.description, r.spec, r.owner_user_id, r
   s.id AS source_id, s.repository_url AS source_repository, r.created_at, r.updated_at`;
 
 /** Resources with the skill source a skill resource names, if it exists. */
-const resourcesJoined = `${Live.resources} r LEFT JOIN ${Live.skillSources} s
+const resourcesJoined = `resources r LEFT JOIN skill_sources s
   ON s.organization_id = r.organization_id AND r.kind = 'Skill' AND s.id = r.spec ->> 'sourceId'`;
 
 const TagsJson = Schema.fromJsonString(Resource.Tags);
@@ -84,23 +82,16 @@ const toInstructionVersion = (
 });
 
 /**
- * Deletes the resources `which` picks with the connections and shared credentials of each, answering how many there
- * were. Pending approvals of their tools go: nobody could decide them any more. The rules they leave without targets
- * are the caller's to drop (`RuleStore.dropEmptyRules`).
+ * Deletes the resources `which` picks, answering how many there were. What hangs off them goes by cascade: their
+ * connections, server secrets, approvals, and the bundle items and rule targets naming them. The rules they leave
+ * without targets are the caller's to drop (`RuleStore.dropEmptyRules`).
  */
-export const softDelete = Effect.fn("ResourceStore.softDelete")(function* (
+export const deleteWhere = Effect.fn("ResourceStore.deleteWhere")(function* (
   sql: SqlClient.SqlClient,
   which: Statement.Fragment,
 ) {
-  const deleted = yield* sql<{ key: string }>`
-    UPDATE resources SET deleted_at = now() WHERE deleted_at IS NULL AND ${which} RETURNING key::text
-  `;
-  const keys = deleted.map((row) => row.key);
-  if (keys.length > 0) {
-    yield* CredentialStore.softDelete(sql, sql`resource_key IN ${sql.in(keys)}`);
-    yield* sql`DELETE FROM tool_approvals WHERE status = 'pending' AND resource_key IN ${sql.in(keys)}`;
-  }
-  return keys.length;
+  const deleted = yield* sql<{ id: string }>`DELETE FROM resources WHERE ${which} RETURNING id`;
+  return deleted.length;
 });
 
 /** What resources need of the rules: deleting a resource drops the rules it left without targets. */
@@ -178,7 +169,8 @@ export const make = Effect.fn("ResourceStore.make")(function* ({ dropEmptyRules 
   });
 
   const recordInstructionVersion = Effect.fn("Configuration.recordInstructionVersion")(function* (
-    resourceKey: string,
+    organizationId: Session.OrganizationId,
+    resourceId: Resource.ResourceId,
     snapshot: {
       readonly name: string;
       readonly description: string;
@@ -191,10 +183,14 @@ export const make = Effect.fn("ResourceStore.make")(function* ({ dropEmptyRules 
     const author = yield* lookupAuthor(actorUserId);
     yield* sql`
       INSERT INTO instruction_versions
-        (resource_key, version, name, description, content, sort_order, author_id, author_name, message)
+        (organization_id, resource_id, version, name, description, content, sort_order, author_id, author_name, message)
       VALUES (
-        ${resourceKey}::bigint,
-        COALESCE((SELECT MAX(version) FROM ${sql.literal(Live.instructionVersions)} v WHERE v.resource_key = ${resourceKey}::bigint), 0) + 1,
+        ${organizationId},
+        ${resourceId},
+        COALESCE((
+          SELECT MAX(version) FROM instruction_versions v
+          WHERE v.organization_id = ${organizationId} AND v.resource_id = ${resourceId}
+        ), 0) + 1,
         ${snapshot.name},
         ${snapshot.description},
         ${snapshot.content},
@@ -218,13 +214,13 @@ export const make = Effect.fn("ResourceStore.make")(function* ({ dropEmptyRules 
     const tags = yield* Schema.encodeEffect(TagsJson)(request.tags ?? []);
     const inserted = yield* sql.withTransaction(
       Effect.gen(function* () {
-        const rows = yield* sql<{ key: string }>`
+        const rows = yield* sql<{ id: string }>`
           INSERT INTO resources
             (organization_id, id, kind, name, description, spec, owner_user_id, draft, tags)
           VALUES (${organizationId}, ${request.id}, ${request.spec._tag}, ${request.name}, ${request.description},
                   ${json}::jsonb, ${ownerId}, ${draft}, ${tags}::jsonb)
           ON CONFLICT DO NOTHING
-          RETURNING key::text AS key
+          RETURNING id
         `;
         const row = rows[0];
         if (row === undefined) {
@@ -232,7 +228,8 @@ export const make = Effect.fn("ResourceStore.make")(function* ({ dropEmptyRules 
         }
         if (Resource.ResourceSpec.guards.Instructions(request.spec)) {
           yield* recordInstructionVersion(
-            row.key,
+            organizationId,
+            request.id,
             {
               name: request.name,
               description: request.description,
@@ -243,7 +240,7 @@ export const make = Effect.fn("ResourceStore.make")(function* ({ dropEmptyRules 
             nonEmptyMessage(request.message),
           );
         }
-        return row.key;
+        return row.id;
       }),
     );
     if (inserted === null) {
@@ -268,11 +265,11 @@ export const make = Effect.fn("ResourceStore.make")(function* ({ dropEmptyRules 
     const message = nonEmptyMessage(request.message);
     yield* sql.withTransaction(
       Effect.gen(function* () {
-        const rows = yield* sql<{ key: string }>`
+        const rows = yield* sql<{ id: string }>`
           UPDATE resources
           SET name = ${request.name}, description = ${request.description}, spec = ${json}::jsonb, tags = ${tags}::jsonb
-          WHERE organization_id = ${organizationId} AND id = ${resourceId} AND deleted_at IS NULL
-          RETURNING key::text AS key
+          WHERE organization_id = ${organizationId} AND id = ${resourceId}
+          RETURNING id
         `;
         const row = rows[0];
         if (
@@ -287,7 +284,8 @@ export const make = Effect.fn("ResourceStore.make")(function* ({ dropEmptyRules 
             current.spec.order !== request.spec.order;
           if (changed || message !== null) {
             yield* recordInstructionVersion(
-              row.key,
+              organizationId,
+              resourceId,
               {
                 name: request.name,
                 description: request.description,
@@ -309,7 +307,7 @@ export const make = Effect.fn("ResourceStore.make")(function* ({ dropEmptyRules 
     resourceId: Resource.ResourceId,
   ) {
     const deleted = yield* sql.withTransaction(
-      Effect.tap(softDelete(sql, sql`organization_id = ${organizationId} AND id = ${resourceId}`), () =>
+      Effect.tap(deleteWhere(sql, sql`organization_id = ${organizationId} AND id = ${resourceId}`), () =>
         dropEmptyRules(organizationId),
       ),
     );
@@ -359,7 +357,7 @@ export const make = Effect.fn("ResourceStore.make")(function* ({ dropEmptyRules 
       return;
     }
     const owners = yield* sql<{ owner_user_id: string | null }>`
-      SELECT owner_user_id FROM ${sql.literal(Live.skillSources)} s
+      SELECT owner_user_id FROM skill_sources s
       WHERE organization_id = ${member.membership.id} AND id = ${spec.sourceId}
     `;
     const owner = owners[0]?.owner_user_id ?? null;
@@ -399,8 +397,8 @@ export const make = Effect.fn("ResourceStore.make")(function* ({ dropEmptyRules 
     execute: ({ organizationId, resourceId }) => sql`
       SELECT v.version, v.name, v.description, v.content, v.sort_order, v.author_id, v.author_name, v.message,
              v.created_at
-      FROM ${sql.literal(Live.instructionVersions)} v
-      JOIN ${sql.literal(Live.resources)} r ON r.key = v.resource_key
+      FROM instruction_versions v
+      JOIN resources r ON r.organization_id = v.organization_id AND r.id = v.resource_id
       WHERE r.organization_id = ${organizationId} AND r.id = ${resourceId}
       ORDER BY v.version DESC
     `,
@@ -433,8 +431,8 @@ export const make = Effect.fn("ResourceStore.make")(function* ({ dropEmptyRules 
     const organizationId = member.membership.id;
     yield* sql.withTransaction(
       Effect.gen(function* () {
-        const locked = yield* sql<{ key: string }>`
-          SELECT r.key::text AS key FROM ${sql.literal(Live.resources)} r
+        const locked = yield* sql<{ id: string }>`
+          SELECT r.id FROM resources r
           WHERE r.organization_id = ${organizationId} AND r.id = ${resourceId}
           FOR UPDATE
         `;
@@ -449,8 +447,8 @@ export const make = Effect.fn("ResourceStore.make")(function* ({ dropEmptyRules 
           sort_order: number;
         }>`
           SELECT v.name, v.description, v.content, v.sort_order
-          FROM ${sql.literal(Live.instructionVersions)} v
-          WHERE v.resource_key = ${row.key}::bigint AND v.version = ${request.version}
+          FROM instruction_versions v
+          WHERE v.organization_id = ${organizationId} AND v.resource_id = ${resourceId} AND v.version = ${request.version}
         `;
         const target = versions[0];
         if (target === undefined) {
@@ -464,10 +462,11 @@ export const make = Effect.fn("ResourceStore.make")(function* ({ dropEmptyRules 
         yield* sql`
           UPDATE resources
           SET name = ${target.name}, description = ${target.description}, spec = ${json}::jsonb
-          WHERE key = ${row.key}::bigint AND deleted_at IS NULL
+          WHERE organization_id = ${organizationId} AND id = ${resourceId}
         `;
         yield* recordInstructionVersion(
-          row.key,
+          organizationId,
+          resourceId,
           {
             name: target.name,
             description: target.description,

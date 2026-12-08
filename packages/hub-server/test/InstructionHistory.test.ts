@@ -157,7 +157,7 @@ describe("instruction history", () => {
       }),
     );
 
-    it.effect("starts fresh history after soft-deleting and recreating a resource with the same ID", () =>
+    it.effect("starts fresh history after deleting and recreating a resource with the same ID", () =>
       Effect.gen(function* () {
         const ownerId = yield* TestServer.seedUser("ih-recreate", {
           organization: { id: "org-ih-recreate", name: "IH Recreate", role: "owner" },

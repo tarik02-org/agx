@@ -133,7 +133,7 @@ interface ServerEntry {
  * the user granted it, and the agent it said it is, which its calls are recorded with.
  */
 export interface ContextGrants {
-  readonly key: string;
+  readonly key: McpContexts.Key;
   readonly grants: McpContexts.Grants;
   readonly agent: ToolCall.Agent;
 }

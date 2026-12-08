@@ -1,7 +1,7 @@
 /**
  * Turns `EventBus` events into the change notifications of the MCP connections this replica serves.
  *
- * Each connection, by context key (`McpContexts.Key`), has a notifier its listen streams subscribe to, and a watch:
+ * Each connection, by its context key (`EventBus.contextIdentity`), has a notifier its listen streams subscribe to, and a watch:
  * what the last request under the key was served (organization, user, the upstream servers by URL, the skills by
  * source). Every request refreshes the watch. An event notifies the keys it concerns:
  *
@@ -151,9 +151,9 @@ export const make = Effect.fn("McpChanges.make")(function* () {
 
   const dispatch = (event: EventBus.Event): Effect.Effect<void> =>
     EventBus.Event.match(event, {
-      ContextChanged: ({ key }) =>
+      ContextChanged: ({ context }) =>
         notify(
-          (candidate) => candidate === key,
+          (candidate) => candidate === EventBus.contextIdentity(context),
           (entry) => allLists(entry.notifier),
         ),
       SelectionChanged: ({ organizationId, userId }) =>

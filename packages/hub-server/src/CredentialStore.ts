@@ -12,7 +12,6 @@ import * as SqlClient from "effect/sql/SqlClient";
 import * as SqlSchema from "effect/sql/SqlSchema";
 import type * as Statement from "effect/sql/Statement";
 import * as Encryption from "./Encryption.ts";
-import * as Live from "./Live.ts";
 import * as RandomId from "./RandomId.ts";
 
 /** What a credential holds, sealed: a token, headers, or an OAuth client registration and its tokens. */
@@ -72,25 +71,17 @@ const columns = `id, organization_id, owner, user_id, team_id, resource_id, conn
 
 /**
  * Deletes the credentials `which` picks, answering their rows as they were: after any refresh holding one `FOR UPDATE`
- * committed, so with its last tokens. Their unfinished OAuth sign-ins go with them.
+ * committed, so with its last tokens. Their unfinished OAuth sign-ins go with them (by cascade).
  */
-export const softDelete = Effect.fn("CredentialStore.softDelete")(function* (
+export const deleteWhere = Effect.fn("CredentialStore.deleteWhere")(function* (
   sql: SqlClient.SqlClient,
   which: Statement.Fragment,
 ) {
-  const deleted = yield* SqlSchema.findAll({
+  return yield* SqlSchema.findAll({
     Request: Schema.Void,
     Result: Row,
-    execute: () => sql`
-      UPDATE upstream_credentials SET deleted_at = now() WHERE deleted_at IS NULL AND ${which}
-      RETURNING ${sql.literal(columns)}
-    `,
+    execute: () => sql`DELETE FROM upstream_credentials WHERE ${which} RETURNING ${sql.literal(columns)}`,
   })(undefined);
-  const ids = deleted.map((row) => row.id);
-  if (ids.length > 0) {
-    yield* sql`DELETE FROM upstream_oauth_flows WHERE credential_id IN ${sql.in(ids)}`;
-  }
-  return deleted;
 });
 
 const ownerOf = (row: Row): Credential.Owner => {
@@ -182,7 +173,7 @@ export const make = Effect.fn("CredentialStore.make")(function* () {
   const findById = SqlSchema.findOneOption({
     Request: Schema.String,
     Result: Row,
-    execute: (id) => sql`SELECT ${sql.literal(columns)} FROM ${sql.literal(Live.credentials)} c WHERE id = ${id}`,
+    execute: (id) => sql`SELECT ${sql.literal(columns)} FROM upstream_credentials c WHERE id = ${id}`,
   });
 
   /** The organization's shared credentials and the user's own personal ones. */
@@ -190,7 +181,7 @@ export const make = Effect.fn("CredentialStore.make")(function* () {
     Request: Schema.Struct({ organizationId: Session.OrganizationId, userId: Session.UserId }),
     Result: Row,
     execute: ({ organizationId, userId }) => sql`
-      SELECT ${sql.literal(columns)} FROM ${sql.literal(Live.credentials)} c
+      SELECT ${sql.literal(columns)} FROM upstream_credentials c
       WHERE organization_id = ${organizationId} AND (owner <> 'User' OR user_id = ${userId})
       ORDER BY owner = 'User', lower(name), created_at
     `,
@@ -200,7 +191,7 @@ export const make = Effect.fn("CredentialStore.make")(function* () {
     Request: PersonalKey,
     Result: Row,
     execute: ({ organizationId, userId, resourceId, connection }) => sql`
-      SELECT ${sql.literal(columns)} FROM ${sql.literal(Live.credentials)} c
+      SELECT ${sql.literal(columns)} FROM upstream_credentials c
       WHERE owner = 'User' AND organization_id = ${organizationId} AND user_id = ${userId}
         AND resource_id = ${resourceId} AND connection_name = ${connection}
     `,
@@ -210,22 +201,18 @@ export const make = Effect.fn("CredentialStore.make")(function* () {
     Request: Schema.Struct({ organizationId: Session.OrganizationId, ids: Schema.Array(Schema.String) }),
     Result: Row,
     execute: ({ organizationId, ids }) => sql`
-      SELECT ${sql.literal(columns)} FROM ${sql.literal(Live.credentials)} c
+      SELECT ${sql.literal(columns)} FROM upstream_credentials c
       WHERE organization_id = ${organizationId} AND owner <> 'User' AND id IN ${sql.in(ids)}
     `,
   });
 
-  const deleteById = (id: string) =>
-    softDelete(sql, sql`id IN (SELECT id FROM ${sql.literal(Live.credentials)} c WHERE id = ${id})`);
+  const deleteById = (id: string) => deleteWhere(sql, sql`id = ${id}`);
 
   const deletePersonal = ({ organizationId, userId, resourceId, connection }: typeof PersonalKey.Type) =>
-    softDelete(
+    deleteWhere(
       sql,
-      sql`id IN (
-        SELECT id FROM ${sql.literal(Live.credentials)} c
-        WHERE owner = 'User' AND organization_id = ${organizationId} AND user_id = ${userId}
-          AND resource_id = ${resourceId} AND connection_name = ${connection}
-      )`,
+      sql`owner = 'User' AND organization_id = ${organizationId} AND user_id = ${userId}
+        AND resource_id = ${resourceId} AND connection_name = ${connection}`,
     );
 
   // A value that does not decrypt under the master key is a broken deployment, not a request error.
@@ -238,7 +225,7 @@ export const make = Effect.fn("CredentialStore.make")(function* () {
 
   /** Locks a credential's row until the surrounding transaction ends. */
   const lock = (id: string) =>
-    sql`SELECT id FROM ${sql.literal(Live.credentials)} c WHERE id = ${id} FOR UPDATE`.pipe(Effect.asVoid);
+    sql`SELECT id FROM upstream_credentials c WHERE id = ${id} FOR UPDATE`.pipe(Effect.asVoid);
 
   const getRow = Effect.fn("UpstreamCredentials.getRow")(function* (id: string) {
     const found = yield* findById(id);
@@ -290,22 +277,20 @@ export const make = Effect.fn("CredentialStore.make")(function* () {
       UPDATE upstream_credentials
       SET name = ${name}, kind = ${write.kind}, sealed = ${sealed}, header_names = ${headerNames}::jsonb,
           oauth_state = ${state}::jsonb, auth_method = ${method}
-      WHERE id = ${row.id} AND deleted_at IS NULL
+      WHERE id = ${row.id}
     `;
     return yield* getRow(row.id);
   });
 
   const rename = (id: string, name: string) =>
-    sql`UPDATE upstream_credentials SET name = ${name} WHERE id = ${id} AND deleted_at IS NULL`.pipe(
-      Effect.andThen(getRow(id)),
-    );
+    sql`UPDATE upstream_credentials SET name = ${name} WHERE id = ${id}`.pipe(Effect.andThen(getRow(id)));
 
   /** Moves a connection to another name, renaming its credential to match. */
   const renameConnection = (id: string, connection: Resource.ConnectionName, name: string) =>
     sql`
       UPDATE upstream_credentials
       SET connection_name = ${connection}, name = ${name}
-      WHERE id = ${id} AND deleted_at IS NULL
+      WHERE id = ${id}
     `.pipe(Effect.asVoid);
 
   /**
@@ -327,7 +312,7 @@ export const make = Effect.fn("CredentialStore.make")(function* () {
         WHERE t.name = connection_name
       )
       WHERE owner = 'User' AND organization_id = ${organizationId} AND user_id = ${userId}
-        AND resource_id = ${resourceId} AND deleted_at IS NULL
+        AND resource_id = ${resourceId}
     `;
   });
 
@@ -341,7 +326,7 @@ export const make = Effect.fn("CredentialStore.make")(function* () {
     const encoded = yield* encodeState(state);
     yield* sql`
       UPDATE upstream_credentials SET sealed = ${sealed}, oauth_state = ${encoded}::jsonb
-      WHERE id = ${id} AND deleted_at IS NULL
+      WHERE id = ${id}
     `;
   });
 
@@ -381,7 +366,7 @@ export const make = Effect.fn("CredentialStore.make")(function* () {
         if (current !== null) {
           const encoded = yield* encodeState({ ...current, ...patch });
           yield* sql`
-            UPDATE upstream_credentials SET oauth_state = ${encoded}::jsonb WHERE id = ${row.id} AND deleted_at IS NULL
+            UPDATE upstream_credentials SET oauth_state = ${encoded}::jsonb WHERE id = ${row.id}
           `;
         }
       }),

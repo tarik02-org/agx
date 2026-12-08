@@ -1059,13 +1059,8 @@ export const migrateTables = Effect.fn("Auth.migrateTables")(function* () {
   ).pipe(Effect.catchTag("SqlError", (error) => Effect.fail(toAuthError("migrate")(error))));
 });
 
-/**
- * Migrates the whole database: Better Auth's tables, then the Effect migrations, which reference them. A database
- * migrated only partway before the migrations were squashed is refused first, before Better Auth adds tables next to
- * the ones it still has under their old names (`Database.ensureMigratable`).
- */
+/** Migrates the whole database: Better Auth's tables, then the Effect migrations, which reference them. */
 export const migrate = Effect.fn("Auth.migrate")(function* () {
-  yield* Database.ensureMigratable;
   yield* migrateTables();
   yield* Database.migrate;
 });

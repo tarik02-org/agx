@@ -18,7 +18,6 @@ import * as SqlSchema from "effect/sql/SqlSchema";
 import * as HttpClient from "effect/http/HttpClient";
 import * as AuthConfig from "./AuthConfig.ts";
 import * as CredentialStore from "./CredentialStore.ts";
-import * as Live from "./Live.ts";
 import * as Encryption from "./Encryption.ts";
 import * as NetworkGuard from "./NetworkGuard.ts";
 import * as RandomId from "./RandomId.ts";
@@ -124,7 +123,7 @@ export const make = Effect.fn("UpstreamSignIn.make")(function* (store: Credentia
     }),
     execute: ({ organizationId, userId, resourceId }) => sql`
       SELECT issuer, redirect_uri, sealed, granted_at IS NOT NULL AS granted
-      FROM ${sql.literal(Live.upstreamOAuthClients)} c
+      FROM upstream_oauth_clients c
       WHERE organization_id = ${organizationId} AND user_id = ${userId} AND resource_id = ${resourceId}
     `,
   });
@@ -158,7 +157,7 @@ export const make = Effect.fn("UpstreamSignIn.make")(function* (store: Credentia
     }
     yield* sql`
       UPDATE upstream_oauth_clients SET granted_at = now()
-      WHERE user_id = ${key.userId} AND resource_key = (SELECT key FROM ${sql.literal(Live.resources)} r WHERE r.organization_id = ${key.organizationId} AND r.id = ${key.resourceId})
+      WHERE user_id = ${key.userId} AND organization_id = ${key.organizationId} AND resource_id = ${key.resourceId}
     `;
   });
 
@@ -167,7 +166,7 @@ export const make = Effect.fn("UpstreamSignIn.make")(function* (store: Credentia
     row.owner === "User" && row.user_id !== null && row.resource_id !== null
       ? sql`
           DELETE FROM upstream_oauth_clients
-          WHERE user_id = ${row.user_id} AND resource_key = (SELECT key FROM ${sql.literal(Live.resources)} r WHERE r.organization_id = ${row.organization_id} AND r.id = ${row.resource_id})
+          WHERE user_id = ${row.user_id} AND organization_id = ${row.organization_id} AND resource_id = ${row.resource_id}
         `.pipe(Effect.asVoid)
       : Effect.void;
 
@@ -215,7 +214,7 @@ export const make = Effect.fn("UpstreamSignIn.make")(function* (store: Credentia
     yield* sql`
       INSERT INTO upstream_oauth_clients (organization_id, user_id, resource_id, issuer, redirect_uri, sealed)
       VALUES (${key.organizationId}, ${key.userId}, ${key.resourceId}, ${issuer}, ${redirectUri}, ${sealed})
-      ON CONFLICT (user_id, resource_key) DO UPDATE
+      ON CONFLICT (organization_id, resource_id, user_id) DO UPDATE
       SET issuer = excluded.issuer, redirect_uri = excluded.redirect_uri, sealed = excluded.sealed, created_at = now(),
         granted_at = NULL
     `;

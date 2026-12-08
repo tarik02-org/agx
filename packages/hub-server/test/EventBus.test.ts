@@ -9,7 +9,7 @@ import * as SqlClient from "effect/sql/SqlClient";
 import * as TestClock from "effect/testing/TestClock";
 import * as EventBus from "../src/EventBus.ts";
 
-/** The log table of migration `0009`, on a bare PGlite database (the bus needs nothing else). */
+/** The log table of migration `0001`, on a bare PGlite database (the bus needs nothing else). */
 const createLog = Effect.gen(function* () {
   const sql = yield* SqlClient.SqlClient;
   yield* sql`
@@ -51,7 +51,10 @@ const droppable = <E>(transport: EventBus.Transport<E>) =>
 
 const configChanged = EventBus.Event.cases.ConfigChanged.make({ organizationId: "org-a" });
 const upstreamChanged = EventBus.Event.cases.UpstreamChanged.make({ url: "http://up/mcp", list: "tools" });
-const contextChanged = (key: string) => EventBus.Event.cases.ContextChanged.make({ key });
+const contextChanged = (session: string) =>
+  EventBus.Event.cases.ContextChanged.make({
+    context: { userId: "u", apiTokenId: "tok", oauthClientId: null, machineId: null, session },
+  });
 
 /** Waits for the bus to hold `count` listening connections. */
 const connected = (connections: Ref.Ref<number>, count: number) =>

@@ -14,6 +14,7 @@ import * as Configuration from "./Configuration.ts";
 import type * as Database from "./Database.ts";
 import type * as EventBus from "./EventBus.ts";
 import type * as HarnessAuth from "./HarnessAuth.ts";
+import type * as McpContexts from "./McpContexts.ts";
 import * as Organizations from "./Organizations.ts";
 import type * as ServerConfig from "./ServerConfig.ts";
 import type * as ToolCalls from "./ToolCalls.ts";
@@ -135,6 +136,7 @@ export const layer: Layer.Layer<
   UpstreamTools,
   never,
   | UpstreamCredentials.UpstreamCredentials
+  | McpContexts.McpContexts
   | Configuration.Configuration
   | Organizations.Organizations
   | ToolCalls.ToolCalls

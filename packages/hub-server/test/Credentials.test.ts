@@ -895,7 +895,7 @@ describe("connection order", () => {
         // another user's connections stay as they were
         expect(yield* namesOf(bo)).toEqual(["default", "zeta"]);
         const placed = yield* sql<{ readonly position: number | null }>`
-          SELECT position FROM upstream_credentials WHERE user_id = ${bo.userId} AND deleted_at IS NULL
+          SELECT position FROM upstream_credentials WHERE user_id = ${bo.userId}
         `;
         expect(placed.map((row) => row.position)).toEqual([null, null]);
 

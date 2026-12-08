@@ -290,8 +290,8 @@ describe("Configuration", () => {
           expect(renamed.tags).toEqual(["work", "code"]);
 
           yield* sql`
-            INSERT INTO skill_sources (organization_id, id, name, repository_url, policy, ref)
-            VALUES (${orgId}, 'mp', 'Matt', 'https://github.com/MattPocock/skills.git', 'branch', 'main')
+            INSERT INTO skill_sources (organization_id, id, kind, name, repository_url, policy, ref)
+            VALUES (${orgId}, 'mp', 'git', 'Acme skills', 'https://github.com/acme/skills.git', 'branch', 'main')
           `;
           const imported = yield* TestServer.createResource(
             orgId,
@@ -303,13 +303,13 @@ describe("Configuration", () => {
             },
             null,
           );
-          expect(imported.autoTags).toEqual(["repo:mattpocock/skills"]);
+          expect(imported.autoTags).toEqual(["repo:acme/skills"]);
 
           const context = Selection.Context.cases.None.make({});
           yield* configuration.createRule(
             owner.membership,
             owner.userId,
-            ruleOf(scope.user, "add", Bundle.Item.cases.Tag.make({ tag: "repo:mattpocock/skills" })),
+            ruleOf(scope.user, "add", Bundle.Item.cases.Tag.make({ tag: "repo:acme/skills" })),
           );
           expect(ids(yield* configuration.resolve(orgId, owner.userId, null, context, []))).toEqual(["tdd"]);
           yield* configuration.createBundle(owner.membership, {

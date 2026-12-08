@@ -409,7 +409,7 @@ export const make = Effect.fn("LocalSkills.make")(function* () {
     }
     yield* sql`
       UPDATE skill_sources SET locked_commit = ${commit}, latest_commit = ${commit}
-      WHERE organization_id = ${organizationId} AND id = ${sourceId} AND deleted_at IS NULL
+      WHERE organization_id = ${organizationId} AND id = ${sourceId}
     `;
     return commit;
   });

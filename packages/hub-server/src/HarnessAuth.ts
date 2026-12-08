@@ -11,7 +11,6 @@ import * as SqlSchema from "effect/sql/SqlSchema";
 import * as Headers from "effect/http/Headers";
 import * as ApiTokens from "./ApiTokens.ts";
 import * as Auth from "./Auth.ts";
-import * as Live from "./Live.ts";
 import * as Organizations from "./Organizations.ts";
 import type * as Database from "./Database.ts";
 
@@ -105,7 +104,7 @@ export const make = Effect.fn("HarnessAuth.make")(function* () {
 
   /**
    * An unexpired, unrevoked access token Better Auth's authorization server issued, whose grant's machine (its
-   * reference ID, see `Auth`) still exists and is not deleted. Better Auth stores opaque tokens as unpadded base64url SHA-256; the
+   * reference ID, see `Auth`) still exists. Better Auth stores opaque tokens as unpadded base64url SHA-256; the
    * lookup reads its `oauth_access_tokens` table directly, as this process is both the authorization and the resource
    * server.
    */
@@ -119,9 +118,9 @@ export const make = Effect.fn("HarnessAuth.make")(function* () {
              coalesce(position(${Auth.manageScope} IN t.scopes::text) > 0, false) AS manage,
              coalesce(s.tool_loading, 'native') AS tool_loading, coalesce(s.tags, '[]'::jsonb) AS tags
       FROM oauth_access_tokens t
-      JOIN ${sql.literal(Live.machines)} m ON m.id = t.reference_id AND m.user_id = t.user_id
+      JOIN machines m ON m.id = t.reference_id AND m.user_id = t.user_id
       LEFT JOIN oauth_clients cl ON cl.client_id = t.client_id
-      LEFT JOIN ${sql.literal(Live.grantSettings)} s
+      LEFT JOIN oauth_grant_settings s
         ON s.user_id = t.user_id AND s.client_id = t.client_id AND s.machine_id = m.id
       WHERE t.token = ${storedToken} AND t.expires_at > now() AND t.revoked IS NULL
     `,

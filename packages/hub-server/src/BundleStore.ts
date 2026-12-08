@@ -4,7 +4,6 @@ import * as Option from "effect/Option";
 import * as Schema from "effect/Schema";
 import * as SqlClient from "effect/sql/SqlClient";
 import * as SqlSchema from "effect/sql/SqlSchema";
-import * as Live from "./Live.ts";
 import * as MemberAccess from "./MemberAccess.ts";
 import type * as Database from "./Database.ts";
 
@@ -116,7 +115,7 @@ export const make = Effect.fn("BundleStore.make")(function* ({ dropEmptyRules }:
     Request: Session.OrganizationId,
     Result: BundleRow,
     execute: (organizationId) => sql`
-      SELECT id, name, description, created_at, updated_at FROM ${sql.literal(Live.bundles)} b
+      SELECT id, name, description, created_at, updated_at FROM bundles b
       WHERE organization_id = ${organizationId} ORDER BY id
     `,
   });
@@ -126,7 +125,7 @@ export const make = Effect.fn("BundleStore.make")(function* ({ dropEmptyRules }:
     Result: BundleItemRow,
     execute: (organizationId) => sql`
       SELECT bundle_id, ${sql.literal(itemJson("resource_id", "child_bundle_id", "tag"))} AS item
-      FROM ${sql.literal(Live.bundleItems)} i
+      FROM bundle_items i
       WHERE organization_id = ${organizationId} ORDER BY bundle_id, position
     `,
   });
@@ -155,8 +154,8 @@ export const make = Effect.fn("BundleStore.make")(function* ({ dropEmptyRules }:
   });
 
   /**
-   * Checks that every item exists and that the items close no cycle through `bundleId`, then stores them. Items naming
-   * a deleted resource or bundle stay, before the new ones, so restoring it would find the bundle as it was.
+   * Checks that every item exists and that the items close no cycle through `bundleId`, then stores them in place of
+   * the bundle's items.
    */
   const writeItems = Effect.fn("Configuration.writeItems")(function* (
     organizationId: Session.OrganizationId,
@@ -166,7 +165,7 @@ export const make = Effect.fn("BundleStore.make")(function* ({ dropEmptyRules }:
     const [bundles, resourceRows] = yield* Effect.all([
       listBundles(organizationId),
       sql<{ id: string }>`
-        SELECT id FROM ${sql.literal(Live.resources)} r WHERE organization_id = ${organizationId} AND owner_user_id IS NULL
+        SELECT id FROM resources r WHERE organization_id = ${organizationId} AND owner_user_id IS NULL
       `,
     ]);
     const resources = new Set(resourceRows.map((row) => row.id));
@@ -187,29 +186,13 @@ export const make = Effect.fn("BundleStore.make")(function* ({ dropEmptyRules }:
     if (Option.isSome(cycle)) {
       return yield* new Bundle.BundleCycle({ path: cycle.value });
     }
-    const [bundle] = yield* sql<{ key: string }>`
-      SELECT key::text FROM ${sql.literal(Live.bundles)} b WHERE organization_id = ${organizationId} AND id = ${bundleId}
-    `;
-    if (bundle === undefined) {
-      return yield* Effect.die(`Bundle ${bundleId} vanished while its items were written`);
-    }
-    yield* sql`
-      DELETE FROM bundle_items
-      WHERE bundle_key = ${bundle.key} AND position IN (
-        SELECT position FROM ${sql.literal(Live.bundleItems)} live WHERE live.bundle_key = ${bundle.key}
-      )
-    `;
-    const [next] = yield* sql<{ position: number }>`
-      SELECT coalesce(max(position) + 1, 0)::int AS position FROM bundle_items /* deleted rows too */
-      WHERE bundle_key = ${bundle.key}
-    `;
-    const first = next?.position ?? 0;
+    yield* sql`DELETE FROM bundle_items WHERE organization_id = ${organizationId} AND bundle_id = ${bundleId}`;
     const rows = items.map((item, index): BundleItemInsert => {
       const columns = itemColumns(item);
       return {
         organization_id: organizationId,
         bundle_id: bundleId,
-        position: first + index,
+        position: index,
         resource_id: columns.resourceId,
         child_bundle_id: columns.bundleId,
         tag: columns.tag,
@@ -256,7 +239,7 @@ export const make = Effect.fn("BundleStore.make")(function* ({ dropEmptyRules }:
       Effect.gen(function* () {
         const updated = yield* sql<{ id: string }>`
           UPDATE bundles SET name = ${request.name}, description = ${request.description}
-          WHERE organization_id = ${organizationId} AND id = ${bundleId} AND deleted_at IS NULL
+          WHERE organization_id = ${organizationId} AND id = ${bundleId}
           RETURNING id
         `;
         if (updated.length === 0) {
@@ -277,8 +260,8 @@ export const make = Effect.fn("BundleStore.make")(function* ({ dropEmptyRules }:
     const deleted = yield* sql.withTransaction(
       Effect.tap(
         sql<{ id: string }>`
-          UPDATE bundles SET deleted_at = now()
-          WHERE organization_id = ${organizationId} AND id = ${bundleId} AND deleted_at IS NULL
+          DELETE FROM bundles
+          WHERE organization_id = ${organizationId} AND id = ${bundleId}
           RETURNING id
         `,
         () => dropEmptyRules(organizationId),

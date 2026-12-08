@@ -21,6 +21,7 @@ import * as AccessGrants from "./AccessGrants.ts";
 import * as AuthConfig from "./AuthConfig.ts";
 import type * as Database from "./Database.ts";
 import type * as HarnessAuth from "./HarnessAuth.ts";
+import * as McpContexts from "./McpContexts.ts";
 import * as ToolCalls from "./ToolCalls.ts";
 import type * as UpstreamPool from "./UpstreamPool.ts";
 import type * as UpstreamServing from "./UpstreamServing.ts";
@@ -61,6 +62,7 @@ const forwarded = (result: McpSchema.CallToolResult): McpSchema.CallToolResult =
 export const make = Effect.fn("UpstreamCall.make")(function* (pool: UpstreamPool.UpstreamPool) {
   const toolCalls = yield* ToolCalls.ToolCalls;
   const grants = yield* AccessGrants.AccessGrants;
+  const contexts = yield* McpContexts.McpContexts;
   const authConfig = yield* AuthConfig.AuthConfig;
   const origin = authConfig.publicUrl.origin;
 
@@ -98,12 +100,12 @@ export const make = Effect.fn("UpstreamCall.make")(function* (pool: UpstreamPool
           approvalUrl: (approvalId) => `${origin}/approvals?id=${approvalId}`,
           finish,
           session: {
-            key: session.key,
+            contextId: yield* contexts.ensure(session.key),
             allowed: session.grants.tools.some(
               (granted) => granted.resourceId === server.resource.id && granted.tool === tool,
             ),
             allow: grants
-              .allowTool(session.key, principal.user.id, server.resource.id, tool)
+              .allowTool(session.key, server.resource.id, tool)
               .pipe(Effect.catchCause((cause) => Effect.logWarning("Could not allow a tool for the session", cause))),
           },
         });

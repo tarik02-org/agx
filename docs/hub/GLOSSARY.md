@@ -88,6 +88,3 @@ What a personal credential reads is what its owner may read, so a source fetched
 **Blob store**: The deployment's storage for file contents by SHA-256, in PostgreSQL.
 
 **Master key**: The one key, from the environment, that encrypts credentials and secrets at rest.
-
-**Deleted**: A resource, bundle, rule, skill source, team, machine or credential someone deleted: out of every list, selection and sign-in at once, along with what hangs off it (a rule's target naming it, a team's rules), but kept for `AGX_HUB_DELETED_RETENTION` so it could be restored; then the cleanup worker removes it for good. A deleted credential loses its secret sooner. Its ID is free at once: something created under it is new, and takes over nothing of the deleted one.
-_Avoid_: Trash, archived, removed (for what is only deleted)

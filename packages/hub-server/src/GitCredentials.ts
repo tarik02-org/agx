@@ -24,7 +24,6 @@ import * as Schema from "effect/Schema";
 import * as SqlClient from "effect/sql/SqlClient";
 import * as SqlSchema from "effect/sql/SqlSchema";
 import * as Encryption from "./Encryption.ts";
-import * as Live from "./Live.ts";
 import type * as Git from "./Git.ts";
 import * as UpstreamCredentials from "./UpstreamCredentials.ts";
 import type * as Database from "./Database.ts";
@@ -82,7 +81,7 @@ export const make = Effect.fn("GitCredentials.make")(function* () {
     Request: Schema.Struct({ organizationId: Schema.String, credentialId: Schema.String }),
     Result: CredentialRow,
     execute: ({ organizationId, credentialId }) => sql`
-      SELECT id, name, owner, user_id, resource_id, sealed FROM ${sql.literal(Live.credentials)} c
+      SELECT id, name, owner, user_id, resource_id, sealed FROM upstream_credentials c
       WHERE id = ${credentialId} AND organization_id = ${organizationId}
     `,
   });

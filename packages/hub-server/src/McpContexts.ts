@@ -4,8 +4,8 @@
  * its `clientInfo` gave.
  *
  * The endpoint is stateless (every request carries its own envelope; there is no MCP session to hang state on), so
- * the context is keyed by what every request does carry: the credential, plus an optional client-chosen session name
- * in the `X-Agx-Session` header. A harness with one credential per running agent needs nothing more; one that runs
+ * the context is kept per what every request does carry: the credential, plus an optional client-chosen session name
+ * in the `X-Agx-Session` header (`EventBus.ContextKey`). A harness with one credential per running agent needs nothing more; one that runs
  * several agents on the same credential (several sessions sharing an OAuth grant) names each with the header, or they
  * share a context. Rows live in the database, so any replica answers with the same context and it survives restarts.
  *
@@ -13,8 +13,8 @@
  * selects by it. Those are not kept: a context set with `set_context` wins over them, and their tags join the kept ones.
  */
 import { ContextTag, Harness, Resource, Selection } from "@agx-hub/domain";
-import type { Session } from "@agx-hub/domain";
 import * as Context from "effect/Context";
+import * as SecureRandom from "effect/crypto/SecureRandom";
 import * as Effect from "effect/Effect";
 import * as Layer from "effect/Layer";
 import * as Option from "effect/Option";
@@ -22,9 +22,10 @@ import * as Schema from "effect/Schema";
 import * as SqlClient from "effect/sql/SqlClient";
 import * as SqlSchema from "effect/sql/SqlSchema";
 import * as Headers from "effect/http/Headers";
-import * as ContextKeys from "./ContextKeys.ts";
+import * as EventBus from "./EventBus.ts";
 import * as HarnessAuth from "./HarnessAuth.ts";
 import type * as Database from "./Database.ts";
+import * as RandomId from "./RandomId.ts";
 
 /** The header a client names its session with, so connections sharing a credential keep separate contexts. */
 export const sessionHeader = "x-agx-session";
@@ -38,19 +39,27 @@ const SessionName = Schema.Trimmed.check(
 const decodeSessionName = Schema.decodeUnknownOption(SessionName);
 
 /** Where a connection's context is kept: its credential, and the session it named, if any. */
-export interface Key {
-  readonly key: string;
-  readonly session: string | null;
-}
+export type Key = EventBus.ContextKey;
 
 export const keyOf = (principal: HarnessAuth.Principal, headers: Headers.Headers): Key => {
-  const credential = HarnessAuth.HarnessCredential.match(principal.credential, {
-    ApiToken: ({ tokenId }) => ContextKeys.tokenKey(tokenId),
-    // One OAuth client may hold grants for several machines of the user.
-    OAuth: ({ clientId }) => ContextKeys.oauthKey(principal.user.id, clientId, principal.machine.id),
-  });
   const session = Headers.get(headers, sessionHeader).pipe(Option.flatMap(decodeSessionName), Option.getOrNull);
-  return { key: ContextKeys.withSession(credential, session), session };
+  return HarnessAuth.HarnessCredential.match(principal.credential, {
+    ApiToken: ({ tokenId }) => ({
+      userId: principal.user.id,
+      apiTokenId: tokenId,
+      oauthClientId: null,
+      machineId: null,
+      session,
+    }),
+    // One OAuth client may hold grants for several machines of the user.
+    OAuth: ({ clientId }) => ({
+      userId: principal.user.id,
+      apiTokenId: null,
+      oauthClientId: clientId,
+      machineId: principal.machine.id,
+      session,
+    }),
+  });
 };
 
 /**
@@ -182,28 +191,90 @@ export interface Change {
   readonly tags?: ReadonlyArray<ContextTag.ContextTag> | undefined;
 }
 
+/** The ID of a kept context's row, which approvals of its session refer to. */
+export const ContextId = Schema.String.pipe(Schema.brand("ContextId"));
+export type ContextId = typeof ContextId.Type;
+
 export class McpContexts extends Context.Service<
   McpContexts,
   {
     readonly get: (key: Key) => Effect.Effect<Kept, Database.Failure>;
-    readonly set: (key: Key, userId: Session.UserId, change: Change) => Effect.Effect<Kept, Database.Failure>;
+    readonly set: (key: Key, change: Change) => Effect.Effect<Kept, Database.Failure>;
     /** Keeps the harness and `clientInfo` a connection said it is, replacing those kept. */
     readonly setClient: (
       key: Key,
-      userId: Session.UserId,
       harness: Harness.HarnessName | null,
       client: ClientInfo | null,
     ) => Effect.Effect<void, Database.Failure>;
-    /** Adds grants to the session under `key` (by its stored key, as an access request keeps it). */
-    readonly grant: (key: string, userId: Session.UserId, grants: Grants) => Effect.Effect<void, Database.Failure>;
+    /** The ID of the row kept under `key`, made (with no context) if there is none yet. */
+    readonly ensure: (key: Key) => Effect.Effect<ContextId, Database.Failure>;
+    /** The key of a kept row; `None` when it went with its credential. */
+    readonly keyOfId: (id: ContextId) => Effect.Effect<Option.Option<Key>, Database.Failure>;
+    /** Adds grants to the session under `key`. */
+    readonly grant: (key: Key, grants: Grants) => Effect.Effect<void, Database.Failure>;
   }
 >()("@agx-hub/server/McpContexts") {}
 
+/** The columns a write sets besides the key: JSON as text. */
+interface Columns {
+  readonly context?: string;
+  readonly tags?: string;
+  readonly harness?: string | null;
+  readonly client_name?: string | null;
+  readonly client_version?: string | null;
+}
+
+/** The columns a key is kept under, in the order of `mcp_contexts_credential_session`. */
+const KeyRow = Schema.Struct({
+  user_id: Schema.String,
+  api_token_id: Schema.NullOr(Schema.String),
+  oauth_client_id: Schema.NullOr(Schema.String),
+  machine_id: Schema.NullOr(Schema.String),
+  session: Schema.NullOr(Schema.String),
+});
+
 export const make = Effect.fn("McpContexts.make")(function* () {
   const sql = yield* SqlClient.SqlClient;
+  const random = yield* SecureRandom.SecureRandom;
+
+  const matches = (key: Key) => sql`
+    user_id = ${key.userId} AND api_token_id IS NOT DISTINCT FROM ${key.apiTokenId}
+    AND oauth_client_id IS NOT DISTINCT FROM ${key.oauthClientId} AND machine_id IS NOT DISTINCT FROM ${key.machineId}
+    AND session IS NOT DISTINCT FROM ${key.session}
+  `;
+
+  const none = Schema.encodeEffect(ContextJson)(Selection.Context.cases.None.make({}));
+
+  /** Inserts the row of `key` with `columns` set, or updates them on the row there is. */
+  const upsert = Effect.fn("McpContexts.upsert")(function* (key: Key, columns: Columns) {
+    const id = yield* RandomId.make("ctx_").pipe(Effect.provideService(SecureRandom.SecureRandom, random));
+    const row = {
+      id,
+      user_id: key.userId,
+      credential: key.apiTokenId === null ? "oauth" : "api_token",
+      api_token_id: key.apiTokenId,
+      oauth_client_id: key.oauthClientId,
+      machine_id: key.machineId,
+      session: key.session,
+      context: yield* none,
+      ...columns,
+    };
+    const names = Object.keys(columns);
+    const rows = yield* sql<{ id: string }>`
+      INSERT INTO mcp_contexts ${sql.insert(row)}
+      ON CONFLICT (api_token_id, oauth_client_id, machine_id, user_id, session) DO UPDATE
+      SET ${names.length === 0 ? sql`id = mcp_contexts.id` : sql.csv(names.map((name) => sql`${sql(name)} = excluded.${sql(name)}`))}
+      RETURNING id
+    `;
+    const found = rows[0];
+    if (found === undefined) {
+      return yield* Effect.die("A context upsert answered no row");
+    }
+    return yield* Schema.decodeEffect(ContextId)(found.id);
+  });
 
   const find = SqlSchema.findOneOption({
-    Request: Schema.String,
+    Request: EventBus.ContextKey,
     Result: Schema.Struct({
       context: Selection.Context,
       tags: Schema.Array(ContextTag.ContextTag),
@@ -213,12 +284,12 @@ export const make = Effect.fn("McpContexts.make")(function* () {
       grants: Grants,
     }),
     execute: (key) => sql`
-      SELECT context, tags, harness, client_name, client_version, grants FROM mcp_contexts WHERE key = ${key}
+      SELECT context, tags, harness, client_name, client_version, grants FROM mcp_contexts WHERE ${matches(key)}
     `,
   });
 
   const get = Effect.fn("McpContexts.get")(function* (key: Key) {
-    const found = yield* find(key.key);
+    const found = yield* find(key);
     return Option.match(found, {
       onNone: (): Kept => ({
         context: Selection.Context.cases.None.make({}),
@@ -236,53 +307,63 @@ export const make = Effect.fn("McpContexts.make")(function* () {
 
   const setClient = Effect.fn("McpContexts.setClient")(function* (
     key: Key,
-    userId: Session.UserId,
     harness: Harness.HarnessName | null,
     client: ClientInfo | null,
   ) {
-    const none = yield* Schema.encodeEffect(ContextJson)(Selection.Context.cases.None.make({}));
-    yield* sql`
-      INSERT INTO mcp_contexts (key, user_id, context, harness, client_name, client_version)
-      VALUES (${key.key}, ${userId}, ${none}::jsonb, ${harness}, ${client?.name ?? null}, ${client?.version ?? null})
-      ON CONFLICT (key) DO UPDATE SET harness = excluded.harness, client_name = excluded.client_name,
-                                      client_version = excluded.client_version, user_id = excluded.user_id
-    `;
+    yield* upsert(key, { harness, client_name: client?.name ?? null, client_version: client?.version ?? null });
   });
 
-  const set = Effect.fn("McpContexts.set")(function* (key: Key, userId: Session.UserId, change: Change) {
+  const set = Effect.fn("McpContexts.set")(function* (key: Key, change: Change) {
     const current = yield* get(key);
     const context = change.context ?? current.context;
     const tags = change.tags === undefined ? current.tags : ContextTag.union(change.tags);
-    const contextJson = yield* Schema.encodeEffect(ContextJson)(context);
-    const tagsJson = yield* Schema.encodeEffect(TagsJson)(tags);
-    yield* sql`
-      INSERT INTO mcp_contexts (key, user_id, context, tags)
-      VALUES (${key.key}, ${userId}, ${contextJson}::jsonb, ${tagsJson}::jsonb)
-      ON CONFLICT (key) DO UPDATE
-      SET context = excluded.context, tags = excluded.tags, user_id = excluded.user_id
-    `;
+    yield* upsert(key, {
+      context: yield* Schema.encodeEffect(ContextJson)(context),
+      tags: yield* Schema.encodeEffect(TagsJson)(tags),
+    });
     return { ...current, context, tags };
   });
 
-  const grant = Effect.fn("McpContexts.grant")(function* (key: string, userId: Session.UserId, grants: Grants) {
-    const none = yield* Schema.encodeEffect(ContextJson)(Selection.Context.cases.None.make({}));
+  const ensure = (key: Key) => upsert(key, {});
+
+  const findKey = SqlSchema.findOneOption({
+    Request: ContextId,
+    Result: KeyRow,
+    execute: (id) =>
+      sql`SELECT user_id, api_token_id, oauth_client_id, machine_id, session FROM mcp_contexts WHERE id = ${id}`,
+  });
+
+  const keyOfId = Effect.fn("McpContexts.keyOfId")(function* (id: ContextId) {
+    return Option.map(yield* findKey(id), (row): Key => ({
+      userId: row.user_id,
+      apiTokenId: row.api_token_id,
+      oauthClientId: row.oauth_client_id,
+      machineId: row.machine_id,
+      session: row.session,
+    }));
+  });
+
+  const grant = Effect.fn("McpContexts.grant")(function* (key: Key, grants: Grants) {
+    const id = yield* ensure(key);
     const added = yield* Schema.encodeEffect(GrantsJson)(grants);
     yield* sql`
-      INSERT INTO mcp_contexts (key, user_id, context, grants) VALUES (${key}, ${userId}, ${none}::jsonb, ${added}::jsonb)
-      ON CONFLICT (key) DO UPDATE SET grants = jsonb_build_object(
+      UPDATE mcp_contexts SET grants = jsonb_build_object(
         'resources', (
           SELECT coalesce(jsonb_agg(DISTINCT entry), '[]'::jsonb)
-          FROM jsonb_array_elements((mcp_contexts.grants -> 'resources') || (excluded.grants -> 'resources')) entry
+          FROM jsonb_array_elements((grants -> 'resources') || (${added}::jsonb -> 'resources')) entry
         ),
         'tools', (
           SELECT coalesce(jsonb_agg(DISTINCT entry), '[]'::jsonb)
-          FROM jsonb_array_elements((mcp_contexts.grants -> 'tools') || (excluded.grants -> 'tools')) entry
+          FROM jsonb_array_elements((grants -> 'tools') || (${added}::jsonb -> 'tools')) entry
         )
       )
+      WHERE id = ${id}
     `;
   });
 
-  return McpContexts.of({ get, set, setClient, grant });
+  return McpContexts.of({ get, set, setClient, ensure, keyOfId, grant });
 });
 
-export const layer: Layer.Layer<McpContexts, never, SqlClient.SqlClient> = Layer.effect(McpContexts, make());
+export const layer: Layer.Layer<McpContexts, never, SqlClient.SqlClient> = Layer.effect(McpContexts, make()).pipe(
+  Layer.provide(SecureRandom.layerWebCrypto),
+);

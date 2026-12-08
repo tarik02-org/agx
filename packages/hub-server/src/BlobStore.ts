@@ -150,7 +150,7 @@ const ChunkRow = Schema.Struct({ content: Schema.Uint8Array });
 const ListedRow = Schema.Struct({ hash: Schema.String, created_at: Schema.DateTimeUtcFromDate });
 
 /**
- * The `blobs` table (migration `0009_Baseline`). A whole put is one row. A streamed put cannot be one row without
+ * The `blobs` table (migration `0001_Baseline`). A whole put is one row. A streamed put cannot be one row without
  * holding the blob whole (a `bytea` is a single value, and PostgreSQL's large objects are outside the table, its
  * transactions' cleanup and PGlite), so it writes `blob_chunks` rows of `chunkSize` under a staging `upload_id` as they
  * arrive, then, knowing the hash, adds a `blobs` row without `content` and hands the chunks to it; reads of such a blob

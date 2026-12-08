@@ -230,7 +230,7 @@ describe("organization members", () => {
         yield* asOwner.organization.removeMember({ params: { memberId: memberIdOf(org.id, member) } });
         expect((yield* asOwner.organization.members()).map((found) => found.user.id)).toEqual([owner, stays]);
         const rules = yield* sql<{ user_id: string | null }>`
-          SELECT user_id FROM rules WHERE organization_id = ${org.id} AND deleted_at IS NULL
+          SELECT user_id FROM rules WHERE organization_id = ${org.id}
         `;
         expect(rules).toEqual([{ user_id: stays }]);
         expect((yield* asOwner.rules.people()).map((rule) => rule.id)).toEqual([kept.id]);

@@ -7,6 +7,7 @@ import * as Effect from "effect/Effect";
 import * as Layer from "effect/Layer";
 import * as Ref from "effect/Ref";
 import * as Result from "effect/Result";
+import * as SqlClient from "effect/sql/SqlClient";
 import * as TestClock from "effect/testing/TestClock";
 import * as AccessGrants from "../src/AccessGrants.ts";
 import * as ApiTokens from "../src/ApiTokens.ts";
@@ -175,9 +176,13 @@ describe("resources on request", () => {
         const { userId, membership, member, machineId } = yield* setup("races");
         yield* offerServer(membership, userId, "alpha");
         const call = { organizationId: membership.id, userId, machineId, resourceId: rid("alpha"), tool: "echo" };
+        const sql = yield* SqlClient.SqlClient;
+        yield* sql`INSERT INTO oauth_clients (id, client_id, redirect_uris) VALUES ('races', 'races', '[]'::jsonb)`;
+        const key = { userId, apiTokenId: null, oauthClientId: "races", machineId, session: null };
+        const contextId = yield* contexts.ensure(key);
 
         const checks = yield* Effect.all(
-          [toolCalls.check(call, { text: "hi" }, "ctx-races"), toolCalls.check(call, { text: "hi" }, "ctx-races")],
+          [toolCalls.check(call, { text: "hi" }, contextId), toolCalls.check(call, { text: "hi" }, contextId)],
           { concurrency: 2 },
         );
         const ids = checks.map((check) => (ToolCalls.Check.guards.Pending(check) ? check.approvalId : null));
@@ -192,7 +197,7 @@ describe("resources on request", () => {
           connection: Resource.defaultConnection,
           reason: "to echo",
           place: {},
-          contextKey: "ctx-races",
+          contextId,
         };
         const requested = yield* Effect.all([toolCalls.requestAccess(request), toolCalls.requestAccess(request)], {
           concurrency: 2,
@@ -212,9 +217,8 @@ describe("resources on request", () => {
         expect(decisions.filter(Result.isSuccess)).toHaveLength(1);
 
         const granted = { resources: [], tools: [{ resourceId: rid("alpha"), tool: "echo" }] };
-        yield* contexts.grant("ctx-races", userId, granted);
-        yield* contexts.grant("ctx-races", userId, granted);
-        const key = { key: "ctx-races", session: null };
+        yield* contexts.grant(key, granted);
+        yield* contexts.grant(key, granted);
         expect((yield* contexts.get(key)).grants.tools).toEqual([{ resourceId: "alpha", tool: "echo" }]);
       }).pipe(Effect.scoped),
     );

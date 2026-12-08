@@ -12,7 +12,6 @@ import * as Layer from "effect/Layer";
 import * as Schema from "effect/Schema";
 import * as SqlClient from "effect/sql/SqlClient";
 import * as BlobStore from "./BlobStore.ts";
-import * as Live from "./Live.ts";
 import type * as Database from "./Database.ts";
 import * as EventBus from "./EventBus.ts";
 import * as SkillTree from "./SkillTree.ts";
@@ -125,7 +124,7 @@ export const make = Effect.fn("SkillStore.make")(function* () {
       Resource.ResourceSpec.cases.Skill.make({ sourceId, skillName: skill.name, servedName: skill.name }),
     );
     const taken = yield* sql<{ id: string }>`
-      SELECT id FROM ${sql.literal(Live.resources)} r WHERE organization_id = ${organizationId}
+      SELECT id FROM resources r WHERE organization_id = ${organizationId}
     `;
     const resourceId = Resource.skillResourceId(sourceId, skill.name, new Set(taken.map((row) => row.id)));
     yield* sql`

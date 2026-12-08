@@ -10,10 +10,10 @@ import * as TestClock from "effect/testing/TestClock";
 import * as ApiTokens from "../src/ApiTokens.ts";
 import * as BlobStore from "../src/BlobStore.ts";
 import * as Cleanup from "../src/Cleanup.ts";
-import * as ContextKeys from "../src/ContextKeys.ts";
 import * as EventBus from "../src/EventBus.ts";
 import * as LocalSkills from "../src/LocalSkills.ts";
 import * as Machines from "../src/Machines.ts";
+import * as McpContexts from "../src/McpContexts.ts";
 import * as SkillSources from "../src/SkillSources.ts";
 import * as TestServer from "./TestServer.ts";
 
@@ -54,11 +54,48 @@ const left = (rows: ReadonlyArray<{ readonly id: string }>) => rows.map((row) =>
 
 const newMachine = (name: string) => Machine.MachineChoice.cases.New.make({ name });
 
+/** The kept contexts, each as `EventBus.contextIdentity` of its key, sorted. */
 const keysOf = (sql: SqlClient.SqlClient) =>
-  Effect.map(sql<{ key: string }>`SELECT key FROM mcp_contexts ORDER BY key`, (rows) => rows.map((row) => row.key));
+  Effect.map(
+    sql<{
+      user_id: string;
+      api_token_id: string | null;
+      oauth_client_id: string | null;
+      machine_id: string | null;
+      session: string | null;
+    }>`
+      SELECT user_id, api_token_id, oauth_client_id, machine_id, session FROM mcp_contexts
+    `,
+    (rows) =>
+      rows
+        .map((row) =>
+          EventBus.contextIdentity({
+            userId: row.user_id,
+            apiTokenId: row.api_token_id,
+            oauthClientId: row.oauth_client_id,
+            machineId: row.machine_id,
+            session: row.session,
+          }),
+        )
+        .toSorted(),
+  );
 
-const seedContext = (sql: SqlClient.SqlClient, key: string, userId: Session.UserId) =>
-  sql`INSERT INTO mcp_contexts (key, user_id, context) VALUES (${key}, ${userId}, '{}'::jsonb)`;
+const tokenKey = (userId: Session.UserId, apiTokenId: string, session: string | null = null): McpContexts.Key => ({
+  userId,
+  apiTokenId,
+  oauthClientId: null,
+  machineId: null,
+  session,
+});
+
+const oauthKey = (
+  userId: Session.UserId,
+  oauthClientId: string,
+  machineId: string,
+  session: string | null = null,
+): McpContexts.Key => ({ userId, apiTokenId: null, oauthClientId, machineId, session });
+
+const identities = (keys: ReadonlyArray<McpContexts.Key>) => keys.map(EventBus.contextIdentity).toSorted();
 
 describe("Cleanup", () => {
   it.layer(TestServer.layerServices)((it) => {
@@ -88,9 +125,9 @@ describe("Cleanup", () => {
         yield* flow("live", ahead("10 minutes"));
         const approval = (id: string, status: string, createdAt: Date, decidedAt: Date | null, expiresAt: Date) => sql`
           INSERT INTO tool_approvals
-            (id, organization_id, user_id, machine_id, resource_id, tool, status, created_at, decided_at, expires_at,
-             arguments_hash)
-          VALUES (${id}, 'org-rows', ${userId}, ${machine.id}, 'srv', 'echo', ${status}, ${createdAt}, ${decidedAt},
+            (id, kind, organization_id, user_id, machine_id, resource_id, tool, status, created_at, decided_at,
+             expires_at, arguments_hash)
+          VALUES (${id}, 'call', 'org-rows', ${userId}, ${machine.id}, 'srv', 'echo', ${status}, ${createdAt}, ${decidedAt},
                   ${expiresAt}, ${id})
         `;
         // used and denied a day ago go; used an hour ago stays, so the Approvals page still shows it for a while
@@ -180,14 +217,12 @@ describe("Cleanup", () => {
           left(
             yield* sql<{
               id: string;
-            }>`SELECT id FROM resources WHERE organization_id = 'org-left' AND deleted_at IS NULL`,
+            }>`SELECT id FROM resources WHERE organization_id = 'org-left'`,
           ),
         ).toEqual(["kept"]);
-        expect(
-          left(
-            yield* sql<{ id: string }>`SELECT id FROM rules WHERE organization_id = 'org-left' AND deleted_at IS NULL`,
-          ),
-        ).toEqual(["rul_kept"]);
+        expect(left(yield* sql<{ id: string }>`SELECT id FROM rules WHERE organization_id = 'org-left'`)).toEqual([
+          "rul_kept",
+        ]);
       }),
     );
 
@@ -210,32 +245,33 @@ describe("Cleanup", () => {
           { name: "doomed", machine: Machine.MachineChoice.cases.Existing.make({ machineId: doomed.id }) },
           organizationId,
         );
-        const keptKey = ContextKeys.tokenKey(kept.token.id);
-        const revokedKey = ContextKeys.tokenKey(revoked.token.id);
-        const doomedTokenKey = ContextKeys.tokenKey(onDoomed.token.id);
-        const doomedOAuthKey = ContextKeys.oauthKey(userId, "harness", doomed.id);
-        for (const key of [keptKey, ContextKeys.withSession(keptKey, "a"), revokedKey]) {
-          yield* seedContext(sql, key, userId);
+        const contexts = yield* McpContexts.McpContexts;
+        const keptKey = tokenKey(userId, kept.token.id);
+        const keptSession = tokenKey(userId, kept.token.id, "a");
+        yield* sql`INSERT INTO oauth_clients (id, client_id, redirect_uris) VALUES ('cc', 'harness', '[]'::jsonb)`;
+        const doomedOAuthKey = oauthKey(userId, "harness", doomed.id, "s");
+        const doomedTokenKey = tokenKey(userId, onDoomed.token.id);
+        for (const key of [
+          keptKey,
+          keptSession,
+          tokenKey(userId, revoked.token.id),
+          tokenKey(userId, revoked.token.id, "b"),
+          doomedTokenKey,
+          doomedOAuthKey,
+        ]) {
+          yield* contexts.ensure(key);
         }
-        yield* seedContext(sql, ContextKeys.withSession(revokedKey, "b"), userId);
-        yield* seedContext(sql, doomedTokenKey, userId);
-        yield* seedContext(sql, ContextKeys.withSession(doomedOAuthKey, "s"), userId);
 
         // revoking and deleting forget at once, every session's context
         yield* tokens.revoke(userId, revoked.token.id);
-        expect(yield* keysOf(sql)).toEqual(
-          [keptKey, ContextKeys.withSession(keptKey, "a"), doomedTokenKey, ContextKeys.withSession(doomedOAuthKey, "s")]
-            .slice()
-            .sort(),
-        );
+        expect(yield* keysOf(sql)).toEqual(identities([keptKey, keptSession, doomedTokenKey, doomedOAuthKey]));
         yield* machines.remove(userId, doomed.id);
-        expect(yield* keysOf(sql)).toEqual([keptKey, ContextKeys.withSession(keptKey, "a")].slice().sort());
+        expect(yield* keysOf(sql)).toEqual(identities([keptKey, keptSession]));
 
         // OAuth grants: a live access token, or a live refresh token, keeps the context; neither forgets it
         const desk =
           (yield* machines.list(userId)).find((found) => found.name === "desk") ?? (yield* Effect.die("desk"));
-        yield* sql`INSERT INTO oauth_clients (id, client_id, redirect_uris) VALUES ('cc', 'harness', '[]'::jsonb)`;
-        const grant = (clientId: string) => ContextKeys.oauthKey(userId, clientId, desk.id);
+        const grant = (clientId: string) => oauthKey(userId, clientId, desk.id);
         yield* sql`INSERT INTO oauth_clients (id, client_id, redirect_uris) VALUES ('cr', 'refreshing', '[]'::jsonb)`;
         yield* sql`INSERT INTO oauth_clients (id, client_id, redirect_uris) VALUES ('cl', 'lapsed', '[]'::jsonb)`;
         yield* sql`
@@ -248,15 +284,13 @@ describe("Cleanup", () => {
           INSERT INTO oauth_refresh_tokens (id, token, client_id, user_id, reference_id, scopes, created_at, expires_at)
           VALUES ('rt', 'rt', 'refreshing', ${userId}, ${desk.id}, '[]'::jsonb, now(), now() + interval '30 days')
         `;
-        for (const clientId of ["harness", "refreshing", "lapsed", "unknown"]) {
-          yield* seedContext(sql, grant(clientId), userId);
+        for (const clientId of ["harness", "refreshing", "lapsed"]) {
+          yield* contexts.ensure(grant(clientId));
         }
 
         const cleanup = yield* Cleanup.make(Cleanup.defaults);
-        expect((yield* cleanup.runOnce)?.contexts).toBe(2);
-        expect(yield* keysOf(sql)).toEqual(
-          [keptKey, ContextKeys.withSession(keptKey, "a"), grant("harness"), grant("refreshing")].slice().sort(),
-        );
+        expect((yield* cleanup.runOnce)?.contexts).toBe(1);
+        expect(yield* keysOf(sql)).toEqual(identities([keptKey, keptSession, grant("harness"), grant("refreshing")]));
       }),
     );
 

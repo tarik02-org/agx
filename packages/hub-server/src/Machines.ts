@@ -8,9 +8,7 @@ import * as Schema from "effect/Schema";
 import * as SqlClient from "effect/sql/SqlClient";
 import * as SqlSchema from "effect/sql/SqlSchema";
 import type * as Statement from "effect/sql/Statement";
-import * as ContextKeys from "./ContextKeys.ts";
 import type * as Database from "./Database.ts";
-import * as Live from "./Live.ts";
 import * as RandomId from "./RandomId.ts";
 
 type Failure = Database.Failure;
@@ -88,19 +86,15 @@ export class Machines extends Context.Service<
 >()("@agx-hub/server/Machines") {}
 
 /**
- * Deletes a user's machine, revoking every credential bound to it: the contexts of its credentials first, while its
- * tokens still name it, then its OAuth grants, which record the machine as their Better Auth reference ID (see
- * `Auth`), and its API tokens, revoked when it was deleted. Its grant settings and approvals stay with it, unused,
- * until the cleanup worker removes it for good.
+ * Deletes a user's machine, revoking every credential bound to it: its OAuth grants, which record the machine as their
+ * Better Auth reference ID (see `Auth`), and, by cascade, its API tokens, grant settings, contexts and approvals.
  */
-export const softDelete = (sql: SqlClient.SqlClient, userId: string, machineId: string) =>
+export const deleteMachine = (sql: SqlClient.SqlClient, userId: string, machineId: string) =>
   Effect.gen(function* () {
-    yield* ContextKeys.forgetMachine(sql, userId, machineId);
     yield* sql`DELETE FROM oauth_access_tokens WHERE user_id = ${userId} AND reference_id = ${machineId}`;
     yield* sql`DELETE FROM oauth_refresh_tokens WHERE user_id = ${userId} AND reference_id = ${machineId}`;
     yield* sql`DELETE FROM oauth_consents WHERE user_id = ${userId} AND reference_id = ${machineId}`;
-    yield* sql`UPDATE api_tokens SET revoked_at = now() WHERE machine_id = ${machineId} AND revoked_at IS NULL`;
-    yield* sql`UPDATE machines SET deleted_at = now() WHERE id = ${machineId} AND deleted_at IS NULL`;
+    yield* sql`DELETE FROM machines WHERE id = ${machineId}`;
   });
 
 export const make = Effect.fn("Machines.make")(function* () {
@@ -112,7 +106,7 @@ export const make = Effect.fn("Machines.make")(function* () {
     Result: MachineRow,
     execute: (userId) =>
       sql`
-        SELECT id, name, tags, created_at FROM ${sql.literal(Live.machines)} m
+        SELECT id, name, tags, created_at FROM machines m
         WHERE user_id = ${userId} ORDER BY lower(name), created_at
       `,
   });
@@ -121,7 +115,7 @@ export const make = Effect.fn("Machines.make")(function* () {
     Request: Schema.Struct({ userId: Session.UserId, machineId: Machine.MachineId }),
     Result: MachineRow,
     execute: ({ userId, machineId }) =>
-      sql`SELECT id, name, tags, created_at FROM ${sql.literal(Live.machines)} m WHERE user_id = ${userId} AND id = ${machineId}`,
+      sql`SELECT id, name, tags, created_at FROM machines m WHERE user_id = ${userId} AND id = ${machineId}`,
   });
 
   const insert = SqlSchema.findOneOption({
@@ -149,9 +143,9 @@ export const make = Effect.fn("Machines.make")(function* () {
     Result: MachineRow,
     execute: ({ userId, machineId, name, tags }) => sql`
       UPDATE machines SET name = ${name}, tags = ${tags}::jsonb
-      WHERE user_id = ${userId} AND id = ${machineId} AND deleted_at IS NULL
+      WHERE user_id = ${userId} AND id = ${machineId}
         AND NOT EXISTS (
-          SELECT 1 FROM ${sql.literal(Live.machines)} other
+          SELECT 1 FROM machines other
           WHERE other.user_id = ${userId} AND lower(other.name) = lower(${name}) AND other.id <> ${machineId}
         )
       RETURNING id, name, tags, created_at
@@ -170,14 +164,14 @@ export const make = Effect.fn("Machines.make")(function* () {
     next: Statement.Fragment,
   ) {
     const rules = yield* sql<{ id: string; conditions: string }>`
-      SELECT id, (${next})::text AS conditions FROM ${sql.literal(Live.rules)} rules
+      SELECT id, (${next})::text AS conditions FROM rules
       WHERE user_id = ${userId} AND conditions -> 'tags' ? ${tag}::text
       ORDER BY seq
       FOR UPDATE
     `;
     for (const rule of rules) {
       const twins = yield* sql<{ id: string }>`
-        SELECT twin.id FROM ${sql.literal(Live.rules)} twin JOIN ${sql.literal(Live.rules)} rule ON rule.id = ${rule.id}
+        SELECT twin.id FROM rules twin JOIN rules rule ON rule.id = ${rule.id}
         WHERE twin.id <> rule.id AND twin.organization_id = rule.organization_id AND twin.owner = rule.owner
           AND twin.team_id IS NOT DISTINCT FROM rule.team_id AND twin.user_id IS NOT DISTINCT FROM rule.user_id
           AND twin.conditions = ${rule.conditions}::jsonb AND twin.action = rule.action AND twin.mode = rule.mode
@@ -186,31 +180,30 @@ export const make = Effect.fn("Machines.make")(function* () {
       `;
       const twin = twins[0];
       if (twin === undefined) {
-        yield* sql`UPDATE rules SET conditions = ${rule.conditions}::jsonb WHERE id = ${rule.id} AND deleted_at IS NULL`;
+        yield* sql`UPDATE rules SET conditions = ${rule.conditions}::jsonb WHERE id = ${rule.id}`;
         continue;
       }
-      // Every target moves, those naming a deleted resource or bundle too: the rule they were in is deleted.
       yield* sql`
         INSERT INTO rule_targets
-          (organization_id, rule_id, position, resource_id, resource_key, bundle_id, bundle_key, tag, connection_name)
+          (organization_id, rule_id, position, resource_id, bundle_id, tag, connection_name)
         SELECT source.organization_id, ${twin.id},
-               (SELECT coalesce(max(position), -1) FROM rule_targets /* deleted rows too */ WHERE rule_id = ${twin.id})
+               (SELECT coalesce(max(position), -1) FROM rule_targets WHERE rule_id = ${twin.id})
                  + (row_number() OVER (ORDER BY source.position))::integer,
-               source.resource_id, source.resource_key, source.bundle_id, source.bundle_key, source.tag,
+               source.resource_id, source.bundle_id, source.tag,
                source.connection_name
-        FROM rule_targets /* deleted rows too */ source
+        FROM rule_targets source
         WHERE source.rule_id = ${rule.id} AND NOT EXISTS (
-          SELECT 1 FROM rule_targets /* deleted rows too */ kept
-          WHERE kept.rule_id = ${twin.id} AND kept.resource_key IS NOT DISTINCT FROM source.resource_key
-            AND kept.bundle_key IS NOT DISTINCT FROM source.bundle_key AND kept.tag IS NOT DISTINCT FROM source.tag
+          SELECT 1 FROM rule_targets kept
+          WHERE kept.rule_id = ${twin.id} AND kept.resource_id IS NOT DISTINCT FROM source.resource_id
+            AND kept.bundle_id IS NOT DISTINCT FROM source.bundle_id AND kept.tag IS NOT DISTINCT FROM source.tag
             AND kept.connection_name IS NOT DISTINCT FROM source.connection_name
         )
       `;
       yield* sql`
-        UPDATE rules SET tighten = (SELECT tighten FROM ${sql.literal(Live.rules)} r WHERE id = ${rule.id}) || rules.tighten
-        WHERE id = ${twin.id} AND deleted_at IS NULL
+        UPDATE rules SET tighten = (SELECT tighten FROM rules r WHERE id = ${rule.id}) || rules.tighten
+        WHERE id = ${twin.id}
       `;
-      yield* sql`UPDATE rules SET deleted_at = now() WHERE id = ${rule.id} AND deleted_at IS NULL`;
+      yield* sql`DELETE FROM rules WHERE id = ${rule.id}`;
     }
   });
 
@@ -299,8 +292,8 @@ export const make = Effect.fn("Machines.make")(function* () {
         if (tag !== undefined) {
           // Dropping the machine's tag from a `machine` group of only it would widen the rule to every machine.
           yield* sql`
-            UPDATE rules SET deleted_at = now()
-            WHERE user_id = ${userId} AND deleted_at IS NULL AND conditions -> 'tags' ? ${tag}::text
+            DELETE FROM rules
+            WHERE user_id = ${userId} AND conditions -> 'tags' ? ${tag}::text
               AND NOT EXISTS (
                 SELECT 1 FROM jsonb_array_elements_text(conditions -> 'tags') other
                 WHERE other LIKE 'machine:%' AND other <> ${tag}::text
@@ -312,7 +305,7 @@ export const make = Effect.fn("Machines.make")(function* () {
             sql`jsonb_set(conditions, '{tags}', (conditions -> 'tags') - ${tag}::text)`,
           );
         }
-        yield* softDelete(sql, userId, machineId);
+        yield* deleteMachine(sql, userId, machineId);
       }),
     );
   });
@@ -324,9 +317,9 @@ export const make = Effect.fn("Machines.make")(function* () {
     yield* sql.withTransaction(
       Effect.gen(function* () {
         const rows = yield* sql<{ id: string }>`
-          SELECT id FROM ${sql.literal(Live.machines)} m WHERE user_id = ${userId} AND organization_id = ${organizationId}
+          SELECT id FROM machines m WHERE user_id = ${userId} AND organization_id = ${organizationId}
         `;
-        yield* Effect.forEach(rows, (row) => softDelete(sql, userId, row.id), { discard: true });
+        yield* Effect.forEach(rows, (row) => deleteMachine(sql, userId, row.id), { discard: true });
       }),
     );
   });

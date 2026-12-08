@@ -31,7 +31,7 @@ Effect 4 differs from v3: read its source (github.com/Effect-TS/effect, `package
   - every failure a `Schema.TaggedError`, error channels fully typed, branch with `Effect.catchTags` / `Match`.
 - Import Effect by module: `import * as Effect from "effect/Effect"`. Relative imports use `.ts`.
 - Values crossing a boundary (HTTP, MCP, database rows, stored JSON) are decoded through a `Schema`.
-- Hub migrations (`packages/hub-server/src/migrations`) are appended from `0010`; `0009_Baseline` is the squashed history and is never edited (`Migrations.ts`).
+- Hub migrations (`packages/hub-server/src/migrations`) are appended from `0002`; an applied one is never edited (`Migrations.ts`).
 
 ## Everywhere
 

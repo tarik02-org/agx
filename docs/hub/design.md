@@ -199,23 +199,14 @@ skill source (org's, or personal: ownerId)
 
 ## 7. Data model
 
-PostgreSQL holds everything (`packages/hub-server/src/migrations`: `0009_Baseline` describes every table as the first nine migrations left it, squashed into one; each later change is a file of its own). Better Auth keeps its own tables (users, sessions, accounts, organizations, members, invitations, teams, passkeys, second factors, the OAuth authorization server's clients, tokens and consents) and migrates them itself before the Effect migrations run (`Auth.migrate`).
+PostgreSQL holds everything (`packages/hub-server/src/migrations`: `0001_Baseline` describes every table; each later change is a file of its own). Better Auth keeps its own tables (users, sessions, accounts, organizations, members, invitations, teams, passkeys, second factors, the OAuth authorization server's clients, tokens and consents) and migrates them itself before the Effect migrations run (`Auth.migrate`).
 
-- **Naming.** Tables are plural snake_case, columns snake_case (`oauth_access_tokens.reference_id`), Better Auth's included: `Auth` maps its models and fields to these names. Better Auth migrates its tables under these names first, then the Effect migrations run (`Auth.migrate`).
-- **Keys.** Most rows have a random ID with a prefix (`mch_`, `rul_`, `crd_`). Resources, bundles and skill sources have the slug people chose, unique in the organization among what is not deleted, and a surrogate `key`; what references one records its `<parent>_key` next to the slug, so a row created again under a deleted one's ID is a different row.
+- **Naming.** Tables are plural snake_case, columns snake_case (`oauth_access_tokens.reference_id`), Better Auth's included: `Auth` maps its models and fields to these names.
+- **Keys.** Most rows have a random ID with a prefix (`mch_`, `rul_`, `crd_`). Resources, bundles and skill sources have the slug people chose, unique in the organization; what references one names it by `(organization_id, <parent>_id)`.
 - **`updated_at`.** Every table whose rows change has one, kept by a `BEFORE UPDATE` trigger (`set_updated_at`), not by the statements: Better Auth writes its tables without agx hub's code.
-- **No cascades.** Foreign keys are plain references. Nothing disappears because something else did; the code removes children itself, and only the cleanup worker removes rows of the soft-deleted tables.
 
 ### Deletion
 
-```mermaid
-flowchart LR
-  D["delete<br/>(API, management tools,<br/>a member leaving)"] --> S["deleted_at = now()<br/>with what it takes along"]
-  S -- "AGX_HUB_DELETED_SECRET_RETENTION (7 days)" --> W["credential: secret wiped"]
-  S -- "AGX_HUB_DELETED_RETENTION (30 days)" --> P["cleanup worker:<br/>children first, then the row"]
-```
+Deleting a row deletes it; there is no restore. Foreign keys cascade to what cannot stand without its parent: a rule's targets and a bundle's items naming a deleted resource or bundle, a resource's connections, server secrets and approvals, a machine's API tokens, grant settings, contexts and approvals, a team's rules and shared credentials, a skill source's imports and versions. A skill source whose credential is deleted keeps none. A rule left without targets goes in the same change (`RuleStore.dropEmptyRules`). Deleting a machine also deletes the OAuth grants recorded for it in Better Auth's tables, so its credentials stop authenticating at once.
 
-- Resources, bundles, rules, skill sources, teams, machines and upstream credentials are **soft-deleted**: deleting one sets `deleted_at`, and with it what it takes along (a resource its connections and shared credentials; a team its rules and credentials; a machine revokes its API tokens and drops its OAuth grants; a rule left without targets goes too). One change marks everything with the same time, the transaction's, which is what restoring it would look for. Members, invitations, sessions, OAuth tokens and the append-only tables (audit log, approvals, imports, versions) are deleted for good as before.
-- **Reads go through `Live`** (`packages/hub-server/src/Live.ts`): one subquery per table that leaves out deleted rows and the rows hanging off a deleted one: a rule target or bundle item naming a deleted resource or bundle, a deleted team's members, rules and credentials, a deleted machine's tokens and grant settings. What serves, lists, explains, authenticates or resolves a reference reads those, never the tables, which `LiveReads.test.ts` checks; so a deleted machine's credentials stop authenticating and a deleted team's rules stop applying even before anything else is cleaned up. Updates say `deleted_at IS NULL`.
-- Editing a rule or bundle keeps its targets and items naming a deleted resource or bundle, so a restore would find them as they were.
-- The **cleanup worker** wipes a deleted credential's secret (`sealed`, `oauth_state`) after `AGX_HUB_DELETED_SECRET_RETENTION`, and removes rows deleted longer than `AGX_HUB_DELETED_RETENTION` ago, each after what references it (targets and items, tokens, grant settings and approvals, credentials and their sign-ins, server secrets and registrations, imports and versions, team memberships); a skill source using a removed credential keeps none. There is no restore in the web app yet; until the retention passes, undoing a deletion is clearing `deleted_at` on the rows it marked, as long as nothing took its ID since. A machine comes back without its credentials, which were revoked.
+The audit log is the one table that outlives what it names: it keeps the IDs of machines and servers without a foreign key.

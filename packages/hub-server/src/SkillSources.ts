@@ -12,7 +12,6 @@ import * as Schema from "effect/Schema";
 import * as SqlClient from "effect/sql/SqlClient";
 import * as SqlSchema from "effect/sql/SqlSchema";
 import * as BlobStore from "./BlobStore.ts";
-import * as Live from "./Live.ts";
 import type * as Encryption from "./Encryption.ts";
 import * as Git from "./Git.ts";
 import * as GitCredentials from "./GitCredentials.ts";
@@ -64,11 +63,11 @@ const sameSpec = (a: Skill.SourceSpec, b: Skill.SourceSpec): boolean =>
 /** Every column a `SourceRow` needs, with the ref of the locked import. */
 export const selectSources = `
   SELECT s.id, s.name, s.kind, s.owner_user_id, s.repository_url, s.subpath, s.policy, s.ref,
-         (SELECT c.id FROM ${Live.credentials} c WHERE c.id = s.credential_id) AS credential_id, s.locked_commit,
+         (SELECT c.id FROM upstream_credentials c WHERE c.id = s.credential_id) AS credential_id, s.locked_commit,
          i.resolved_ref AS locked_ref, s.latest_commit, s.last_checked_at, s.last_check_error, s.created_at,
          s.updated_at
-  FROM ${Live.skillSources} s
-  LEFT JOIN ${Live.skillImports} i ON i.source_key = s.key AND i.commit_sha = s.locked_commit
+  FROM skill_sources s
+  LEFT JOIN skill_imports i ON i.organization_id = s.organization_id AND i.source_id = s.id AND i.commit_sha = s.locked_commit
 `;
 
 export const VersionRow = Schema.Struct({
@@ -90,7 +89,7 @@ export type VersionRow = typeof VersionRow.Type;
 export const selectVersions = `
   SELECT v.source_id, v.commit_sha, v.skill_name, v.path, v.manifest_hash, v.description, v.frontmatter,
          v.file_count, v.total_size::text AS total_size, v.origin_source_id, v.origin_skill_name, v.origin_commit
-  FROM ${Live.skillVersions} v
+  FROM skill_versions v
 `;
 
 const ImportRow = Schema.Struct({
@@ -406,7 +405,7 @@ export const make = Effect.fn("SkillSources.make")(function* () {
     Result: VersionRow,
     execute: (organizationId) => sql`
       ${sql.literal(selectVersions)}
-      JOIN ${sql.literal(Live.skillSources)} s ON s.key = v.source_key AND s.locked_commit = v.commit_sha
+      JOIN skill_sources s ON s.organization_id = v.organization_id AND s.id = v.source_id AND s.locked_commit = v.commit_sha
       WHERE v.organization_id = ${organizationId}
       ORDER BY v.skill_name
     `,
@@ -427,7 +426,7 @@ export const make = Effect.fn("SkillSources.make")(function* () {
     Result: ImportRow,
     execute: ({ organizationId, sourceId }) => sql`
       SELECT commit_sha, resolved_ref, problems, imported_at, author_id, author_name, message
-      FROM ${sql.literal(Live.skillImports)} i
+      FROM skill_imports i
       WHERE organization_id = ${organizationId} AND source_id = ${sourceId}
       ORDER BY seq DESC
     `,
@@ -613,7 +612,7 @@ export const make = Effect.fn("SkillSources.make")(function* () {
   const hasImport = (organizationId: string, sourceId: string, commit: string) =>
     Effect.map(
       sql<{ found: number }>`
-        SELECT 1 AS found FROM ${sql.literal(Live.skillImports)} i
+        SELECT 1 AS found FROM skill_imports i
         WHERE organization_id = ${organizationId} AND source_id = ${sourceId} AND commit_sha = ${commit}
       `,
       (rows) => rows.length > 0,
@@ -622,7 +621,7 @@ export const make = Effect.fn("SkillSources.make")(function* () {
   const lockTo = (organizationId: string, sourceId: string, commit: string) => sql`
     UPDATE skill_sources
     SET locked_commit = ${commit}, latest_commit = ${commit}, last_checked_at = now(), last_check_error = NULL
-    WHERE organization_id = ${organizationId} AND id = ${sourceId} AND deleted_at IS NULL
+    WHERE organization_id = ${organizationId} AND id = ${sourceId}
   `;
 
   const mayUseCredential = Effect.fn("SkillSources.mayUseCredential")(function* (
@@ -675,9 +674,9 @@ export const make = Effect.fn("SkillSources.make")(function* () {
     yield* sql.withTransaction(
       Effect.gen(function* () {
         const inserted = yield* sql<{ id: string }>`
-          INSERT INTO skill_sources (organization_id, id, name, owner_user_id, repository_url, subpath, policy, ref,
-                                     credential_id)
-          VALUES (${organizationId}, ${id}, ${name}, ${ownerId}, ${spec.repositoryUrl}, ${spec.subpath},
+          INSERT INTO skill_sources
+            (organization_id, id, kind, name, owner_user_id, repository_url, subpath, policy, ref, credential_id)
+          VALUES (${organizationId}, ${id}, 'git', ${name}, ${ownerId}, ${spec.repositoryUrl}, ${spec.subpath},
                   ${spec.policy}, ${spec.ref}, ${spec.credentialId})
           ON CONFLICT DO NOTHING
           RETURNING id
@@ -711,7 +710,7 @@ export const make = Effect.fn("SkillSources.make")(function* () {
     const row = yield* sourceRow(organizationId, sourceId);
     const rename = sql`
       UPDATE skill_sources SET name = ${name ?? row.name}
-      WHERE organization_id = ${organizationId} AND id = ${sourceId} AND deleted_at IS NULL
+      WHERE organization_id = ${organizationId} AND id = ${sourceId}
     `;
     const current = gitSpec(row);
     if (Option.isNone(current)) {
@@ -758,18 +757,17 @@ export const make = Effect.fn("SkillSources.make")(function* () {
         yield* sql`
           UPDATE skill_sources
           SET subpath = ${spec.subpath}, policy = ${spec.policy}, ref = ${spec.ref}, credential_id = ${spec.credentialId}
-          WHERE organization_id = ${organizationId} AND id = ${sourceId} AND deleted_at IS NULL
+          WHERE organization_id = ${organizationId} AND id = ${sourceId}
         `;
         if (scanned === undefined) {
           return;
         }
         if (spec.subpath !== before.subpath) {
           // Imports are kept per commit: one made under the old subpath holds other skills, so it is made again.
-          const source = sql`(
-            SELECT key FROM ${sql.literal(Live.skillSources)} s WHERE organization_id = ${organizationId} AND id = ${sourceId}
-          )`;
-          yield* sql`DELETE FROM skill_versions WHERE source_key = ${source} AND commit_sha = ${target.commit}`;
-          yield* sql`DELETE FROM skill_imports WHERE source_key = ${source} AND commit_sha = ${target.commit}`;
+          yield* sql`
+            DELETE FROM skill_imports
+            WHERE organization_id = ${organizationId} AND source_id = ${sourceId} AND commit_sha = ${target.commit}
+          `;
         }
         if (!(yield* hasImport(organizationId, sourceId, target.commit))) {
           yield* storeImport(organizationId, sourceId, scanned);
@@ -789,7 +787,7 @@ export const make = Effect.fn("SkillSources.make")(function* () {
   ) {
     yield* sourceRow(organizationId, sourceId);
     const users = yield* sql<{ id: string }>`
-      SELECT id FROM ${sql.literal(Live.resources)} r
+      SELECT id FROM resources r
       WHERE organization_id = ${organizationId} AND kind = 'Skill' AND spec ->> 'sourceId' = ${sourceId}
       ORDER BY id
     `;
@@ -797,14 +795,14 @@ export const make = Effect.fn("SkillSources.make")(function* () {
       return yield* new Skill.SkillSourceInUse({ sourceId, resourceIds: users.map((row) => row.id) });
     }
     yield* sql`
-      UPDATE skill_sources SET deleted_at = now()
-      WHERE organization_id = ${organizationId} AND id = ${sourceId} AND deleted_at IS NULL
+      DELETE FROM skill_sources
+      WHERE organization_id = ${organizationId} AND id = ${sourceId}
     `;
   });
 
   const recordError = (organizationId: string, sourceId: string, message: string) => sql`
     UPDATE skill_sources SET last_checked_at = now(), last_check_error = ${message}
-    WHERE organization_id = ${organizationId} AND id = ${sourceId} AND deleted_at IS NULL
+    WHERE organization_id = ${organizationId} AND id = ${sourceId}
   `;
 
   /**
@@ -852,7 +850,7 @@ export const make = Effect.fn("SkillSources.make")(function* () {
             yield* sql`
               UPDATE skill_sources
               SET latest_commit = ${target.commit}, last_checked_at = now(), last_check_error = NULL
-              WHERE organization_id = ${organizationId} AND id = ${sourceId} AND deleted_at IS NULL
+              WHERE organization_id = ${organizationId} AND id = ${sourceId}
             `;
             return false;
           }
@@ -873,7 +871,7 @@ export const make = Effect.fn("SkillSources.make")(function* () {
 
   const checkAll = Effect.gen(function* () {
     const due = yield* sql<{ organization_id: Session.OrganizationId; id: Skill.SkillSourceId }>`
-      SELECT organization_id, id FROM ${sql.literal(Live.skillSources)} s WHERE kind = 'git' AND policy <> 'pinned'
+      SELECT organization_id, id FROM skill_sources s WHERE kind = 'git' AND policy <> 'pinned'
       ORDER BY last_checked_at NULLS FIRST, organization_id, id
     `;
     for (const { organization_id, id } of due) {
@@ -906,7 +904,7 @@ export const make = Effect.fn("SkillSources.make")(function* () {
     }
     yield* sql`
       UPDATE skill_sources SET locked_commit = ${commit}
-      WHERE organization_id = ${organizationId} AND id = ${sourceId} AND deleted_at IS NULL
+      WHERE organization_id = ${organizationId} AND id = ${sourceId}
     `;
     yield* store.announce(organizationId, sourceId);
     return yield* getSource(organizationId, sourceId);

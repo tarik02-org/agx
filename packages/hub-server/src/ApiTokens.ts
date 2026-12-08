@@ -9,8 +9,6 @@ import * as Option from "effect/Option";
 import * as Schema from "effect/Schema";
 import * as SqlClient from "effect/sql/SqlClient";
 import * as SqlSchema from "effect/sql/SqlSchema";
-import * as ContextKeys from "./ContextKeys.ts";
-import * as Live from "./Live.ts";
 import * as Machines from "./Machines.ts";
 import * as RandomId from "./RandomId.ts";
 import type * as Database from "./Database.ts";
@@ -133,7 +131,7 @@ export const make = Effect.fn("ApiTokens.make")(function* () {
   const selectTokens = sql`
     SELECT t.id, t.name, t.prefix, t.manage, t.tool_loading, t.tags, t.created_at, t.last_used_at,
            m.id AS machine_id, m.name AS machine_name, m.tags AS machine_tags, m.created_at AS machine_created_at
-    FROM ${sql.literal(Live.apiTokens)} t JOIN ${sql.literal(Live.machines)} m ON m.id = t.machine_id
+    FROM api_tokens t JOIN machines m ON m.id = t.machine_id
   `;
 
   // A grant is a consent Better Auth recorded for a client, with the machine as its reference ID (see `Auth`).
@@ -141,9 +139,9 @@ export const make = Effect.fn("ApiTokens.make")(function* () {
     SELECT c.client_id AS client_id, cl.name AS client_name, coalesce(s.tool_loading, 'native') AS tool_loading,
            coalesce(s.tags, '[]'::jsonb) AS tags, m.id AS machine_id, m.name AS machine_name, m.tags AS machine_tags, m.created_at AS machine_created_at
     FROM oauth_consents c
-    JOIN ${sql.literal(Live.machines)} m ON m.id = c.reference_id AND m.user_id = c.user_id
+    JOIN machines m ON m.id = c.reference_id AND m.user_id = c.user_id
     LEFT JOIN oauth_clients cl ON cl.client_id = c.client_id
-    LEFT JOIN ${sql.literal(Live.grantSettings)} s
+    LEFT JOIN oauth_grant_settings s
       ON s.user_id = c.user_id AND s.client_id = c.client_id AND s.machine_id = m.id
   `;
 
@@ -164,8 +162,7 @@ export const make = Effect.fn("ApiTokens.make")(function* () {
   const findAll = SqlSchema.findAll({
     Request: Session.UserId,
     Result: TokenRow,
-    execute: (userId) =>
-      sql`${selectTokens} WHERE t.user_id = ${userId} AND t.revoked_at IS NULL ORDER BY t.created_at DESC`,
+    execute: (userId) => sql`${selectTokens} WHERE t.user_id = ${userId} ORDER BY t.created_at DESC`,
   });
 
   const findById = SqlSchema.findOne({
@@ -185,8 +182,8 @@ export const make = Effect.fn("ApiTokens.make")(function* () {
       SELECT t.user_id, m.organization_id, t.id, t.name, t.prefix, t.manage, t.tool_loading, t.tags, t.created_at,
              t.last_used_at, m.id AS machine_id, m.name AS machine_name, m.tags AS machine_tags,
              m.created_at AS machine_created_at
-      FROM ${sql.literal(Live.apiTokens)} t JOIN ${sql.literal(Live.machines)} m ON m.id = t.machine_id
-      WHERE t.secret_hash = ${secretHash} AND t.revoked_at IS NULL
+      FROM api_tokens t JOIN machines m ON m.id = t.machine_id
+      WHERE t.secret_hash = ${secretHash}
     `,
   });
 
@@ -224,7 +221,7 @@ export const make = Effect.fn("ApiTokens.make")(function* () {
     const updated = yield* sql<{ id: string }>`
       UPDATE api_tokens
       SET tool_loading = coalesce(${request.toolLoading ?? null}, tool_loading), tags = coalesce(${tags}::jsonb, tags)
-      WHERE id = ${tokenId} AND user_id = ${userId} AND revoked_at IS NULL
+      WHERE id = ${tokenId} AND user_id = ${userId}
       RETURNING id
     `;
     if (updated.length === 0) {
@@ -263,15 +260,13 @@ export const make = Effect.fn("ApiTokens.make")(function* () {
 
   const revoke = Effect.fn("ApiTokens.revoke")(function* (userId: Session.UserId, tokenId: ApiToken.ApiTokenId) {
     const revoked = yield* sql<{ id: string }>`
-      UPDATE api_tokens SET revoked_at = now()
-      WHERE id = ${tokenId} AND user_id = ${userId} AND revoked_at IS NULL
+      DELETE FROM api_tokens
+      WHERE id = ${tokenId} AND user_id = ${userId}
       RETURNING id
     `;
     if (revoked.length === 0) {
       return yield* new ApiToken.ApiTokenNotFound({ tokenId });
     }
-    // Its contexts go at once; the cleanup worker would only catch them later.
-    yield* ContextKeys.forgetToken(sql, tokenId);
   });
 
   const authenticate = Effect.fn("ApiTokens.authenticate")(function* (secret: string) {

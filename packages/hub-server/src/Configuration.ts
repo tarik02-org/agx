@@ -11,9 +11,7 @@ import * as Schema from "effect/Schema";
 import * as SqlClient from "effect/sql/SqlClient";
 import * as SqlSchema from "effect/sql/SqlSchema";
 import * as BundleStore from "./BundleStore.ts";
-import * as CredentialStore from "./CredentialStore.ts";
 import * as EventBus from "./EventBus.ts";
-import * as Live from "./Live.ts";
 import * as Machines from "./Machines.ts";
 import * as Organizations from "./Organizations.ts";
 import * as ResourceStore from "./ResourceStore.ts";
@@ -216,7 +214,7 @@ export class Configuration extends Context.Service<
     ) => Effect.Effect<void, Failure>;
     /**
      * Deletes a team of the organization with its rules and shared credentials; an owner's or admin's to do, which the
-     * caller checks. Its memberships stay, for a restore, and count for nothing.
+     * caller checks. Its memberships go with it.
      */
     readonly removeTeam: (
       organizationId: Session.OrganizationId,
@@ -326,11 +324,8 @@ export const make = Effect.fn("Configuration.make")(function* () {
     userId: Session.UserId,
   ) {
     yield* machines.removeAllIn(userId, organizationId);
-    yield* sql`
-      UPDATE rules SET deleted_at = now()
-      WHERE organization_id = ${organizationId} AND user_id = ${userId} AND deleted_at IS NULL
-    `;
-    yield* ResourceStore.softDelete(sql, sql`organization_id = ${organizationId} AND owner_user_id = ${userId}`);
+    yield* sql`DELETE FROM rules WHERE organization_id = ${organizationId} AND user_id = ${userId}`;
+    yield* ResourceStore.deleteWhere(sql, sql`organization_id = ${organizationId} AND owner_user_id = ${userId}`);
     yield* dropEmptyRules(organizationId);
   }, sql.withTransaction);
 
@@ -339,15 +334,13 @@ export const make = Effect.fn("Configuration.make")(function* () {
     teamId: Team.TeamId,
   ) {
     const deleted = yield* sql`
-      UPDATE teams SET deleted_at = now()
-      WHERE organization_id = ${organizationId} AND id = ${teamId} AND deleted_at IS NULL
+      DELETE FROM teams
+      WHERE organization_id = ${organizationId} AND id = ${teamId}
       RETURNING id
     `;
     if (deleted.length === 0) {
       return yield* new Team.TeamNotFound({ teamId });
     }
-    yield* sql`UPDATE rules SET deleted_at = now() WHERE team_id = ${teamId} AND deleted_at IS NULL`;
-    yield* CredentialStore.softDelete(sql, sql`team_id = ${teamId}`);
   }, sql.withTransaction);
 
   // Sharing
@@ -373,7 +366,7 @@ export const make = Effect.fn("Configuration.make")(function* () {
       );
       yield* sql`
         UPDATE resources SET draft = false
-        WHERE organization_id = ${organizationId} AND id = ${resourceId} AND deleted_at IS NULL
+        WHERE organization_id = ${organizationId} AND id = ${resourceId}
       `;
       yield* setState(membership, userId, {
         owner: Rule.Owner.cases.User.make({}),
@@ -394,7 +387,7 @@ export const make = Effect.fn("Configuration.make")(function* () {
     }
     yield* sql`
       UPDATE resources SET owner_user_id = NULL, draft = false
-      WHERE organization_id = ${organizationId} AND id = ${resourceId} AND deleted_at IS NULL
+      WHERE organization_id = ${organizationId} AND id = ${resourceId}
     `;
     // The mode is part of what a rule is: a resource shared with another mode moves to that mode's rule.
     yield* setState(membership, userId, { owner, action: "add", targets, mode: share.mode }).pipe(
@@ -466,11 +459,11 @@ export const make = Effect.fn("Configuration.make")(function* () {
       Request: Schema.Void,
       Result: KnownRow,
       execute: () => sql`
-        SELECT name, tags, 'machine' AS source FROM ${sql.literal(Live.machines)} m WHERE user_id IN (${people})
+        SELECT name, tags, 'machine' AS source FROM machines m WHERE user_id IN (${people})
         UNION ALL
-        SELECT NULL, tags, 'credential' FROM ${sql.literal(Live.apiTokens)} t WHERE user_id IN (${people})
+        SELECT NULL, tags, 'credential' FROM api_tokens t WHERE user_id IN (${people})
         UNION ALL
-        SELECT NULL, tags, 'credential' FROM ${sql.literal(Live.grantSettings)} g WHERE user_id IN (${people})
+        SELECT NULL, tags, 'credential' FROM oauth_grant_settings g WHERE user_id IN (${people})
         UNION ALL
         SELECT NULL, tags, 'client' FROM mcp_contexts WHERE user_id IN (${people})
         UNION ALL

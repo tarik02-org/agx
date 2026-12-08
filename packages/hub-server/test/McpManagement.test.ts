@@ -651,7 +651,7 @@ describe("agx hub's management tools", () => {
         const sql = yield* SqlClient.SqlClient;
         const rows = yield* sql<{ count: string }>`
           SELECT count(*)::text AS count FROM rule_targets t JOIN rules r ON r.id = t.rule_id
-          WHERE t.organization_id = 'org-why' AND t.resource_id = 'on' AND r.deleted_at IS NULL
+          WHERE t.organization_id = 'org-why' AND t.resource_id = 'on'
         `;
         expect(rows[0]?.count).toBe("2");
         expect(structured(yield* client.callTool("hub_explain", { resource_id: "on" }))).toMatchObject({

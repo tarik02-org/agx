@@ -11,7 +11,6 @@ import * as SqlError from "effect/sql/SqlError";
 import * as SqlSchema from "effect/sql/SqlSchema";
 import * as BundleStore from "./BundleStore.ts";
 import type * as Configuration from "./Configuration.ts";
-import * as Live from "./Live.ts";
 import * as MemberAccess from "./MemberAccess.ts";
 import * as Organizations from "./Organizations.ts";
 import * as RandomId from "./RandomId.ts";
@@ -85,9 +84,9 @@ const stateIn = (
 /** Deletes the rules whose last target went with a resource or bundle. */
 export const dropEmptyRules = (sql: SqlClient.SqlClient, organizationId: Session.OrganizationId) =>
   Effect.asVoid(sql`
-    UPDATE rules r SET deleted_at = now()
-    WHERE r.organization_id = ${organizationId} AND r.deleted_at IS NULL
-      AND NOT EXISTS (SELECT 1 FROM ${sql.literal(Live.ruleTargets)} t WHERE t.rule_id = r.id)
+    DELETE FROM rules r
+    WHERE r.organization_id = ${organizationId}
+      AND NOT EXISTS (SELECT 1 FROM rule_targets t WHERE t.rule_id = r.id)
   `);
 
 /**
@@ -123,20 +122,19 @@ export const make = Effect.fn("RuleStore.make")(function* ({
            coalesce((
              SELECT jsonb_agg(${sql.literal(BundleStore.itemJson("t.resource_id", "t.bundle_id", "t.tag", "t.connection_name"))}
                               ORDER BY t.position)
-             FROM ${sql.literal(Live.ruleTargets)} t WHERE t.rule_id = rules.id
+             FROM rule_targets t WHERE t.rule_id = rules.id
            ), '[]'::jsonb) AS targets,
            created_at
-    FROM ${sql.literal(Live.rules)} rules
+    FROM rules
   `;
 
   const lockRule = (organizationId: Session.OrganizationId, ruleId: string) =>
     sql`
-      SELECT id FROM ${sql.literal(Live.rules)} rules WHERE organization_id = ${organizationId} AND id = ${ruleId}
+      SELECT id FROM rules WHERE organization_id = ${organizationId} AND id = ${ruleId}
       FOR UPDATE
     `;
 
-  const deleteRule = (ruleId: string) =>
-    sql`UPDATE rules SET deleted_at = now() WHERE id = ${ruleId} AND deleted_at IS NULL`.pipe(Effect.asVoid);
+  const deleteRule = (ruleId: string) => sql`DELETE FROM rules WHERE id = ${ruleId}`.pipe(Effect.asVoid);
 
   const findRules = SqlSchema.findAll({
     Request: Schema.Struct({ organizationId: Session.OrganizationId, userId: Session.UserId }),
@@ -307,8 +305,7 @@ export const make = Effect.fn("RuleStore.make")(function* ({
   });
 
   /**
-   * Replaces a rule's targets, in the caller's transaction, under the rule's row lock. Targets naming a deleted
-   * resource or bundle stay, before the new ones, so restoring it would find the rule as it was.
+   * Replaces a rule's targets, in the caller's transaction, under the rule's row lock.
    */
   const writeTargets = Effect.fn("Configuration.writeTargets")(function* (
     organizationId: Session.OrganizationId,
@@ -316,23 +313,13 @@ export const make = Effect.fn("RuleStore.make")(function* ({
     targets: ReadonlyArray<Bundle.Item>,
   ) {
     yield* lockRule(organizationId, ruleId);
-    yield* sql`
-      DELETE FROM rule_targets
-      WHERE rule_id = ${ruleId} AND position IN (
-        SELECT position FROM ${sql.literal(Live.ruleTargets)} live WHERE live.rule_id = ${ruleId}
-      )
-    `;
-    const [next] = yield* sql<{ position: number }>`
-      SELECT coalesce(max(position) + 1, 0)::int AS position FROM rule_targets /* deleted rows too */
-      WHERE rule_id = ${ruleId}
-    `;
-    const first = next?.position ?? 0;
+    yield* sql`DELETE FROM rule_targets WHERE rule_id = ${ruleId}`;
     const rows = targets.map((target, index): RuleTargetInsert => {
       const columns = BundleStore.itemColumns(target);
       return {
         organization_id: organizationId,
         rule_id: ruleId,
-        position: first + index,
+        position: index,
         resource_id: columns.resourceId,
         bundle_id: columns.bundleId,
         tag: columns.tag,
@@ -384,7 +371,6 @@ export const make = Effect.fn("RuleStore.make")(function* ({
             ${request.action}, ${request.mode}, ${tightenJson}::jsonb, ${expires}
           )
           ON CONFLICT (organization_id, owner, team_id, user_id, (md5(conditions::text)), action, mode, expires_at)
-            WHERE deleted_at IS NULL
           DO UPDATE SET tighten = rules.tighten || excluded.tighten
           RETURNING id
         `;
@@ -448,7 +434,7 @@ export const make = Effect.fn("RuleStore.make")(function* ({
             SET owner = ${request.owner._tag}, team_id = ${teamId}, user_id = ${owner},
                 conditions = ${conditions}::jsonb, action = ${request.action}, mode = ${request.mode},
                 tighten = ${tightenJson}::jsonb, expires_at = ${expires}
-            WHERE organization_id = ${membership.id} AND id = ${ruleId} AND deleted_at IS NULL
+            WHERE organization_id = ${membership.id} AND id = ${ruleId}
           `;
           yield* writeTargets(membership.id, ruleId, targets);
         }),
@@ -462,7 +448,7 @@ export const make = Effect.fn("RuleStore.make")(function* ({
               return yield* error;
             }
             const twin = yield* sql<{ id: string }>`
-              SELECT id FROM ${sql.literal(Live.rules)} rules
+              SELECT id FROM rules
               WHERE organization_id = ${membership.id} AND id <> ${ruleId} AND owner = ${request.owner._tag}
                 AND team_id IS NOT DISTINCT FROM ${teamId} AND user_id IS NOT DISTINCT FROM ${owner}
                 AND conditions = ${conditions}::jsonb AND action = ${request.action} AND mode = ${request.mode}

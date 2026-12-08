@@ -8,7 +8,6 @@ import * as Schema from "effect/Schema";
 import * as SqlClient from "effect/sql/SqlClient";
 import * as SqlSchema from "effect/sql/SqlSchema";
 import type * as Database from "./Database.ts";
-import * as Live from "./Live.ts";
 
 /**
  * Reads users, organizations, members and invitations from Better Auth's tables. Changes go through Better Auth
@@ -211,7 +210,7 @@ export const make = Effect.fn("Organizations.make")(function* () {
     Request: Session.OrganizationId,
     Result: TeamRow,
     execute: (organizationId) => sql`
-      SELECT id, name, created_at AS "createdAt" FROM ${sql.literal(Live.teams)} t
+      SELECT id, name, created_at AS "createdAt" FROM teams t
       WHERE organization_id = ${organizationId} ORDER BY name, id
     `,
   });
@@ -221,8 +220,8 @@ export const make = Effect.fn("Organizations.make")(function* () {
     Result: TeamMemberRow,
     execute: (organizationId) => sql`
       SELECT tm.team_id AS "teamId", u.id, u.name, u.email, u.image
-      FROM ${sql.literal(Live.teamMembers)} tm
-      JOIN ${sql.literal(Live.teams)} t ON t.id = tm.team_id
+      FROM team_members tm
+      JOIN teams t ON t.id = tm.team_id
       JOIN users u ON u.id = tm.user_id
       WHERE t.organization_id = ${organizationId}
       ORDER BY u.name, u.id
@@ -234,7 +233,7 @@ export const make = Effect.fn("Organizations.make")(function* () {
     Result: TeamRefRow,
     execute: ({ organizationId, userId }) => sql`
       SELECT t.id, t.name
-      FROM ${sql.literal(Live.teamMembers)} tm JOIN ${sql.literal(Live.teams)} t ON t.id = tm.team_id
+      FROM team_members tm JOIN teams t ON t.id = tm.team_id
       WHERE t.organization_id = ${organizationId} AND tm.user_id = ${userId}
       ORDER BY t.name, t.id
     `,

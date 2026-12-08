@@ -18,7 +18,6 @@ import * as Schema from "effect/Schema";
 import * as SqlClient from "effect/sql/SqlClient";
 import * as SqlSchema from "effect/sql/SqlSchema";
 import * as AuthConfig from "./AuthConfig.ts";
-import * as Live from "./Live.ts";
 import type * as Configuration from "./Configuration.ts";
 import * as RandomId from "./RandomId.ts";
 import * as UpstreamCredentials from "./UpstreamCredentials.ts";
@@ -104,7 +103,7 @@ export const make = Effect.fn("SecretRequests.make")(function* () {
     Result: Row,
     execute: ({ id, userId, organizationId }) => sql`
       SELECT id, organization_id, user_id, resource_id, connection_name, kind, expires_at, used_at
-      FROM ${sql.literal(Live.secretRequests)} r
+      FROM secret_requests r
       WHERE id = ${id} AND user_id = ${userId} AND organization_id = ${organizationId}
     `,
   });

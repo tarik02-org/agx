@@ -33,9 +33,28 @@ import type * as SqlError from "effect/sql/SqlError";
 export const UpstreamList = Schema.Literals(["tools", "prompts", "resources"]);
 export type UpstreamList = typeof UpstreamList.Type;
 
+/**
+ * Whose MCP context (`McpContexts`): the user, the credential (an API token, or an OAuth client's grant on a machine)
+ * and the session the client named, as `mcp_contexts` keeps them.
+ */
+export const ContextKey = Schema.Struct({
+  userId: Schema.String,
+  apiTokenId: Schema.NullOr(Schema.String),
+  oauthClientId: Schema.NullOr(Schema.String),
+  machineId: Schema.NullOr(Schema.String),
+  session: Schema.NullOr(Schema.String),
+});
+export interface ContextKey extends Schema.Schema.Type<typeof ContextKey> {}
+
+/** A context key as one string, to look a connection up by in memory; never stored. */
+export const contextIdentity = (key: ContextKey): string =>
+  [key.userId, key.apiTokenId ?? "", key.oauthClientId ?? "", key.machineId ?? "", key.session ?? ""]
+    .map(encodeURIComponent)
+    .join("/");
+
 export const Event = Schema.TaggedUnion({
-  /** A connection set a new context (`set_context`); its key is `McpContexts.Key.key`. */
-  ContextChanged: { key: Schema.String },
+  /** A connection set a new context (`set_context`), or got a grant for its session. */
+  ContextChanged: { context: ContextKey },
   /**
    * What is selected may have changed for a user (their rules, teams, connections) or for everyone in an
    * organization (org and team rules); `null` matches any.

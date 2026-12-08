@@ -10,7 +10,6 @@ import * as SqlClient from "effect/sql/SqlClient";
 import * as SqlSchema from "effect/sql/SqlSchema";
 import * as Configuration from "./Configuration.ts";
 import * as CredentialStore from "./CredentialStore.ts";
-import * as Live from "./Live.ts";
 import * as Encryption from "./Encryption.ts";
 import * as Organizations from "./Organizations.ts";
 import * as UpstreamAccess from "./UpstreamAccess.ts";
@@ -235,7 +234,7 @@ export const make = Effect.fn("UpstreamConnections.make")(function* (
     }),
     Result: Schema.Struct({ sealed: Schema.Uint8Array }),
     execute: ({ organizationId, resourceId, method }) => sql`
-      SELECT sealed FROM ${sql.literal(Live.serverSecrets)} s
+      SELECT sealed FROM upstream_server_secrets s
       WHERE organization_id = ${organizationId} AND resource_id = ${resourceId} AND method_key = ${method}
     `,
   });
@@ -305,7 +304,7 @@ export const make = Effect.fn("UpstreamConnections.make")(function* (
     if (clientSecret === null) {
       yield* sql`
         DELETE FROM upstream_server_secrets
-        WHERE resource_key = (SELECT key FROM ${sql.literal(Live.resources)} r WHERE r.organization_id = ${organizationId} AND r.id = ${resourceId}) AND method_key = ${method}
+        WHERE organization_id = ${organizationId} AND resource_id = ${resourceId} AND method_key = ${method}
       `;
       return;
     }
@@ -315,7 +314,7 @@ export const make = Effect.fn("UpstreamConnections.make")(function* (
     yield* sql`
       INSERT INTO upstream_server_secrets (organization_id, resource_id, method_key, sealed)
       VALUES (${organizationId}, ${resourceId}, ${method}, ${sealed})
-      ON CONFLICT (resource_key, method_key) DO UPDATE SET sealed = excluded.sealed
+      ON CONFLICT (organization_id, resource_id, method_key) DO UPDATE SET sealed = excluded.sealed
     `;
   });
 

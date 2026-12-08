@@ -70,7 +70,7 @@ export const placeLabel = (place: Rule.Conditions): string =>
 export interface Grant {
   readonly member: Configuration.Member;
   /** The session's context key. */
-  readonly key: string;
+  readonly key: McpContexts.Key;
   readonly resourceId: Resource.ResourceId;
   readonly connection: Resource.ConnectionName;
   readonly kind: "session" | "hours" | "always";
@@ -86,8 +86,7 @@ export class AccessGrants extends Context.Service<
     readonly grant: (grant: Grant) => Effect.Effect<void, Configuration.RuleError | Failure>;
     /** Lets an `ask` tool of a server run without asking for the rest of the session. */
     readonly allowTool: (
-      key: string,
-      userId: Session.UserId,
+      key: McpContexts.Key,
       resourceId: Resource.ResourceId,
       tool: string,
     ) => Effect.Effect<void, Failure>;
@@ -109,7 +108,7 @@ export class AccessGrants extends Context.Service<
 export interface RequestSession {
   readonly principal: HarnessAuth.Principal;
   readonly member: Configuration.Member;
-  readonly key: string;
+  readonly key: McpContexts.Key;
   readonly selection: Selection.Selection;
 }
 
@@ -207,7 +206,7 @@ export const make = Effect.fn("AccessGrants.make")(function* () {
   const events = yield* EventBus.EventBus;
   const origin = (yield* AuthConfig.AuthConfig).publicUrl.origin;
 
-  const changed = (key: string) => events.publish(EventBus.Event.cases.ContextChanged.make({ key }));
+  const changed = (key: McpContexts.Key) => events.publish(EventBus.Event.cases.ContextChanged.make({ context: key }));
 
   /** The session's grant and the user's rule commit together, then the session lists again. */
   const grant = Effect.fn("AccessGrants.grant")(function* (grant: Grant) {
@@ -215,7 +214,7 @@ export const make = Effect.fn("AccessGrants.make")(function* () {
     const expiresAt = grant.kind === "hours" ? DateTime.add(now, { hours: grant.hours ?? defaultHours }) : null;
     yield* sql.withTransaction(
       Effect.gen(function* () {
-        yield* contexts.grant(grant.key, grant.member.userId, {
+        yield* contexts.grant(grant.key, {
           resources: [{ resourceId: grant.resourceId, connection: grant.connection, expiresAt }],
           tools: [],
         });
@@ -242,12 +241,11 @@ export const make = Effect.fn("AccessGrants.make")(function* () {
   });
 
   const allowTool = Effect.fn("AccessGrants.allowTool")(function* (
-    key: string,
-    userId: Session.UserId,
+    key: McpContexts.Key,
     resourceId: Resource.ResourceId,
     tool: string,
   ) {
-    yield* contexts.grant(key, userId, { resources: [], tools: [{ resourceId, tool }] });
+    yield* contexts.grant(key, { resources: [], tools: [{ resourceId, tool }] });
     yield* changed(key);
   });
 
@@ -257,13 +255,19 @@ export const make = Effect.fn("AccessGrants.make")(function* () {
     decision: ToolCall.Decision,
   ) {
     const decided = yield* toolCalls.decide(member, approvalId, decision);
-    const { approval, contextKey } = decided;
-    if (approval.status !== "approved" || contextKey === null || approval.resourceId === null) {
+    const { approval, contextId } = decided;
+    if (approval.status !== "approved" || contextId === null || approval.resourceId === null) {
       return approval;
     }
+    // The session that asked; gone with its credential, there is nothing left to grant to.
+    const found = yield* contexts.keyOfId(contextId);
+    if (Option.isNone(found)) {
+      return approval;
+    }
+    const contextKey = found.value;
     if (approval.kind === "call") {
       if (approval.grant === "session") {
-        yield* allowTool(contextKey, member.userId, approval.resourceId, approval.tool);
+        yield* allowTool(contextKey, approval.resourceId, approval.tool);
       }
       return approval;
     }
@@ -383,7 +387,7 @@ export const make = Effect.fn("AccessGrants.make")(function* () {
             connection,
             reason: params.reason,
             place,
-            contextKey: key,
+            contextId: yield* contexts.ensure(key),
           });
           const url = `${origin}/approvals?id=${approvalId}`;
           // Deciding applies the grant (`decide`); the call only answers what was decided.

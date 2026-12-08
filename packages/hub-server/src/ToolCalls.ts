@@ -40,9 +40,9 @@ import type * as Statement from "effect/sql/Statement";
 import * as Configuration from "./Configuration.ts";
 import * as Encryption from "./Encryption.ts";
 import * as EventBus from "./EventBus.ts";
-import * as Live from "./Live.ts";
 import * as RandomId from "./RandomId.ts";
 import * as ServerConfig from "./ServerConfig.ts";
+import * as McpContexts from "./McpContexts.ts";
 import type * as UpstreamCredentials from "./UpstreamCredentials.ts";
 import type * as Database from "./Database.ts";
 
@@ -218,7 +218,7 @@ export interface Ask {
    */
   readonly session?:
     | {
-        readonly key: string;
+        readonly contextId: McpContexts.ContextId;
         readonly allowed: boolean;
         readonly allow: Effect.Effect<void>;
       }
@@ -319,7 +319,7 @@ export const ask = (
       }
       return Option.none();
     }
-    const check = yield* toolCalls.check(call, args, session?.key ?? null).pipe(Effect.orDie);
+    const check = yield* toolCalls.check(call, args, session?.contextId ?? null).pipe(Effect.orDie);
     if (Check.guards.Approved(check)) {
       return Option.none();
     }
@@ -382,7 +382,7 @@ const ApprovalRow = Schema.Struct({
   connection_name: Schema.NullOr(Resource.ConnectionName),
   reason: Schema.NullOr(Schema.String),
   place: Schema.NullOr(Rule.Conditions),
-  context_key: Schema.NullOr(Schema.String),
+  context_id: Schema.NullOr(McpContexts.ContextId),
   granted: Schema.NullOr(ToolCall.GrantKind),
   created_at: Schema.DateTimeUtcFromDate,
   decided_at: Schema.NullOr(Schema.DateTimeUtcFromDate),
@@ -478,7 +478,7 @@ export class ToolCalls extends Context.Service<
     readonly check: (
       call: Call & { readonly machineId: Machine.MachineId },
       args: McpSchema.ToolArguments,
-      contextKey: string | null,
+      contextId: McpContexts.ContextId | null,
     ) => Effect.Effect<Check, Failure>;
     /** The pending access request of this session for this resource, asking for it on first need. */
     readonly requestAccess: (request: AccessRequest) => Effect.Effect<ToolCall.ApprovalId, Failure>;
@@ -520,14 +520,14 @@ export interface AccessRequest {
   readonly reason: string;
   /** Where `hours` and `always` grants turn it on. */
   readonly place: Rule.Conditions;
-  readonly contextKey: string;
+  readonly contextId: McpContexts.ContextId;
 }
 
 /** A decision as recorded, with what applying its grant needs. */
 export interface Decided {
   readonly approval: ToolCall.Approval;
   /** The session that asked; `null` for a change to agx hub, which no session grant covers. */
-  readonly contextKey: string | null;
+  readonly contextId: McpContexts.ContextId | null;
   /** How many hours an `hours` grant lasts. */
   readonly hours: number | null;
 }
@@ -614,7 +614,7 @@ export const make = Effect.fn("ToolCalls.make")(function* () {
              (extract(epoch FROM c.created_at) * 1000000)::bigint::text || '.' || c.id::text AS cursor
       FROM tool_calls c
       JOIN users u ON u.id = c.user_id
-      LEFT JOIN machines /* deleted rows too: the audit log outlives them */ m ON m.id = c.machine_id
+      LEFT JOIN machines m ON m.id = c.machine_id
       WHERE ${sql.and([visible(scope), ...filtered(filter)])}
       ORDER BY c.created_at DESC, c.id DESC
       LIMIT ${limit}
@@ -659,7 +659,7 @@ export const make = Effect.fn("ToolCalls.make")(function* () {
     (scope) => sql`
       SELECT ids.machine_id AS id, m.name
       FROM (SELECT DISTINCT c.machine_id FROM tool_calls c WHERE ${visible(scope)} AND c.machine_id IS NOT NULL) ids
-      LEFT JOIN machines /* deleted rows too: their calls stay in the log */ m ON m.id = ids.machine_id
+      LEFT JOIN machines m ON m.id = ids.machine_id
       ORDER BY m.name, ids.machine_id
     `,
   );
@@ -703,11 +703,11 @@ export const make = Effect.fn("ToolCalls.make")(function* () {
 
   const selectApprovals = sql`
     SELECT a.id, a.kind, a.machine_id, m.name AS machine_name, a.resource_id, coalesce(r.name, 'agx hub') AS server_name,
-           a.tool, a.sealed_arguments, a.status, a.connection_name, a.reason, a.place, a.context_key, a.granted,
+           a.tool, a.sealed_arguments, a.status, a.connection_name, a.reason, a.place, a.context_id, a.granted,
            a.created_at, a.decided_at, a.expires_at
-    FROM ${sql.literal(Live.approvals)} a
-    JOIN ${sql.literal(Live.machines)} m ON m.id = a.machine_id
-    LEFT JOIN ${sql.literal(Live.resources)} r ON r.key = a.resource_key
+    FROM tool_approvals a
+    JOIN machines m ON m.id = a.machine_id
+    LEFT JOIN resources r ON r.organization_id = a.organization_id AND r.id = a.resource_id
   `;
 
   const findApprovals = SqlSchema.findAll({
@@ -730,7 +730,7 @@ export const make = Effect.fn("ToolCalls.make")(function* () {
   const check = Effect.fn("ToolCalls.check")(function* (
     call: Call & { readonly machineId: Machine.MachineId },
     args: McpSchema.ToolArguments,
-    contextKey: string | null,
+    contextId: McpContexts.ContextId | null,
   ) {
     const at = yield* now;
     const current = DateTime.toDateUtc(at);
@@ -740,7 +740,7 @@ export const make = Effect.fn("ToolCalls.make")(function* () {
     const used = yield* sql<{ id: string }>`
       UPDATE tool_approvals SET status = 'used'
       WHERE id = (
-        SELECT id FROM ${sql.literal(Live.approvals)} a
+        SELECT id FROM tool_approvals a
         WHERE user_id = ${call.userId} AND machine_id = ${call.machineId} AND organization_id = ${call.organizationId}
           AND resource_id IS NOT DISTINCT FROM ${call.resourceId} AND tool = ${call.tool} AND arguments_hash = ${hash}
           AND kind = 'call' AND status = 'approved' AND expires_at > ${current}
@@ -756,7 +756,7 @@ export const make = Effect.fn("ToolCalls.make")(function* () {
       return Check.cases.Approved.make({ approvalId: yield* decode(usedId) });
     }
     const pending = yield* sql<{ id: string }>`
-      SELECT id FROM ${sql.literal(Live.approvals)} a
+      SELECT id FROM tool_approvals a
       WHERE user_id = ${call.userId} AND machine_id = ${call.machineId} AND organization_id = ${call.organizationId}
         AND coalesce(resource_id, '') = coalesce(${call.resourceId}, '') AND tool = ${call.tool}
         AND arguments_hash = ${hash} AND kind = 'call' AND status = 'pending' AND expires_at > ${current}
@@ -773,14 +773,14 @@ export const make = Effect.fn("ToolCalls.make")(function* () {
     // an expired one is renewed. Its preview stays sealed under its own ID, so it keeps its arguments, the same ones.
     const inserted = yield* sql<{ id: string }>`
       INSERT INTO tool_approvals
-        (id, organization_id, user_id, machine_id, resource_id, tool, arguments_hash, sealed_arguments, status,
-         context_key, created_at, expires_at)
-      VALUES (${id}, ${call.organizationId}, ${call.userId}, ${call.machineId}, ${call.resourceId}, ${call.tool},
-              ${hash}, ${sealed}, 'pending', ${contextKey}, ${current}, ${later(at, pendingMillis)})
-      ON CONFLICT (organization_id, user_id, machine_id, (coalesce(resource_key, 0)), tool, arguments_hash)
+        (id, kind, organization_id, user_id, machine_id, resource_id, tool, arguments_hash, sealed_arguments,
+         status, context_id, created_at, expires_at)
+      VALUES (${id}, 'call', ${call.organizationId}, ${call.userId}, ${call.machineId}, ${call.resourceId}, ${call.tool},
+              ${hash}, ${sealed}, 'pending', ${contextId}, ${current}, ${later(at, pendingMillis)})
+      ON CONFLICT (organization_id, user_id, machine_id, resource_id, tool, arguments_hash)
         WHERE kind = 'call' AND status = 'pending'
       DO UPDATE SET created_at = excluded.created_at, expires_at = excluded.expires_at,
-                    context_key = excluded.context_key
+                    context_id = excluded.context_id
       RETURNING id
     `;
     const insertedId = inserted[0]?.id;
@@ -795,9 +795,9 @@ export const make = Effect.fn("ToolCalls.make")(function* () {
     const current = DateTime.toDateUtc(at);
     const decode = Schema.decodeUnknownEffect(ToolCall.ApprovalId);
     const pending = yield* sql<{ id: string }>`
-      SELECT id FROM ${sql.literal(Live.approvals)} a
+      SELECT id FROM tool_approvals a
       WHERE user_id = ${request.userId} AND organization_id = ${request.organizationId} AND kind = 'access'
-        AND coalesce(context_key, '') = ${request.contextKey} AND resource_id = ${request.resourceId}
+        AND context_id = ${request.contextId} AND resource_id = ${request.resourceId}
         AND connection_name = ${request.connection} AND status = 'pending' AND expires_at > ${current}
       ORDER BY created_at DESC
       LIMIT 1
@@ -812,11 +812,11 @@ export const make = Effect.fn("ToolCalls.make")(function* () {
     const inserted = yield* sql<{ id: string }>`
       INSERT INTO tool_approvals
         (id, kind, organization_id, user_id, machine_id, resource_id, connection_name, tool, arguments_hash, reason, place,
-         status, context_key, created_at, expires_at)
+         status, context_id, created_at, expires_at)
       VALUES (${id}, 'access', ${request.organizationId}, ${request.userId}, ${request.machineId},
               ${request.resourceId}, ${request.connection}, '', '', ${request.reason}, ${place}::jsonb, 'pending',
-              ${request.contextKey}, ${current}, ${later(at, accessPendingMillis)})
-      ON CONFLICT (organization_id, user_id, (coalesce(context_key, '')), resource_key, connection_name)
+              ${request.contextId}, ${current}, ${later(at, accessPendingMillis)})
+      ON CONFLICT (organization_id, user_id, context_id, resource_id, connection_name)
         WHERE kind = 'access' AND status = 'pending'
       DO UPDATE SET created_at = excluded.created_at, expires_at = excluded.expires_at, reason = excluded.reason,
                     place = excluded.place, machine_id = excluded.machine_id
@@ -889,7 +889,7 @@ export const make = Effect.fn("ToolCalls.make")(function* () {
     }
     const decided: Decided = {
       approval: yield* shown(at)(updated.value),
-      contextKey: row.context_key,
+      contextId: row.context_id,
       hours: grant === "hours" ? (decision.hours ?? null) : null,
     };
     return decided;
@@ -899,7 +899,7 @@ export const make = Effect.fn("ToolCalls.make")(function* () {
     Request: Schema.Struct({ approvalId: Schema.String }),
     Result: StateRow,
     execute: ({ approvalId }) => sql`
-      SELECT a.kind, a.status, a.granted, a.expires_at FROM ${sql.literal(Live.approvals)} a WHERE a.id = ${approvalId}
+      SELECT a.kind, a.status, a.granted, a.expires_at FROM tool_approvals a WHERE a.id = ${approvalId}
     `,
   });
 
