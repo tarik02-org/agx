@@ -1,16 +1,16 @@
 /**
- * The context each MCP connection set with `set_context` (where it works, and the context tags it sent), the harness
- * it said it is (its launcher's `x-agx-harness` header, else its MCP `clientInfo`), and the client name and version
+ * The context each MCP connection set with `hub_set_context` (where it works, and the context tags it sent), the harness
+ * it said it is (its launcher's `x-agx-harness` header, else its MCP `clientInfo`), and the agent name and version
  * its `clientInfo` gave.
  *
  * The endpoint is stateless (every request carries its own envelope; there is no MCP session to hang state on), so
- * the context is kept per what every request does carry: the credential, plus an optional client-chosen session name
- * in the `X-Agx-Session` header (`EventBus.ContextKey`). A harness with one credential per running agent needs nothing more; one that runs
- * several agents on the same credential (several sessions sharing an OAuth grant) names each with the header, or they
+ * the context is kept per what every request does carry: the credential, plus the launch a launcher names in the
+ * `X-Agx-Launch` header (`EventBus.ContextKey`). A harness with one credential per running agent needs nothing more;
+ * several agents on the same credential (several launches sharing an OAuth grant) each send their launch, or they
  * share a context. Rows live in the database, so any replica answers with the same context and it survives restarts.
  *
  * A launcher may also send the context in headers on every request (`fromHeaders`), so the first request already
- * selects by it. Those are not kept: a context set with `set_context` wins over them, and their tags join the kept ones.
+ * selects by it. Those are not kept: a context set with `hub_set_context` wins over them, and their tags join the kept ones.
  */
 import { ContextTag, Harness, Resource, Selection } from "@agx-hub/domain";
 import * as Context from "effect/Context";
@@ -27,23 +27,26 @@ import * as HarnessAuth from "./HarnessAuth.ts";
 import type * as Database from "./Database.ts";
 import * as RandomId from "./RandomId.ts";
 
-/** The header a client names its session with, so connections sharing a credential keep separate contexts. */
-export const sessionHeader = "x-agx-session";
+/**
+ * The header a launcher names the launch with (agx's launch ID), so harnesses sharing a credential keep a context per
+ * launch.
+ */
+export const launchHeader = "x-agx-launch";
 
-/** A session name as sent: trimmed, 1 to 200 printable characters. */
-const SessionName = Schema.Trimmed.check(
+/** A launch ID as sent: trimmed, 1 to 200 printable characters. */
+const LaunchId = Schema.Trimmed.check(
   Schema.isMinLength(1),
   Schema.isMaxLength(200),
   Schema.isPattern(/^[\u0021-\u007e]+$/),
 );
-const decodeSessionName = Schema.decodeUnknownOption(SessionName);
+const decodeLaunchId = Schema.decodeUnknownOption(LaunchId);
 
 /** Where a connection's context is kept: its credential, and the session it named, if any. */
 export type Key = EventBus.ContextKey;
 
 export const keyOf = (principal: HarnessAuth.Principal, headers: Headers.Headers): Key => {
-  const session = Headers.get(headers, sessionHeader).pipe(Option.flatMap(decodeSessionName), Option.getOrNull);
-  const base = { userId: principal.user.id, clientId: principal.client.id, session };
+  const launch = Headers.get(headers, launchHeader).pipe(Option.flatMap(decodeLaunchId), Option.getOrNull);
+  const base = { userId: principal.user.id, clientId: principal.client.id, launch };
   return HarnessAuth.HarnessCredential.match(principal.credential, {
     ApiToken: ({ tokenId }) => ({ ...base, apiTokenId: tokenId, oauthClientId: null }),
     // One OAuth client may hold grants for several clients of the user.
@@ -65,7 +68,7 @@ export const tagsHeader = "x-agx-tags";
  * (`claude`, `codex`, `pi`, `opencode`, `acp`), and the name of the harness definition launched (`codex-lb`).
  */
 export const harnessHeader = "x-agx-harness";
-export const harnessNameHeader = "x-agx-harness-name";
+export const harnessDefinitionHeader = "x-agx-harness-definition";
 
 /**
  * The header a launcher sends as `full` when it delivers agx hub's server instructions to the harness itself
@@ -86,7 +89,7 @@ export interface FromHeaders {
   readonly context: Selection.Context;
   readonly tags: ReadonlyArray<ContextTag.ContextTag>;
   readonly harness: Harness.HarnessName | null;
-  readonly harnessName: Harness.HarnessName | null;
+  readonly harnessDefinition: Harness.HarnessName | null;
 }
 
 const decodeHarnessName = Schema.decodeUnknownOption(Harness.HarnessName);
@@ -98,7 +101,7 @@ const isAbsolute = (path: string) => path.startsWith("/") || /^[A-Za-z]:[\\/]/.t
 
 /**
  * The context a request's headers carry (`pathHeader`, `gitRemoteHeader`, `tagsHeader`, `harnessHeader`,
- * `harnessNameHeader`). Client-asserted, like `set_context` and `clientInfo`; a malformed value (not percent-encoded,
+ * `harnessDefinitionHeader`). Client-asserted, like `hub_set_context` and `clientInfo`; a malformed value (not percent-encoded,
  * a relative path, a tag that is not one, a harness that is not a lowercase slug) is ignored.
  */
 export const fromHeaders = (headers: Headers.Headers): FromHeaders => {
@@ -126,9 +129,8 @@ export const fromHeaders = (headers: Headers.Headers): FromHeaders => {
   return {
     context,
     tags: ContextTag.union(ContextTag.withoutReserved(tags)),
-    // agx's one harness type agx hub knows by another name
-    harness: launched === "claude" ? "claude-code" : launched,
-    harnessName: token(harnessNameHeader),
+    harness: launched,
+    harnessDefinition: token(harnessDefinitionHeader),
   };
 };
 
@@ -139,7 +141,7 @@ const TagsJson = Schema.fromJsonString(ContextTag.ContextTags);
  * What the user granted one session, kept with its context and gone with it: resources (an MCP server with one
  * connection) turned on from on request, until `expiresAt` (`null`: for the session), and `ask` tools of a server
  * allowed without asking again. Every resource granted counts, whatever the grant's kind: a server opened on request
- * stays reachable through `call_tool` for the session, as a harness may not list tools again mid-session.
+ * stays reachable through `hub_call_tool` for the session, as a harness may not list tools again mid-session.
  */
 export const Grants = Schema.Struct({
   resources: Schema.Array(
@@ -174,7 +176,7 @@ export interface Kept {
   readonly grants: Grants;
 }
 
-/** What `set_context` changes: what is given is replaced. */
+/** What `hub_set_context` changes: what is given is replaced. */
 export interface Change {
   readonly context?: Selection.Context | undefined;
   readonly tags?: ReadonlyArray<ContextTag.ContextTag> | undefined;
@@ -219,7 +221,7 @@ const KeyRow = Schema.Struct({
   client_id: Schema.String,
   api_token_id: Schema.NullOr(Schema.String),
   oauth_client_id: Schema.NullOr(Schema.String),
-  session: Schema.NullOr(Schema.String),
+  launch: Schema.NullOr(Schema.String),
 });
 
 export const make = Effect.fn("McpContexts.make")(function* () {
@@ -228,7 +230,7 @@ export const make = Effect.fn("McpContexts.make")(function* () {
 
   const matches = (key: Key) => sql`
     user_id = ${key.userId} AND client_id = ${key.clientId} AND api_token_id IS NOT DISTINCT FROM ${key.apiTokenId}
-    AND oauth_client_id IS NOT DISTINCT FROM ${key.oauthClientId} AND session IS NOT DISTINCT FROM ${key.session}
+    AND oauth_client_id IS NOT DISTINCT FROM ${key.oauthClientId} AND launch IS NOT DISTINCT FROM ${key.launch}
   `;
 
   const none = Schema.encodeEffect(ContextJson)(Selection.Context.cases.None.make({}));
@@ -243,14 +245,14 @@ export const make = Effect.fn("McpContexts.make")(function* () {
       credential: key.apiTokenId === null ? "oauth" : "api_token",
       api_token_id: key.apiTokenId,
       oauth_client_id: key.oauthClientId,
-      session: key.session,
+      launch: key.launch,
       context: yield* none,
       ...columns,
     };
     const names = Object.keys(columns);
     const rows = yield* sql<{ id: string }>`
       INSERT INTO mcp_contexts ${sql.insert(row)}
-      ON CONFLICT (client_id, api_token_id, oauth_client_id, session) DO UPDATE
+      ON CONFLICT (client_id, api_token_id, oauth_client_id, launch) DO UPDATE
       SET ${names.length === 0 ? sql`id = mcp_contexts.id` : sql.csv(names.map((name) => sql`${sql(name)} = excluded.${sql(name)}`))}
       RETURNING id
     `;
@@ -318,7 +320,7 @@ export const make = Effect.fn("McpContexts.make")(function* () {
     Request: ContextId,
     Result: KeyRow,
     execute: (id) =>
-      sql`SELECT user_id, client_id, api_token_id, oauth_client_id, session FROM mcp_contexts WHERE id = ${id}`,
+      sql`SELECT user_id, client_id, api_token_id, oauth_client_id, launch FROM mcp_contexts WHERE id = ${id}`,
   });
 
   const keyOfId = Effect.fn("McpContexts.keyOfId")(function* (id: ContextId) {
@@ -327,7 +329,7 @@ export const make = Effect.fn("McpContexts.make")(function* () {
       clientId: row.client_id,
       apiTokenId: row.api_token_id,
       oauthClientId: row.oauth_client_id,
-      session: row.session,
+      launch: row.launch,
     }));
   });
 

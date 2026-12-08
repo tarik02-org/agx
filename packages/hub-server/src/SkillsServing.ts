@@ -21,7 +21,7 @@ export interface Served {
 
 /** The skills of a selection, ready to serve once the server instructions say what did not fit into them. */
 export interface Prepared {
-  /** A line naming the skills, for the server instructions; the `get_skill` tool's description says what each is for. */
+  /** A line naming the skills, for the server instructions; the `hub_get_skill` tool's description says what each is for. */
   readonly line: string | undefined;
   /**
    * The skills served, with `overflow`, when set, as the `SKILL.md` of the `ServerInstructions.skillName` skill.
@@ -47,23 +47,23 @@ const servedAs = (skill: SkillSources.ServedSkill, name: string): ServedAs => ({
   frontmatter: skill.name === name ? skill.frontmatter : { ...skill.frontmatter, name },
 });
 
-/** Names the skills where models read first, pointing to the catalog in the `get_skill` tool's description. */
+/** Names the skills where models read first, pointing to the catalog in the `hub_get_skill` tool's description. */
 export const instructionsOf = (skills: ReadonlyArray<ServedAs>): string =>
   [
     "## Skills",
     "",
     `agx hub serves the skills ${skills.map((skill) => skill.servedName).join(", ")}. When a task matches one, ` +
-      "load it before starting with the get_skill tool, whose description says what each is for, and follow it.",
+      "load it before starting with the hub_get_skill tool, whose description says what each is for, and follow it.",
   ].join("\n");
 
 /**
- * Clients cut tool descriptions past a limit of their own (2048 characters in some), so the catalog in `get_skill`'s
+ * Clients cut tool descriptions past a limit of their own (2048 characters in some), so the catalog in `hub_get_skill`'s
  * cuts skill descriptions shorter until it fits, down to names alone.
  */
 const catalogBudget = 2000;
 
 const getSkillLead =
-  "Returns a skill's SKILL.md instructions and the list of its other files, which get_skill_file reads. When a task " +
+  "Returns a skill's SKILL.md instructions and the list of its other files, which hub_get_skill_file reads. When a task " +
   "matches one of these skills, load it before starting and follow it:";
 
 /** `description` within `cut` characters, ending at a word where it can. */
@@ -77,7 +77,7 @@ const shortened = (description: string, cut: number): string => {
 };
 
 /**
- * `get_skill`'s description: what it does, then one line per skill, with descriptions cut to the longest length that
+ * `hub_get_skill`'s description: what it does, then one line per skill, with descriptions cut to the longest length that
  * keeps it within `catalogBudget`, down to names alone.
  */
 export const getSkillDescription = (skills: ReadonlyArray<{ readonly name: string; readonly description: string }>) => {
@@ -117,7 +117,7 @@ const SkillOverview = Schema.Struct({
 });
 
 const unknown = (tool: string, name: string) =>
-  McpError.toolError(tool, `No skill named ${name}; list_skills shows the skills served`);
+  McpError.toolError(tool, `No skill named ${name}; hub_list_skills shows the skills served`);
 
 /** Serves the skills of a connection's selection: their locked versions, from the blob store. */
 export class SkillsServing extends Context.Service<
@@ -256,10 +256,10 @@ export const make = Effect.fn("SkillsServing.make")(function* () {
     };
 
     const listSkills = McpServer.tool({
-      name: "list_skills",
+      name: "hub_list_skills",
       title: "List skills",
       description:
-        "Lists the skills agx hub serves this connection, with what each is for. Load one with get_skill before a task it fits.",
+        "Lists the skills agx hub serves this connection, with what each is for. Load one with hub_get_skill before a task it fits.",
       annotations: { readOnlyHint: true, idempotentHint: true },
       parameters: Schema.Struct({}),
       handler: () =>
@@ -280,7 +280,7 @@ export const make = Effect.fn("SkillsServing.make")(function* () {
     });
 
     const getSkill = McpServer.tool({
-      name: "get_skill",
+      name: "hub_get_skill",
       title: "Get skill",
       description: getSkillDescription(
         served.map((skill) => ({ name: skill.servedName, description: skill.description })),
@@ -291,7 +291,7 @@ export const make = Effect.fn("SkillsServing.make")(function* () {
         Effect.gen(function* () {
           const skill = listedByName.get(name);
           if (skill === undefined) {
-            return yield* unknown("get_skill", name);
+            return yield* unknown("hub_get_skill", name);
           }
           const skillMd = yield* read(name, "SKILL.md");
           const text = Option.flatMap(skillMd, McpSkills.decodeText);
@@ -314,19 +314,19 @@ export const make = Effect.fn("SkillsServing.make")(function* () {
     });
 
     const getSkillFile = McpServer.tool({
-      name: "get_skill_file",
+      name: "hub_get_skill_file",
       title: "Get skill file",
-      description: "Returns one file of a skill, by its path inside the skill as get_skill lists it.",
+      description: "Returns one file of a skill, by its path inside the skill as hub_get_skill lists it.",
       annotations: { readOnlyHint: true, idempotentHint: true },
       parameters: FileParameters,
       handler: ({ name, path }) =>
         Effect.gen(function* () {
           if (!listedByName.has(name)) {
-            return yield* unknown("get_skill_file", name);
+            return yield* unknown("hub_get_skill_file", name);
           }
           const bytes = yield* read(name, path);
           if (Option.isNone(bytes)) {
-            return yield* McpError.toolError("get_skill_file", `Skill ${name} has no file ${path}`);
+            return yield* McpError.toolError("hub_get_skill_file", `Skill ${name} has no file ${path}`);
           }
           const text = McpSkills.decodeText(bytes.value);
           const uri = McpSkills.uriOf(name, path);

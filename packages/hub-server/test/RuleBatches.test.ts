@@ -49,7 +49,7 @@ const structured = (result: McpSchema.CallToolResult): { readonly [key: string]:
 
 const Summary = Schema.Struct({
   tags: Schema.Array(Schema.String),
-  requestTags: Schema.Array(Schema.String),
+  request_tags: Schema.Array(Schema.String),
   selected: Schema.Array(Schema.Struct({ id: Schema.String, provenance: Schema.Array(Schema.String) })),
 });
 const summaryOf = (result: McpSchema.CallToolResult) => Schema.decodeUnknownEffect(Summary)(structured(result));
@@ -294,20 +294,20 @@ describe("rules in batches", () => {
         const client = yield* Effect.flatMap(baseUrl, (url) =>
           McpClient.make({ url: `${url}/mcp`, headers: { authorization: `Bearer ${created.secret}` } }),
         ).pipe(Effect.provide(FetchHttpClient.layer));
-        const before = yield* summaryOf(yield* client.callTool("get_context"));
+        const before = yield* summaryOf(yield* client.callTool("hub_get_context"));
         // The test client names itself agx hub.
         expect(before.tags).toEqual(["ci", "client:runner", "harness:agx-hub"]);
         expect(before.selected.map((entry) => entry.id)).toEqual(["ci-notes"]);
 
-        const set = yield* summaryOf(yield* client.callTool("set_context", { tags: ["project:foo"] }));
-        expect(set.requestTags).toEqual(["project:foo"]);
+        const set = yield* summaryOf(yield* client.callTool("hub_set_context", { tags: ["project:foo"] }));
+        expect(set.request_tags).toEqual(["project:foo"]);
         expect(set.selected.map((entry) => entry.id)).toEqual(["ci-notes", "foo-notes"]);
         expect(set.selected.find((entry) => entry.id === "foo-notes")?.provenance).toEqual([
           "me when ci, project:foo: add -> included",
         ]);
         // A path alone keeps the tags set before.
-        const moved = yield* summaryOf(yield* client.callTool("set_context", { path: "/w/foo" }));
-        expect(moved.requestTags).toEqual(["project:foo"]);
+        const moved = yield* summaryOf(yield* client.callTool("hub_set_context", { path: "/w/foo" }));
+        expect(moved.request_tags).toEqual(["project:foo"]);
 
         // Tags a request sends in its `_meta` count for that request only.
         const url = yield* baseUrl;
@@ -321,7 +321,7 @@ describe("rules in batches", () => {
                   jsonrpc: "2.0",
                   id: 7,
                   method: "tools/call",
-                  params: { name: "get_context", arguments: {}, _meta: { [ContextTag.metaKey]: ["project:bar"] } },
+                  params: { name: "hub_get_context", arguments: {}, _meta: { [ContextTag.metaKey]: ["project:bar"] } },
                 }),
               ),
             ),
@@ -330,7 +330,7 @@ describe("rules in batches", () => {
           Effect.provide(FetchHttpClient.layer),
         );
         expect(response).toContain("bar-notes");
-        const after = yield* summaryOf(yield* client.callTool("get_context"));
+        const after = yield* summaryOf(yield* client.callTool("hub_get_context"));
         expect(after.selected.map((entry) => entry.id)).toEqual(["ci-notes", "foo-notes"]);
       }).pipe(Effect.scoped),
     );

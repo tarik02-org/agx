@@ -55,7 +55,7 @@ export const explain = (context: ManagementTool.Context): McpServer.Tool<never> 
             Prompt: (): Schema.JsonObject => base,
           });
         };
-        const contextJson = yield* ManagementInput.toJson(Selection.Context, selectionContext);
+        const contextJson = yield* ManagementInput.toSnakeJson(Selection.Context, selectionContext);
         if (params.resource_id !== undefined) {
           const id = params.resource_id;
           const selected = selection.selected.find((entry) => entry.resource.id === id);
@@ -82,7 +82,7 @@ export const explain = (context: ManagementTool.Context): McpServer.Tool<never> 
           selected: selection.selected.map((entry) => entryJson(entry, true)),
           on_request: selection.requestable.map((entry) => entryJson(entry, false)),
           excluded: selection.excluded.map((entry) => entryJson(entry, false)),
-          issues: yield* ManagementInput.toJson(Schema.Array(Selection.Issue), selection.issues),
+          issues: yield* ManagementInput.toSnakeJson(Schema.Array(Selection.Issue), selection.issues),
         });
       }).pipe(ManagementTool.asToolError("hub_explain")),
   });

@@ -21,7 +21,7 @@ describe("context headers", () => {
       }),
       tags: ["project:api", "work"],
       harness: null,
-      harnessName: null,
+      harnessDefinition: null,
     });
   });
 
@@ -33,18 +33,18 @@ describe("context headers", () => {
       context: Selection.Context.cases.None.make({}),
       tags: [],
       harness: null,
-      harnessName: null,
+      harnessDefinition: null,
     });
   });
 
-  it("read the launcher's harness, as agx hub names it, and its definition's name", () => {
-    expect(parse({ "X-Agx-Harness": "claude", "X-Agx-Harness-Name": "claude-cpa" })).toMatchObject({
+  it("read the launcher's harness, as agx hub names it, and its definition", () => {
+    expect(parse({ "X-Agx-Harness": "claude-code", "X-Agx-Harness-Definition": "claude-cpa" })).toMatchObject({
       harness: "claude-code",
-      harnessName: "claude-cpa",
+      harnessDefinition: "claude-cpa",
     });
-    expect(parse({ "x-agx-harness": "pi", "x-agx-harness-name": "codex-lb" })).toMatchObject({
+    expect(parse({ "x-agx-harness": "pi", "x-agx-harness-definition": "codex-lb" })).toMatchObject({
       harness: "pi",
-      harnessName: "codex-lb",
+      harnessDefinition: "codex-lb",
     });
   });
 
@@ -53,11 +53,11 @@ describe("context headers", () => {
       parse({
         "x-agx-cwd": "relative%2Fdir",
         "x-agx-git-remote": "%E0%A4%A",
-        "x-agx-tags": "client%3Abuild-server,harness%3Acodex,harness-name%3Acodex-lb,%ZZ,,ok,Not%20A%20Tag",
+        "x-agx-tags": "client%3Abuild-server,harness%3Acodex,harness-def%3Acodex-lb,%ZZ,,ok,Not%20A%20Tag",
         "x-agx-harness": "Claude Code",
-        "x-agx-harness-name": "codex/lb",
+        "x-agx-harness-definition": "codex/lb",
       }),
-    ).toEqual({ context: Selection.Context.cases.None.make({}), tags: ["ok"], harness: null, harnessName: null });
+    ).toEqual({ context: Selection.Context.cases.None.make({}), tags: ["ok"], harness: null, harnessDefinition: null });
     expect(parse({ "x-agx-cwd": "%2Fwork%2Fa", "x-agx-git-remote": "%" }).context).toEqual(
       Selection.Context.cases.Path.make({ path: "/work/a" }),
     );

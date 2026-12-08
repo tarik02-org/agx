@@ -51,9 +51,9 @@ const droppable = <E>(transport: EventBus.Transport<E>) =>
 
 const configChanged = EventBus.Event.cases.ConfigChanged.make({ organizationId: "org-a" });
 const upstreamChanged = EventBus.Event.cases.UpstreamChanged.make({ url: "http://up/mcp", list: "tools" });
-const contextChanged = (session: string) =>
+const contextChanged = (launch: string) =>
   EventBus.Event.cases.ContextChanged.make({
-    context: { userId: "u", clientId: "cli", apiTokenId: "tok", oauthClientId: null, session },
+    context: { userId: "u", clientId: "cli", apiTokenId: "tok", oauthClientId: null, launch },
   });
 
 /** Waits for the bus to hold `count` listening connections. */

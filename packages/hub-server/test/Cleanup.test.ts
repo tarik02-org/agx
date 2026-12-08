@@ -61,9 +61,9 @@ const keysOf = (sql: SqlClient.SqlClient) =>
       api_token_id: string | null;
       oauth_client_id: string | null;
       client_id: string;
-      session: string | null;
+      launch: string | null;
     }>`
-      SELECT user_id, api_token_id, oauth_client_id, client_id, session FROM mcp_contexts
+      SELECT user_id, api_token_id, oauth_client_id, client_id, launch FROM mcp_contexts
     `,
     (rows) =>
       rows
@@ -73,7 +73,7 @@ const keysOf = (sql: SqlClient.SqlClient) =>
             apiTokenId: row.api_token_id,
             oauthClientId: row.oauth_client_id,
             clientId: row.client_id,
-            session: row.session,
+            launch: row.launch,
           }),
         )
         .toSorted(),
@@ -83,15 +83,15 @@ const tokenKey = (
   userId: Session.UserId,
   clientId: string,
   apiTokenId: string,
-  session: string | null = null,
-): McpContexts.Key => ({ userId, clientId, apiTokenId, oauthClientId: null, session });
+  launch: string | null = null,
+): McpContexts.Key => ({ userId, clientId, apiTokenId, oauthClientId: null, launch });
 
 const oauthKey = (
   userId: Session.UserId,
   oauthClientId: string,
   clientId: string,
-  session: string | null = null,
-): McpContexts.Key => ({ userId, apiTokenId: null, oauthClientId, clientId, session });
+  launch: string | null = null,
+): McpContexts.Key => ({ userId, apiTokenId: null, oauthClientId, clientId, launch });
 
 const identities = (keys: ReadonlyArray<McpContexts.Key>) => keys.map(EventBus.contextIdentity).toSorted();
 

@@ -50,7 +50,7 @@ describe("ServerInstructions.assemble", () => {
     expect(
       text.startsWith("## More instructions\n\nThese standing instructions did not fit here:\n- Third\n- Fourth\n"),
     ).toBe(true);
-    expect(text).toContain('get_skill {"name":"instructions"}');
+    expect(text).toContain('hub_get_skill {"name":"instructions"}');
     expect(text.endsWith(`\n\n${skills}\n\n${first.text}\n\n${second.text}\n\nManage agx hub.`)).toBe(true);
 
     const skill = assembled.overflow ?? "";

@@ -21,8 +21,9 @@ const sameSource = (a: Audit.Entry, b: Audit.Entry): boolean =>
   a.user.id === b.user.id &&
   a.client?.id === b.client?.id &&
   a.agent.harness === b.agent.harness &&
+  a.agent.harnessDefinition === b.agent.harnessDefinition &&
   a.agent.name === b.agent.name &&
-  a.agent.session === b.agent.session &&
+  a.agent.launch === b.agent.launch &&
   a.resourceId === b.resourceId;
 
 const millisBetween = (newer: Audit.Entry, older: Audit.Entry): number =>

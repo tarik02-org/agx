@@ -11,7 +11,6 @@ import * as HttpClient from "effect/http/HttpClient";
 import * as HttpClientRequest from "effect/http/HttpClientRequest";
 import * as HttpApiClient from "effect/http-api/HttpApiClient";
 import * as Configuration from "../src/Configuration.ts";
-import * as HarnessAuth from "../src/HarnessAuth.ts";
 import * as Clients from "../src/Clients.ts";
 import * as Organizations from "../src/Organizations.ts";
 import * as TestServer from "./TestServer.ts";
@@ -19,7 +18,7 @@ import * as TestServer from "./TestServer.ts";
 // SAFETY: test fixtures; the IDs are valid slugs.
 const rid = (id: string) => id as Resource.ResourceId;
 
-/** The IDs of the resources a `get_context` or `set_context` result reports selected. */
+/** The IDs of the resources a `hub_get_context` or `hub_set_context` result reports selected. */
 const selectedIds = (result: { readonly structuredContent?: unknown }) =>
   // SAFETY: both tools answer a `ContextSummary`.
   ((result.structuredContent as { selected: ReadonlyArray<{ id: string }> } | undefined)?.selected ?? []).map(
@@ -82,7 +81,7 @@ describe("/mcp", () => {
       }),
     );
 
-    it.effect("serves whoami with the user, organization and client of an API token", () =>
+    it.effect("serves hub_whoami with the user, organization and client of an API token", () =>
       Effect.gen(function* () {
         const alice = yield* TestServer.seedUser("alice", { organization });
         const created = yield* TestServer.createToken(
@@ -95,13 +94,17 @@ describe("/mcp", () => {
         );
 
         const client = yield* TestServer.connect(created.secret);
-        expect((yield* client.listTools).map((tool) => tool.name)).toEqual(["whoami", "get_context", "set_context"]);
-        const result = yield* client.callTool("whoami");
+        expect((yield* client.listTools).map((tool) => tool.name)).toEqual([
+          "hub_whoami",
+          "hub_get_context",
+          "hub_set_context",
+        ]);
+        const result = yield* client.callTool("hub_whoami");
         expect(result.structuredContent).toMatchObject({
           user: { id: "alice", email: "alice@example.com" },
           organization: { id: "org-acme", name: "Acme", role: "owner" },
           client: { id: created.token.client.id, name: "alice-laptop" },
-          credential: HarnessAuth.HarnessCredential.cases.ApiToken.make({ tokenId: created.token.id }),
+          credential: { kind: "api_token", api_token_id: created.token.id },
         });
         const initialized = yield* postMcp(`Bearer ${created.secret}`);
         expect(yield* initialized.text).toContain('"serverInfo":{"name":"agx-hub","version":"1.2.3"');
@@ -128,7 +131,7 @@ describe("/mcp", () => {
       }),
     );
 
-    it.effect("serves whoami for an OAuth access token with the client its grant records", () =>
+    it.effect("serves hub_whoami for an OAuth access token with the client its grant records", () =>
       Effect.gen(function* () {
         const sql = yield* SqlClient.SqlClient;
         const clients = yield* Clients.Clients;
@@ -148,14 +151,11 @@ describe("/mcp", () => {
         `;
 
         const client = yield* TestServer.connect(token);
-        const result = yield* client.callTool("whoami");
+        const result = yield* client.callTool("hub_whoami");
         expect(result.structuredContent).toMatchObject({
           user: { id: "carol" },
           client: { id: desktop.id, name: "carol-desktop" },
-          credential: HarnessAuth.HarnessCredential.cases.OAuth.make({
-            oauthClientId: "harness",
-            oauthClientName: null,
-          }),
+          credential: { kind: "oauth", oauth_client_id: "harness", oauth_client_name: null },
         });
 
         // deleting the client revokes its grants
@@ -239,20 +239,20 @@ describe("/mcp", () => {
 
         const before = yield* TestServer.connect(created.secret);
         expect(before.instructions).toBe("## House style\n\nWrite tests first.");
-        const initial = yield* before.callTool("get_context");
+        const initial = yield* before.callTool("hub_get_context");
         expect(initial.structuredContent).toMatchObject({
           client: { name: "dana-laptop" },
-          session: null,
-          context: Selection.Context.cases.None.make({}),
+          launch: null,
+          context: { kind: "none" },
         });
         expect(selectedIds(initial)).toEqual(["house-style"]);
 
-        const set = yield* before.callTool("set_context", { path: "/work/acme/api" });
+        const set = yield* before.callTool("hub_set_context", { path: "/work/acme/api" });
         expect(set.structuredContent).toMatchObject({
-          context: Selection.Context.cases.Path.make({ path: "/work/acme/api" }),
+          context: { kind: "path", path: "/work/acme/api" },
         });
         expect(selectedIds(set)).toEqual(["jira", "acme-notes", "house-style"]);
-        // SAFETY: `set_context` answers a `ContextSummary`.
+        // SAFETY: `hub_set_context` answers a `ContextSummary`.
         expect((set.structuredContent as { selected: ReadonlyArray<unknown> }).selected[0]).toEqual({
           id: "jira",
           kind: "mcp_server",
@@ -269,7 +269,7 @@ describe("/mcp", () => {
               id: "jira",
               status: "needs_connection",
               tools: 0,
-              connectUrl: "http://localhost:4380/connections?connect=jira",
+              connect_url: "http://localhost:4380/connections?connect=jira",
             },
           ],
         });
@@ -280,33 +280,30 @@ describe("/mcp", () => {
         expect(after.instructions).toBe(
           "## House style\n\nWrite tests first.\n\n## Acme notes\n\nAcme deploys on Fridays.",
         );
-        expect(selectedIds(yield* after.callTool("get_context"))).toEqual(["jira", "acme-notes", "house-style"]);
+        expect(selectedIds(yield* after.callTool("hub_get_context"))).toEqual(["jira", "acme-notes", "house-style"]);
 
         // a named session keeps its own context
-        const other = yield* TestServer.connect(created.secret, { session: "second-agent" });
-        const separate = yield* other.callTool("get_context");
+        const other = yield* TestServer.connect(created.secret, { launch: "second-agent" });
+        const separate = yield* other.callTool("hub_get_context");
         expect(separate.structuredContent).toMatchObject({
-          session: "second-agent",
-          context: Selection.Context.cases.None.make({}),
+          launch: "second-agent",
+          context: { kind: "none" },
         });
 
         // leaving the project drops what it added
-        yield* other.callTool("set_context", { gitRemote: "git@github.com:acme/api.git" });
-        expect(selectedIds(yield* other.callTool("get_context"))).toEqual(["house-style"]);
-        expect(selectedIds(yield* after.callTool("get_context"))).toEqual(["jira", "acme-notes", "house-style"]);
+        yield* other.callTool("hub_set_context", { git_remote: "git@github.com:acme/api.git" });
+        expect(selectedIds(yield* other.callTool("hub_get_context"))).toEqual(["house-style"]);
+        expect(selectedIds(yield* after.callTool("hub_get_context"))).toEqual(["jira", "acme-notes", "house-style"]);
 
-        const both = yield* before.callTool("set_context", {
+        const both = yield* before.callTool("hub_set_context", {
           path: "/work/acme/api",
-          gitRemote: "git@github.com:acme/api.git",
+          git_remote: "git@github.com:acme/api.git",
         });
         expect(both.structuredContent).toMatchObject({
-          context: Selection.Context.cases.Path.make({
-            path: "/work/acme/api",
-            gitRemote: "git@github.com:acme/api.git",
-          }),
+          context: { kind: "path", path: "/work/acme/api", git_remote: "git@github.com:acme/api.git" },
         });
-        const invalid = yield* before.callTool("set_context", {}).pipe(Effect.flip);
-        expect(invalid.message).toContain("Pass path, gitRemote or tags");
+        const invalid = yield* before.callTool("hub_set_context", {}).pipe(Effect.flip);
+        expect(invalid.message).toContain("Pass path, git_remote or tags");
       }).pipe(Effect.scoped),
     );
 
@@ -368,12 +365,12 @@ describe("/mcp", () => {
 
         const client = yield* TestServer.connect(created.secret);
         expect(client.instructions).toBe("## Second\n\nSecond notes.");
-        expect((yield* client.callTool("whoami")).structuredContent).toMatchObject({
+        expect((yield* client.callTool("hub_whoami")).structuredContent).toMatchObject({
           user: { id: "yuri" },
           organization: { id: "org-y2", name: "Second", role: "member" },
           client: { name: "yuri-laptop" },
         });
-        expect(selectedIds(yield* client.callTool("get_context"))).toEqual(["org-y2-notes"]);
+        expect(selectedIds(yield* client.callTool("hub_get_context"))).toEqual(["org-y2-notes"]);
 
         // an OAuth grant on a client of the second organization acts there too
         const desktop = yield* clients.create(yuri, { name: "yuri-desktop" }, second.id);
@@ -389,23 +386,23 @@ describe("/mcp", () => {
           VALUES ('at2', ${stored}, 'yuri-harness', ${yuri}, ${desktop.id}, '[]'::jsonb, now(), now() + interval '1 hour')
         `;
         const granted = yield* TestServer.connect(token);
-        expect((yield* granted.callTool("whoami")).structuredContent).toMatchObject({
+        expect((yield* granted.callTool("hub_whoami")).structuredContent).toMatchObject({
           organization: { id: "org-y2" },
           client: { id: desktop.id },
         });
-        expect(selectedIds(yield* granted.callTool("get_context"))).toEqual(["org-y2-notes"]);
+        expect(selectedIds(yield* granted.callTool("hub_get_context"))).toEqual(["org-y2-notes"]);
 
         // once the user leaves the second organization, its credentials act in none, not in the first one
         yield* sql`DELETE FROM members WHERE id = 'yuri-org-y2'`;
         const left = yield* TestServer.connect(created.secret);
-        expect((yield* left.callTool("whoami")).structuredContent).toMatchObject({
+        expect((yield* left.callTool("hub_whoami")).structuredContent).toMatchObject({
           user: { id: "yuri" },
           organization: null,
         });
         expect(left.instructions ?? "").toBe("");
-        expect(selectedIds(yield* left.callTool("get_context"))).toEqual([]);
+        expect(selectedIds(yield* left.callTool("hub_get_context"))).toEqual([]);
         const leftGrant = yield* TestServer.connect(token);
-        expect((yield* leftGrant.callTool("whoami")).structuredContent).toMatchObject({ organization: null });
+        expect((yield* leftGrant.callTool("hub_whoami")).structuredContent).toMatchObject({ organization: null });
       }).pipe(Effect.scoped),
     );
 
@@ -451,19 +448,19 @@ describe("/mcp", () => {
 
         const codex = yield* as("codex-mcp-client");
         expect(codex.instructions).toBe("## Codex notes\n\nOnly for Codex.");
-        const context = yield* codex.callTool("get_context");
-        expect(context.structuredContent).toMatchObject({ harness: "codex", toolLoading: "native" });
+        const context = yield* codex.callTool("hub_get_context");
+        expect(context.structuredContent).toMatchObject({ harness: "codex", tool_loading: "native" });
         expect(selectedIds(context)).toEqual(["codex-notes"]);
         const [kept] = yield* sql<{ harness: string | null }>`SELECT harness FROM mcp_contexts WHERE user_id = ${hana}`;
         expect(kept?.harness).toBe("codex");
 
         const other = yield* as("Claude Code");
         expect(other.instructions ?? "").toBe("");
-        expect((yield* other.callTool("get_context")).structuredContent).toMatchObject({ harness: "claude-code" });
+        expect((yield* other.callTool("hub_get_context")).structuredContent).toMatchObject({ harness: "claude-code" });
       }).pipe(Effect.scoped),
     );
 
-    it.effect("selects by the context a launcher sends in headers from the first request, until set_context", () =>
+    it.effect("selects by the context a launcher sends in headers from the first request, until hub_set_context", () =>
       Effect.gen(function* () {
         const configuration = yield* Configuration.Configuration;
         const organizations = yield* Organizations.Organizations;
@@ -506,7 +503,7 @@ describe("/mcp", () => {
               url: `${url}/mcp`,
               headers: {
                 authorization: `Bearer ${created.secret}`,
-                "x-agx-session": session,
+                "x-agx-launch": session,
                 "X-Agx-Cwd": encodeURIComponent("/work/acme/api"),
                 "X-Agx-Git-Remote": encodeURIComponent("git@github.com:acme/api.git"),
                 "X-Agx-Tags": ["project:api", "client:build-server"].map(encodeURIComponent).join(","),
@@ -518,16 +515,13 @@ describe("/mcp", () => {
         expect(client.instructions).toBe(
           "## path-notes\n\nIn the api directory.\n\n## remote-notes\n\nIn the acme repository.\n\n## tag-notes\n\nTagged project:api.",
         );
-        const initial = yield* client.callTool("get_context");
+        const initial = yield* client.callTool("hub_get_context");
         expect(initial.structuredContent).toMatchObject({
-          context: Selection.Context.cases.Path.make({
-            path: "/work/acme/api",
-            gitRemote: "git@github.com:acme/api.git",
-          }),
-          requestTags: [],
+          context: { kind: "path", path: "/work/acme/api", git_remote: "git@github.com:acme/api.git" },
+          request_tags: [],
           headers: { tags: ["project:api"] },
         });
-        // SAFETY: `get_context` answers a `ContextSummary`.
+        // SAFETY: `hub_get_context` answers a `ContextSummary`.
         const tags = (initial.structuredContent as { tags: ReadonlyArray<string> }).tags;
         expect(tags).toContain("project:api");
         expect(tags).not.toContain("client:build-server");
@@ -535,14 +529,14 @@ describe("/mcp", () => {
         const [kept] = yield* sql<{ context: unknown }>`SELECT context FROM mcp_contexts WHERE user_id = ${jo}`;
         expect(kept?.context ?? Selection.Context.cases.None.make({})).toEqual(Selection.Context.cases.None.make({}));
 
-        // set_context wins over the headers' context; their tags still join the client's
-        const moved = yield* client.callTool("set_context", { path: "/work/other", tags: ["extra"] });
+        // hub_set_context wins over the headers' context; their tags still join the client's
+        const moved = yield* client.callTool("hub_set_context", { path: "/work/other", tags: ["extra"] });
         expect(moved.structuredContent).toMatchObject({
-          context: Selection.Context.cases.Path.make({ path: "/work/other" }),
-          requestTags: ["extra"],
+          context: { kind: "path", path: "/work/other" },
+          request_tags: ["extra"],
         });
         expect(selectedIds(moved)).toEqual(["tag-notes"]);
-        expect(selectedIds(yield* client.callTool("get_context"))).toEqual(["tag-notes"]);
+        expect(selectedIds(yield* client.callTool("hub_get_context"))).toEqual(["tag-notes"]);
       }).pipe(Effect.scoped),
     );
 
@@ -565,7 +559,7 @@ describe("/mcp", () => {
         );
         yield* configuration.createRule(membership, lev, {
           owner: Rule.Owner.cases.User.make({}),
-          when: { tags: ["harness:codex", "harness-name:codex-lb"] },
+          when: { tags: ["harness:codex", "harness-def:codex-lb"] },
           action: "add",
           targets: [Bundle.Item.cases.Resource.make({ resourceId: rid("lb-notes") })],
           mode: "default",
@@ -586,28 +580,28 @@ describe("/mcp", () => {
 
         const client = yield* launched({
           "x-agx-harness": "codex",
-          "x-agx-harness-name": "codex-lb",
-          "x-agx-tags": encodeURIComponent("harness-name:other"),
+          "x-agx-harness-definition": "codex-lb",
+          "x-agx-tags": encodeURIComponent("harness-def:other"),
         });
         expect(client.instructions).toBe("## LB notes\n\nThrough the load balancer.");
-        const context = yield* client.callTool("set_context", { tags: ["harness-name:claimed", "project:foo"] });
+        const context = yield* client.callTool("hub_set_context", { tags: ["harness-def:claimed", "project:foo"] });
         expect(context.structuredContent).toMatchObject({
           harness: "codex",
-          headers: { harness: "codex", harnessName: "codex-lb", tags: [] },
+          headers: { harness: "codex", harness_definition: "codex-lb", tags: [] },
         });
-        // SAFETY: `set_context` answers a `ContextSummary`.
+        // SAFETY: `hub_set_context` answers a `ContextSummary`.
         const tags = (context.structuredContent as { tags: ReadonlyArray<string> }).tags;
-        expect(tags).toEqual(expect.arrayContaining(["harness:codex", "harness-name:codex-lb", "project:foo"]));
-        expect(tags.filter((tag) => tag.startsWith("harness"))).toEqual(["harness-name:codex-lb", "harness:codex"]);
+        expect(tags).toEqual(expect.arrayContaining(["harness:codex", "harness-def:codex-lb", "project:foo"]));
+        expect(tags.filter((tag) => tag.startsWith("harness"))).toEqual(["harness-def:codex-lb", "harness:codex"]);
         expect(selectedIds(context)).toEqual(["lb-notes"]);
         const [kept] = yield* sql<{ harness: string | null }>`SELECT harness FROM mcp_contexts WHERE user_id = ${lev}`;
         expect(kept?.harness).toBe("codex");
 
-        const malformed = yield* launched({ "x-agx-harness": "Not A Harness", "x-agx-harness-name": "a b" });
-        const fallback = yield* malformed.callTool("get_context");
+        const malformed = yield* launched({ "x-agx-harness": "Not A Harness", "x-agx-harness-definition": "a b" });
+        const fallback = yield* malformed.callTool("hub_get_context");
         expect(fallback.structuredContent).toMatchObject({
           harness: "agx",
-          headers: { harness: null, harnessName: null },
+          headers: { harness: null, harness_definition: null },
         });
         expect(selectedIds(fallback)).toEqual([]);
       }).pipe(Effect.scoped),
@@ -646,11 +640,11 @@ describe("/mcp", () => {
           membership.id,
         );
         const client = yield* TestServer.connect(created.secret);
-        const claimed = yield* client.callTool("set_context", {
+        const claimed = yield* client.callTool("hub_set_context", {
           tags: ["client:build-server", "harness:codex", "project:foo"],
         });
         expect(selectedIds(claimed)).toEqual([]);
-        // SAFETY: `set_context` answers a `ContextSummary`.
+        // SAFETY: `hub_set_context` answers a `ContextSummary`.
         const tags = (claimed.structuredContent as { tags: ReadonlyArray<string> }).tags;
         expect(tags).toContain("ci");
         expect(tags).toContain("project:foo");
@@ -702,7 +696,7 @@ describe("/mcp server instructions within the budget", () => {
         yield* addInstructions("style", "House style", "Write tests first.", 100);
         const small = yield* TestServer.connect(una.secret);
         expect(small.instructions).toBe("## House style\n\nWrite tests first.");
-        expect((yield* small.listTools).map((tool) => tool.name)).not.toContain("get_skill");
+        expect((yield* small.listTools).map((tool) => tool.name)).not.toContain("hub_get_skill");
 
         const review = `Review checklist. ${"Check every branch. ".repeat(20)}`.trim();
         const release = `Release steps. ${"Tag, build, publish. ".repeat(25)}`.trim();
@@ -723,12 +717,12 @@ describe("/mcp server instructions within the budget", () => {
         ).toBe(true);
         expect(text).not.toContain("Tag, build");
         expect(text).toContain("- Release steps\n");
-        expect(text).toContain('get_skill {"name":"instructions"}');
+        expect(text).toContain('hub_get_skill {"name":"instructions"}');
 
-        const fromTool = yield* client.callTool("get_skill", { name: "instructions" });
+        const fromTool = yield* client.callTool("hub_get_skill", { name: "instructions" });
         const skillMd = fromTool.content[0];
         expect(skillMd?.type === "text" ? skillMd.text : "").toContain(`## Release steps\n\n${release}\n`);
-        const listed = yield* client.callTool("list_skills");
+        const listed = yield* client.callTool("hub_list_skills");
         expect(listed.structuredContent).toMatchObject({ skills: [{ name: "instructions" }] });
 
         expect(client.supportsSkills).toBe(true);
@@ -759,7 +753,7 @@ describe("/mcp server instructions within the budget", () => {
           ].join("\n\n"),
         );
         expect(full.instructions).not.toContain("## More instructions");
-        expect((yield* full.listTools).map((tool) => tool.name)).not.toContain("get_skill");
+        expect((yield* full.listTools).map((tool) => tool.name)).not.toContain("hub_get_skill");
         expect(full.supportsSkills).toBe(false);
 
         // Unrecognized header values keep the budget.

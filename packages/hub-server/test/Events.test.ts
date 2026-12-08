@@ -325,7 +325,7 @@ describe("events, prompts and resources through /mcp", () => {
           yield* TestServer.connect(secret, { onNotification: (notification) => Queue.offer(received, notification) });
           const other = yield* TestServer.connect(secret, { versionNegotiation: "legacy" });
           yield* untilNotified(
-            Effect.asVoid(Effect.orDie(other.callTool("set_context", { path: "/work/agx-hub" }))),
+            Effect.asVoid(Effect.orDie(other.callTool("hub_set_context", { path: "/work/agx-hub" }))),
             received,
             isList("tools"),
           );

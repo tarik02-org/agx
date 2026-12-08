@@ -12,7 +12,7 @@ const GitRemote = Schema.Trimmed.check(Schema.isMinLength(1), Schema.isMaxLength
 /**
  * What a session is working on: a path on its client (with the Git remote of the repository there, when known), a
  * Git remote alone, or nothing yet. Trusted as given; a launcher sends it in request headers, the agent changes it
- * with `set_context`.
+ * with `hub_set_context`.
  */
 export const Context = Schema.TaggedUnion({
   None: {},

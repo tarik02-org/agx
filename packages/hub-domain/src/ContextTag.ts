@@ -4,7 +4,7 @@ import * as Resource from "./Resource.ts";
 
 /**
  * A label on a session's context, which a rule's `tags` condition matches. A context carries the tags agx hub
- * derives (`harness:<name>`, `harness-name:<name>`, `client:<slug>`), the client's own tags (`work`, `ci`), and
+ * derives (`harness:<name>`, `harness-def:<definition>`, `client:<slug>`), the client's own tags (`work`, `ci`), and
  * the tags the request sends (with `hub_set_context`, or per request in a header or `_meta`: `project:foo`). Written
  * like resource tags.
  */
@@ -43,16 +43,16 @@ export const ofClient = (of: {
 }): ReadonlyArray<ContextTag> => [...new Set([client(of.slug), ...withoutReserved(of.tags)])];
 
 /**
- * The tag naming the harness definition a launcher started (`x-agx-harness-name`): `harness-name:codex-lb`, beside
+ * The tag naming the harness definition a launcher started (`X-Agx-Harness-Definition`): `harness-def:codex-lb`, beside
  * `harness:codex`.
  */
-export const harnessName = (name: Harness.HarnessName): ContextTag => `harness-name:${name}`;
+export const harnessDefinition = (name: Harness.HarnessName): ContextTag => `harness-def:${name}`;
 
 /**
- * The keys of the tags agx hub derives itself (`harness:<name>`, `harness-name:<name>`, `client:<slug>`), which no one
+ * The keys of the tags agx hub derives itself (`harness:<name>`, `harness-def:<definition>`, `client:<slug>`), which no one
  * else may claim.
  */
-export const reservedKeys: ReadonlyArray<string> = ["harness", "harness-name", "client"];
+export const reservedKeys: ReadonlyArray<string> = ["harness", "harness-def", "client"];
 
 /**
  * `tags` without those under agx hub's own keys: a client or request that sent `client:build-server` would match

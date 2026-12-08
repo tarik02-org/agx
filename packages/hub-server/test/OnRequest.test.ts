@@ -78,7 +78,7 @@ const requestThroughWeb = Effect.fn("requestThroughWeb")(function* (
   id: string,
 ) {
   const approvals = yield* Approvals.Approvals;
-  const answer = textOf(yield* client.callTool("request_access", { resource: id, reason: "to echo things" }));
+  const answer = textOf(yield* client.callTool("hub_request_access", { resource: id, reason: "to echo things" }));
   expect(answer).toContain("http://localhost:4380/approvals?id=apv_");
   const pending = (yield* approvals.list(member)).find(
     (approval) => approval.kind === "access" && approval.status === "pending",
@@ -96,13 +96,13 @@ describe("resources on request", () => {
         const client = yield* TestServer.connect(secret);
 
         const before = yield* toolNames(client);
-        expect(before).toEqual(expect.arrayContaining(["request_access", "search_tools", "call_tool"]));
+        expect(before).toEqual(expect.arrayContaining(["hub_request_access", "hub_search_tools", "hub_call_tool"]));
         expect(before.filter((name) => name.startsWith("alpha__"))).toEqual([]);
         expect(client.instructions).toContain('- alpha, MCP server "Server alpha": Echoes what it is told');
         const refused = yield* client
-          .callTool("call_tool", { server: "alpha", tool: "echo", arguments: {} })
+          .callTool("hub_call_tool", { server: "alpha", tool: "echo", arguments: {} })
           .pipe(Effect.flip);
-        expect(refused.message).toContain("alpha is on request here: call request_access for it first");
+        expect(refused.message).toContain("alpha is on request here: call hub_request_access for it first");
 
         const request = yield* requestThroughWeb(client, member, "alpha");
         expect(request).toMatchObject({
@@ -113,7 +113,7 @@ describe("resources on request", () => {
           tool: "",
         });
         // asking again waits on the same request
-        yield* client.callTool("request_access", { resource: "alpha", reason: "still" });
+        yield* client.callTool("hub_request_access", { resource: "alpha", reason: "still" });
         const approvals = yield* Approvals.Approvals;
         expect((yield* approvals.list(member)).filter((approval) => approval.kind === "access")).toHaveLength(1);
 
@@ -123,13 +123,13 @@ describe("resources on request", () => {
         expect(yield* toolNames(client)).toContain("alpha__echo");
         // a harness that did not list tools again still reaches it
         expect(
-          textOf(yield* client.callTool("call_tool", { server: "alpha", tool: "echo", arguments: { text: "hi" } })),
+          textOf(yield* client.callTool("hub_call_tool", { server: "alpha", tool: "echo", arguments: { text: "hi" } })),
         ).toBe("alpha: hi");
-        expect(textOf(yield* client.callTool("request_access", { resource: "alpha", reason: "again" }))).toContain(
+        expect(textOf(yield* client.callTool("hub_request_access", { resource: "alpha", reason: "again" }))).toContain(
           "on already",
         );
         // the grant is this session's alone, and wrote no rule
-        const other = yield* TestServer.connect(secret, { session: "other" });
+        const other = yield* TestServer.connect(secret, { launch: "other" });
         expect((yield* toolNames(other)).filter((name) => name.startsWith("alpha__"))).toEqual([]);
         expect(yield* ownRules(member)).toEqual([]);
       }).pipe(Effect.scoped),
@@ -182,7 +182,7 @@ describe("resources on request", () => {
         };
         const sql = yield* SqlClient.SqlClient;
         yield* sql`INSERT INTO oauth_clients (id, client_id, redirect_uris) VALUES ('races', 'races', '[]'::jsonb)`;
-        const key = { userId, apiTokenId: null, oauthClientId: "races", clientId, session: null };
+        const key = { userId, apiTokenId: null, oauthClientId: "races", clientId, launch: null };
         const contextId = yield* contexts.ensure(key);
 
         const checks = yield* Effect.all(
@@ -233,7 +233,7 @@ describe("resources on request", () => {
         const { userId, membership, member, secret } = yield* setup("hours");
         yield* offerServer(membership, userId, "alpha");
         const client = yield* TestServer.connect(secret);
-        yield* client.callTool("set_context", { path: "/work/api" });
+        yield* client.callTool("hub_set_context", { path: "/work/api" });
 
         const request = yield* requestThroughWeb(client, member, "alpha");
         expect(request.place).toEqual({ path: ["/work/api"] });
@@ -242,8 +242,8 @@ describe("resources on request", () => {
         expect(rule).toMatchObject({ action: "add", when: { path: ["/work/api"] } });
         expect(rule?.expiresAt).toEqual(DateTime.add(yield* DateTime.now, { hours: 2 }));
         // another session in the same place gets it through the rule
-        const other = yield* TestServer.connect(secret, { session: "other" });
-        yield* other.callTool("set_context", { path: "/work/api" });
+        const other = yield* TestServer.connect(secret, { launch: "other" });
+        yield* other.callTool("hub_set_context", { path: "/work/api" });
         expect(yield* toolNames(other)).toContain("alpha__echo");
 
         yield* TestClock.adjust("3 hours");
@@ -269,9 +269,9 @@ describe("resources on request", () => {
         const { userId, membership, member, secret } = yield* setup("inline");
         yield* offerServer(membership, userId, "alpha");
         const asked = yield* Ref.make<ReadonlyArray<string>>([]);
-        const answering = (answer: McpClient.ElicitationAnswer, session: string) =>
+        const answering = (answer: McpClient.ElicitationAnswer, launch: string) =>
           TestServer.connect(secret, {
-            session,
+            launch,
             elicitation: (request) =>
               Effect.as(
                 Ref.update(asked, (all) => [...all, request.message]),
@@ -281,7 +281,7 @@ describe("resources on request", () => {
 
         const denying = yield* answering({ action: "accept", content: { grant: "deny" } }, "deny");
         const denied = yield* denying
-          .callTool("request_access", { resource: "alpha", reason: "to echo" })
+          .callTool("hub_request_access", { resource: "alpha", reason: "to echo" })
           .pipe(Effect.flip);
         expect(denied.message).toContain("denied");
         const [message] = yield* Ref.get(asked);
@@ -289,13 +289,13 @@ describe("resources on request", () => {
         expect(message).toContain("to echo");
 
         const odd = yield* answering({ action: "accept", content: { grant: "session", extra: true } }, "odd");
-        const refused = yield* odd.callTool("request_access", { resource: "alpha", reason: "x" }).pipe(Effect.flip);
+        const refused = yield* odd.callTool("hub_request_access", { resource: "alpha", reason: "x" }).pipe(Effect.flip);
         expect(refused.message).toContain("does not fit the form");
 
         const allowing = yield* answering({ action: "accept", content: { grant: "hours", hours: 3 } }, "allow");
-        const answer = textOf(yield* allowing.callTool("request_access", { resource: "alpha", reason: "x" }));
+        const answer = textOf(yield* allowing.callTool("hub_request_access", { resource: "alpha", reason: "x" }));
         expect(answer).toContain("allowed Server alpha for 3 hours on inline-laptop");
-        expect(answer).toContain("call_tool with server alpha");
+        expect(answer).toContain("hub_call_tool with server alpha");
         expect(yield* toolNames(allowing)).toContain("alpha__echo");
         expect(yield* ownRules(member)).toMatchObject([{ when: { tags: ["client:inline-laptop"] } }]);
         // inline answers leave nothing on the Approvals page
@@ -353,7 +353,7 @@ describe("resources on request", () => {
         });
         // for the session, other arguments go through too
         expect(textOf(yield* client.callTool("alpha__echo", { text: "b" }))).toBe("alpha: b");
-        const other = yield* TestServer.connect(secret, { session: "other" });
+        const other = yield* TestServer.connect(secret, { launch: "other" });
         expect((yield* other.callTool("alpha__echo", { text: "b" }).pipe(Effect.flip)).message).toContain(
           "needs your approval",
         );
@@ -361,7 +361,7 @@ describe("resources on request", () => {
         // inline, "session" remembers the tool for the session that answered
         const answers = yield* Ref.make(0);
         const inline = yield* TestServer.connect(secret, {
-          session: "inline",
+          launch: "inline",
           elicitation: () =>
             Effect.as(
               Ref.update(answers, (count) => count + 1),

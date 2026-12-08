@@ -19,10 +19,10 @@ import * as SqlClient from "effect/sql/SqlClient";
  *   get. A client's OAuth grants are Better Auth's consents and tokens with the client as their `reference_id`.
  * - `api_tokens`: long-lived client credentials. Only the SHA-256 of the secret is kept; `prefix` is its first
  *   characters. Revoking a token deletes it.
- * - `mcp_contexts`: the context each session set with `set_context` (`McpContexts`), with its harness, tags, the
+ * - `mcp_contexts`: the context each session set with `hub_set_context` (`McpContexts`), with its harness, tags, the
  *   session's grants, and the name and version its agent gave in `initialize`: the endpoint is stateless, so any
  *   replica must find it. A row belongs to one credential (an API token, or an OAuth client's grant for a client) and
- *   the session the harness named, if any; it goes with the credential.
+ *   the launch the harness belongs to (`X-Agx-Launch`), if any; it goes with the credential.
  * - `used_totp_codes`: TOTP codes a sign-in or setup already took, kept while they could still verify.
  *
  * Configuration
@@ -61,7 +61,8 @@ import * as SqlClient from "effect/sql/SqlClient";
  *   per access request (`approvals_pending_*`), so replicas taking the same one at once share it.
  * - `audit_events`: the audit log; no arguments. It outlives the clients and resources it names, so it keeps their IDs
  *   without a foreign key, and the client's name as it was. `resource_id` is `NULL` for agx hub's own management
- *   tools; `harness`, `harness_name`, `agent_version` and `session` say which agent made the call, where known.
+ *   tools; `harness`, `harness_definition`, `agent_name`, `agent_version` and `launch` say which agent made the call,
+ *   where known.
  *
  * Skills
  * - `skill_sources`: a Git repository, a directory in it and an update policy (`git`), or a source kept and edited in
@@ -194,7 +195,7 @@ export default Effect.gen(function* () {
       credential text NOT NULL,
       api_token_id text,
       oauth_client_id text,
-      session text,
+      launch text,
       context jsonb NOT NULL,
       tags jsonb NOT NULL DEFAULT '[]',
       grants jsonb NOT NULL DEFAULT '{"resources": [], "tools": []}',
@@ -220,7 +221,7 @@ export default Effect.gen(function* () {
   `;
   yield* sql`
     CREATE UNIQUE INDEX mcp_contexts_credential_session
-    ON mcp_contexts (client_id, api_token_id, oauth_client_id, session) NULLS NOT DISTINCT
+    ON mcp_contexts (client_id, api_token_id, oauth_client_id, launch) NULLS NOT DISTINCT
   `;
   yield* sql`CREATE INDEX mcp_contexts_user ON mcp_contexts (user_id)`;
   yield* sql`CREATE INDEX mcp_contexts_api_token ON mcp_contexts (api_token_id) WHERE api_token_id IS NOT NULL`;
@@ -604,9 +605,10 @@ export default Effect.gen(function* () {
       client_id text,
       client_name text,
       harness text,
-      harness_name text,
+      harness_definition text,
+      agent_name text,
       agent_version text,
-      session text,
+      launch text,
       resource_id text,
       tool text NOT NULL,
       outcome text NOT NULL,

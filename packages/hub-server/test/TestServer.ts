@@ -116,14 +116,14 @@ export const url = HttpServer.addressFormattedWith((address) =>
   Effect.succeed(address.replace("0.0.0.0", "127.0.0.1")),
 );
 
-/** A harness connected to agx hub's `/mcp` with an API token, in the session `session` names. */
+/** A harness connected to agx hub's `/mcp` with an API token, in the launch `launch` names. */
 export const connect = (
   secret: string,
-  options: Omit<McpClient.Options, "url" | "headers"> & { readonly session?: string } = {},
+  options: Omit<McpClient.Options, "url" | "headers"> & { readonly launch?: string } = {},
 ) => {
-  const { session, ...rest } = options;
+  const { launch, ...rest } = options;
   const authorization = `Bearer ${secret}`;
-  const headers = session === undefined ? { authorization } : { authorization, [McpContexts.sessionHeader]: session };
+  const headers = launch === undefined ? { authorization } : { authorization, [McpContexts.launchHeader]: launch };
   return Effect.flatMap(url, (base) => McpClient.make({ url: `${base}/mcp`, headers, ...rest })).pipe(
     Effect.provide(FetchHttpClient.layer),
   );

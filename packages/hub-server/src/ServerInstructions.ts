@@ -14,7 +14,7 @@
  * 4. the resources on request, when longer.
  *
  * Deferred sections, in layout order under their names, make the skill's `SKILL.md`. The pointer names them and tells
- * the model to read them at once with the `get_skill` tool, which every client can call.
+ * the model to read them at once with the `hub_get_skill` tool, which every client can call.
  */
 
 /** One part of the server instructions. */
@@ -28,7 +28,7 @@ export interface Parts {
   /** The selected instructions resources, by order. */
   readonly instructions: ReadonlyArray<Section>;
   readonly onRequest: string | undefined;
-  /** A short line naming the skills served; what each is for is in the `get_skill` tool's description. */
+  /** A short line naming the skills served; what each is for is in the `hub_get_skill` tool's description. */
   readonly skills: string | undefined;
   readonly management: string | undefined;
 }
@@ -63,8 +63,8 @@ const pointer = (deferred: ReadonlyArray<Section>): string =>
     "These standing instructions did not fit here:",
     ...deferred.map((section) => `- ${section.name}`),
     "",
-    "They bind you like the ones below. Read them now, before anything else, by calling the get_skill tool: " +
-      `get_skill {"name":"${skillName}"}. Clients with MCP skills also have them as the ${skillName} skill ` +
+    "They bind you like the ones below. Read them now, before anything else, by calling the hub_get_skill tool: " +
+      `hub_get_skill {"name":"${skillName}"}. Clients with MCP skills also have them as the ${skillName} skill ` +
       `(skill://${skillName}/SKILL.md).`,
   ].join("\n");
 

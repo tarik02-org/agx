@@ -79,16 +79,16 @@ describe("agx hub's management tools", () => {
         const manager = yield* TestServer.harness("perm-manager", { organization: org, manage: true });
 
         const readTools = (yield* (yield* TestServer.connect(reader.secret)).listTools).map((tool) => tool.name);
-        expect(readTools).toEqual(["whoami", "get_context", "set_context"]);
-        const whoami = yield* (yield* TestServer.connect(reader.secret)).callTool("whoami");
+        expect(readTools).toEqual(["hub_whoami", "hub_get_context", "hub_set_context"]);
+        const whoami = yield* (yield* TestServer.connect(reader.secret)).callTool("hub_whoami");
         expect(structured(whoami)).toMatchObject({ client: { manage: false } });
 
         const client = yield* TestServer.connect(manager.secret);
         const tools = yield* client.listTools;
         expect(tools.map((tool) => tool.name)).toEqual([
-          "whoami",
-          "get_context",
-          "set_context",
+          "hub_whoami",
+          "hub_get_context",
+          "hub_set_context",
           "hub_list",
           "hub_get",
           "hub_apply",
@@ -103,7 +103,7 @@ describe("agx hub's management tools", () => {
         });
         expect(tools.find((tool) => tool.name === "hub_list")?.annotations).toMatchObject({ readOnlyHint: true });
         expect(client.instructions).toContain("hub_apply");
-        expect((yield* client.callTool("whoami")).structuredContent).toMatchObject({ client: { manage: true } });
+        expect((yield* client.callTool("hub_whoami")).structuredContent).toMatchObject({ client: { manage: true } });
       }).pipe(Effect.scoped),
     );
 
@@ -133,10 +133,14 @@ describe("agx hub's management tools", () => {
         yield* grant("g-manage", "manage-grant", managing.id);
 
         const read = yield* TestServer.connect("read-grant");
-        expect((yield* read.listTools).map((tool) => tool.name)).toEqual(["whoami", "get_context", "set_context"]);
+        expect((yield* read.listTools).map((tool) => tool.name)).toEqual([
+          "hub_whoami",
+          "hub_get_context",
+          "hub_set_context",
+        ]);
         const manage = yield* TestServer.connect("manage-grant");
         expect((yield* manage.listTools).map((tool) => tool.name)).toContain("hub_apply");
-        expect((yield* manage.callTool("whoami")).structuredContent).toMatchObject({ client: { manage: true } });
+        expect((yield* manage.callTool("hub_whoami")).structuredContent).toMatchObject({ client: { manage: true } });
       }).pipe(Effect.scoped),
     );
 
@@ -161,7 +165,7 @@ describe("agx hub's management tools", () => {
           expect.objectContaining({ op: "create_resource", id: "notes", owner: "me" }),
         ]);
         const own = yield* asMember.callTool("hub_get", { id: "notes" });
-        expect(structured(own)).toMatchObject({ item: { on_here: true, resource: { ownerId: member.userId } } });
+        expect(structured(own)).toMatchObject({ item: { on_here: true, resource: { owner_id: member.userId } } });
         expect(yield* callError(asOther, "hub_get", { id: "notes" })).toContain("no resource notes");
         expect(yield* callError(asOther, "hub_apply", { changes: [{ op: "tag", id: "notes", add: ["x"] }] })).toContain(
           "no resource notes",
@@ -381,7 +385,7 @@ describe("agx hub's management tools", () => {
 
         const tools = yield* client.listTools;
         expect(tools.some((tool) => tool.name.startsWith("secure__"))).toBe(false);
-        const context = structured(yield* client.callTool("get_context"));
+        const context = structured(yield* client.callTool("hub_get_context"));
         expect(context["servers"]).toEqual([expect.objectContaining({ id: "secure", status: "needs_connection" })]);
 
         // A server that does not answer is not added.
@@ -562,7 +566,7 @@ describe("agx hub's management tools", () => {
         expect(yield* selectedAt(onDesk, "/home/u/work/acme/api")).toEqual(["everywhere"]);
 
         // A client by name is its client: tag, a plain tag a client tag; this connection's context is here.
-        yield* laptop.callTool("set_context", { gitRemote: "git@github.com:acme/api.git" });
+        yield* laptop.callTool("hub_set_context", { git_remote: "git@github.com:acme/api.git" });
         yield* laptop.callTool("hub_apply", {
           changes: [
             { op: "enable", target: { resource: "here" }, when: { path: "/srv", tags: ["server", "client:desk"] } },

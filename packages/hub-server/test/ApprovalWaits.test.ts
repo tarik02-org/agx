@@ -238,13 +238,13 @@ describe("calls waiting for approval in the web app", () => {
         const client = yield* TestServer.connect(secret);
 
         const asking = yield* Effect.forkChild(
-          client.callTool("request_access", { resource: "alpha", reason: "to echo" }, { timeout: callTimeout }),
+          client.callTool("hub_request_access", { resource: "alpha", reason: "to echo" }, { timeout: callTimeout }),
         );
         const pending = yield* approvalIn(member, "pending");
         yield* grants.decide(member, pending.id, { approve: true, grant: "session" });
         expect(textOf(yield* Fiber.join(asking))).toContain("The user allowed Server alpha for this session");
         expect(
-          textOf(yield* client.callTool("call_tool", { server: "alpha", tool: "echo", arguments: { text: "hi" } })),
+          textOf(yield* client.callTool("hub_call_tool", { server: "alpha", tool: "echo", arguments: { text: "hi" } })),
         ).toBe("alpha: hi");
       }).pipe(Effect.scoped),
     );

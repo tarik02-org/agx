@@ -26,20 +26,21 @@ export const Outcome = Schema.Literals([
 export type Outcome = typeof Outcome.Type;
 
 /**
- * Which agent made a call, as its connection said: the built-in harness (`claude-code`, `codex`; the launcher's
- * `X-Agx-Harness`, else the MCP `clientInfo`), its name (the launcher's harness definition, `codex-lb`, else the
- * MCP client's own name) and version, and the session it named in `X-Agx-Session`. Each is `null` where unknown, and for
- * calls recorded before agx hub kept them.
+ * Which agent made a call, as its session said: the harness (`claude-code`, `codex`: the launcher's `X-Agx-Harness`,
+ * else the MCP `clientInfo`), the harness definition its launcher started (`codex-lb`, `X-Agx-Harness-Definition`),
+ * the agent's own name and version (its MCP `clientInfo`), and the launch it belongs to (`X-Agx-Launch`). Each is
+ * `null` where unknown.
  */
 export const Agent = Schema.Struct({
   harness: Schema.NullOr(Schema.String),
+  harnessDefinition: Schema.NullOr(Schema.String),
   name: Schema.NullOr(Schema.String),
   version: Schema.NullOr(Schema.String),
-  session: Schema.NullOr(Schema.String),
+  launch: Schema.NullOr(Schema.String),
 });
 export interface Agent extends Schema.Schema.Type<typeof Agent> {}
 
-export const unknownAgent: Agent = { harness: null, name: null, version: null, session: null };
+export const unknownAgent: Agent = { harness: null, harnessDefinition: null, name: null, version: null, launch: null };
 
 /** The value the `server` filter and facet use for agx hub's own management tools; no resource ID can be it. */
 export const hubServer = "@agx-hub";

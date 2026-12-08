@@ -46,9 +46,10 @@ const AuditRow = Schema.Struct({
   client_id: Schema.NullOr(Schema.String),
   client_name: Schema.NullOr(Schema.String),
   harness: Schema.NullOr(Schema.String),
-  harness_name: Schema.NullOr(Schema.String),
+  harness_definition: Schema.NullOr(Schema.String),
+  agent_name: Schema.NullOr(Schema.String),
   agent_version: Schema.NullOr(Schema.String),
-  session: Schema.NullOr(Schema.String),
+  launch: Schema.NullOr(Schema.String),
   resource_id: Schema.NullOr(Schema.String),
   tool: Schema.String,
   outcome: Audit.Outcome,
@@ -91,10 +92,11 @@ export const make = Effect.fn("AuditLog.make")(function* () {
     const agent = call.agent ?? Audit.unknownAgent;
     yield* sql`
       INSERT INTO audit_events
-        (organization_id, user_id, client_id, client_name, harness, harness_name, agent_version, session, resource_id,
-         tool, outcome, duration_ms)
+        (organization_id, user_id, client_id, client_name, harness, harness_definition, agent_name, agent_version,
+         launch, resource_id, tool, outcome, duration_ms)
       VALUES (${call.organizationId}, ${call.userId}, ${call.client?.id ?? null}, ${call.client?.name ?? null},
-              ${agent.harness}, ${agent.name}, ${agent.version}, ${agent.session}, ${call.resourceId}, ${call.tool},
+              ${agent.harness}, ${agent.harnessDefinition}, ${agent.name}, ${agent.version}, ${agent.launch},
+              ${call.resourceId}, ${call.tool},
               ${outcome}, ${Math.max(0, Math.round(durationMs))})
     `;
   });
@@ -123,7 +125,7 @@ export const make = Effect.fn("AuditLog.make")(function* () {
             ]),
           ]),
       ...any("c.tool", filter.tool),
-      ...any("coalesce(c.harness_name, c.harness)", filter.harness),
+      ...any("coalesce(c.harness_definition, c.harness)", filter.harness),
       ...any("c.outcome", filter.outcome),
       // A cursor is `<microseconds since the epoch>.<id>`: exact, where a JavaScript date would drop the microseconds.
       ...(cursor === undefined
@@ -140,7 +142,7 @@ export const make = Effect.fn("AuditLog.make")(function* () {
     Result: AuditRow,
     execute: ({ limit, filter, ...scope }) => sql`
       SELECT c.id::text AS id, c.user_id, u.name AS user_name, u.email AS user_email, c.client_id, c.client_name,
-             c.harness, c.harness_name, c.agent_version, c.session, c.resource_id, c.tool,
+             c.harness, c.harness_definition, c.agent_name, c.agent_version, c.launch, c.resource_id, c.tool,
              c.outcome, c.duration_ms, c.created_at,
              (extract(epoch FROM c.created_at) * 1000000)::bigint::text || '.' || c.id::text AS cursor
       FROM audit_events c
@@ -161,7 +163,13 @@ export const make = Effect.fn("AuditLog.make")(function* () {
       id: row.id,
       user: { id: row.user_id, name: row.user_name, email: row.user_email },
       client: row.client_id === null ? null : { id: row.client_id, name: row.client_name ?? row.client_id },
-      agent: { harness: row.harness, name: row.harness_name, version: row.agent_version, session: row.session },
+      agent: {
+        harness: row.harness,
+        harnessDefinition: row.harness_definition,
+        name: row.agent_name,
+        version: row.agent_version,
+        launch: row.launch,
+      },
       resourceId: row.resource_id,
       tool: row.tool,
       outcome: row.outcome,
@@ -204,8 +212,8 @@ export const make = Effect.fn("AuditLog.make")(function* () {
   const findHarnesses = facetsOf(
     Schema.Struct({ name: Schema.String, harness: Schema.NullOr(Schema.String) }),
     (scope) => sql`
-      SELECT coalesce(c.harness_name, c.harness) AS name, max(c.harness) AS harness
-      FROM audit_events c WHERE ${visible(scope)} AND coalesce(c.harness_name, c.harness) IS NOT NULL
+      SELECT coalesce(c.harness_definition, c.harness) AS name, max(c.harness) AS harness
+      FROM audit_events c WHERE ${visible(scope)} AND coalesce(c.harness_definition, c.harness) IS NOT NULL
       GROUP BY 1
       ORDER BY 1
     `,

@@ -162,16 +162,16 @@ describe("upstream servers through /mcp", () => {
         const client = yield* TestServer.connect(secret);
         const names = (yield* client.listTools).map((tool) => tool.name);
         expect(names).toEqual([
-          "whoami",
-          "get_context",
-          "set_context",
+          "hub_whoami",
+          "hub_get_context",
+          "hub_set_context",
           "alpha__echo",
           UpstreamTools.namespacedName("alpha", "odd name!"),
           "beta__search_issues",
           "beta__create_issue",
         ]);
         expect(textOf(yield* client.callTool("beta__create_issue", { title: "bug" }))).toBe("created bug");
-        const servers = yield* serversOf(yield* client.callTool("get_context"));
+        const servers = yield* serversOf(yield* client.callTool("hub_get_context"));
         expect(servers).toMatchObject([
           { id: "alpha", status: "ok", tools: 2 },
           { id: "beta", status: "ok", tools: 2 },
@@ -183,17 +183,19 @@ describe("upstream servers through /mcp", () => {
           "search",
         );
         expect((yield* client.listTools).map((tool) => tool.name)).toEqual([
-          "whoami",
-          "get_context",
-          "set_context",
-          "search_tools",
-          "call_tool",
+          "hub_whoami",
+          "hub_get_context",
+          "hub_set_context",
+          "hub_search_tools",
+          "hub_call_tool",
         ]);
-        expect(yield* client.callTool("get_context")).toMatchObject({ structuredContent: { toolLoading: "search" } });
+        expect(yield* client.callTool("hub_get_context")).toMatchObject({
+          structuredContent: { tool_loading: "search" },
+        });
       }).pipe(Effect.scoped),
     );
 
-    it.effect("finds a search credential's tools with search_tools and calls them with call_tool", () =>
+    it.effect("finds a search credential's tools with hub_search_tools and calls them with hub_call_tool", () =>
       Effect.gen(function* () {
         const auditLog = yield* AuditLog.AuditLog;
         const { userId, membership, member, secret } = yield* setup("agg", "search");
@@ -206,40 +208,46 @@ describe("upstream servers through /mcp", () => {
 
         const client = yield* TestServer.connect(secret);
         const names = (yield* client.listTools).map((tool) => tool.name);
-        expect(names).toEqual(["whoami", "get_context", "set_context", "search_tools", "call_tool"]);
+        expect(names).toEqual([
+          "hub_whoami",
+          "hub_get_context",
+          "hub_set_context",
+          "hub_search_tools",
+          "hub_call_tool",
+        ]);
 
         expect(
-          textOf(yield* client.callTool("call_tool", { server: "alpha", tool: "echo", arguments: { text: "hi" } })),
+          textOf(yield* client.callTool("hub_call_tool", { server: "alpha", tool: "echo", arguments: { text: "hi" } })),
         ).toBe("alpha: hi");
 
-        const found = yield* client.callTool("search_tools", { query: "file new issue", server: "beta" });
+        const found = yield* client.callTool("hub_search_tools", { query: "file new issue", server: "beta" });
         expect(found.structuredContent).toMatchObject({
           tools: [
-            { server: "beta", name: "create_issue", inputSchema: { properties: { title: { type: "string" } } } },
+            { server: "beta", name: "create_issue", input_schema: { properties: { title: { type: "string" } } } },
             { server: "beta", name: "search_issues" },
           ],
           errors: [],
         });
-        const created = yield* client.callTool("call_tool", {
+        const created = yield* client.callTool("hub_call_tool", {
           server: "beta",
           tool: "create_issue",
           arguments: { title: "bug" },
         });
         expect(textOf(created)).toBe("created bug");
         const refused = yield* client
-          .callTool("call_tool", { server: "beta", tool: "create_issue", arguments: { title: "fail" } })
+          .callTool("hub_call_tool", { server: "beta", tool: "create_issue", arguments: { title: "fail" } })
           .pipe(Effect.flip);
         expect(refused.message).toBe("the tracker refused");
         const blocked = yield* client
-          .callTool("call_tool", { server: "alpha", tool: "danger", arguments: {} })
+          .callTool("hub_call_tool", { server: "alpha", tool: "danger", arguments: {} })
           .pipe(Effect.flip);
         expect(blocked.message).toContain("blocked");
 
         // An upstream listen stream opens with every list changed (see `McpServer`), which drops agx hub's cached
-        // lists of that server once after connecting; a fresh search lists them again, so get_context counts tools.
-        const everything = yield* client.callTool("search_tools", { query: "" });
+        // lists of that server once after connecting; a fresh search lists them again, so hub_get_context counts tools.
+        const everything = yield* client.callTool("hub_search_tools", { query: "" });
         expect(everything.structuredContent).toMatchObject({ errors: [{ server: "broken" }] });
-        const servers = yield* serversOf(yield* client.callTool("get_context"));
+        const servers = yield* serversOf(yield* client.callTool("hub_get_context"));
         expect(servers).toMatchObject([
           { id: "alpha", status: "ok", tools: 2 },
           { id: "beta", status: "ok", tools: 2 },
@@ -361,7 +369,11 @@ describe("upstream servers through /mcp", () => {
         const client = yield* TestServer.connect(secret);
         const title = "x".repeat(10_000);
         yield* client
-          .callTool("call_tool", { server: "gated", tool: "create_issue", arguments: { title, apiKey: "sk-live-1" } })
+          .callTool("hub_call_tool", {
+            server: "gated",
+            tool: "create_issue",
+            arguments: { title, apiKey: "sk-live-1" },
+          })
           .pipe(Effect.flip);
         const [big] = yield* approvals.list(member);
         expect(big?.arguments?.truncated).toBe(true);
@@ -371,7 +383,7 @@ describe("upstream servers through /mcp", () => {
         yield* TestClock.adjust("1 second");
 
         yield* client
-          .callTool("call_tool", {
+          .callTool("hub_call_tool", {
             server: "gated",
             tool: "create_issue",
             arguments: { title: "small", auth: { accessToken: "at-secret", user: "me" }, max_tokens: 5 },
@@ -384,7 +396,7 @@ describe("upstream servers through /mcp", () => {
         });
         yield* TestClock.adjust("1 second");
         // a call without arguments shows them empty
-        yield* client.callTool("call_tool", { server: "gated", tool: "search_issues" }).pipe(Effect.flip);
+        yield* client.callTool("hub_call_tool", { server: "gated", tool: "search_issues" }).pipe(Effect.flip);
         expect((yield* approvals.list(member))[0]?.arguments).toEqual({ text: "{}", truncated: false });
       }).pipe(Effect.scoped),
     );
@@ -526,14 +538,14 @@ describe("upstream servers through /mcp", () => {
         yield* credentials.disconnect(member, rid("tracker"), "client-x");
         const after = yield* TestServer.connect(secret);
         expect((yield* after.listTools).map((tool) => tool.name)).not.toContain("tracker-client-x__whoami");
-        expect(yield* serversOf(yield* after.callTool("get_context"))).toMatchObject([
+        expect(yield* serversOf(yield* after.callTool("hub_get_context"))).toMatchObject([
           { id: "tracker", connection: "default", status: "ok" },
           {
             id: "tracker-client-x",
-            resourceId: "tracker",
+            resource_id: "tracker",
             connection: "client-x",
             status: "needs_connection",
-            connectUrl: "http://localhost:4380/connections?connect=tracker&connection=client-x",
+            connect_url: "http://localhost:4380/connections?connect=tracker&connection=client-x",
           },
         ]);
       }).pipe(Effect.scoped),
@@ -552,16 +564,16 @@ describe("upstream servers through /mcp", () => {
 
         const before = yield* TestServer.connect(secret);
         expect((yield* before.listTools).map((tool) => tool.name)).not.toContain("secure__whoami");
-        expect(yield* serversOf(yield* before.callTool("get_context"))).toEqual([
+        expect(yield* serversOf(yield* before.callTool("hub_get_context"))).toEqual([
           {
             id: "secure",
-            resourceId: "secure",
+            resource_id: "secure",
             connection: "default",
             name: "Server secure",
             status: "needs_connection",
             tools: 0,
             message: "Sign in to Server secure in agx hub to use it",
-            connectUrl: "http://localhost:4380/connections?connect=secure",
+            connect_url: "http://localhost:4380/connections?connect=secure",
           },
         ]);
 
@@ -616,7 +628,7 @@ describe("upstream servers through /mcp", () => {
         const [status] = yield* credentials.connections(member);
         expect(status).toMatchObject({ resourceId: "secure", connections: [{ status: "error" }] });
         expect(status?.connections[0]?.credential.oauth?.lastError).toContain("invalid_grant");
-        expect((yield* serversOf(yield* client.callTool("get_context")))[0]?.status).toBe("needs_connection");
+        expect((yield* serversOf(yield* client.callTool("hub_get_context")))[0]?.status).toBe("needs_connection");
       }).pipe(Effect.scoped),
     );
 

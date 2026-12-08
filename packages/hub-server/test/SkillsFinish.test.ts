@@ -1,4 +1,4 @@
-import { Bundle, Credential, Client, Resource, Rule, Selection } from "@agx-hub/domain";
+import { Bundle, Credential, Client, Resource, Rule } from "@agx-hub/domain";
 import type { Session, Skill } from "@agx-hub/domain";
 import { McpClient } from "@agx-hub/mcp";
 import { describe, expect, it } from "@effect/vitest";
@@ -395,18 +395,19 @@ describe("/mcp served skill names", () => {
         const renamed = yield* client.readSkill("skill://alpha-vendor/SKILL.md");
         expect(renamed.verified).toBe(true);
         expect(renamed.text).toContain("The vendor's alpha");
-        const kept = yield* client.callTool("get_skill", { name: "alpha" });
+        const kept = yield* client.callTool("hub_get_skill", { name: "alpha" });
         expect(kept.content[0]).toMatchObject({ type: "text", text: expect.stringContaining("The team's alpha") });
-        const getSkill = (yield* client.listTools).find((tool) => tool.name === "get_skill");
+        const getSkill = (yield* client.listTools).find((tool) => tool.name === "hub_get_skill");
         expect(getSkill?.description).toContain("- alpha-vendor: The vendor's alpha");
         // Both claims to "alpha" come from org rules: the older resource keeps it.
-        expect((yield* client.callTool("get_context")).structuredContent).toMatchObject({
+        expect((yield* client.callTool("hub_get_context")).structuredContent).toMatchObject({
           issues: [
-            Selection.Issue.cases.SkillNameConflict.make({
-              servedName: "alpha",
-              resourceId: rid("alpha-d"),
-              keptBy: rid("alpha-a"),
-            }),
+            {
+              kind: "skill_name_conflict",
+              served_name: "alpha",
+              resource_id: "alpha-d",
+              kept_by: "alpha-a",
+            },
           ],
         });
 
@@ -417,23 +418,25 @@ describe("/mcp served skill names", () => {
           targets: [Bundle.Item.cases.Resource.make({ resourceId: rid("alpha-d") })],
           mode: "default",
         });
-        const vendorAlpha = yield* client.callTool("get_skill", { name: "alpha" });
+        const vendorAlpha = yield* client.callTool("hub_get_skill", { name: "alpha" });
         expect(vendorAlpha.content[0]).toMatchObject({
           type: "text",
           text: expect.stringContaining("The vendor's alpha"),
         });
-        expect((yield* client.callTool("get_context")).structuredContent).toMatchObject({
+        expect((yield* client.callTool("hub_get_context")).structuredContent).toMatchObject({
           issues: [
-            Selection.Issue.cases.SkillNameConflict.make({
-              servedName: "alpha",
-              resourceId: rid("alpha-a"),
-              keptBy: rid("alpha-d"),
-            }),
-            Selection.Issue.cases.SkillNameConflict.make({
-              servedName: "alpha",
-              resourceId: rid("alpha-c"),
-              keptBy: rid("alpha-d"),
-            }),
+            {
+              kind: "skill_name_conflict",
+              served_name: "alpha",
+              resource_id: "alpha-a",
+              kept_by: "alpha-d",
+            },
+            {
+              kind: "skill_name_conflict",
+              served_name: "alpha",
+              resource_id: "alpha-c",
+              kept_by: "alpha-d",
+            },
           ],
         });
       }).pipe(Effect.scoped),

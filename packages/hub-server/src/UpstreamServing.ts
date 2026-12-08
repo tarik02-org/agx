@@ -5,8 +5,8 @@
  * How tools reach the harness is the credential's choice (`ApiToken.ToolLoading`), not the server's:
  *
  * - `native`: every tool the policy does not block is listed as `<serverId>__<tool>` and forwarded.
- * - `search`: none is listed; `search_tools` searches the tools of every server by name, title and description
- *   (ranked by `ToolSearch`) and answers their schemas, and `call_tool` calls one.
+ * - `search`: none is listed; `hub_search_tools` searches the tools of every server by name, title and description
+ *   (ranked by `ToolSearch`) and answers their schemas, and `hub_call_tool` calls one.
  * - Prompts of every ready server are listed as `<serverId>__<prompt>`, the tools' namespacing.
  * - Resources and resource templates of every ready server are listed under `agx-hub+<serverId>:<upstream URI>`
  *   (see `proxiedUri` for why).
@@ -15,9 +15,9 @@
  * once per connection, the first under the resource's ID and each other one under `<resourceId>-<connection>`.
  *
  * A server whose listing fails or is slow keeps its last list (see `UpstreamPool`); one never listed yet is left out and
- * reported in `get_context`, as is one that needs the user to connect first, with a link to do so.
+ * reported in `hub_get_context`, as is one that needs the user to connect first, with a link to do so.
  *
- * A `native` credential also gets `search_tools` and `call_tool` while anything is on request for its session or was
+ * A `native` credential also gets `hub_search_tools` and `hub_call_tool` while anything is on request for its session or was
  * granted to it (see `AccessGrants`): a harness that does not list tools again mid-session still reaches a server it
  * was granted.
  */
@@ -58,23 +58,23 @@ export const namespacedName = (serverId: string, tool: string): string => {
   return `${serverId}${separator}${clean.slice(0, room)}_${hash}`;
 };
 
-/** How one selected server fares for the connection, as `get_context` reports it. */
+/** How one selected server fares for the connection, as `hub_get_context` reports it. */
 export const ServerReport = Schema.Struct({
-  /** The served ID its tools, prompts and resources are namespaced with, and `search_tools` and `call_tool` take. */
+  /** The served ID its tools, prompts and resources are namespaced with, and `hub_search_tools` and `hub_call_tool` take. */
   id: Schema.String,
-  resourceId: Schema.String,
+  resource_id: Schema.String,
   /** The user's connection it is used with (`default` unless a rule named another). */
   connection: Schema.String,
   name: Schema.String,
   /**
    * `ok`: its tools are served; `error`: it could not be reached or listed; `needs_connection`: the user connects it
-   * first, at `connectUrl`; `unavailable`: its shared credential cannot be used, see `message`.
+   * first, at `connect_url`; `unavailable`: its shared credential cannot be used, see `message`.
    */
   status: Schema.Literals(["ok", "error", "needs_connection", "unavailable"]),
   /** The tools served (listed, or searchable for a `search` credential); blocked ones do not count. */
   tools: Schema.Int,
   message: Schema.NullOr(Schema.String),
-  connectUrl: Schema.NullOr(Schema.String),
+  connect_url: Schema.NullOr(Schema.String),
 });
 export interface ServerReport extends Schema.Schema.Type<typeof ServerReport> {}
 
@@ -189,7 +189,7 @@ const SearchParameters = Schema.Struct({
 });
 
 const CallParameters = Schema.Struct({
-  server: Schema.String.annotate({ description: "The server's ID, as search_tools answers it" }),
+  server: Schema.String.annotate({ description: "The server's ID, as hub_search_tools answers it" }),
   tool: Schema.String.annotate({ description: "The tool's name on that server" }),
   arguments: Schema.optionalKey(McpSchema.ToolArguments),
 });
@@ -201,7 +201,7 @@ const SearchResult = Schema.Struct({
       name: Schema.String,
       title: Schema.NullOr(Schema.String),
       description: Schema.String,
-      inputSchema: McpSchema.JsonSchemaObject,
+      input_schema: McpSchema.JsonSchemaObject,
     }),
   ),
   errors: Schema.Array(Schema.Struct({ server: Schema.String, message: Schema.String })),
@@ -210,16 +210,16 @@ type SearchResult = typeof SearchResult.Type;
 
 const report = (
   entry: ServerEntry,
-  fields: Pick<ServerReport, "status" | "tools"> & Partial<Pick<ServerReport, "message" | "connectUrl">>,
+  fields: Pick<ServerReport, "status" | "tools"> & Partial<Pick<ServerReport, "message" | "connect_url">>,
 ): ServerReport => ({
   id: entry.servedId,
-  resourceId: entry.resource.id,
+  resource_id: entry.resource.id,
   connection: entry.connection,
   name: entry.label,
   status: fields.status,
   tools: fields.tools,
   message: fields.message ?? null,
-  connectUrl: fields.connectUrl ?? null,
+  connect_url: fields.connect_url ?? null,
 });
 
 const serverList = (servers: ReadonlyArray<ReadyServer>) =>
@@ -363,7 +363,7 @@ export const make = Effect.fn("UpstreamServing.make")(function* (
                 message: kinds.includes("oauth")
                   ? `Sign in to ${entry.label} in agx hub to use it`
                   : `Enter your ${kinds.includes("bearer") ? "token" : "headers"} for ${entry.label} in agx hub to use it`,
-                connectUrl: connectUrl(entry.resource.id, entry.connection),
+                connect_url: connectUrl(entry.resource.id, entry.connection),
               }),
               tools: [],
               ready: Option.none<ReadyServer>(),
@@ -385,7 +385,7 @@ export const make = Effect.fn("UpstreamServing.make")(function* (
               }),
             };
             if (principal.client.toolLoading === "search") {
-              // Listed lazily by `search_tools`; a cached list, if any, gives the count.
+              // Listed lazily by `hub_search_tools`; a cached list, if any, gives the count.
               const cachedList = pool.tools.cached(server.key);
               return Effect.map(cachedList, (cached) => ({
                 report: report(entry, {
@@ -628,12 +628,12 @@ export const make = Effect.fn("UpstreamServing.make")(function* (
 
   const searchTool = (servers: ReadonlyArray<ReadyServer>) =>
     McpServer.tool({
-      name: "search_tools",
+      name: "hub_search_tools",
       title: "Search tools",
       description:
         `Searches the tools of the MCP servers agx hub serves this connection` +
         (servers.length === 0 ? "" : `: ${serverList(servers)}`) +
-        `. Answers each matching tool's server, name, description and input schema; run one with call_tool.`,
+        `. Answers each matching tool's server, name, description and input schema; run one with hub_call_tool.`,
       annotations: { readOnlyHint: true, idempotentHint: true },
       parameters: SearchParameters,
       handler: (params) =>
@@ -668,7 +668,7 @@ export const make = Effect.fn("UpstreamServing.make")(function* (
               name: tool.name,
               title: tool.title ?? null,
               description: tool.description ?? "",
-              inputSchema: tool.inputSchema,
+              input_schema: tool.inputSchema,
             })),
             errors: lists.flatMap(({ server, error }) =>
               error === null ? [] : [{ server: server.servedId, message: error }],
@@ -686,10 +686,10 @@ export const make = Effect.fn("UpstreamServing.make")(function* (
     requestable: ReadonlyArray<string>,
   ) =>
     McpServer.tool({
-      name: "call_tool",
+      name: "hub_call_tool",
       title: "Call a tool",
       description:
-        `Calls a tool of an MCP server agx hub serves this connection, by server ID and tool name (see search_tools)` +
+        `Calls a tool of an MCP server agx hub serves this connection, by server ID and tool name (see hub_search_tools)` +
         (servers.length === 0 ? "" : `. Servers: ${serverList(servers)}`) +
         `.`,
       parameters: CallParameters,
@@ -698,10 +698,10 @@ export const make = Effect.fn("UpstreamServing.make")(function* (
         return server === undefined
           ? Effect.fail(
               McpError.toolError(
-                "call_tool",
+                "hub_call_tool",
                 requestable.includes(params.server)
-                  ? `${params.server} is on request here: call request_access for it first`
-                  : `No server ${params.server} is available here; see search_tools`,
+                  ? `${params.server} is on request here: call hub_request_access for it first`
+                  : `No server ${params.server} is available here; see hub_search_tools`,
               ),
             )
           : callUpstream(principal, organizationId, session, server, params.tool, params.arguments ?? {}, call).pipe(

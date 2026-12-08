@@ -111,15 +111,16 @@ const minuteOf = (at: DateTime.Utc) =>
 const secondsOf = (at: DateTime.Utc) => DateTime.formatLocal(at, { second: "2-digit" }).padStart(2, "0");
 const fullTimeOf = (at: DateTime.Utc) => DateTime.formatLocal(at, { dateStyle: "medium", timeStyle: "medium" });
 
-/** The agent, as the identity column names it: its name (else harness) and, muted, its version. */
+/** The agent, as the identity column names it: its harness definition, else its own name, else its harness; muted, its version. */
 function AgentName({ agent }: { readonly agent: Audit.Agent }) {
-  const name = agent.name ?? agent.harness;
+  const name = agent.harnessDefinition ?? agent.name ?? agent.harness;
   if (name === null) {
     return <span className="text-muted-foreground italic">unknown agent</span>;
   }
   const title = [
     agent.harness === null ? null : `Harness: ${agent.harness}`,
-    agent.name === null || agent.name === agent.harness ? null : `Name: ${agent.name}`,
+    agent.harnessDefinition === null ? null : `Definition: ${agent.harnessDefinition}`,
+    agent.name === null || agent.name === agent.harness ? null : `Agent: ${agent.name}`,
     agent.version === null ? null : `Version: ${agent.version}`,
   ]
     .filter((line) => line !== null)
@@ -133,11 +134,11 @@ function AgentName({ agent }: { readonly agent: Audit.Agent }) {
 }
 
 /**
- * Where a call came from: the client and the agent on it on one line, and under it the session the agent named, when
- * it named one (cut off, the whole name in its tooltip).
+ * Where a call came from: the client and the agent on it on one line, and under it the launch it belongs to, when its
+ * launcher named one (cut off, the whole ID in its tooltip).
  */
 function Source({ entry }: { readonly entry: Audit.Entry }) {
-  const { session } = entry.agent;
+  const { launch } = entry.agent;
   return (
     <div className="grid min-w-0 leading-tight">
       <span className="truncate">
@@ -145,9 +146,9 @@ function Source({ entry }: { readonly entry: Audit.Entry }) {
         <span className="text-muted-foreground"> · </span>
         <AgentName agent={entry.agent} />
       </span>
-      {session === null ? null : (
-        <span className="truncate font-mono text-[11px] text-muted-foreground" title={session}>
-          {session}
+      {launch === null ? null : (
+        <span className="truncate font-mono text-[11px] text-muted-foreground" title={launch}>
+          {launch}
         </span>
       )}
     </div>

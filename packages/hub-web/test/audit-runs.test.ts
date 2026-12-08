@@ -12,7 +12,7 @@ const call = (
   at: number,
   overrides: Partial<{
     readonly user: string;
-    readonly session: string | null;
+    readonly launch: string | null;
     readonly server: string | null;
     readonly tool: string;
     readonly outcome: Audit.Outcome;
@@ -22,7 +22,13 @@ const call = (
   id,
   user: { id: overrides.user ?? "jo", name: "Jo", email: "jo@example.com" },
   client: { id: "cli_1", name: "acme-laptop" },
-  agent: { harness: "codex", name: "client-x", version: null, session: overrides.session ?? "s-1" },
+  agent: {
+    harness: "codex",
+    harnessDefinition: null,
+    name: "client-x",
+    version: null,
+    launch: overrides.launch ?? "s-1",
+  },
   resourceId: overrides.server === undefined ? "tracker" : overrides.server,
   tool: overrides.tool ?? "search",
   outcome: overrides.outcome ?? "ok",
@@ -45,13 +51,7 @@ const listed = (rows: ReturnType<typeof rowsOf>) =>
 describe("rowsOf", () => {
   it("folds consecutive calls from the same source into one run and keeps a lone call a row", () => {
     const rows = rowsOf(
-      [
-        call("5", 40, { server: "wiki" }),
-        call("4", 12),
-        call("3", 11),
-        call("2", 10),
-        call("1", 9, { session: "s-2" }),
-      ],
+      [call("5", 40, { server: "wiki" }), call("4", 12), call("3", 11), call("2", 10), call("1", 9, { launch: "s-2" })],
       byUtcDay,
     );
     expect(listed(rows)).toEqual(["2026-03-02", "5", ["4", "3", "2"], "1"]);

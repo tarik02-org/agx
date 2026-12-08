@@ -134,7 +134,7 @@ export function ServerTools({
           {fetched.length} tool{fetched.length === 1 ? "" : "s"}, listed{" "}
           {viaLabel(tools.data.via, tools.data.credentialName)}.
           {
-            " Harnesses see them under the names shown, or find them with search_tools when their credential loads tools by search."
+            " Harnesses see them under the names shown, or find them with hub_search_tools when their credential loads tools by search."
           }
         </p>
       ) : null}

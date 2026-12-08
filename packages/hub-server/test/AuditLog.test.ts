@@ -71,7 +71,7 @@ const after = (page: ReadonlyArray<Audit.Entry>) => page.at(-1)?.cursor ?? "0.0"
 
 describe("the audit log", () => {
   it.layer(TestServer.layer.pipe(Layer.provideMerge(FakeUpstreams.layer)))((it) => {
-    it.effect("records the harness, harness name, client version and session a launcher names", () =>
+    it.effect("records the harness, its definition, the agent's name and version and the launch a launcher names", () =>
       Effect.gen(function* () {
         const auditLog = yield* AuditLog.AuditLog;
         const { userId, membership, member, secret } = yield* TestServer.harness("agent-launched");
@@ -79,7 +79,7 @@ describe("the audit log", () => {
 
         const client = yield* connectWith(
           secret,
-          { "x-agx-session": "review-1", "x-agx-harness": "codex", "x-agx-harness-name": "codex-lb" },
+          { "x-agx-launch": "review-1", "x-agx-harness": "codex", "x-agx-harness-definition": "codex-lb" },
           { name: "codex-mcp-client", version: "0.40.0" },
         );
         yield* client.callTool("alpha__echo", { text: "hi" });
@@ -89,7 +89,13 @@ describe("the audit log", () => {
           resourceId: "alpha",
           tool: "echo",
           outcome: "ok",
-          agent: { harness: "codex", name: "codex-lb", version: "0.40.0", session: "review-1" },
+          agent: {
+            harness: "codex",
+            harnessDefinition: "codex-lb",
+            name: "codex-mcp-client",
+            version: "0.40.0",
+            launch: "review-1",
+          },
         });
       }).pipe(Effect.scoped),
     );
@@ -109,9 +115,10 @@ describe("the audit log", () => {
           const [entry] = yield* auditLog.list(member, 10);
           expect(entry?.agent).toEqual({
             harness: "claude-code",
+            harnessDefinition: null,
             name: "Claude Code",
             version: "2.1.0",
-            session: null,
+            launch: null,
           });
         }).pipe(Effect.scoped),
     );
@@ -147,21 +154,29 @@ describe("the audit log", () => {
             outcome,
             12,
           );
-        const codexLb: Audit.Agent = { harness: "codex", name: "codex-lb", version: null, session: "s-1" };
+        const codexLb: Audit.Agent = {
+          harness: "codex",
+          harnessDefinition: "codex-lb",
+          name: null,
+          version: null,
+          launch: "s-1",
+        };
         // Oldest first.
         yield* call(owner, "alpha", "echo", "ok", codexLb);
         yield* call(owner, "alpha", "danger", "blocked", codexLb);
         yield* call(owner, "beta", "create_issue", "error", {
           harness: "claude-code",
+          harnessDefinition: null,
           name: null,
           version: null,
-          session: null,
+          launch: null,
         });
         yield* call(member, "beta", "search_issues", "ok", {
           harness: "claude-code",
+          harnessDefinition: null,
           name: "Claude Code",
           version: "2.1.0",
-          session: null,
+          launch: null,
         });
         yield* call(owner, null, "rename_organization", "ok");
 
@@ -175,8 +190,8 @@ describe("the audit log", () => {
         expect(yield* tools({ outcome: ["ok", "blocked"], server: ["alpha"] })).toEqual(["danger", "echo"]);
         expect(yield* tools({ tool: ["echo", "search_issues"] })).toEqual(["search_issues", "echo"]);
         expect(yield* tools({ harness: ["codex-lb"] })).toEqual(["danger", "echo"]);
-        // An agent without a name goes by its harness; one with a name by that.
-        expect(yield* tools({ harness: ["claude-code"] })).toEqual(["create_issue"]);
+        // An agent without a harness definition goes by its harness.
+        expect(yield* tools({ harness: ["claude-code"] })).toEqual(["search_issues", "create_issue"]);
         expect(yield* tools({ user: [member.userId] })).toEqual(["search_issues"]);
         expect(yield* tools({ client: [member.clientId, owner.clientId], tool: ["search_issues", "danger"] })).toEqual([
           "search_issues",
@@ -198,9 +213,8 @@ describe("the audit log", () => {
         expect(facets.tools).toContainEqual({ server: "beta", tool: "search_issues" });
         expect(facets.tools).toContainEqual({ server: Audit.hubServer, tool: "rename_organization" });
         expect(facets.tools).toHaveLength(5);
-        expect(facets.harnesses).toHaveLength(3);
+        expect(facets.harnesses).toHaveLength(2);
         expect(facets.harnesses).toContainEqual({ name: "claude-code", harness: "claude-code" });
-        expect(facets.harnesses).toContainEqual({ name: "Claude Code", harness: "claude-code" });
         expect(facets.harnesses).toContainEqual({ name: "codex-lb", harness: "codex" });
         expect(facets.outcomes).toEqual(["ok", "error", "blocked"]);
 

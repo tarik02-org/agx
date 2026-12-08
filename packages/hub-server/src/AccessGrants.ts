@@ -1,7 +1,7 @@
 /**
  * Grants: what the user allows when a session asks, and how it is applied.
  *
- * A resource on request (`Rule.Action` `request`) is turned on for a session that asks with `request_access`:
+ * A resource on request (`Rule.Action` `request`) is turned on for a session that asks with `hub_request_access`:
  * through a form elicitation when the harness answers one inline, else through an access request on the Approvals
  * page. The user denies it, or grants it (`Approval.GrantKind`):
  *
@@ -15,7 +15,7 @@
  * tighten, so allowing a tool for good means changing the server's own policy.
  *
  * Every grant announces the session's context changed, so its harness is told `tools/list_changed`; since not every
- * harness lists again mid-session, a server granted to a session is also reachable through `call_tool`.
+ * harness lists again mid-session, a server granted to a session is also reachable through `hub_call_tool`.
  */
 import { Bundle, ContextTag, Resource, Rule, Selection, Approval } from "@agx-hub/domain";
 import type { Session } from "@agx-hub/domain";
@@ -98,12 +98,12 @@ export class AccessGrants extends Context.Service<
       Approval.Approval,
       Approval.ApprovalNotFound | Session.InvalidRequest | Configuration.RuleError | Failure
     >;
-    /** The `request_access` tool for a session whose selection has resources on request. */
+    /** The `hub_request_access` tool for a session whose selection has resources on request. */
     readonly requestTool: (session: RequestSession) => McpServer.Tool<never>;
   }
 >()("@agx-hub/server/AccessGrants") {}
 
-/** What `request_access` acts for. */
+/** What `hub_request_access` acts for. */
 export interface RequestSession {
   readonly principal: HarnessAuth.Principal;
   readonly member: Configuration.Member;
@@ -132,8 +132,8 @@ export const instructionsOf = (selection: Selection.Selection): string | undefin
     ? undefined
     : [
         "These are available on request: none of their tools or content is served until the user allows it. " +
-          "To use one, call request_access with its ID and why you need it; once allowed, an MCP server's tools " +
-          "are listed (and callable through call_tool even before your tool list refreshes).",
+          "To use one, call hub_request_access with its ID and why you need it; once allowed, an MCP server's tools " +
+          "are listed (and callable through hub_call_tool even before your tool list refreshes).",
         ...lines,
       ].join("\n");
 };
@@ -186,7 +186,7 @@ const decodeAccessAnswer = Schema.decodeUnknownOption(
 
 const text = (value: string): McpSchema.CallToolResult => ({ content: [McpSchema.text(value)] });
 
-const refuse = (message: string) => Effect.fail(McpError.toolError("request_access", message));
+const refuse = (message: string) => Effect.fail(McpError.toolError("hub_request_access", message));
 
 /** How long and where a grant allows something, in words. */
 const grantedFor = (kind: Grant["kind"], hours: number | null, place: Rule.Conditions): string =>
@@ -301,7 +301,7 @@ export const make = Effect.fn("AccessGrants.make")(function* () {
     const requestable = requestableOf(selection);
     const place = placeOf(selection.context, principal.client.slug);
     return McpServer.tool({
-      name: "request_access",
+      name: "hub_request_access",
       title: "Request access",
       description:
         "Asks the user to turn on a resource that is on request here (the server instructions list them: " +
@@ -338,7 +338,7 @@ export const make = Effect.fn("AccessGrants.make")(function* () {
               `The user allowed ${resource.name} ${how}.` +
                 (Resource.ResourceSpec.guards.McpServer(resource.spec)
                   ? ` Its tools are listed as ${served}__<tool> once your tool list refreshes; call them through ` +
-                    `call_tool with server ${served} meanwhile.`
+                    `hub_call_tool with server ${served} meanwhile.`
                   : ""),
             );
           const granted = (kind: Grant["kind"], hours: number | null) =>
@@ -404,9 +404,9 @@ export const make = Effect.fn("AccessGrants.make")(function* () {
             `Asked the user for ${resource.name}. They decide at ${url}: give them ` +
               `this link. Once they allow it, agx hub signals tools/list_changed` +
               (Resource.ResourceSpec.guards.McpServer(resource.spec)
-                ? ` and its tools can be called through call_tool with server ${served}`
+                ? ` and its tools can be called through hub_call_tool with server ${served}`
                 : "") +
-              `; call request_access again to see whether they have decided.`,
+              `; call hub_request_access again to see whether they have decided.`,
           );
         }).pipe(
           Effect.catchTags({

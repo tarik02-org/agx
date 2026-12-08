@@ -428,7 +428,7 @@ describe("/mcp skills", () => {
         expect(client.supportsSkills).toBe(true);
         expect(client.instructions).toContain("## Skills");
         expect(client.instructions).toContain("agx hub serves the skills alpha.");
-        const getSkill = (yield* client.listTools).find((tool) => tool.name === "get_skill");
+        const getSkill = (yield* client.listTools).find((tool) => tool.name === "hub_get_skill");
         expect(getSkill?.description).toContain("- alpha: Does alpha things");
         expect(getSkill?.description).not.toContain("beta");
         expect(client.instructions).not.toContain("beta");
@@ -452,15 +452,15 @@ describe("/mcp skills", () => {
         expect(unselected._tag).toBe("McpProtocolError");
 
         const tools = (yield* client.listTools).map((tool) => tool.name);
-        expect(tools).toEqual(expect.arrayContaining(["list_skills", "get_skill", "get_skill_file"]));
-        const overview = yield* client.callTool("get_skill", { name: "alpha" });
+        expect(tools).toEqual(expect.arrayContaining(["hub_list_skills", "hub_get_skill", "hub_get_skill_file"]));
+        const overview = yield* client.callTool("hub_get_skill", { name: "alpha" });
         expect(overview.structuredContent).toMatchObject({
           name: "alpha",
           files: [{ path: "SKILL.md" }, { path: "references/guide.md", size: 9 }, { path: "scripts/run.sh" }],
         });
-        const script = yield* client.callTool("get_skill_file", { name: "alpha", path: "scripts/run.sh" });
+        const script = yield* client.callTool("hub_get_skill_file", { name: "alpha", path: "scripts/run.sh" });
         expect(script.content[0]).toEqual({ type: "text", text: "#!/bin/sh\necho alpha\n" });
-        const absent = yield* client.callTool("get_skill", { name: "beta" }).pipe(Effect.flip);
+        const absent = yield* client.callTool("hub_get_skill", { name: "beta" }).pipe(Effect.flip);
         expect(absent.message).toContain("No skill named beta");
       }).pipe(Effect.scoped),
     );

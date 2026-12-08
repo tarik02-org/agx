@@ -1,5 +1,5 @@
 /**
- * How `search_tools` ranks the tools of the servers it searches: pure, so the ranking is unit-tested apart from MCP.
+ * How `hub_search_tools` ranks the tools of the servers it searches: pure, so the ranking is unit-tested apart from MCP.
  *
  * The query and each tool's name, title and description are split into tokens (`tokenize`). Each query token scores
  * its best match in the name or title and its best match in the description: an exact token beats a token it starts,

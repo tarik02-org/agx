@@ -1,5 +1,5 @@
 /**
- * The names a selection's skills are served under. Skills are addressed by name (`skill://<name>/…`, `get_skill`), and
+ * The names a selection's skills are served under. Skills are addressed by name (`skill://<name>/…`, `hub_get_skill`), and
  * each skill resource serves its skill under its served name (`Resource.servedNameOf`). When selected resources serve
  * different skills under one name, only one is served: the resource a more specific rule turned on, then the older
  * one. The selection engine ranks the resources and reports each one left out as a `SkillNameConflict` issue;

@@ -12,7 +12,7 @@ export const HarnessName = Schema.Trimmed.check(
 export type HarnessName = typeof HarnessName.Type;
 
 /** The harnesses agx hub knows by name, which pickers offer. */
-export const known: ReadonlyArray<HarnessName> = ["claude-code", "codex", "opencode", "cursor"];
+export const known: ReadonlyArray<HarnessName> = ["claude-code", "codex", "opencode", "pi", "acp", "cursor"];
 
 const aliases: ReadonlyArray<readonly [RegExp, HarnessName]> = [
   [/claude[\s_-]*code/, "claude-code"],

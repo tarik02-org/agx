@@ -17,6 +17,39 @@ export const toJson = <S extends Schema.Codec<unknown, unknown>>(
     Effect.flatMap(Schema.decodeUnknownEffect(Schema.fromJsonString(Schema.Json))),
     Effect.orDie,
   );
+
+/** A key in snake_case: `servedName` is `served_name`. */
+const snakeKey = (key: string): string => key.replaceAll(/[A-Z]/g, (letter) => `_${letter.toLowerCase()}`);
+
+/** A key in camelCase: `served_name` is `servedName`; `_tag` and other keys starting with `_` stay. */
+const camelKey = (key: string): string =>
+  key.startsWith("_") ? key : key.replaceAll(/_([a-z0-9])/g, (_match, letter: string) => letter.toUpperCase());
+
+/**
+ * JSON with every object key renamed, except below `tools`, whose keys are tool names (a policy's or a
+ * tightening's), not fields.
+ */
+const renameKeys =
+  (rename: (key: string) => string) =>
+  (json: Schema.Json): Schema.Json => {
+    if (Array.isArray(json)) {
+      return json.map(renameKeys(rename));
+    }
+    if (!isJsonObject(json)) {
+      return json;
+    }
+    return Object.fromEntries(
+      Object.entries(json).map(([key, value]) => [rename(key), key === "tools" ? value : renameKeys(rename)(value)]),
+    );
+  };
+
+/** JSON as agx hub's tools answer it: keys in snake_case, like every argument they take. */
+export const snakeCase = renameKeys(snakeKey);
+
+/** A domain value as the management tools answer it: `toJson`, keys in snake_case. */
+export const toSnakeJson = <S extends Schema.Codec<unknown, unknown>>(schema: S, value: S["Type"]) =>
+  Effect.map(toJson(schema, value), snakeCase);
+
 export const Limit = Schema.Int.check(Schema.isBetween({ minimum: 1, maximum: 200 }));
 export const Offset = Schema.Int.check(Schema.isGreaterThanOrEqualTo(0));
 
@@ -88,7 +121,7 @@ export type OneOrMore = typeof OneOrMore.Type;
 
 export const WhenInput = Schema.Union([
   Schema.Literal("here").annotate({
-    description: "This connection's context: the path or Git remote set with set_context",
+    description: "This connection's context: the path or Git remote set with hub_set_context",
   }),
   Schema.Struct({
     tags: Schema.optionalKey(
@@ -411,9 +444,9 @@ export const argumentsOf = <S extends Schema.Codec<unknown, unknown>>(schema: S,
     Effect.filterOrElse(isJsonObject, () => Effect.die("Tool parameters encode to a JSON object")),
   );
 
-/** A resource spec from JSON a model wrote, or why it does not fit its kind. */
+/** A resource spec from JSON a model wrote (keys in snake_case), or why it does not fit its kind. */
 export const decodeSpec = (json: Readonly<Record<string, Schema.Json>>) =>
-  Schema.decodeUnknownEffect(Resource.ResourceSpec)(json).pipe(
+  Schema.decodeUnknownEffect(Resource.ResourceSpec)(renameKeys(camelKey)(json)).pipe(
     Effect.mapError((error) => McpError.toolError("hub_apply", `The spec does not fit its kind: ${error.message}`)),
   );
 

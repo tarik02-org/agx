@@ -102,7 +102,7 @@ export type CascadeMode = typeof CascadeMode.Type;
 /**
  * What a rule does to its targets: turns them on (`add`), off (`remove`), or offers them on request (`request`): the
  * harness sees that they exist and what they are for, but gets none of their tools or content until the user grants
- * them (`request_access`).
+ * them (`hub_request_access`).
  */
 export const Action = Schema.Literals(["add", "request", "remove"]);
 export type Action = typeof Action.Type;

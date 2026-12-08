@@ -38,20 +38,70 @@ const ProtectedResourceMetadata = Schema.Struct({
 });
 
 /** Answers with the identity the connection authenticated as: user, organization, client and credential. */
+/** What `hub_whoami` answers, in snake_case like every argument and result of agx hub's tools. */
+const WhoamiResult = Schema.Struct({
+  user: Schema.Struct({
+    id: Schema.String,
+    name: Schema.String,
+    email: Schema.String,
+    image: Schema.NullOr(Schema.String),
+  }),
+  organization: Schema.NullOr(
+    Schema.Struct({ id: Schema.String, name: Schema.String, slug: Schema.String, role: Schema.String }),
+  ),
+  client: Schema.Struct({
+    id: Schema.String,
+    slug: Schema.String,
+    name: Schema.String,
+    tags: Schema.Array(Schema.String),
+    tool_loading: Schema.String,
+    manage: Schema.Boolean,
+  }),
+  credential: Schema.Union([
+    Schema.Struct({ kind: Schema.Literal("api_token"), api_token_id: Schema.String }),
+    Schema.Struct({
+      kind: Schema.Literal("oauth"),
+      oauth_client_id: Schema.String,
+      oauth_client_name: Schema.NullOr(Schema.String),
+    }),
+  ]),
+});
+
+const whoamiOf = (principal: HarnessAuth.Principal): typeof WhoamiResult.Type => ({
+  user: principal.user,
+  organization: principal.organization,
+  client: {
+    id: principal.client.id,
+    slug: principal.client.slug,
+    name: principal.client.name,
+    tags: principal.client.tags,
+    tool_loading: principal.client.toolLoading,
+    manage: principal.client.manage,
+  },
+  credential: HarnessAuth.HarnessCredential.match(principal.credential, {
+    ApiToken: ({ tokenId }) => ({ kind: "api_token" as const, api_token_id: tokenId }),
+    OAuth: ({ oauthClientId, oauthClientName }) => ({
+      kind: "oauth" as const,
+      oauth_client_id: oauthClientId,
+      oauth_client_name: oauthClientName,
+    }),
+  }),
+});
+
 export const whoami = McpServer.tool({
-  name: "whoami",
+  name: "hub_whoami",
   title: "Who am I",
-  description: "Returns the agx hub user, organization and client this connection acts for.",
+  description: "Returns the agx hub user, organization and client this session acts for, and the credential it uses.",
   annotations: { readOnlyHint: true, idempotentHint: true },
   parameters: Schema.Struct({}),
   handler: () =>
     Effect.gen(function* () {
       const principal = yield* HarnessAuth.CurrentPrincipal;
-      return yield* McpServer.jsonResult(HarnessAuth.Principal, principal).pipe(Effect.orDie);
+      return yield* McpServer.jsonResult(WhoamiResult, whoamiOf(principal)).pipe(Effect.orDie);
     }),
 });
 
-/** One resource of the selection, as `get_context` reports it, with each rule step as a line of provenance. */
+/** One resource of the selection, as `hub_get_context` reports it, with each rule step as a line of provenance. */
 const ResourceSummary = Schema.Struct({
   id: Schema.String,
   kind: Resource.ResourceKind,
@@ -61,47 +111,99 @@ const ResourceSummary = Schema.Struct({
   url: Schema.optionalKey(Schema.String),
   /** Selected MCP servers: the user's connections they are used with, the first served under the server's ID. */
   connections: Schema.optionalKey(Schema.Array(Schema.String)),
-  /** The connections it is on request with: ask for them with request_access. */
+  /** The connections it is on request with: ask for them with hub_request_access. */
   requestable: Schema.optionalKey(Schema.Array(Schema.String)),
   /** MCP servers: the tool policy calls get, when rules tightened the server's own. */
   policy: Schema.optionalKey(Resource.McpServerPolicy),
   /** Skills: the name the harness gets the skill under. */
-  servedName: Schema.optionalKey(Schema.NullOr(Schema.String)),
+  served_name: Schema.optionalKey(Schema.NullOr(Schema.String)),
   /** Instructions: where they go among the others, lower first. */
   order: Schema.optionalKey(Schema.Int),
   provenance: Schema.Array(Schema.String),
 });
 type ResourceSummary = typeof ResourceSummary.Type;
 
+/** A context as agx hub's tools report it: a path (with its repository's remote, when known), a remote, or none. */
+const ContextJson = Schema.Struct({
+  kind: Schema.Literals(["path", "git_remote", "none"]),
+  path: Schema.optionalKey(Schema.String),
+  git_remote: Schema.optionalKey(Schema.String),
+});
+
+const contextJson = (context: Selection.Context): typeof ContextJson.Type =>
+  Selection.Context.match(context, {
+    Path: ({ path, gitRemote }) =>
+      gitRemote === undefined
+        ? { kind: "path" as const, path }
+        : { kind: "path" as const, path, git_remote: gitRemote },
+    GitRemote: ({ gitRemote }) => ({ kind: "git_remote" as const, git_remote: gitRemote }),
+    None: () => ({ kind: "none" as const }),
+  });
+
+/** A problem with the configuration a selection met, as agx hub's tools report it. */
+const IssueJson = Schema.Struct({
+  kind: Schema.Literals(["missing_resource", "missing_bundle", "bundle_cycle", "skill_name_conflict"]),
+  rule_id: Schema.optionalKey(Schema.String),
+  resource_id: Schema.optionalKey(Schema.String),
+  bundle_id: Schema.optionalKey(Schema.String),
+  via: Schema.optionalKey(Schema.Array(Schema.String)),
+  path: Schema.optionalKey(Schema.Array(Schema.String)),
+  served_name: Schema.optionalKey(Schema.String),
+  kept_by: Schema.optionalKey(Schema.String),
+});
+
+const issueJson = (issue: Selection.Issue): typeof IssueJson.Type =>
+  Selection.Issue.match(issue, {
+    MissingResource: ({ ruleId, resourceId, via }) => ({
+      kind: "missing_resource" as const,
+      rule_id: ruleId,
+      resource_id: resourceId,
+      via,
+    }),
+    MissingBundle: ({ ruleId, bundleId, via }) => ({
+      kind: "missing_bundle" as const,
+      rule_id: ruleId,
+      bundle_id: bundleId,
+      via,
+    }),
+    BundleCycle: ({ ruleId, path }) => ({ kind: "bundle_cycle" as const, rule_id: ruleId, path }),
+    SkillNameConflict: ({ servedName, resourceId, keptBy }) => ({
+      kind: "skill_name_conflict" as const,
+      served_name: servedName,
+      resource_id: resourceId,
+      kept_by: keptBy,
+    }),
+  });
+
 const ContextSummary = Schema.Struct({
-  client: Schema.Struct({ id: Schema.String, name: Schema.String }),
-  /** The name from the `X-Agx-Session` header the context is kept under, if the client sent one. */
-  session: Schema.NullOr(Schema.String),
-  context: Selection.Context,
-  /** The harness the connection comes from (the context tag `harness:<name>`); `null` when unknown. */
+  client: Schema.Struct({ id: Schema.String, slug: Schema.String, name: Schema.String }),
+  /** The launch the context is kept for (`X-Agx-Launch`), if the harness's launcher sent one. */
+  launch: Schema.NullOr(Schema.String),
+  context: ContextJson,
+  /** The harness the session comes from (the context tag `harness:<name>`); `null` when unknown. */
   harness: Schema.NullOr(Schema.String),
-  /** The context's tags, which rules' tag conditions match: the client's, the harness's, the credential's, the client's. */
+  /** The context's tags, which rules' tag conditions match: the client's, the harness's and the request's. */
   tags: Schema.Array(Schema.String),
-  /** The tags this connection set with `set_context`. */
-  requestTags: Schema.Array(Schema.String),
+  /** The tags this session set with `hub_set_context`. */
+  request_tags: Schema.Array(Schema.String),
   /**
-   * What the request's `X-Agx-*` headers say: the context, used until `set_context` sets one, tags, always part of
-   * `tags`, the harness, which wins over `clientInfo`, and the harness definition's name (`harness-name:<name>`).
+   * What the request's `X-Agx-*` headers say: the context, used until `hub_set_context` sets one, tags, always part
+   * of `tags`, the harness, which wins over `clientInfo`, and the harness definition (`harness-def:<name>`).
    */
   headers: Schema.Struct({
-    context: Selection.Context,
+    context: ContextJson,
     tags: Schema.Array(Schema.String),
     harness: Schema.NullOr(Schema.String),
-    harnessName: Schema.NullOr(Schema.String),
+    harness_definition: Schema.NullOr(Schema.String),
   }),
-  /** How this credential gets upstream tools: listed (`native`) or through `search_tools` (`search`). */
-  toolLoading: Schema.String,
+  /** How the client's sessions get upstream tools: listed (`native`) or through `hub_search_tools` (`search`). */
+  tool_loading: Schema.String,
   teams: Schema.Array(Selection.TeamRef),
   selected: Schema.Array(ResourceSummary),
-  /** What is on request: ask for it with request_access. */
+  /** What is on request: ask for it with hub_request_access. */
   requestable: Schema.Array(ResourceSummary),
   excluded: Schema.Array(ResourceSummary),
-  issues: Schema.Array(Selection.Issue),
+  issues: Schema.Array(IssueJson),
   /** The selected MCP servers: whether their tools are served, and what to do when they are not. */
   servers: Schema.Array(UpstreamTools.ServerReport),
 });
@@ -129,7 +231,7 @@ const summarize = (entry: Selection.Entry, selection: Selection.Selection): Reso
   };
   const summary: Types.Mutable<ResourceSummary> = Resource.ResourceSpec.match(resource.spec, {
     McpServer: ({ url }): ResourceSummary => ({ ...base, url }),
-    Skill: (skill): ResourceSummary => ({ ...base, servedName: Resource.servedNameOf(skill) }),
+    Skill: (skill): ResourceSummary => ({ ...base, served_name: Resource.servedNameOf(skill) }),
     Instructions: ({ order }): ResourceSummary => ({ ...base, order }),
     Prompt: (): ResourceSummary => base,
   });
@@ -154,19 +256,24 @@ const summary = (
   harness: Harness.HarnessName | null,
   servers: ReadonlyArray<UpstreamTools.ServerReport>,
 ): ContextSummary => ({
-  client: { id: principal.client.id, name: principal.client.name },
-  session: key.session,
-  context: selection.context,
+  client: { id: principal.client.id, slug: principal.client.slug, name: principal.client.name },
+  launch: key.launch,
+  context: contextJson(selection.context),
   harness,
   tags: selection.tags,
-  requestTags: kept.tags,
-  headers,
-  toolLoading: principal.client.toolLoading,
+  request_tags: kept.tags,
+  headers: {
+    context: contextJson(headers.context),
+    tags: headers.tags,
+    harness: headers.harness,
+    harness_definition: headers.harnessDefinition,
+  },
+  tool_loading: principal.client.toolLoading,
   teams: selection.teams,
   selected: selection.selected.map((entry) => summarize(entry, selection)),
   requestable: selection.requestable.map((entry) => summarize(entry, selection)),
   excluded: selection.excluded.map((entry) => summarize(entry, selection)),
-  issues: selection.issues,
+  issues: selection.issues.map(issueJson),
   servers,
 });
 
@@ -266,7 +373,7 @@ const SetContextParameters = Schema.Struct({
       description: "The absolute path of the working directory on this client",
     }),
   ),
-  gitRemote: Schema.optionalKey(
+  git_remote: Schema.optionalKey(
     Selection.Context.cases.GitRemote.fields.gitRemote.annotate({
       description:
         "The Git remote URL of the repository, e.g. git@github.com:org/repo.git; with path, the repository there",
@@ -285,9 +392,9 @@ const SetContextParameters = Schema.Struct({
 const toChange = (
   params: typeof SetContextParameters.Type,
 ): Effect.Effect<McpContexts.Change, McpError.McpToolError> => {
-  const { path, gitRemote, tags } = params;
+  const { path, git_remote: gitRemote, tags } = params;
   if (path === undefined && gitRemote === undefined && tags === undefined) {
-    return Effect.fail(McpError.toolError("set_context", "Pass path, gitRemote or tags"));
+    return Effect.fail(McpError.toolError("hub_set_context", "Pass path, git_remote or tags"));
   }
   const context = path === undefined && gitRemote === undefined ? undefined : Selection.contextOf(path, gitRemote);
   return Effect.succeed({ context, tags });
@@ -381,12 +488,13 @@ export const routes = HttpRouter.use((router) =>
           : null;
         const harness = named ?? kept.harness ?? (registered === null ? null : Harness.normalize(registered));
         const requestTags = Option.match(body, { onNone: () => [], onSome: tagsOfBody });
-        // Which agent this is, for the audit log: the launcher's harness definition, else the agent's own name.
+        // Which agent this is, for the audit log.
         const agent: Audit.Agent = {
           harness,
-          name: headers.harnessName ?? info?.name ?? null,
+          harnessDefinition: headers.harnessDefinition,
+          name: info?.name ?? null,
           version: info?.version ?? null,
-          session: key.session,
+          launch: key.launch,
         };
 
         const resolve = (now: McpContexts.Kept) => {
@@ -396,7 +504,7 @@ export const routes = HttpRouter.use((router) =>
             principal.client,
             harness,
             ...[now.tags, headers.tags, requestTags].map(ContextTag.withoutReserved),
-            headers.harnessName === null ? [] : [ContextTag.harnessName(headers.harnessName)],
+            headers.harnessDefinition === null ? [] : [ContextTag.harnessDefinition(headers.harnessDefinition)],
           );
           return principal.organization === null
             ? Effect.succeed<Selection.Selection>({
@@ -437,20 +545,20 @@ export const routes = HttpRouter.use((router) =>
         });
 
         const getContext = McpServer.tool({
-          name: "get_context",
+          name: "hub_get_context",
           title: "Get context",
           description:
-            "Returns the context agx hub serves this connection for (client, the path and Git remote its launcher sent or set_context set, and its context tags) and the resources selected for it, with why each is on or off.",
+            "Returns the context agx hub serves this connection for (client, the path and Git remote its launcher sent or hub_set_context set, and its context tags) and the resources selected for it, with why each is on or off.",
           annotations: { readOnlyHint: true, idempotentHint: true },
           parameters: Schema.Struct({}),
           handler: () => summaryResult(summary(selection, principal, key, kept, headers, harness, upstream.servers)),
         });
 
         const setContext = McpServer.tool({
-          name: "set_context",
+          name: "hub_set_context",
           title: "Set context",
           description:
-            "Tells agx hub what this connection works on: the working directory (path), the repository (gitRemote) or both, and context tags (tags, e.g. project:foo) that rules match. Pass any of them; a new path or gitRemote replaces both, tags left out stay. This wins over the context the launcher sent. agx hub recomputes the selected resources and signals tools, prompts and resources list_changed. Returns the new context, as get_context does.",
+            "Tells agx hub what this connection works on: the working directory (path), the repository (git_remote) or both, and context tags (tags, e.g. project:foo) that rules match. Pass any of them; a new path or git_remote replaces both, tags left out stay. This wins over the context the launcher sent. agx hub recomputes the selected resources and signals tools, prompts and resources list_changed. Returns the new context, as hub_get_context does.",
           annotations: { idempotentHint: true },
           parameters: SetContextParameters,
           handler: (params) =>

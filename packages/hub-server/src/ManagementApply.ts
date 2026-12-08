@@ -23,10 +23,10 @@ const conditionsFor = (context: ManagementTool.Context, when: ManagementInput.Wh
       kind === "path"
         ? Selection.Context.guards.Path(current)
           ? Effect.succeed(Glob.escape(current.path))
-          : Effect.fail(McpError.toolError("hub_apply", '"here" needs a path set with set_context'))
+          : Effect.fail(McpError.toolError("hub_apply", '"here" needs a path set with hub_set_context'))
         : remote !== undefined
           ? Effect.succeed(ManagementInput.concreteRemote(remote))
-          : Effect.fail(McpError.toolError("hub_apply", '"here" needs a Git remote set with set_context'));
+          : Effect.fail(McpError.toolError("hub_apply", '"here" needs a Git remote set with hub_set_context'));
     if (when === undefined) {
       return {};
     }
@@ -37,7 +37,7 @@ const conditionsFor = (context: ManagementTool.Context, when: ManagementInput.Wh
       if (remote !== undefined) {
         return { gitRemote: [ManagementInput.concreteRemote(remote)] };
       }
-      return yield* McpError.toolError("hub_apply", 'when "here" needs a context set with set_context');
+      return yield* McpError.toolError("hub_apply", 'when "here" needs a context set with hub_set_context');
     }
     const harness = context.selection.tags.find((tag) => ContextTag.keyOf(tag) === "harness");
     const tags = yield* Effect.forEach(ManagementInput.valuesOf(when.tags), (value) => {
@@ -123,7 +123,7 @@ const runChange = (context: ManagementTool.Context, change: ManagementInput.Chan
       }
       case "update_resource": {
         const current = yield* configuration.changeableResource(member, change.id);
-        const currentSpec = yield* ManagementInput.toJson(Resource.ResourceSpec, current.spec);
+        const currentSpec = yield* ManagementInput.toSnakeJson(Resource.ResourceSpec, current.spec);
         const spec =
           change.spec === undefined
             ? current.spec
@@ -282,18 +282,18 @@ export const apply = (context: ManagementTool.Context): McpServer.Tool<never> =>
       "resource or bundle and dropping a connection ask the user first. Ops:\n" +
       "- create_resource {id, name, description?, spec, tags?, organization?, enable?: me|client|none}; spec is " +
       '{"_tag":"Instructions","content":"…","order":500} (harnesses get instructions by order, lower first, each under a heading of its name: leave it out of content), ' +
-      '{"_tag":"Prompt","arguments":[],"template":"…"} or {"_tag":"Skill","sourceId":"…","skillName":"…",' +
-      '"servedName":"…"} (the name harnesses get the skill under; null is the skill\'s own); add MCP servers with ' +
+      '{"_tag":"Prompt","arguments":[],"template":"…"} or {"_tag":"Skill","source_id":"…","skill_name":"…",' +
+      '"served_name":"…"} (the name harnesses get the skill under; null is the skill\'s own); add MCP servers with ' +
       "hub_add_mcp_server. Instructions are no place for secrets: those go in credentials\n" +
       '- update_resource {id, name?, description?, spec? (only the fields to change: {"url":"…"}, ' +
-      '{"policy":{"default":"allow","tools":{"delete_repo":"ask"}}}, {"order":100}, {"servedName":"teach-pstack"}), ' +
+      '{"policy":{"default":"allow","tools":{"delete_repo":"ask"}}}, {"order":100}, {"served_name":"teach-pstack"}), ' +
       "tags?}\n" +
       "- delete_resource {id} · tag {id, add?, remove?}\n" +
       "- enable / request / disable {target or targets: {resource|bundle|tag, connection?} or a list of them, owner?: me " +
       "(default)|team|org, team?, when?, mode?: enforce|default|optional (team, org)}. An owner keeps one rule per " +
       "when, action and mode, holding a list of targets: enable adds the targets to it (making it if needed) and " +
       'takes them out of the opposite rule with the same when. when is "here" (this connection\'s path or remote, ' +
-      "see set_context) or {tags?, path?, git_remote?}, each one value or a list. tags are context tags: " +
+      "see hub_set_context) or {tags?, path?, git_remote?}, each one value or a list. tags are context tags: " +
       `harness:<${Harness.known.join("|")}|another harness> (harness:this), client:<slug> (client:this), the ` +
       "client's own tags, and request tags (project:foo); tags sharing a key (before :) match if any does, " +
       "different keys must all match, so [harness:codex, harness:opencode, work] is codex or opencode on a client " +
@@ -302,7 +302,7 @@ export const apply = (context: ManagementTool.Context): McpServer.Tool<never> =>
       "deeper path. " +
       "connection (with resource) picks which of your connections to a server it uses (default otherwise); a " +
       "server on with two connections is served twice, the second as <resource>-<connection>__<tool>. request puts " +
-      "targets on request: listed, but used only once the user allows it (request_access)\n" +
+      "targets on request: listed, but used only once the user allows it (hub_request_access)\n" +
       "- update_client {client: this|name, name?, tags?}: rename a client of yours or set its tags\n" +
       "- update_rule {id, when?, add_targets?, remove_targets?}: change one rule (IDs from hub_list kind rule); " +
       "a rule left without targets is deleted · delete_rule {id}\n" +

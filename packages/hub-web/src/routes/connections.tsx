@@ -32,7 +32,7 @@ const CredentialsDialogs = Schema.Struct({
 });
 
 const CredentialsSearch = Schema.Struct({
-  /** A server to connect, from the link `get_context` gives harnesses. */
+  /** A server to connect, from the link `hub_get_context` gives harnesses. */
   connect: Schema.optional(Schema.String),
   /** Which of your connections to it, from the same link; `default` when absent. */
   connection: Schema.optional(Schema.String),

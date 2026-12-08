@@ -35,25 +35,25 @@ export type UpstreamList = typeof UpstreamList.Type;
 
 /**
  * Whose MCP context (`McpContexts`): the user, their client, the credential of it (an API token, or an OAuth client's
- * grant) and the session the harness named, as `mcp_contexts` keeps them.
+ * grant) and the launch the harness belongs to, as `mcp_contexts` keeps them.
  */
 export const ContextKey = Schema.Struct({
   userId: Schema.String,
   clientId: Schema.String,
   apiTokenId: Schema.NullOr(Schema.String),
   oauthClientId: Schema.NullOr(Schema.String),
-  session: Schema.NullOr(Schema.String),
+  launch: Schema.NullOr(Schema.String),
 });
 export interface ContextKey extends Schema.Schema.Type<typeof ContextKey> {}
 
 /** A context key as one string, to look a connection up by in memory; never stored. */
 export const contextIdentity = (key: ContextKey): string =>
-  [key.userId, key.clientId, key.apiTokenId ?? "", key.oauthClientId ?? "", key.session ?? ""]
+  [key.userId, key.clientId, key.apiTokenId ?? "", key.oauthClientId ?? "", key.launch ?? ""]
     .map(encodeURIComponent)
     .join("/");
 
 export const Event = Schema.TaggedUnion({
-  /** A connection set a new context (`set_context`), or got a grant for its session. */
+  /** A connection set a new context (`hub_set_context`), or got a grant for its session. */
   ContextChanged: { context: ContextKey },
   /**
    * What is selected may have changed for a user (their rules, teams, connections) or for everyone in an

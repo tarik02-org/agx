@@ -172,7 +172,7 @@ const getItem = (context: ManagementTool.Context, kind: ManagementInput.GetKind,
           (candidate) => candidate.resource.id === resourceId,
         );
         return {
-          resource: yield* ManagementInput.toJson(Resource.Resource, resource),
+          resource: yield* ManagementInput.toSnakeJson(Resource.Resource, resource),
           on_here: context.onHere(resourceId),
           on_request_here: requestable.find((candidate) => candidate.resource.id === resourceId)?.requestable ?? [],
           why: entry === undefined ? [] : entry.steps.map((step) => SelectionEngine.describeStep(step, selection)),
@@ -184,7 +184,7 @@ const getItem = (context: ManagementTool.Context, kind: ManagementInput.GetKind,
         if (found === undefined) {
           return yield* new Bundle.BundleNotFound({ bundleId: id });
         }
-        return yield* ManagementInput.toJson(Bundle.Bundle, found);
+        return yield* ManagementInput.toSnakeJson(Bundle.Bundle, found);
       }
       case "rule": {
         const found = (yield* configuration.listRules(organizationId, member.userId)).find((rule) => rule.id === id);
@@ -198,7 +198,7 @@ const getItem = (context: ManagementTool.Context, kind: ManagementInput.GetKind,
         yield* sources.access(organizationId, sourceId, viewer, false);
         const detail = yield* sources.get(organizationId, sourceId);
         return {
-          source: yield* ManagementInput.toJson(Skill.SkillSource, detail.source),
+          source: yield* ManagementInput.toSnakeJson(Skill.SkillSource, detail.source),
           imports: detail.imports.slice(0, 10).map((entry): Schema.JsonObject => ({
             commit: entry.commit,
             ref: entry.resolvedRef,
