@@ -14,6 +14,7 @@ import (
 	"github.com/modelcontextprotocol/go-sdk/mcp"
 	"golang.org/x/sync/errgroup"
 	"google.golang.org/protobuf/encoding/protojson"
+	"google.golang.org/protobuf/proto"
 
 	v1 "github.com/tarik02-org/agx/gen/agx/v1"
 	"github.com/tarik02-org/agx/internal/config"
@@ -21,72 +22,72 @@ import (
 	"github.com/tarik02-org/agx/internal/control"
 )
 
-func (s *Server) sessionHandler(l *launch) http.Handler {
-	l.agxOnce.Do(func() { l.agx = s.newSessionHandler(l) })
+func (s *Server) agxHandler(l *launch) http.Handler {
+	l.agxOnce.Do(func() { l.agx = s.newAgxHandler(l) })
 	return l.agx
 }
 
-func (s *Server) newSessionHandler(l *launch) http.Handler {
+func (s *Server) newAgxHandler(l *launch) http.Handler {
 	server := mcp.NewServer(&mcp.Implementation{Name: "agx", Version: control.Version}, &mcp.ServerOptions{
 		Instructions: "Manage agx resources and configuration here instead of editing harness-native files. " +
-			"Use list_resources to discover all configured resources, attach_mcp to add a server to this session, " +
+			"Use list_resources to discover all configured resources, attach_mcp to add a server to this launch, " +
 			"and search_tools/call_tool to use it immediately. Persistent edits affect future launches.",
 	})
-	addSessionTool(
+	addAgxTool(
 		server,
 		l,
 		"get_context",
-		"Show this session's identity, selected resources and current configuration revision.",
+		"Show this launch's identity, selected resources and current configuration revision.",
 		true,
-		func(ctx context.Context, _ struct{}) (any, error) { return s.sessionContext(l) },
+		func(ctx context.Context, _ struct{}) (any, error) { return s.agxContext(l) },
 	)
-	addSessionTool(
+	addAgxTool(
 		server,
 		l,
 		"list_resources",
-		"Browse all configured skills, instructions, MCP servers, bundles, packages and harnesses, including resources outside this session's initial selection. Follow next_offset to enumerate further pages.",
+		"Browse all configured skills, instructions, MCP servers, bundles, packages and harnesses, including resources outside this launch's initial selection. Follow next_offset to enumerate further pages.",
 		true,
-		func(ctx context.Context, in resourceQuery) (any, error) { return s.sessionResources(l, in) },
+		func(ctx context.Context, in resourceQuery) (any, error) { return s.agxResources(l, in) },
 	)
-	addSessionTool(
+	addAgxTool(
 		server,
 		l,
 		"get_resource",
 		"Read a configured resource or skill content. Definitions contain injection references rather than resolved credentials; literal MCP credential fields are redacted.",
 		true,
-		func(ctx context.Context, in resourceInput) (any, error) { return s.sessionResource(ctx, l, in) },
+		func(ctx context.Context, in resourceInput) (any, error) { return s.agxResource(ctx, l, in) },
 	)
-	addSessionTool(
+	addAgxTool(
 		server,
 		l,
 		"update_configuration",
-		"Persist semantic configuration edits for future launches. Pass expected_revision from get_context. Changes use define:{kind,id,value}, undefine:{kind,id}, enable/disable:{kind,id,directory,harnesses}, or addPackage:{id,git,ref,subdir}. Kinds are skills,instructions,mcp,bundles,packages,secrets,harnesses. Values use configuration JSON with $env/$file/$secret injection objects. YAML/package-owned definitions remain read-only. Use attach_mcp separately for immediate session access.",
+		"Persist semantic configuration edits for future launches. Pass expected_revision from get_context. Changes use define:{kind,id,value}, undefine:{kind,id}, enable/disable:{kind,id,directory,harnesses}, or add_package:{id,git,ref,subdir}. Kinds are skills,instructions,mcp,bundles,packages,secrets,harnesses. Values use configuration JSON with $env/$file/$secret injection objects. YAML/package-owned definitions remain read-only. Use attach_mcp separately for immediate access in this launch.",
 		false,
-		func(ctx context.Context, in configurationInput) (any, error) { return s.sessionConfigure(ctx, in) },
+		func(ctx context.Context, in configurationInput) (any, error) { return s.agxConfigure(ctx, in) },
 	)
-	addSessionTool(
+	addAgxTool(
 		server,
 		l,
 		"attach_mcp",
-		"Attach a configured server or an ad-hoc command/URL definition to this session only. It is immediately usable through search_tools and call_tool and survives daemon replacement. id selects a configured server, or names an ad-hoc attachment when definition supplies configuration JSON. Pass environment for missing $env inputs. This does not persist a user configuration definition or refresh the harness's native tool catalog.",
+		"Attach a configured server or an ad-hoc command/URL definition to this launch only. It is immediately usable through search_tools and call_tool and survives daemon replacement. id selects a configured server, or names an ad-hoc attachment when definition supplies configuration JSON. Pass environment for missing $env inputs. This does not persist a user configuration definition or refresh the harness's native tool catalog.",
 		false,
 		func(ctx context.Context, in attachMCPInput) (any, error) { return s.attach(ctx, l, in) },
 	)
-	addSessionTool(
+	addAgxTool(
 		server,
 		l,
 		"detach_mcp",
-		"Remove a temporary MCP attachment from this session, closing its tool clients. Initial scope-selected servers cannot be detached with this tool.",
+		"Remove a temporary MCP attachment from this launch, closing its tool clients. Initial scope-selected servers cannot be detached with this tool.",
 		false,
 		func(ctx context.Context, in serverInput) (any, error) { return s.detach(ctx, l, in.Server) },
 	)
-	addSessionTool(
+	addAgxTool(
 		server,
 		l,
 		"search_tools",
-		"Search tool names/descriptions on this session's selected and temporarily attached MCP servers. Returns input/output schemas. Discover other configured servers with list_resources and attach them first. Follow next_offset to enumerate further pages. Only this explicit request starts server discovery.",
+		"Search tool names/descriptions on this launch's selected and temporarily attached MCP servers. Returns input/output schemas. Discover other configured servers with list_resources and attach them first. Follow next_offset to enumerate further pages. Only this explicit request starts server discovery.",
 		true,
-		func(ctx context.Context, in searchToolsInput) (any, error) { return s.sessionSearchTools(ctx, l, in) },
+		func(ctx context.Context, in searchToolsInput) (any, error) { return s.agxSearchTools(ctx, l, in) },
 	)
 	mcp.AddTool(
 		server,
@@ -95,9 +96,9 @@ func (s *Server) newSessionHandler(l *launch) http.Handler {
 			Description: "Call a tool on a selected or temporarily attached MCP server. Use search_tools for its argument schema. Preserves text, image, audio, resource, structured content and tool errors.",
 		},
 		func(ctx context.Context, _ *mcp.CallToolRequest, in callToolInput) (*mcp.CallToolResult, any, error) {
-			ctx, cancel := sessionRequest(ctx, l, callToolTimeout)
+			ctx, cancel := agxRequest(ctx, l, callToolTimeout)
 			defer cancel()
-			scope, err := s.sessionScope(l)
+			scope, err := s.agxScope(l)
 			if err != nil {
 				return nil, nil, err
 			}
@@ -132,13 +133,13 @@ func (s *Server) newSessionHandler(l *launch) http.Handler {
 	return handler
 }
 
-func sessionRequest(ctx context.Context, l *launch, timeout time.Duration) (context.Context, context.CancelFunc) {
+func agxRequest(ctx context.Context, l *launch, timeout time.Duration) (context.Context, context.CancelFunc) {
 	ctx, cancel := context.WithTimeout(ctx, timeout)
 	stop := context.AfterFunc(l.ctx, cancel)
 	return ctx, func() { stop(); cancel() }
 }
 
-func addSessionTool[In any](
+func addAgxTool[In any](
 	server *mcp.Server,
 	l *launch,
 	name, description string,
@@ -149,7 +150,7 @@ func addSessionTool[In any](
 		server,
 		&mcp.Tool{Name: name, Description: description, Annotations: &mcp.ToolAnnotations{ReadOnlyHint: readOnly}},
 		func(ctx context.Context, _ *mcp.CallToolRequest, in In) (*mcp.CallToolResult, any, error) {
-			ctx, cancel := sessionRequest(ctx, l, callToolTimeout)
+			ctx, cancel := agxRequest(ctx, l, callToolTimeout)
 			defer cancel()
 			out, err := call(ctx, in)
 			return nil, out, err
@@ -157,20 +158,20 @@ func addSessionTool[In any](
 	)
 }
 
-func (s *Server) sessionScope(l *launch) (*callScope, error) {
+func (s *Server) agxScope(l *launch) (*callScope, error) {
 	s.mu.Lock()
 	defer s.mu.Unlock()
 	if !active(l.view.State) || l.ctx.Err() != nil || time.Now().After(l.expires) {
-		return nil, fmt.Errorf("session has ended")
+		return nil, fmt.Errorf("launch has ended")
 	}
 	scope := &callScope{
 		launch: l, endpoints: maps.Clone(l.allEndpoints()), config: l.snapshot.Config,
-		servers: l.servers(), outside: "not attached to this session; use attach_mcp first",
+		servers: l.servers(), outside: "not attached to this launch; use attach_mcp first",
 	}
 	return scope, nil
 }
 
-func (s *Server) sessionContext(l *launch) (any, error) {
+func (s *Server) agxContext(l *launch) (any, error) {
 	c, err := s.reload()
 	if err != nil {
 		return nil, err
@@ -219,7 +220,7 @@ type configurationInput struct {
 	Changes          []map[string]any `json:"changes"`
 }
 
-func (s *Server) sessionConfigure(ctx context.Context, in configurationInput) (any, error) {
+func (s *Server) agxConfigure(ctx context.Context, in configurationInput) (any, error) {
 	request := &v1.UpdateConfigurationRequest{ExpectedRevision: in.ExpectedRevision}
 	for _, value := range in.Changes {
 		data, err := json.Marshal(value)
@@ -259,7 +260,7 @@ func matchesQuery(query, text string) bool {
 	return true
 }
 
-func (s *Server) sessionResources(l *launch, in resourceQuery) (any, error) {
+func (s *Server) agxResources(l *launch, in resourceQuery) (any, error) {
 	limit, err := toolLimit(in.Limit)
 	if err != nil {
 		return nil, err
@@ -313,12 +314,12 @@ func (s *Server) sessionResources(l *launch, in resourceQuery) (any, error) {
 			rows = append(rows, map[string]any{"kind": "mcp", "id": id, "selected": true, "temporary": true})
 		}
 	}
-	page := sessionPage("resources", rows, in.Offset, limit)
+	page := agxPage("resources", rows, in.Offset, limit)
 	page["revision"] = c.Local.Revision
 	return page, nil
 }
 
-func (s *Server) sessionResource(ctx context.Context, l *launch, in resourceInput) (any, error) {
+func (s *Server) agxResource(ctx context.Context, l *launch, in resourceInput) (any, error) {
 	c, err := s.reload()
 	if err != nil {
 		return nil, err
@@ -344,7 +345,7 @@ func (s *Server) sessionResource(ctx context.Context, l *launch, in resourceInpu
 		if err != nil {
 			return nil, err
 		}
-		return response.Msg, nil
+		return protoDocument(response.Msg)
 	case config.KindInstructions:
 		instructions := c.Instructions[id]
 		content := instructions.Text
@@ -386,7 +387,7 @@ func (s *Server) sessionResource(ctx context.Context, l *launch, in resourceInpu
 	return map[string]any{"kind": in.Kind, "id": id, "definition": redactValues(value)}, nil
 }
 
-func (s *Server) sessionSearchTools(ctx context.Context, l *launch, in searchToolsInput) (any, error) {
+func (s *Server) agxSearchTools(ctx context.Context, l *launch, in searchToolsInput) (any, error) {
 	limit, err := toolLimit(in.Limit)
 	if err != nil {
 		return nil, err
@@ -396,7 +397,7 @@ func (s *Server) sessionSearchTools(ctx context.Context, l *launch, in searchToo
 	}
 	ctx, cancel := context.WithTimeout(ctx, listToolsTimeout)
 	defer cancel()
-	scope, err := s.sessionScope(l)
+	scope, err := s.agxScope(l)
 	if err != nil {
 		return nil, err
 	}
@@ -435,12 +436,12 @@ func (s *Server) sessionSearchTools(ctx context.Context, l *launch, in searchToo
 			})
 		}
 	}
-	page := sessionPage("tools", rows, in.Offset, limit)
+	page := agxPage("tools", rows, in.Offset, limit)
 	page["problems"] = problems
 	return page, nil
 }
 
-func sessionPage(key string, rows []map[string]any, offset, limit int) map[string]any {
+func agxPage(key string, rows []map[string]any, offset, limit int) map[string]any {
 	start := min(offset, len(rows))
 	end := min(start+limit, len(rows))
 	page := map[string]any{key: rows[start:end], "total": len(rows)}
@@ -553,4 +554,15 @@ func redactValues(value any) any {
 		}
 	}
 	return value
+}
+
+// protoDocument is message as a JSON document with its fields' snake_case proto names, as every
+// result of the built-in server names its keys.
+func protoDocument(message proto.Message) (any, error) {
+	data, err := protojson.MarshalOptions{UseProtoNames: true}.Marshal(message)
+	if err != nil {
+		return nil, err
+	}
+	var document any
+	return document, json.Unmarshal(data, &document)
 }
