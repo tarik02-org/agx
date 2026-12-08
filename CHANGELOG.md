@@ -7,6 +7,13 @@ release-please from the titles of the pull requests it contains; see
 
 <!-- release-please adds each release above the first heading that starts with "[" or a digit. -->
 
+## [0.2.4](https://github.com/tarik02-org/agx/compare/v0.2.3...v0.2.4) (2026-12-08)
+
+
+### Bug Fixes
+
+* release the state directory before removing the daemon's discovery ([#97](https://github.com/tarik02-org/agx/issues/97)) ([031632d](https://github.com/tarik02-org/agx/commit/031632daa4de69e35d7a1443c075ae82ff14aa7d))
+
 ## [0.2.3](https://github.com/tarik02-org/agx/compare/v0.2.2...v0.2.3) (2026-12-08)
 
 
