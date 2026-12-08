@@ -14,9 +14,6 @@ import (
 	"net/url"
 	"os"
 	"path/filepath"
-	"regexp"
-	"slices"
-	"sort"
 	"strconv"
 	"strings"
 	"sync"
@@ -24,8 +21,6 @@ import (
 
 	"connectrpc.com/connect"
 	"github.com/gofrs/flock"
-	"google.golang.org/protobuf/proto"
-	"google.golang.org/protobuf/types/known/timestamppb"
 
 	v1 "github.com/tarik02-org/agx/gen/agx/v1"
 	"github.com/tarik02-org/agx/gen/agx/v1/agxv1connect"
@@ -38,9 +33,7 @@ import (
 	"github.com/tarik02-org/agx/internal/daemon/icons"
 	"github.com/tarik02-org/agx/internal/daemon/mcpclient"
 	"github.com/tarik02-org/agx/internal/daemon/mcpserved"
-	"github.com/tarik02-org/agx/internal/mcpinstructions"
 	"github.com/tarik02-org/agx/internal/mcpruntime"
-	"github.com/tarik02-org/agx/internal/mcpskills"
 	"github.com/tarik02-org/agx/internal/platform"
 	"github.com/tarik02-org/agx/internal/secretstore"
 	"github.com/tarik02-org/agx/internal/securefs"
@@ -460,72 +453,6 @@ func (s *Server) handle(mux *http.ServeMux, token string) {
 	mux.Handle(path, handler)
 }
 
-// gate admits a call to a procedure. A unary interceptor alone would leave streaming procedures
-// open to callers without the management token.
-type gate struct {
-	token    string
-	draining func() bool
-}
-
-func (g gate) admit(spec connect.Spec, header http.Header) error {
-	// Lifecycle procedures check the lifecycle token, and tool procedures accept a launch
-	// grant instead of the management token; they authorize themselves.
-	if !selfAuthorized[spec.Procedure] && !equalBearer(header.Get("Authorization"), g.token) {
-		return rpcError(connect.CodeUnauthenticated, "management credential required")
-	}
-	if g.draining() && startsWork[spec.Procedure] {
-		return refusal()
-	}
-	return nil
-}
-
-func (g gate) WrapUnary(next connect.UnaryFunc) connect.UnaryFunc {
-	return func(ctx context.Context, req connect.AnyRequest) (connect.AnyResponse, error) {
-		if err := g.admit(req.Spec(), req.Header()); err != nil {
-			return nil, err
-		}
-		return next(ctx, req)
-	}
-}
-
-func (gate) WrapStreamingClient(next connect.StreamingClientFunc) connect.StreamingClientFunc {
-	return next
-}
-
-func (g gate) WrapStreamingHandler(next connect.StreamingHandlerFunc) connect.StreamingHandlerFunc {
-	return func(ctx context.Context, conn connect.StreamingHandlerConn) error {
-		if err := g.admit(conn.Spec(), conn.RequestHeader()); err != nil {
-			return err
-		}
-		return next(ctx, conn)
-	}
-}
-
-// selfAuthorized are the procedures that check their own credentials.
-var selfAuthorized = map[string]bool{
-	agxv1connect.ResourceServiceWatchResourcesProcedure: true,
-	agxv1connect.LaunchServiceRenewLaunchProcedure:      true,
-	agxv1connect.LaunchServiceFinishLaunchProcedure:     true,
-	agxv1connect.RuntimeServiceListToolsProcedure:       true,
-	agxv1connect.RuntimeServiceCallToolProcedure:        true,
-}
-
-// startsWork are the procedures a stopping daemon refuses, so that callers retry them with the
-// next daemon.
-var startsWork = map[string]bool{
-	agxv1connect.ResourceServicePrepareResourcesProcedure:         true,
-	agxv1connect.ResourceServiceWatchResourcesProcedure:           true,
-	agxv1connect.LaunchServicePrepareLaunchProcedure:              true,
-	agxv1connect.LaunchServiceAttachLaunchProcedure:               true,
-	agxv1connect.LaunchServicePrepareThreadLaunchProcedure:        true,
-	agxv1connect.PackageServiceInstallProcedure:                   true,
-	agxv1connect.PackageServicePreviewSourceProcedure:             true,
-	agxv1connect.ConfigurationServiceUpdateConfigurationProcedure: true,
-	agxv1connect.ConfigurationServiceWriteResourceFileProcedure:   true,
-	agxv1connect.RuntimeServiceListToolsProcedure:                 true,
-	agxv1connect.RuntimeServiceCallToolProcedure:                  true,
-}
-
 // settle waits for the grace period until requests in flight finished, or ctx ends.
 func (s *Server) settle(ctx context.Context) {
 	s.mu.Lock()
@@ -601,94 +528,6 @@ func (s *Server) reload() (*config.Config, error) {
 	return c, err
 }
 
-func active(state v1.Launch_State) bool {
-	return state == v1.Launch_STATE_PREPARED || state == v1.Launch_STATE_RUNNING
-}
-
-// extend sets when the launch's lease runs out; s.mu must be held.
-func (l *launch) extend(expires time.Time) {
-	l.expires = expires
-	l.view.ExpiresAt = timestamppb.New(expires)
-}
-
-// end must be called with s.mu held; endpoint and cache cleanup run outside it. A launch's
-// thread launches end with it. A revocation is saved by the caller.
-func (s *Server) end(l *launch, state v1.Launch_State) {
-	if !active(l.view.State) {
-		// Its wrapper attaches an expired launch again unless a revocation refuses that.
-		if state == v1.Launch_STATE_REVOKED && l.view.State == v1.Launch_STATE_EXPIRED {
-			l.view.State = state
-			s.revoke(l.view.Id, time.Now())
-			s.changed.notify()
-			go s.release(l.view.Id, nil)
-			for _, child := range s.children(l) {
-				s.end(child, state)
-			}
-		}
-		return
-	}
-	l.view.State = state
-	l.ended = time.Now()
-	l.cancel()
-	s.changed.notify()
-	if state == v1.Launch_STATE_REVOKED {
-		s.revoke(l.view.Id, l.ended)
-	}
-	// A finished launch is the normal outcome; the others cut a running harness off.
-	if state != v1.Launch_STATE_FINISHED && l.view.ParentLaunchId == "" {
-		attrs := []any{"launch", shortID(l.view.Id), "harness", l.view.Harness, "state", savedEnd(state)}
-		if state == v1.Launch_STATE_EXPIRED {
-			attrs = append(attrs, "reason", expiryReason(l.wrapperPID, l.harnessPID, platform.Alive))
-		}
-		slog.Info("launch ended", attrs...)
-	}
-	s.clients.CloseLaunch(l.view.Id)
-	if (state == v1.Launch_STATE_FINISHED || state == v1.Launch_STATE_REVOKED) && len(l.attachments) > 0 {
-		go s.discardAttachments(l.view.Id)
-	}
-	if state == v1.Launch_STATE_EXPIRED {
-		// Its wrapper may attach the launch again, and its harness still reads the launch files.
-		go closeEndpoints(l.allEndpoints())
-	} else {
-		go s.release(l.view.Id, l.allEndpoints())
-	}
-	for _, child := range s.children(l) {
-		s.end(child, state)
-	}
-}
-
-// revoke refuses attaching a launch from now on; s.mu must be held.
-func (s *Server) revoke(id string, at time.Time) {
-	if s.revoked == nil {
-		s.revoked = map[string]time.Time{}
-	}
-	s.revoked[id] = at
-}
-
-// children lists a launch's thread launches; s.mu must be held.
-func (s *Server) children(l *launch) []*launch {
-	children := []*launch{}
-	for _, child := range s.launches {
-		if child.view.ParentLaunchId == l.view.Id {
-			children = append(children, child)
-		}
-	}
-	return children
-}
-
-func (s *Server) release(id string, endpoints map[config.ID]*mcpruntime.Endpoint) {
-	closeEndpoints(endpoints)
-	_ = os.RemoveAll(filepath.Join(s.paths.Cache, "launches", id))
-}
-
-func closeEndpoints(endpoints map[config.ID]*mcpruntime.Endpoint) {
-	var wg sync.WaitGroup
-	for _, e := range endpoints {
-		wg.Go(e.Close)
-	}
-	wg.Wait()
-}
-
 // Stop makes the daemon stop; without force, wrappers attach its active launches to the next
 // daemon.
 func (s *Server) Stop(
@@ -727,118 +566,6 @@ func (s *Server) Stop(
 	return connect.NewResponse(&v1.StopResponse{KeptLaunches: kept}), nil
 }
 
-func (s *Server) expire() {
-	s.mu.Lock()
-	defer s.mu.Unlock()
-	now := time.Now()
-	for _, l := range s.launches {
-		if active(l.view.State) && now.After(l.expires) {
-			s.end(l, v1.Launch_STATE_EXPIRED)
-		}
-	}
-	s.prune(now)
-}
-
-// stopLaunches refuses new launches from now on and returns the daemon's launches. A forced stop
-// revokes them; otherwise their launch files stay for the next daemon.
-func (s *Server) stopLaunches() []*launch {
-	s.mu.Lock()
-	defer s.mu.Unlock()
-	s.stopped = true
-	launches := []*launch{}
-	for _, l := range s.launches {
-		if s.forced {
-			s.end(l, v1.Launch_STATE_REVOKED)
-		}
-		launches = append(launches, l)
-	}
-	if s.forced {
-		s.saveState()
-	}
-	slog.Info("daemon stopping", "launches", len(launches), "forced", s.forced)
-	return launches
-}
-
-// closeLaunches ends the MCP sessions of launches, letting their servers exit; for a forced
-// stop, it also removes their launch files.
-func (s *Server) closeLaunches(launches []*launch) {
-	s.mu.Lock()
-	forced := s.forced
-	s.mu.Unlock()
-	var cleanup sync.WaitGroup
-	for _, l := range launches {
-		s.mu.Lock()
-		endpoints := l.allEndpoints()
-		s.mu.Unlock()
-		// end releases asynchronously; wait here so shutdown does not leave cache dirs.
-		if forced {
-			cleanup.Go(func() { s.release(l.view.Id, endpoints) })
-		} else {
-			cleanup.Go(func() { closeEndpoints(endpoints) })
-		}
-	}
-	cleanup.Wait()
-}
-
-// sweep removes the launch files, older than started, of launches the daemon does not hold.
-func (s *Server) sweep(started time.Time) {
-	root := filepath.Join(s.paths.Cache, "launches")
-	entries, err := os.ReadDir(root)
-	if err != nil {
-		return
-	}
-	for _, entry := range entries {
-		owner, err := os.ReadFile(filepath.Join(root, entry.Name(), "configuration"))
-		if err != nil || string(owner) != s.paths.Config {
-			continue
-		}
-		s.mu.Lock()
-		held := s.launches[entry.Name()] != nil
-		s.mu.Unlock()
-		if info, err := entry.Info(); err == nil && !held && info.ModTime().Before(started) {
-			_ = os.RemoveAll(filepath.Join(root, entry.Name()))
-		}
-	}
-}
-
-// cacheLeftovers are the name prefixes of what interrupted writes and installations leave, by
-// cache subdirectory.
-var cacheLeftovers = map[string][]string{
-	".":                               {".agx-"},
-	"sessions":                        {".agx-"},
-	"packages":                        {".install-", ".inspect-"},
-	filepath.Join("packages", "pins"): {".agx-"},
-	"native":                          {".plugin-"},
-	filepath.Join("native", "marketplace", ".agents", "plugins"): {".agx-"},
-}
-
-// abandonedCacheEntry is the age past which a staged cache entry was left by a process that
-// stopped before finishing it.
-const abandonedCacheEntry = time.Hour
-
-// cleanCache removes the artifact directories launches no longer use, and what interrupted
-// writes and installations left in the cache.
-func (s *Server) cleanCache(now time.Time) {
-	adapters.RemoveUnusedArtifacts(s.paths.Cache, now)
-	mcpskills.NewStore(s.paths.Cache).RemoveUnused(now)
-	mcpinstructions.NewStore(s.paths.Cache).RemoveUnused(now)
-	for sub, prefixes := range cacheLeftovers {
-		dir := filepath.Join(s.paths.Cache, sub)
-		entries, err := os.ReadDir(dir)
-		if err != nil {
-			continue
-		}
-		for _, entry := range entries {
-			if !slices.ContainsFunc(prefixes, func(p string) bool { return strings.HasPrefix(entry.Name(), p) }) {
-				continue
-			}
-			if info, err := entry.Info(); err == nil && now.Sub(info.ModTime()) > abandonedCacheEntry {
-				_ = os.RemoveAll(filepath.Join(dir, entry.Name()))
-			}
-		}
-	}
-}
-
 // listen binds the loopback port of the previous daemon when there was one and it is free, so
 // endpoint URLs given to running harnesses keep working, and any free port otherwise.
 func listen(ctx context.Context, port int) (net.Listener, error) {
@@ -850,19 +577,6 @@ func listen(ctx context.Context, port int) (net.Listener, error) {
 		}
 	}
 	return config.Listen(ctx, "tcp4", "127.0.0.1:0")
-}
-
-// prune must be called with s.mu held.
-func (s *Server) prune(now time.Time) {
-	cutoff := now.Add(-historyRetention)
-	for id, l := range s.launches {
-		if !active(l.view.State) && l.ended.Before(cutoff) {
-			delete(s.launches, id)
-			if l.view.State == v1.Launch_STATE_EXPIRED {
-				go s.release(id, nil)
-			}
-		}
-	}
 }
 
 // notifier wakes those waiting for the next change.
@@ -943,226 +657,6 @@ func (s *Server) serveMCP(w http.ResponseWriter, r *http.Request) {
 	e.ServeHTTP(w, r)
 }
 
-// runtime reports the last configuration load rather than reloading: commands probe the daemon
-// with it before every launch, and a reload can take seconds where reading files is slow.
-func (s *Server) runtime() *v1.RuntimeView {
-	type server struct {
-		launchID string
-		id       config.ID
-		endpoint *mcpruntime.Endpoint
-	}
-	s.mu.Lock()
-	view := &v1.RuntimeView{DaemonInstanceId: s.discovery.InstanceID, Version: control.Version}
-	if s.configErr != nil {
-		view.Diagnostics = append(
-			view.Diagnostics,
-			diagnostic(
-				"invalid_config",
-				"Configuration reload failed; active launches retain their snapshots. Run agx config validate.",
-			),
-		)
-	}
-	servers := []server{}
-	for _, l := range s.launches {
-		view.Launches = append(view.Launches, proto.Clone(l.view).(*v1.Launch))
-		if active(l.view.State) {
-			for id, e := range l.allEndpoints() {
-				servers = append(servers, server{launchID: l.view.Id, id: id, endpoint: e})
-			}
-		}
-	}
-	s.mu.Unlock()
-	for _, c := range servers {
-		state := v1.McpRuntime_STATE_CONNECTING
-		current, problem := c.endpoint.State()
-		switch current {
-		case "ready":
-			state = v1.McpRuntime_STATE_READY
-		case "needs_auth":
-			state = v1.McpRuntime_STATE_NEEDS_AUTH
-		case "failed":
-			state = v1.McpRuntime_STATE_FAILED
-		}
-		runtime := &v1.McpRuntime{LaunchId: c.launchID, McpId: string(c.id), State: state}
-		if problem != "" {
-			runtime.Diagnostics = append(runtime.Diagnostics, diagnostic("mcp_"+current, problem))
-		}
-		view.McpServers = append(view.McpServers, runtime)
-	}
-	sort.Slice(view.Launches, func(i, j int) bool { return view.Launches[i].Id < view.Launches[j].Id })
-	sort.Slice(view.McpServers, func(i, j int) bool {
-		a, b := view.McpServers[i], view.McpServers[j]
-		return a.LaunchId+"/"+a.McpId < b.LaunchId+"/"+b.McpId
-	})
-	return view
-}
-
-func (s *Server) Validate(
-	ctx context.Context,
-	req *connect.Request[v1.ValidateRequest],
-) (*connect.Response[v1.ValidateResponse], error) {
-	_, err := s.reload()
-	out := &v1.ValidateResponse{}
-	if err != nil {
-		out.Diagnostics = append(
-			out.Diagnostics,
-			diagnostic(
-				"invalid_config",
-				"Configuration is invalid; run agx config validate for local source diagnostics.",
-			),
-		)
-	}
-	return connect.NewResponse(out), nil
-}
-
-func (s *Server) Resolve(
-	ctx context.Context,
-	req *connect.Request[v1.ResolveRequest],
-) (*connect.Response[v1.ResolveResponse], error) {
-	c, err := s.reload()
-	if err != nil {
-		return nil, configError(err)
-	}
-	if req.Msg.Directory == "" || !filepath.IsAbs(req.Msg.Directory) {
-		return nil, rpcError(connect.CodeInvalidArgument, "directory must be absolute")
-	}
-	if req.Msg.Harness != "" {
-		if _, err := c.Harness(req.Msg.Harness); err != nil {
-			return nil, rpcError(connect.CodeInvalidArgument, err.Error())
-		}
-	}
-	snapshot, err := s.resolve(c, req.Msg.Directory, req.Msg.Harness)
-	if err != nil {
-		return nil, rpcError(
-			connect.CodeFailedPrecondition,
-			fmt.Sprintf("cannot resolve directory %s: %v", req.Msg.Directory, err),
-		)
-	}
-	return connect.NewResponse(resolveMessage(snapshot)), nil
-}
-
-func (s *Server) GetRuntime(
-	ctx context.Context,
-	req *connect.Request[v1.GetRuntimeRequest],
-) (*connect.Response[v1.GetRuntimeResponse], error) {
-	if req.Msg.ProbeOnly {
-		// A stopping daemon is no daemon to use; the caller waits for the next one.
-		if s.drain.draining() {
-			return nil, refusal()
-		}
-		return connect.NewResponse(&v1.GetRuntimeResponse{}), nil
-	}
-	return connect.NewResponse(&v1.GetRuntimeResponse{Runtime: s.runtime()}), nil
-}
-
-func (s *Server) WatchRuntime(
-	ctx context.Context,
-	req *connect.Request[v1.WatchRuntimeRequest],
-	stream *connect.ServerStream[v1.WatchRuntimeResponse],
-) error {
-	previous := ""
-	for {
-		changed := s.changed.next()
-		view := s.runtime()
-		hash := config.Digest(view)
-		if hash != previous {
-			if err := stream.Send(&v1.WatchRuntimeResponse{Runtime: view}); err != nil {
-				return err
-			}
-			previous = hash
-		}
-		select {
-		case <-ctx.Done():
-			return ctx.Err()
-		case <-s.drain.stopping.Done():
-			return refusal()
-		case <-changed:
-		}
-		// Changes come in bursts, such as a launch's MCP servers starting; one view covers them.
-		select {
-		case <-ctx.Done():
-			return ctx.Err()
-		case <-s.drain.stopping.Done():
-			return refusal()
-		case <-time.After(watchCoalesce):
-		}
-	}
-}
-
-// watchCoalesce is how long a runtime watch waits after a change for the ones following it.
-const watchCoalesce = 250 * time.Millisecond
-
-// warnMissing logs the missing packages a launch goes without, once per package.
-func warnMissing(snapshot *config.Snapshot) {
-	for _, warning := range snapshot.Config.MissingWarnings(snapshot.Missing) {
-		fmt.Fprintf(os.Stderr, "agx daemon: warning: %s\n", warning)
-	}
-}
-
-func resolveMessage(s *config.Snapshot) *v1.ResolveResponse {
-	out := &v1.ResolveResponse{
-		Snapshot: &v1.Snapshot{
-			Id:                  s.ID,
-			Directory:           s.Directory,
-			Harness:             s.Harness,
-			RequiredEnvironment: s.RequiredEnvironment,
-		},
-	}
-	for _, warning := range s.Config.MissingWarnings(s.Missing) {
-		out.Diagnostics = append(out.Diagnostics, &v1.Diagnostic{
-			Severity: v1.Diagnostic_SEVERITY_WARNING,
-			Code:     "package_not_installed",
-			Summary:  warning,
-		})
-	}
-	resource := func(r config.Resource) *v1.ResourceRef {
-		out := &v1.ResourceRef{}
-		switch r.Kind {
-		case "skill":
-			out.Resource = &v1.ResourceRef_SkillId{SkillId: string(r.ID)}
-		case "instructions":
-			out.Resource = &v1.ResourceRef_InstructionsId{InstructionsId: string(r.ID)}
-		case "mcp":
-			out.Resource = &v1.ResourceRef_McpId{McpId: string(r.ID)}
-		}
-		return out
-	}
-	for _, r := range s.Resources {
-		out.Snapshot.Resources = append(out.Snapshot.Resources, resource(r))
-	}
-	for _, t := range s.Traces {
-		trace := &v1.ResourceTrace{Resource: resource(t.Resource)}
-		for _, step := range t.Steps {
-			change := v1.ResolutionStep_CHANGE_ADD
-			if step.Change == "remove" {
-				change = v1.ResolutionStep_CHANGE_REMOVE
-			}
-			chain := []string{}
-			for _, id := range step.BundleChain {
-				chain = append(chain, string(id))
-			}
-			trace.Steps = append(
-				trace.Steps,
-				&v1.ResolutionStep{
-					Change: change,
-					Source: &v1.SourceLocation{
-						Path:   step.Source.Path,
-						Local:  step.Source.Local,
-						Line:   uint32(step.Source.Line),
-						Column: uint32(step.Source.Column),
-					},
-					ScopeDirectory: step.Directory,
-					Harness:        step.Harness,
-					BundleChain:    chain,
-				},
-			)
-		}
-		out.Traces = append(out.Traces, trace)
-	}
-	out.Settings = harnessSettings(s)
-	return out
-}
-
 // removeDiscovery deletes the discovery file. On Windows a command reading it at that moment
 // makes the removal fail, so it retries briefly.
 func removeDiscovery(path string) error {
@@ -1178,64 +672,6 @@ func removeDiscovery(path string) error {
 
 func configError(err error) error {
 	return configInvalid("daemon configuration invalid: "+err.Error(), err)
-}
-
-// expiryReason says why a lease ran out, from whether the wrapper and harness processes its last
-// renewal reported still run. A host that terminates the wrapper on Windows leaves an untied
-// harness running; a live wrapper renewing too rarely means a stalled daemon or a sleeping host.
-func expiryReason(wrapper, harness int, alive func(int) bool) string {
-	switch {
-	case harness == 0:
-		return "no renewal"
-	case !alive(harness) && wrapper != 0 && !alive(wrapper):
-		return "wrapper and harness gone"
-	case !alive(harness):
-		return "harness gone"
-	case wrapper == 0:
-		return "harness still running"
-	case !alive(wrapper):
-		return "wrapper gone, harness still running"
-	}
-	return "renewals stopped, wrapper still running"
-}
-
-// savedEnd names how a launch ended, for the log.
-func savedEnd(state v1.Launch_State) string {
-	switch state {
-	case v1.Launch_STATE_REVOKED:
-		return "revoked"
-	case v1.Launch_STATE_EXPIRED:
-		return "expired"
-	case v1.Launch_STATE_FINISHED:
-		return "finished"
-	case v1.Launch_STATE_UNSPECIFIED, v1.Launch_STATE_PREPARED, v1.Launch_STATE_RUNNING:
-	}
-	return "unknown"
-}
-
-// abandonedTemporary matches the temporary files securefs.WritePrivate creates; one that outlives its
-// write was left by a process killed mid-write.
-var abandonedTemporary = regexp.MustCompile(`^\.agx-[0-9]+$`)
-
-// removeAbandonedTemporaries deletes temporary files in dir that a killed process left. Commands
-// write launch records there too, so only files older than any write could take are removed.
-func removeAbandonedTemporaries(dir string, now time.Time) {
-	entries, err := os.ReadDir(dir)
-	if err != nil {
-		return
-	}
-	for _, entry := range entries {
-		if !entry.Type().IsRegular() || !abandonedTemporary.MatchString(entry.Name()) {
-			continue
-		}
-		info, err := entry.Info()
-		if err != nil || now.Sub(info.ModTime()) < 10*time.Minute {
-			continue
-		}
-		if err := os.Remove(filepath.Join(dir, entry.Name())); err == nil {
-			slog.Info("removed a file an interrupted write left", "file", filepath.Join(dir, entry.Name()))
-		}
-	}
 }
 
 // store is where the daemon keeps what the daemon after it needs.
