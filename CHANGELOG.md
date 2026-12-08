@@ -7,6 +7,13 @@ release-please from the titles of the pull requests it contains; see
 
 <!-- release-please adds each release above the first heading that starts with "[" or a digit. -->
 
+## [0.2.3](https://github.com/tarik02-org/agx/compare/v0.2.2...v0.2.3) (2026-12-08)
+
+
+### Bug Fixes
+
+* name the method in the skills listener's subscriptions/listen request ([#95](https://github.com/tarik02-org/agx/issues/95)) ([5e54b63](https://github.com/tarik02-org/agx/commit/5e54b63f9c7708746c48b85bc733c115f3d25802))
+
 ## [0.2.2](https://github.com/tarik02-org/agx/compare/v0.2.1...v0.2.2) (2026-12-06)
 
 
