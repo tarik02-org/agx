@@ -268,7 +268,10 @@ func TestOpenRefusesStateBeforeBaseline(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	if _, err := db.ExecContext(t.Context(), "CREATE TABLE configurations (root TEXT); PRAGMA user_version = 8"); err != nil {
+	if _, err := db.ExecContext(
+		t.Context(),
+		"CREATE TABLE configurations (root TEXT); PRAGMA user_version = 8",
+	); err != nil {
 		t.Fatal(err)
 	}
 	_ = db.Close()
