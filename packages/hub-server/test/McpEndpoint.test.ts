@@ -5,7 +5,7 @@ import * as Resource from "@agx-hub/domain/Resource";
 import * as Rule from "@agx-hub/domain/Rule";
 import * as Selection from "@agx-hub/domain/Selection";
 import type * as Session from "@agx-hub/domain/Session";
-import * as McpClient from "@agx-hub/mcp/McpClient";
+import { makeMcpClient } from "@agx-hub/mcp/McpClientLive";
 import { describe, expect, it } from "@effect/vitest";
 import * as Digest from "effect/crypto/Digest";
 import * as Effect from "effect/Effect";
@@ -444,7 +444,7 @@ describe("/mcp", () => {
         );
         const as = (name: string) =>
           Effect.flatMap(TestServer.url, (url) =>
-            McpClient.make({
+            makeMcpClient({
               url: `${url}/mcp`,
               headers: { authorization: `Bearer ${created.secret}` },
               clientInfo: { name, version: "1" },
@@ -504,7 +504,7 @@ describe("/mcp", () => {
         );
         const launched = (session: string) =>
           Effect.flatMap(TestServer.url, (url) =>
-            McpClient.make({
+            makeMcpClient({
               url: `${url}/mcp`,
               headers: {
                 authorization: `Bearer ${created.secret}`,
@@ -576,7 +576,7 @@ describe("/mcp", () => {
         );
         const launched = (headers: Record<string, string>) =>
           Effect.flatMap(TestServer.url, (url) =>
-            McpClient.make({
+            makeMcpClient({
               url: `${url}/mcp`,
               headers: { authorization: `Bearer ${created.secret}`, ...headers },
               clientInfo: { name: "agx", version: "1" },
@@ -742,7 +742,7 @@ describe("/mcp server instructions within the budget", () => {
         // A launcher delivering instructions natively asks for the full text and gets no overflow skill.
         const withHeaders = (headers: Record<string, string>) =>
           Effect.flatMap(TestServer.url, (url) =>
-            McpClient.make({
+            makeMcpClient({
               url: `${url}/mcp`,
               headers: { authorization: `Bearer ${una.secret}`, ...headers },
             }),

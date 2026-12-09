@@ -10,7 +10,7 @@ import * as Effect from "effect/Effect";
 import * as Option from "effect/Option";
 import * as SqlClient from "effect/sql/SqlClient";
 import * as Configuration from "../src/Configuration.ts";
-import * as CredentialStore from "../src/CredentialStore.ts";
+import { makeCredentialStore } from "../src/CredentialStoreLive.ts";
 import * as Clients from "../src/Clients.ts";
 import * as Organizations from "../src/Organizations.ts";
 import * as TestServer from "./TestServer.ts";
@@ -168,7 +168,7 @@ describe("deletion", () => {
         const sql = yield* SqlClient.SqlClient;
         const configuration = yield* Configuration.Configuration;
         const organizations = yield* Organizations.Organizations;
-        const store = yield* CredentialStore.make().pipe(Effect.provide(SecureRandom.layerWebCrypto));
+        const store = yield* makeCredentialStore().pipe(Effect.provide(SecureRandom.layerWebCrypto));
         const owner = yield* seedOwner("sd-team");
         const organizationId = owner.membership.id;
         yield* sql`

@@ -4,7 +4,7 @@ import * as Resource from "@agx-hub/domain/Resource";
 import * as Rule from "@agx-hub/domain/Rule";
 import * as Audit from "@agx-hub/domain/Audit";
 import type * as Session from "@agx-hub/domain/Session";
-import * as McpClient from "@agx-hub/mcp/McpClient";
+import { makeMcpClient } from "@agx-hub/mcp/McpClientLive";
 import { describe, expect, it } from "@effect/vitest";
 import * as Effect from "effect/Effect";
 import * as Layer from "effect/Layer";
@@ -54,7 +54,7 @@ const connectWith = (
   versionNegotiation: "auto" | "legacy" = "auto",
 ) =>
   Effect.flatMap(TestServer.url, (url) =>
-    McpClient.make({
+    makeMcpClient({
       url: `${url}/mcp`,
       headers: { authorization: `Bearer ${secret}`, ...headers },
       clientInfo,

@@ -30,7 +30,7 @@ const clientWith = (cookie: string) =>
 /** The API as `userId`, signed in with a browser session. */
 const clientAs = (userId: Session.UserId) => Effect.flatMap(TestServer.signIn(userId), clientWith);
 
-/** The origin `AuthConfig.layerTest` trusts; Better Auth refuses state-changing requests from any other. */
+/** The origin `AuthConfigTest` trusts; Better Auth refuses state-changing requests from any other. */
 const origin = "http://localhost:4380";
 
 /** Posts `body` to `path` of the server, as a browser with the session `cookie` would; answers the status. */

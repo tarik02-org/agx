@@ -9,7 +9,9 @@
   "exports": {
     ".": "./src/index.ts",
     "./McpCancellations": "./src/McpCancellations.ts",
+    "./McpCancellationsLive": "./src/McpCancellationsLive.ts",
     "./McpClient": "./src/McpClient.ts",
+    "./McpClientLive": "./src/McpClientLive.ts",
     "./McpError": "./src/McpError.ts",
     "./McpFetch": "./src/McpFetch.ts",
     "./McpGetStream": "./src/McpGetStream.ts",
@@ -17,6 +19,7 @@
     "./McpOAuth": "./src/McpOAuth.ts",
     "./McpSchema": "./src/McpSchema.ts",
     "./McpServer": "./src/McpServer.ts",
+    "./McpServerLive": "./src/McpServerLive.ts",
     "./McpSkills": "./src/McpSkills.ts",
     "./package.json": "./package.json"
   },

@@ -4,16 +4,9 @@
  * through a schema when read; a draft that does not decode is dropped.
  */
 import * as Skill from "@agx-hub/domain/Skill";
-import * as BrowserKeyValueStore from "@effect/platform-browser/BrowserKeyValueStore";
-import * as IndexedDb from "@effect/platform-browser/IndexedDb";
 import * as Context from "effect/Context";
-import * as DateTime from "effect/DateTime";
-import * as Effect from "effect/Effect";
-import * as Fiber from "effect/Fiber";
-import * as Layer from "effect/Layer";
-import * as ManagedRuntime from "effect/ManagedRuntime";
-import * as Option from "effect/Option";
-import * as KeyValueStore from "effect/persistence/KeyValueStore";
+import type * as Effect from "effect/Effect";
+import type * as Option from "effect/Option";
 import * as Schema from "effect/Schema";
 
 /** One file of a draft, as the editor holds it (`FileState`). */
@@ -55,49 +48,3 @@ export class SkillDrafts extends Context.Service<
     readonly remove: (sourceId: string, skillName: string) => Effect.Effect<void, SkillDraftError>;
   }
 >()("@agx-hub/web/api/SkillDrafts") {}
-
-const keyOf = (sourceId: string, skillName: string) => `skill-draft:${sourceId}/${skillName}`;
-
-const failed = (message: string) => () =>
-  new SkillDraftError({ message: `${message}; this browser may be out of space or block site storage` });
-
-export const make = Effect.fn("SkillDrafts.make")(function* () {
-  const store = KeyValueStore.toSchemaStore(yield* KeyValueStore.KeyValueStore, StoredDraft);
-  return SkillDrafts.of({
-    get: (sourceId, skillName) =>
-      store.get(keyOf(sourceId, skillName)).pipe(
-        Effect.catch(() =>
-          // A draft that no longer decodes (or a store that cannot be read) is no draft.
-          Effect.as(Effect.ignore(store.remove(keyOf(sourceId, skillName))), Option.none()),
-        ),
-      ),
-    set: (draft) =>
-      Effect.flatMap(DateTime.now, (savedAt) =>
-        store.set(keyOf(draft.sourceId, draft.skillName), { ...draft, savedAt }),
-      ).pipe(Effect.mapError(failed("Could not keep the draft"))),
-    remove: (sourceId, skillName) =>
-      store.remove(keyOf(sourceId, skillName)).pipe(Effect.mapError(failed("Could not drop the draft"))),
-  });
-});
-
-/** Drafts in IndexedDB; where the browser offers none (or blocks it), they last as long as the page. */
-export const layer = Layer.effect(SkillDrafts, make()).pipe(
-  Layer.provide(
-    BrowserKeyValueStore.layerIndexedDb({ database: "agx-hub" }).pipe(
-      Layer.provide(IndexedDb.layerWindow),
-      Layer.catchCause(() => KeyValueStore.layerMemory),
-    ),
-  ),
-);
-
-/** Its own runtime, apart from the API's: storage that cannot open must not take the API client down with it. */
-const runtime = ManagedRuntime.make(layer);
-
-export const run = <A, E>(use: (drafts: SkillDrafts["Service"]) => Effect.Effect<A, E>): Promise<A> =>
-  runtime.runPromise(SkillDrafts.use(use));
-
-/** Runs `use` in the background; the returned function interrupts it (a debounced write superseded by a newer one). */
-export const fork = (use: (drafts: SkillDrafts["Service"]) => Effect.Effect<unknown, unknown>): (() => void) => {
-  const fiber = runtime.runFork(SkillDrafts.use(use));
-  return () => void runtime.runFork(Fiber.interrupt(fiber));
-};

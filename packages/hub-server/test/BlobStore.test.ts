@@ -9,6 +9,7 @@ import * as TestClock from "effect/testing/TestClock";
 import * as SqlClient from "effect/sql/SqlClient";
 
 import * as BlobStore from "../src/BlobStore.ts";
+import { BlobStoreLive } from "../src/BlobStoreLive.ts";
 import { sha256 } from "@noble/hashes/sha2.js";
 import * as Hex from "effect/encoding/Hex";
 import * as TestDatabase from "./TestDatabase.ts";
@@ -92,7 +93,7 @@ const layerDb = Layer.effect(
         ),
     });
   }),
-).pipe(Layer.merge(BlobStore.layer), Layer.provide(TestDatabase.layer));
+).pipe(Layer.merge(BlobStoreLive), Layer.provide(TestDatabase.layer));
 
 describe("BlobStore", () => {
   it.layer(layerDb)((it) => {

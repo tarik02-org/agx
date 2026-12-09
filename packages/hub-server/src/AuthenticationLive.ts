@@ -6,7 +6,7 @@ import * as HttpServerRequest from "effect/http/HttpServerRequest";
 import * as Auth from "./Auth.ts";
 
 /** The `Authentication` middleware of the API: the Better Auth session cookie, or 401. */
-export const layer = Layer.effect(
+export const AuthenticationLive = Layer.effect(
   Session.Authentication,
   Effect.gen(function* () {
     const auth = yield* Auth.Auth;

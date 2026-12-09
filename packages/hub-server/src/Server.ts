@@ -1,42 +1,42 @@
 import * as HubApi from "@agx-hub/domain/HubApi";
-import * as McpServer from "@agx-hub/mcp/McpServer";
+import { McpServerLive } from "@agx-hub/mcp/McpServerLive";
 import * as Effect from "effect/Effect";
 import * as Layer from "effect/Layer";
 import * as HttpRouter from "effect/http/HttpRouter";
 import * as HttpApiBuilder from "effect/http-api/HttpApiBuilder";
-import * as AccessGrants from "./AccessGrants.ts";
+import { AccessGrantsLive } from "./AccessGrantsLive.ts";
 import * as AccountHandlers from "./AccountHandlers.ts";
 import * as Auth from "./Auth.ts";
-import * as Authentication from "./Authentication.ts";
-import * as Configuration from "./Configuration.ts";
-import * as Cleanup from "./Cleanup.ts";
+import { AuthenticationLive } from "./AuthenticationLive.ts";
+import { ConfigurationLive } from "./ConfigurationLive.ts";
+import { CleanupLive } from "./CleanupLive.ts";
 import * as ConfigurationHandlers from "./ConfigurationHandlers.ts";
-import * as HarnessAuth from "./HarnessAuth.ts";
-import * as LocalSkills from "./LocalSkills.ts";
-import * as Clients from "./Clients.ts";
-import * as McpChanges from "./McpChanges.ts";
-import * as McpContexts from "./McpContexts.ts";
+import { HarnessAuthLive } from "./HarnessAuthLive.ts";
+import { LocalSkillsLive } from "./LocalSkillsLive.ts";
+import { ClientsLive } from "./ClientsLive.ts";
+import { McpChangesLive } from "./McpChangesLive.ts";
+import { McpContextsLive } from "./McpContextsLive.ts";
 import * as McpEndpoint from "./McpEndpoint.ts";
-import * as McpManagement from "./McpManagement.ts";
-import * as NetworkGuard from "./NetworkGuard.ts";
+import { McpManagementLive } from "./McpManagementLive.ts";
+import { NetworkGuardLive } from "./NetworkGuardLive.ts";
 import * as OAuthHandlers from "./OAuthHandlers.ts";
 import * as OrganizationHandlers from "./OrganizationHandlers.ts";
-import * as Organizations from "./Organizations.ts";
-import * as SecretRequests from "./SecretRequests.ts";
+import { OrganizationsLive } from "./OrganizationsLive.ts";
+import { SecretRequestsLive } from "./SecretRequestsLive.ts";
 import * as ServerConfig from "./ServerConfig.ts";
-import * as Git from "./Git.ts";
-import * as SkillSources from "./SkillSources.ts";
-import * as SkillStore from "./SkillStore.ts";
+import { GitLive } from "./GitLive.ts";
+import { SkillSourcesLive } from "./SkillSourcesLive.ts";
+import { SkillStoreLive } from "./SkillStoreLive.ts";
 import * as SkillsHandlers from "./SkillsHandlers.ts";
-import * as SkillsServing from "./SkillsServing.ts";
+import { SkillsServingLive } from "./SkillsServingLive.ts";
 import * as SkillUpdater from "./SkillUpdater.ts";
 import * as SystemHandlers from "./SystemHandlers.ts";
-import * as Approvals from "./Approvals.ts";
-import * as AuditLog from "./AuditLog.ts";
-import * as UpstreamCredentials from "./UpstreamCredentials.ts";
+import { ApprovalsLive } from "./ApprovalsLive.ts";
+import { AuditLogLive } from "./AuditLogLive.ts";
+import { UpstreamCredentialsLive } from "./UpstreamCredentialsLive.ts";
 import * as UpstreamHandlers from "./UpstreamHandlers.ts";
-import * as UpstreamProbe from "./UpstreamProbe.ts";
-import * as UpstreamTools from "./UpstreamTools.ts";
+import { UpstreamProbeLive } from "./UpstreamProbeLive.ts";
+import { UpstreamToolsLive } from "./UpstreamToolsLive.ts";
 import * as WebApp from "./WebApp.ts";
 
 /**
@@ -44,24 +44,24 @@ import * as WebApp from "./WebApp.ts";
  * (`Encryption`), the `HttpClient` upstream servers are reached with, the blob store and platform (`git`, files)
  * skill imports use, and the `EventBus` replicas share changes on.
  */
-export const layerServices = Layer.mergeAll(McpChanges.layer, McpManagement.layer).pipe(
-  Layer.provideMerge(Layer.mergeAll(UpstreamTools.layer, SecretRequests.layer)),
-  Layer.provideMerge(AccessGrants.layer),
+export const layerServices = Layer.mergeAll(McpChangesLive, McpManagementLive).pipe(
+  Layer.provideMerge(Layer.mergeAll(UpstreamToolsLive, SecretRequestsLive)),
+  Layer.provideMerge(AccessGrantsLive),
   Layer.provideMerge(
     Layer.mergeAll(
-      UpstreamCredentials.layer,
-      UpstreamProbe.layer,
-      Approvals.layer,
-      AuditLog.layer,
-      SkillsServing.layer,
-      LocalSkills.layer,
+      UpstreamCredentialsLive,
+      UpstreamProbeLive,
+      ApprovalsLive,
+      AuditLogLive,
+      SkillsServingLive,
+      LocalSkillsLive,
     ),
   ),
-  Layer.provideMerge(SkillSources.layer),
-  Layer.provideMerge(SkillStore.layer),
-  Layer.provideMerge(Git.layerConfig),
-  Layer.provideMerge(Layer.mergeAll(HarnessAuth.layer, Configuration.layer)),
-  Layer.provideMerge(Layer.mergeAll(Clients.layer, Organizations.layer, McpContexts.layer, NetworkGuard.layer)),
+  Layer.provideMerge(SkillSourcesLive),
+  Layer.provideMerge(SkillStoreLive),
+  Layer.provideMerge(GitLive),
+  Layer.provideMerge(Layer.mergeAll(HarnessAuthLive, ConfigurationLive)),
+  Layer.provideMerge(Layer.mergeAll(ClientsLive, OrganizationsLive, McpContextsLive, NetworkGuardLive)),
 );
 
 const layerApi = HttpApiBuilder.layer(HubApi.HubApi, { openapiPath: "/api/openapi.json" }).pipe(
@@ -74,7 +74,7 @@ const layerApi = HttpApiBuilder.layer(HubApi.HubApi, { openapiPath: "/api/openap
     UpstreamHandlers.layer,
     SkillsHandlers.layer,
   ]),
-  Layer.provide(Authentication.layer),
+  Layer.provide(AuthenticationLive),
 );
 
 /**
@@ -86,7 +86,7 @@ export const layerRoutes = Layer.mergeAll(layerApi, Auth.routes, McpEndpoint.rou
     Layer.unwrap(
       Effect.gen(function* () {
         const config = yield* ServerConfig.ServerConfig;
-        return McpServer.layer({ name: "agx-hub", version: config.version });
+        return McpServerLive({ name: "agx-hub", version: config.version });
       }),
     ),
   ),
@@ -97,7 +97,7 @@ export const layerRoutes = Layer.mergeAll(layerApi, Auth.routes, McpEndpoint.rou
 export const layer = Layer.mergeAll(
   HttpRouter.serve(Layer.merge(layerRoutes, WebApp.routes)),
   SkillUpdater.layer.pipe(Layer.provide(layerServices)),
-  Cleanup.layer,
+  CleanupLive,
 );
 
 export type { ServerConfig };

@@ -6,7 +6,7 @@ import * as HttpClient from "effect/http/HttpClient";
 import * as HttpClientRequest from "effect/http/HttpClientRequest";
 import * as HttpClientResponse from "effect/http/HttpClientResponse";
 import * as ApiQuery from "../src/api/ApiQuery.ts";
-import * as HubClient from "../src/api/HubClient.ts";
+import { HubClientTest } from "../src/api/HubClientTest.ts";
 
 // The app sends relative URLs that the browser resolves against its origin; tests have no origin, so they get one.
 const answering = (body: { readonly status: string; readonly version?: string }) =>
@@ -16,7 +16,7 @@ const answering = (body: { readonly status: string; readonly version?: string })
 
 const queriesOver = (httpClient: HttpClient.HttpClient) =>
   Effect.acquireRelease(
-    Effect.sync(() => ManagedRuntime.make(HubClient.layerTest(httpClient))),
+    Effect.sync(() => ManagedRuntime.make(HubClientTest(httpClient))),
     (runtime) => runtime.disposeEffect,
   ).pipe(Effect.map(ApiQuery.make));
 

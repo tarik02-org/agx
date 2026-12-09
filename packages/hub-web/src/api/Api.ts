@@ -15,13 +15,14 @@ import * as Option from "effect/Option";
 import * as Predicate from "effect/Predicate";
 import * as ApiQuery from "./ApiQuery.ts";
 import * as AuthClient from "./AuthClient.ts";
-import * as HubClient from "./HubClient.ts";
+import { AuthClientLive } from "./AuthClientLive.ts";
+import { HubClientLive } from "./HubClientLive.ts";
 import { decodeActionOutcome, failureToast } from "#/components/errors.tsx";
 import type { ActionFailure } from "#/components/errors.tsx";
 import { toasts } from "#/components/ui/toast.tsx";
 
 /** The app's one runtime: built on first use and kept for the page's lifetime. */
-export const runtime = ManagedRuntime.make(Layer.mergeAll(HubClient.layer, AuthClient.layer));
+export const runtime = ManagedRuntime.make(Layer.mergeAll(HubClientLive, AuthClientLive));
 
 export const { run, options } = ApiQuery.make(runtime);
 

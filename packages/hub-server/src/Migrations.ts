@@ -6,7 +6,7 @@ import Baseline from "./migrations/0001_Baseline.ts";
  * migrations and needs no filesystem access to run them. Append new ones from `0002`; never renumber or edit an
  * applied one.
  *
- * They run after Better Auth migrated its own tables (`Auth.migrate`), so they may reference them.
+ * They run after Better Auth migrated its own tables (`AuthLive.migrate`), so they may reference them.
  */
 export const migrations = {
   "0001_Baseline": Baseline,

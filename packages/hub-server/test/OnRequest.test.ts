@@ -16,6 +16,7 @@ import * as SqlClient from "effect/sql/SqlClient";
 import * as TestClock from "effect/testing/TestClock";
 import * as AccessGrants from "../src/AccessGrants.ts";
 import * as Cleanup from "../src/Cleanup.ts";
+import { makeCleanup } from "../src/CleanupLive.ts";
 import * as Configuration from "../src/Configuration.ts";
 import * as McpContexts from "../src/McpContexts.ts";
 import * as Approvals from "../src/Approvals.ts";
@@ -256,7 +257,7 @@ describe("resources on request", () => {
         expect((yield* toolNames(other)).filter((name) => name.startsWith("alpha__"))).toEqual([]);
         expect((yield* toolNames(client)).filter((name) => name.startsWith("alpha__"))).toEqual([]);
         expect(yield* ownRules(member)).toEqual([]);
-        const cleanup = yield* Cleanup.make(Cleanup.defaults);
+        const cleanup = yield* makeCleanup(Cleanup.defaults);
         expect(yield* cleanup.runOnce).toMatchObject({ expiredRules: 1 });
 
         const again = yield* requestThroughWeb(client, member, "alpha");

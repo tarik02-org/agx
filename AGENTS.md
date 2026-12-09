@@ -27,7 +27,8 @@ Effect 4 differs from v3: read its source (github.com/Effect-TS/effect, `package
 - Async control flow is Effect: no `async`/`await`, `new Promise`, `try`/`catch`, `Date.now`, `Math.random`, `crypto.*`, `JSON.parse`, `console`, `setTimeout`. Lint enforces this as errors: Effect's strict Oxlint preset and the house rules in `vite.config.ts`.
 - Module style, service shape, errors:
   - one PascalCase module per concept, re-exported as `export * as X from "./X.ts"`;
-  - `class X extends Context.Service<X, {...}>()("@agx-hub/<package>/X") {}` (`agx-release/X` in the release tool), a module-level `make` built with `Effect.fn("X.make")`, `layer`/`layerTest` as separate values;
+  - a service spans three files: `X.ts` holds `class X extends Context.Service<X, {...}>()("@agx-hub/<package>/X") {}` (`agx-release/X` in the release tool) with the schemas, errors and types of its shape, and imports no implementation; `XLive.ts` holds `makeX = Effect.fn("makeX")(…)` and `XLive` (`(options) => Layer` when built from input, one options object); `XTest.ts` holds `XTest`, only where a test needs a double. Dependencies are `yield*`ed, never passed to a factory. Import `XLive`/`XTest`/`makeX` by name (`import { XLive } from "./XLive.ts"`);
+  - live layers are composed in `runtime.ts`; the entry point (`main.ts`, `Cli.ts`) supplies the platform layers and configuration;
   - every failure a `Schema.TaggedError`, error channels fully typed, branch with `Effect.catchTags` / `Match`.
 - Import Effect and workspace packages by module, from the defining module's subpath: `import * as Effect from "effect/Effect"`, `import * as Resource from "@agx-hub/domain/Resource"`. A package lists each public module in `package.json` `exports`; its `index.ts` is the only barrel and nothing else re-exports. Relative imports use `.ts`.
 - Values crossing a boundary (HTTP, MCP, database rows, stored JSON) are decoded through a `Schema`.
@@ -38,6 +39,6 @@ Effect 4 differs from v3: read its source (github.com/Effect-TS/effect, `package
 - Examples, fixtures, tests and docs use generic names: `acme`, `client-x`, `/work/acme`, `example.com`, invented people. Never real people, employers, clients, hosts, private repositories or paths.
 - Go: `nix develop -c go test ./...` and the checks in [docs/development](docs/development/README.md#building-and-testing).
 - TypeScript: pnpm and vite-plus only. Gate: `pnpm check` (format, lint with Effect's diagnostics and every package's types in one `effect-tsgo vp check`, then tests). Fix findings at their cause; an exception is a commented override in `vite.config.ts` (or an allowed unstable API in `tsconfig.hub.json`), never an inline disable. One hub package's types: `pnpm exec effect-tsgo tsc -b packages/<name>`; never run `effect-tsgo patch`.
-- Hub tests: `@effect/vitest` (`it.effect`, `it.layer`), run by `vp test`. Cover behavior that can realistically break; prefer in-memory `layerTest` doubles over mocks (module mocking is a lint error).
+- Hub tests: `@effect/vitest` (`it.effect`, `it.layer`), run by `vp test`. Cover behavior that can realistically break; prefer in-memory `XTest` doubles over mocks (module mocking is a lint error).
 - Shared versions live in the `pnpm-workspace.yaml` catalogs (`catalogMode: strict`); packages reference `catalog:` or `catalog:opencode`.
 - A change users notice gets a changeset: `pnpm changeset --bump patch|minor|major --summary "…"` writes `.changeset/<name>.md`. Pull request titles and commits are conventional and lowercase (`feat: add upstream oauth`).

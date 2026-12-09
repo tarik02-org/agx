@@ -3,7 +3,7 @@ import * as SqlClient from "effect/sql/SqlClient";
 
 /**
  * The whole schema of agx hub's own tables. Better Auth migrates its tables (`users`, `organizations`, `teams`,
- * `members`, `sessions`, the OAuth tables, …) before this runs (`Auth.migrate`), so these reference them, and this
+ * `members`, `sessions`, the OAuth tables, …) before this runs (`AuthLive.migrate`), so these reference them, and this
  * adds what agx hub keeps on them: an `updated_at` where Better Auth has none. Every constraint is named, so a later
  * migration can drop or replace one by name.
  *

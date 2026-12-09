@@ -24,7 +24,7 @@ import * as Rule from "@agx-hub/domain/Rule";
 import * as Skill from "@agx-hub/domain/Skill";
 import type * as Organization from "@agx-hub/domain/Organization";
 import type * as Session from "@agx-hub/domain/Session";
-import * as McpClient from "@agx-hub/mcp/McpClient";
+import { makeMcpClient } from "@agx-hub/mcp/McpClientLive";
 import type * as McpSchema from "@agx-hub/mcp/McpSchema";
 import * as NodeRuntime from "@effect/platform-node/NodeRuntime";
 import * as Arr from "effect/Array";
@@ -459,7 +459,7 @@ const program = Effect.gen(function* () {
   // approval (this client cannot answer elicitations).
   yield* Effect.scoped(
     Effect.gen(function* () {
-      const mcp = yield* McpClient.make({
+      const mcp = yield* makeMcpClient({
         url: `${baseUrl}/mcp`,
         headers: { authorization: `Bearer ${token.secret}` },
         clientInfo: { name: "agx-hub-seed", version: "0.0.0" },

@@ -23,7 +23,7 @@ import * as TestServer from "./TestServer.ts";
 
 const baseUrl = HttpServer.addressFormattedWith((address) => Effect.succeed(address.replace("0.0.0.0", "127.0.0.1")));
 
-/** The origin `AuthConfig.layerTest` trusts; Better Auth refuses state-changing requests from any other. */
+/** The origin `AuthConfigTest` trusts; Better Auth refuses state-changing requests from any other. */
 const origin = "http://localhost:4380";
 
 const password = "correct horse battery staple";

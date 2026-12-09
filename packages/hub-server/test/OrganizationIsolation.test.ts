@@ -17,7 +17,7 @@ import * as UpstreamCredentials from "../src/UpstreamCredentials.ts";
 import type * as MemberAccess from "../src/MemberAccess.ts";
 import * as TestServer from "./TestServer.ts";
 
-/** The origin `AuthConfig.layerTest` trusts; Better Auth refuses state-changing requests from any other. */
+/** The origin `AuthConfigTest` trusts; Better Auth refuses state-changing requests from any other. */
 const origin = "http://localhost:4380";
 
 /** The API as `userId`, signed in with a browser session, and that session's cookie. */

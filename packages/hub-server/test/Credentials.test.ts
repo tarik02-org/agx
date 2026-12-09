@@ -26,11 +26,12 @@ import * as HttpRouter from "effect/http/HttpRouter";
 import * as HttpServerRequest from "effect/http/HttpServerRequest";
 import * as HttpServerResponse from "effect/http/HttpServerResponse";
 import * as HttpApiClient from "effect/http-api/HttpApiClient";
-import * as AuthConfig from "../src/AuthConfig.ts";
+import { AuthConfigTest } from "../src/AuthConfigTest.ts";
 import * as Configuration from "../src/Configuration.ts";
 import * as Clients from "../src/Clients.ts";
 import * as Organizations from "../src/Organizations.ts";
 import * as UpstreamCredentials from "../src/UpstreamCredentials.ts";
+import { makeUpstreamCredentials } from "../src/UpstreamCredentialsLive.ts";
 import * as UpstreamProbe from "../src/UpstreamProbe.ts";
 import * as UpstreamAccess from "../src/UpstreamAccess.ts";
 import type * as MemberAccess from "../src/MemberAccess.ts";
@@ -249,9 +250,9 @@ const layerOAuth = TestServer.layer.pipe(
  * A service instance of its own over the same database, as another replica has: its own in-process locks, so only
  * the database coordinates it with the others.
  */
-const replica = UpstreamCredentials.make().pipe(
+const replica = makeUpstreamCredentials().pipe(
   Effect.provide(
-    Layer.mergeAll(AuthConfig.layerTest(), FetchHttpClient.layer, SecureRandom.layerWebCrypto, Digest.layerWebCrypto),
+    Layer.mergeAll(AuthConfigTest(), FetchHttpClient.layer, SecureRandom.layerWebCrypto, Digest.layerWebCrypto),
   ),
 );
 

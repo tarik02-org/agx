@@ -1,7 +1,7 @@
 import { describe, expect, it } from "@effect/vitest";
 import * as ConfigProvider from "effect/ConfigProvider";
 import * as Effect from "effect/Effect";
-import * as ServerConfig from "../src/ServerConfig.ts";
+import { makeServerConfig } from "../src/ServerConfigLive.ts";
 import * as ServerInstructions from "../src/ServerInstructions.ts";
 import * as SkillsServing from "../src/SkillsServing.ts";
 
@@ -96,7 +96,7 @@ describe("ServerInstructions.assemble", () => {
 });
 
 const budgetFrom = (env: Record<string, string>) =>
-  ServerConfig.make().pipe(
+  makeServerConfig().pipe(
     Effect.map((config) => config.instructionsBudget),
     Effect.provide(ConfigProvider.layer(ConfigProvider.fromUnknown(env))),
   );

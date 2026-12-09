@@ -7,27 +7,13 @@
  * personal method, under a name (`Resource.ConnectionName`): a user may keep several per server, one per account;
  * each user manages their own. A team's credential is used only for that team's members.
  */
-import * as Credential from "@agx-hub/domain/Credential";
+import type * as Credential from "@agx-hub/domain/Credential";
 import type * as Resource from "@agx-hub/domain/Resource";
 import type * as Session from "@agx-hub/domain/Session";
 import type * as Team from "@agx-hub/domain/Team";
 import * as Context from "effect/Context";
-import * as SecureRandom from "effect/crypto/SecureRandom";
-import * as Effect from "effect/Effect";
-import * as Layer from "effect/Layer";
-import type * as SqlClient from "effect/sql/SqlClient";
-import type * as HttpClient from "effect/http/HttpClient";
-import type * as AuthConfig from "./AuthConfig.ts";
-import type * as Configuration from "./Configuration.ts";
-import * as CredentialManagement from "./CredentialManagement.ts";
-import * as CredentialStore from "./CredentialStore.ts";
-import type * as Encryption from "./Encryption.ts";
-import * as EventBus from "./EventBus.ts";
-import type * as NetworkGuard from "./NetworkGuard.ts";
-import type * as Organizations from "./Organizations.ts";
-import * as UpstreamAccess from "./UpstreamAccess.ts";
-import * as UpstreamConnections from "./UpstreamConnections.ts";
-import * as UpstreamSignIn from "./UpstreamSignIn.ts";
+import type * as Effect from "effect/Effect";
+import type * as UpstreamAccess from "./UpstreamAccess.ts";
 import type * as Database from "./Database.ts";
 import type * as MemberAccess from "./MemberAccess.ts";
 
@@ -143,65 +129,3 @@ export class UpstreamCredentials extends Context.Service<
     ) => Effect.Effect<UpstreamAccess.Transform, Failure>;
   }
 >()("@agx-hub/server/UpstreamCredentials") {}
-
-export const make = Effect.fn("UpstreamCredentials.make")(function* () {
-  const events = yield* EventBus.EventBus;
-  const store = yield* CredentialStore.make();
-  const signIn = yield* UpstreamSignIn.make(store);
-  const management = yield* CredentialManagement.make(store, signIn);
-  const connections = yield* UpstreamConnections.make(store, signIn);
-  const upstream = UpstreamAccess.make(store, signIn);
-
-  // What agx hub can reach changes with credentials: announce it once committed, so MCP connections list again.
-  const selectionChanged = (organizationId: Session.OrganizationId | null, userId: Session.UserId | null) =>
-    events.publish(EventBus.Event.cases.SelectionChanged.make({ organizationId, userId }));
-  const shared = (member: MemberAccess.Member) => selectionChanged(member.membership.id, null);
-  const personal = (member: MemberAccess.Member) => selectionChanged(member.membership.id, member.userId);
-
-  return UpstreamCredentials.of({
-    list: management.list,
-    create: (member, request) => Effect.tap(management.create(member, request), () => shared(member)),
-    update: (member, credentialId, request) =>
-      Effect.tap(management.update(member, credentialId, request), () => shared(member)),
-    remove: (member, credentialId) => Effect.tap(management.remove(member, credentialId), () => shared(member)),
-    authorize: management.authorize,
-    connections: connections.connections,
-    connect: (member, resourceId, connection, secret) =>
-      Effect.tap(connections.connect(member, resourceId, connection, secret), () => personal(member)),
-    renameConnection: (member, resourceId, connection, name) =>
-      Effect.tap(connections.rename(member, resourceId, connection, name), () => personal(member)),
-    // Which connection serves what is by name, not order: nothing for MCP connections to list again.
-    reorderConnections: connections.reorder,
-    disconnect: (member, resourceId, connection) =>
-      Effect.tap(connections.disconnect(member, resourceId, connection), () => personal(member)),
-    authorizeConnection: connections.authorize,
-    // A sign-in finishes a personal connection (the user lists again) or a shared credential (the organization does), in
-    // the credential's organization.
-    complete: (userId, redirectedTo) =>
-      signIn.complete(userId, redirectedTo).pipe(
-        Effect.tap(({ credential, organizationId }) =>
-          selectionChanged(organizationId, Credential.Owner.guards.User(credential.owner) ? userId : null),
-        ),
-        Effect.map(({ credential, returnTo }): Completed => ({ credential, returnTo })),
-      ),
-    setClientSecret: (organizationId, resourceId, method, clientSecret) =>
-      Effect.tap(connections.setClientSecret(organizationId, resourceId, method, clientSecret), () =>
-        selectionChanged(organizationId, null),
-      ),
-    access: upstream.access,
-    transform: upstream.transform,
-  });
-});
-
-export const layer: Layer.Layer<
-  UpstreamCredentials,
-  never,
-  | SqlClient.SqlClient
-  | Encryption.Encryption
-  | Configuration.Configuration
-  | Organizations.Organizations
-  | AuthConfig.AuthConfig
-  | HttpClient.HttpClient
-  | EventBus.EventBus
-  | NetworkGuard.NetworkGuard
-> = Layer.effect(UpstreamCredentials, make()).pipe(Layer.provide(SecureRandom.layerWebCrypto));

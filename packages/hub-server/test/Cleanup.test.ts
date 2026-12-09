@@ -11,6 +11,7 @@ import * as SqlClient from "effect/sql/SqlClient";
 import * as TestClock from "effect/testing/TestClock";
 import * as BlobStore from "../src/BlobStore.ts";
 import * as Cleanup from "../src/Cleanup.ts";
+import { makeCleanup } from "../src/CleanupLive.ts";
 import * as EventBus from "../src/EventBus.ts";
 import * as LocalSkills from "../src/LocalSkills.ts";
 import * as Clients from "../src/Clients.ts";
@@ -163,7 +164,7 @@ describe("Cleanup", () => {
         yield* call(ago("89 days"));
         yield* call(ago("6 days"));
 
-        const cleanup = yield* Cleanup.make({ ...Cleanup.defaults, auditRetention: Duration.days(90) });
+        const cleanup = yield* makeCleanup({ ...Cleanup.defaults, auditRetention: Duration.days(90) });
         const report = yield* cleanup.runOnce;
         expect(report).toMatchObject({ oauthFlows: 1, approvals: 3, busEvents: 1, auditEntries: 1 });
         expect(left(yield* sql<{ id: string }>`SELECT state AS id FROM upstream_oauth_flows`)).toEqual(["live"]);
@@ -176,7 +177,7 @@ describe("Cleanup", () => {
         expect(yield* sql`SELECT id FROM audit_events`).toHaveLength(2);
 
         // a shorter audit retention takes more; a second round finds nothing else
-        const strict = yield* Cleanup.make({ ...Cleanup.defaults, auditRetention: Duration.days(7) });
+        const strict = yield* makeCleanup({ ...Cleanup.defaults, auditRetention: Duration.days(7) });
         expect(yield* strict.runOnce).toMatchObject({ oauthFlows: 0, approvals: 0, busEvents: 0, auditEntries: 1 });
         expect(yield* sql`SELECT id FROM audit_events`).toHaveLength(1);
       }),
@@ -209,7 +210,7 @@ describe("Cleanup", () => {
         const gone = yield* token(leaves, "leaves-laptop");
         yield* sql`DELETE FROM members WHERE organization_id = 'org-left' AND user_id = ${leaves}`;
 
-        const cleanup = yield* Cleanup.make(Cleanup.defaults);
+        const cleanup = yield* makeCleanup(Cleanup.defaults);
         expect(yield* cleanup.runOnce).toMatchObject({ departed: 3 });
         expect((yield* clients.list(leaves)).length).toBe(0);
         expect(yield* clients.authenticate(gone.secret)).toEqual(Option.none());
@@ -292,7 +293,7 @@ describe("Cleanup", () => {
           yield* contexts.ensure(grant(clientId));
         }
 
-        const cleanup = yield* Cleanup.make(Cleanup.defaults);
+        const cleanup = yield* makeCleanup(Cleanup.defaults);
         expect((yield* cleanup.runOnce)?.contexts).toBe(1);
         expect(yield* keysOf(sql)).toEqual(identities([keptKey, keptSession, grant("harness"), grant("refreshing")]));
       }),
@@ -319,7 +320,7 @@ describe("Cleanup", () => {
         yield* sql`UPDATE blobs SET created_at = ${ago("30 days")}`;
         yield* sql`UPDATE blobs SET created_at = ${ago("1 hour")} WHERE hash = ${fresh}`;
 
-        const cleanup = yield* Cleanup.make(Cleanup.defaults);
+        const cleanup = yield* makeCleanup(Cleanup.defaults);
         expect((yield* cleanup.runOnce)?.blobs).toBe(1);
         expect(yield* blobs.get(orphan)).toEqual(Option.none());
         expect(Option.isSome(yield* blobs.get(fresh))).toBe(true);

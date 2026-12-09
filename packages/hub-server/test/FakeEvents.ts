@@ -12,6 +12,7 @@
 import * as McpError from "@agx-hub/mcp/McpError";
 import * as McpSchema from "@agx-hub/mcp/McpSchema";
 import * as McpServer from "@agx-hub/mcp/McpServer";
+import { makeMcpServer, makeNotifier } from "@agx-hub/mcp/McpServerLive";
 import * as Context from "effect/Context";
 import * as Effect from "effect/Effect";
 import * as Layer from "effect/Layer";
@@ -39,8 +40,8 @@ export class FakeEvents extends Context.Service<
 export const layerState = Layer.effect(
   FakeEvents,
   Effect.all({
-    gamma: McpServer.makeNotifier(),
-    delta: McpServer.makeNotifier(),
+    gamma: makeNotifier(),
+    delta: makeNotifier(),
     extraTool: Ref.make(false),
     started: Queue.unbounded<string>(),
     cancelled: Queue.unbounded<string>(),
@@ -126,7 +127,7 @@ const notes = (server: string, withTemplate: boolean): McpServer.Resources<never
 const gamma = HttpRouter.use((router) =>
   Effect.gen(function* () {
     const fake = yield* FakeEvents;
-    const server = yield* McpServer.make({ name: "gamma", version: "1.0.0" });
+    const server = yield* makeMcpServer({ name: "gamma", version: "1.0.0" });
     yield* router.add(
       "*",
       "/up/gamma/mcp",
@@ -147,7 +148,7 @@ const gamma = HttpRouter.use((router) =>
 const delta = HttpRouter.use((router) =>
   Effect.gen(function* () {
     const fake = yield* FakeEvents;
-    const server = yield* McpServer.make({ name: "delta", version: "1.0.0" });
+    const server = yield* makeMcpServer({ name: "delta", version: "1.0.0" });
     yield* router.add(
       "*",
       "/up/delta/mcp",

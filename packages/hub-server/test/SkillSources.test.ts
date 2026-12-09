@@ -4,7 +4,7 @@ import * as Resource from "@agx-hub/domain/Resource";
 import * as Rule from "@agx-hub/domain/Rule";
 import type * as Session from "@agx-hub/domain/Session";
 import type * as Skill from "@agx-hub/domain/Skill";
-import * as McpClient from "@agx-hub/mcp/McpClient";
+import { makeMcpClient } from "@agx-hub/mcp/McpClientLive";
 import { describe, expect, it } from "@effect/vitest";
 import * as Effect from "effect/Effect";
 import * as Option from "effect/Option";
@@ -424,7 +424,7 @@ describe("/mcp skills", () => {
         );
 
         const url = yield* baseUrl;
-        const client = yield* McpClient.make({
+        const client = yield* makeMcpClient({
           url: `${url}/mcp`,
           headers: { authorization: `Bearer ${created.secret}` },
         }).pipe(Effect.provide(FetchHttpClient.layer));

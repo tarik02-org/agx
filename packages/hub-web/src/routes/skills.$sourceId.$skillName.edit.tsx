@@ -10,7 +10,8 @@ import { useEffect, useMemo, useRef, useState } from "react";
 import type { ReactNode } from "react";
 import type { GitStatus } from "@pierre/trees";
 import * as Api from "#/api/Api.ts";
-import * as SkillDrafts from "#/api/SkillDrafts.ts";
+import type * as SkillDrafts from "#/api/SkillDrafts.ts";
+import * as SkillDraftsLive from "#/api/SkillDraftsLive.ts";
 import { ConfirmDialog } from "#/components/confirm.tsx";
 import { LoadAlert } from "#/components/errors.tsx";
 import { pathsOf, SkillFiles } from "#/components/skill-files.tsx";
@@ -75,7 +76,7 @@ function SkillEditor() {
   // A draft this browser kept from an earlier visit; read once per visit, then the editor owns it.
   const stored = useQuery({
     queryKey: draftQueryKey(sourceId, skillName),
-    queryFn: () => SkillDrafts.run((drafts) => drafts.get(sourceId, skillName)),
+    queryFn: () => SkillDraftsLive.run((drafts) => drafts.get(sourceId, skillName)),
     staleTime: Number.POSITIVE_INFINITY,
     gcTime: 0,
   });
@@ -113,7 +114,7 @@ function SkillEditor() {
             setSession({ base: head.data, draft: files, taken: offered.taken });
           }}
           onDiscard={() =>
-            SkillDrafts.run((drafts) => drafts.remove(sourceId, skillName)).then(() => {
+            SkillDraftsLive.run((drafts) => drafts.remove(sourceId, skillName)).then(() => {
               setDecided(true);
               setSession({ base: head.data, draft: filesOf(head.data), taken: null });
             })
@@ -286,10 +287,10 @@ function useKeptDraft(
       );
     if (input === null) {
       pending.current = null;
-      return SkillDrafts.fork((drafts) => report(drafts.remove(sourceId, skillName)));
+      return SkillDraftsLive.fork((drafts) => report(drafts.remove(sourceId, skillName)));
     }
     pending.current = input;
-    return SkillDrafts.fork((drafts) =>
+    return SkillDraftsLive.fork((drafts) =>
       Effect.sleep(draftDelay).pipe(
         Effect.andThen(report(drafts.set(input))),
         Effect.ensuring(
@@ -307,7 +308,7 @@ function useKeptDraft(
     () => () => {
       const last = pending.current;
       if (last !== null && !saved.current) {
-        SkillDrafts.fork((drafts) => drafts.set(last));
+        SkillDraftsLive.fork((drafts) => drafts.set(last));
       }
     },
     [saved],
@@ -543,7 +544,7 @@ function Editor({
               checking={validate.isPending}
               onSaved={() => {
                 saved.current = true;
-                return SkillDrafts.run((drafts) => drafts.remove(sourceId, skillName)).catch(() => undefined);
+                return SkillDraftsLive.run((drafts) => drafts.remove(sourceId, skillName)).catch(() => undefined);
               }}
             />
           )}
@@ -574,7 +575,7 @@ function Editor({
                 variant={kept.failure === null ? "outline" : "destructive"}
                 onClick={() => {
                   saved.current = true;
-                  void SkillDrafts.run((drafts) => drafts.remove(sourceId, skillName))
+                  void SkillDraftsLive.run((drafts) => drafts.remove(sourceId, skillName))
                     .catch(() => undefined)
                     .then(leave);
                 }}

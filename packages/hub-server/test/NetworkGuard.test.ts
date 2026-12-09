@@ -10,11 +10,12 @@ import * as HttpClient from "effect/http/HttpClient";
 import * as Dns from "effect/net/Dns";
 import * as NetAddress from "effect/net/NetAddress";
 import * as NetworkGuard from "../src/NetworkGuard.ts";
+import { makeNetworkGuard } from "../src/NetworkGuardLive.ts";
 import * as FakeUpstreams from "./FakeUpstreams.ts";
 
 const guarded = (allowed: ReadonlyArray<string>) =>
   Effect.gen(function* () {
-    const guard = yield* NetworkGuard.make(yield* Effect.fromResult(NetworkGuard.parseAllowed(allowed)));
+    const guard = yield* makeNetworkGuard(yield* Effect.fromResult(NetworkGuard.parseAllowed(allowed)));
     return guard.guard(yield* HttpClient.HttpClient);
   });
 

@@ -20,7 +20,7 @@ export const migrateWith = (
   SqlClient.SqlClient
 > => Migrator.make({})({ loader });
 
-/** Every pending Effect migration; `Auth.migrate` runs it after Better Auth's own migrations. */
+/** Every pending Effect migration; `AuthLive.migrate` runs it after Better Auth's own migrations. */
 export const migrate = migrateWith(Migrations.loader);
 
 /** The PostgreSQL pool from `AGX_HUB_DATABASE_URL`, without migrations. */

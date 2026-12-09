@@ -19,16 +19,14 @@
  * 5. The old schema is dropped.
  */
 import { symmetricDecrypt, symmetricEncrypt } from "better-auth/crypto";
-import * as Aead from "effect/crypto/Aead";
-import * as SecureRandom from "effect/crypto/SecureRandom";
 import * as Effect from "effect/Effect";
 import * as Base64Url from "effect/encoding/Base64Url";
-import * as Layer from "effect/Layer";
 import * as Redacted from "effect/Redacted";
 import * as Schema from "effect/Schema";
 import * as SqlClient from "effect/sql/SqlClient";
 import * as Database from "../src/Database.ts";
 import * as Encryption from "../src/Encryption.ts";
+import { EncryptionLive } from "../src/EncryptionLive.ts";
 import * as MasterKey from "../src/MasterKey.ts";
 import * as RootSecret from "../src/RootSecret.ts";
 
@@ -376,9 +374,9 @@ const sealedValues = [
 ] as const;
 
 const encryptionWith = (key: MasterKey.MasterKey["Service"]) =>
-  Encryption.make().pipe(
+  Effect.service(Encryption.Encryption).pipe(
+    Effect.provide(EncryptionLive),
     Effect.provideService(MasterKey.MasterKey, key),
-    Effect.provide(Aead.layerWebCrypto.pipe(Layer.provideMerge(SecureRandom.layerWebCrypto))),
   );
 
 /** Better Auth's encryption of its own secrets, the one third-party call the upgrade makes. */
