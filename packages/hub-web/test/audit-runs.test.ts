@@ -1,4 +1,4 @@
-import type { Audit } from "@agx-hub/domain";
+import type * as Audit from "@agx-hub/domain/Audit";
 import { describe, expect, it } from "@effect/vitest";
 import * as DateTime from "effect/DateTime";
 import { formatMillis, Row, rowsOf, summaryOf } from "../src/lib/audit-runs.ts";

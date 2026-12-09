@@ -4,8 +4,10 @@
  * never the arguments. Read a page at a time, filtered by any of those (`Audit.Filter`). It outlives the clients and
  * resources it names, so an event keeps the client's name as it was.
  */
-import { Audit, Session } from "@agx-hub/domain";
-import type { Client, Resource } from "@agx-hub/domain";
+import * as Audit from "@agx-hub/domain/Audit";
+import * as Session from "@agx-hub/domain/Session";
+import type * as Client from "@agx-hub/domain/Client";
+import type * as Resource from "@agx-hub/domain/Resource";
 import * as Context from "effect/Context";
 import * as Effect from "effect/Effect";
 import * as Layer from "effect/Layer";
@@ -13,9 +15,8 @@ import * as Schema from "effect/Schema";
 import * as SqlClient from "effect/sql/SqlClient";
 import * as SqlSchema from "effect/sql/SqlSchema";
 import type * as Statement from "effect/sql/Statement";
-import * as Configuration from "./Configuration.ts";
 import type * as Database from "./Database.ts";
-import type * as UpstreamCredentials from "./UpstreamCredentials.ts";
+import * as MemberAccess from "./MemberAccess.ts";
 
 type Failure = Database.Failure;
 
@@ -61,9 +62,9 @@ const AuditRow = Schema.Struct({
 /** The calls a member may see: owners and admins the organization's, members their own (`userId`). */
 const Visible = Schema.Struct({ organizationId: Session.OrganizationId, userId: Schema.NullOr(Session.UserId) });
 
-const visibleTo = (member: UpstreamCredentials.Member): typeof Visible.Type => ({
+const visibleTo = (member: MemberAccess.Member): typeof Visible.Type => ({
   organizationId: member.membership.id,
-  userId: Configuration.isManager(member.membership) ? null : member.userId,
+  userId: MemberAccess.isManager(member.membership) ? null : member.userId,
 });
 
 export class AuditLog extends Context.Service<
@@ -76,12 +77,12 @@ export class AuditLog extends Context.Service<
      * their own.
      */
     readonly list: (
-      member: UpstreamCredentials.Member,
+      member: MemberAccess.Member,
       limit: number,
       filter?: Audit.Filter,
     ) => Effect.Effect<ReadonlyArray<Audit.Entry>, Failure>;
     /** The values the events the member may see hold, for the audit log's filters. */
-    readonly facets: (member: UpstreamCredentials.Member) => Effect.Effect<Audit.Facets, Failure>;
+    readonly facets: (member: MemberAccess.Member) => Effect.Effect<Audit.Facets, Failure>;
   }
 >()("@agx-hub/server/AuditLog") {}
 
@@ -154,7 +155,7 @@ export const make = Effect.fn("AuditLog.make")(function* () {
   });
 
   const list = Effect.fn("AuditLog.list")(function* (
-    member: UpstreamCredentials.Member,
+    member: MemberAccess.Member,
     limit: number,
     filter: Audit.Filter = {},
   ) {
@@ -223,7 +224,7 @@ export const make = Effect.fn("AuditLog.make")(function* () {
     (scope) => sql`SELECT DISTINCT c.outcome FROM audit_events c WHERE ${visible(scope)}`,
   );
 
-  const facets = Effect.fn("AuditLog.facets")(function* (member: UpstreamCredentials.Member) {
+  const facets = Effect.fn("AuditLog.facets")(function* (member: MemberAccess.Member) {
     const scope = visibleTo(member);
     const tools = yield* findTools(scope);
     const outcomes = new Set((yield* findOutcomes(scope)).map((row) => row.outcome));

@@ -2,7 +2,7 @@
  * Using one skill of a source: whether you have it on, and one click to add it to your setup (a skill resource of
  * yours, on for you) or turn on the one that exists.
  */
-import { Resource } from "@agx-hub/domain";
+import * as Resource from "@agx-hub/domain/Resource";
 import { useMutation, useQuery } from "@tanstack/react-query";
 import { Link } from "@tanstack/react-router";
 import * as Effect from "effect/Effect";

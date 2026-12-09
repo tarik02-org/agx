@@ -1,4 +1,4 @@
-import { Resource } from "@agx-hub/domain";
+import * as Resource from "@agx-hub/domain/Resource";
 import { createFileRoute, Link } from "@tanstack/react-router";
 import * as Schema from "effect/Schema";
 import { MessageSquareText, Plus } from "lucide-react";

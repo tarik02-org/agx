@@ -1,5 +1,9 @@
-import { Bundle, ContextTag, Harness, Resource, Rule } from "@agx-hub/domain";
-import type { Selection } from "@agx-hub/domain";
+import * as Bundle from "@agx-hub/domain/Bundle";
+import * as ContextTag from "@agx-hub/domain/ContextTag";
+import * as Harness from "@agx-hub/domain/Harness";
+import * as Resource from "@agx-hub/domain/Resource";
+import * as Rule from "@agx-hub/domain/Rule";
+import type * as Selection from "@agx-hub/domain/Selection";
 import { useQuery } from "@tanstack/react-query";
 import * as DateTime from "effect/DateTime";
 import * as Match from "effect/Match";

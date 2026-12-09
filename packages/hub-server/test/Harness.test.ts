@@ -1,4 +1,4 @@
-import { Harness } from "@agx-hub/domain";
+import * as Harness from "@agx-hub/domain/Harness";
 import { describe, expect, it } from "@effect/vitest";
 import * as McpEndpoint from "../src/McpEndpoint.ts";
 

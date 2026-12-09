@@ -1,7 +1,14 @@
 /** The management tools' parameters, as agents send them, and the pure parsing and describing of them. */
-import { Bundle, ContextTag, Resource, Rule, Selection, Skill, Team } from "@agx-hub/domain";
-import type { Credential, Session } from "@agx-hub/domain";
-import { McpError } from "@agx-hub/mcp";
+import * as Bundle from "@agx-hub/domain/Bundle";
+import * as ContextTag from "@agx-hub/domain/ContextTag";
+import * as Resource from "@agx-hub/domain/Resource";
+import * as Rule from "@agx-hub/domain/Rule";
+import * as Selection from "@agx-hub/domain/Selection";
+import * as Skill from "@agx-hub/domain/Skill";
+import * as Team from "@agx-hub/domain/Team";
+import type * as Credential from "@agx-hub/domain/Credential";
+import type * as Session from "@agx-hub/domain/Session";
+import * as McpError from "@agx-hub/mcp/McpError";
 import * as Effect from "effect/Effect";
 import * as Glob from "effect/Glob";
 import * as Predicate from "effect/Predicate";
@@ -329,7 +336,7 @@ export const FileEdit = Schema.Struct({
 
 export const EditSkillParameters = Schema.Struct({
   source_id: Skill.SkillSourceId,
-  skill: Skill.SkillName,
+  skill: Resource.SkillName,
   action: Schema.optionalKey(Schema.Literals(["create", "save", "delete"])),
   description: Schema.optionalKey(Skill.SkillDescription),
   files: Schema.optionalKey(Schema.Array(FileEdit)),

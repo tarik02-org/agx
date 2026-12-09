@@ -1,7 +1,9 @@
 // @effect-diagnostics experimentalApiUsage:off
 // `NodeDns` is marked experimental; it is the resolver Effect has.
-import type { Client, Resource, Session } from "@agx-hub/domain";
-import { McpClient } from "@agx-hub/mcp";
+import type * as Client from "@agx-hub/domain/Client";
+import type * as Resource from "@agx-hub/domain/Resource";
+import type * as Session from "@agx-hub/domain/Session";
+import * as McpClient from "@agx-hub/mcp/McpClient";
 import * as NodeDns from "@effect/platform-node/NodeDns";
 import * as NodeHttpServer from "@effect/platform-node/NodeHttpServer";
 import * as NodeServices from "@effect/platform-node/NodeServices";
@@ -27,6 +29,7 @@ import * as Clients from "../src/Clients.ts";
 import * as Organizations from "../src/Organizations.ts";
 import * as Server from "../src/Server.ts";
 import * as ServerConfig from "../src/ServerConfig.ts";
+import type * as MemberAccess from "../src/MemberAccess.ts";
 import * as TestDatabase from "./TestDatabase.ts";
 
 /** Encryption under a fixed test master key. */
@@ -195,7 +198,7 @@ export const createToken = Effect.fn("TestServer.createToken")(function* (
  * An owner of `organizationId`, as `userId`, for tests that set configuration up directly: what they create is the
  * organization's, or `userId`'s own when personal.
  */
-export const ownerOf = (organizationId: string, userId = "test-owner"): Configuration.Member => ({
+export const ownerOf = (organizationId: string, userId = "test-owner"): MemberAccess.Member => ({
   // SAFETY: test fixtures name organizations and users they seeded.
   userId: userId as Session.UserId,
   membership: {

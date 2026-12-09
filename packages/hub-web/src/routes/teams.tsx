@@ -1,5 +1,7 @@
-import { Credential, Rule, Team } from "@agx-hub/domain";
-import type { Session } from "@agx-hub/domain";
+import * as Credential from "@agx-hub/domain/Credential";
+import * as Rule from "@agx-hub/domain/Rule";
+import * as Team from "@agx-hub/domain/Team";
+import type * as Session from "@agx-hub/domain/Session";
 import { useMutation, useQuery } from "@tanstack/react-query";
 import { createFileRoute, Link } from "@tanstack/react-router";
 import * as Schema from "effect/Schema";

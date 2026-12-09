@@ -1,4 +1,5 @@
-import { Resource, Session } from "@agx-hub/domain";
+import * as Resource from "@agx-hub/domain/Resource";
+import * as Session from "@agx-hub/domain/Session";
 import { describe, expect, it } from "@effect/vitest";
 import * as Option from "effect/Option";
 import * as Schema from "effect/Schema";

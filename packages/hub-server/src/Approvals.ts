@@ -17,10 +17,15 @@
  * replaced, cut to `previewChars`), sealed with `Encryption` under `approval:<id>`, since arguments may hold secrets
  * all the same. The audit log keeps none (`AuditLog`).
  */
-import { Approval, Client, Resource, Rule, Session } from "@agx-hub/domain";
-import type { Audit } from "@agx-hub/domain";
-import { McpError, McpServer } from "@agx-hub/mcp";
-import type { McpSchema } from "@agx-hub/mcp";
+import * as Approval from "@agx-hub/domain/Approval";
+import * as Client from "@agx-hub/domain/Client";
+import * as Resource from "@agx-hub/domain/Resource";
+import * as Rule from "@agx-hub/domain/Rule";
+import * as Session from "@agx-hub/domain/Session";
+import type * as Audit from "@agx-hub/domain/Audit";
+import * as McpError from "@agx-hub/mcp/McpError";
+import * as McpServer from "@agx-hub/mcp/McpServer";
+import type * as McpSchema from "@agx-hub/mcp/McpSchema";
 import * as Clock from "effect/Clock";
 import * as Context from "effect/Context";
 import * as Digest from "effect/crypto/Digest";
@@ -42,8 +47,8 @@ import * as RandomId from "./RandomId.ts";
 import * as ServerConfig from "./ServerConfig.ts";
 import * as McpContexts from "./McpContexts.ts";
 import type * as AuditLog from "./AuditLog.ts";
-import type * as UpstreamCredentials from "./UpstreamCredentials.ts";
 import type * as Database from "./Database.ts";
+import type * as MemberAccess from "./MemberAccess.ts";
 
 type Failure = Database.Failure;
 
@@ -428,13 +433,13 @@ export class Approvals extends Context.Service<
     /** The pending access request of this session for this resource, asking for it on first need. */
     readonly requestAccess: (request: AccessRequest) => Effect.Effect<Approval.ApprovalId, Failure>;
     /** The user's approvals, newest first. */
-    readonly list: (member: UpstreamCredentials.Member) => Effect.Effect<ReadonlyArray<Approval.Approval>, Failure>;
+    readonly list: (member: MemberAccess.Member) => Effect.Effect<ReadonlyArray<Approval.Approval>, Failure>;
     /**
      * Records the user's decision on a pending approval. It grants nothing itself: `AccessGrants.decide` applies what
      * was granted (a session grant, a rule).
      */
     readonly decide: (
-      member: UpstreamCredentials.Member,
+      member: MemberAccess.Member,
       approvalId: Approval.ApprovalId,
       decision: Approval.Decision,
     ) => Effect.Effect<Decided, Approval.ApprovalNotFound | Session.InvalidRequest | Failure>;
@@ -630,13 +635,13 @@ export const make = Effect.fn("Approvals.make")(function* () {
   const shown = (at: DateTime.Utc) => (row: ApprovalRow) =>
     Effect.map(unseal(row), (args) => toApproval(at, row, args));
 
-  const list = Effect.fn("Approvals.list")(function* (member: UpstreamCredentials.Member) {
+  const list = Effect.fn("Approvals.list")(function* (member: MemberAccess.Member) {
     const rows = yield* findApprovals({ organizationId: member.membership.id, userId: member.userId });
     return yield* Effect.forEach(rows, shown(yield* now));
   });
 
   const decide = Effect.fn("Approvals.decide")(function* (
-    member: UpstreamCredentials.Member,
+    member: MemberAccess.Member,
     approvalId: Approval.ApprovalId,
     decision: Approval.Decision,
   ) {

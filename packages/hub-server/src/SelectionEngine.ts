@@ -34,8 +34,12 @@
  *   Each connection is on or off on its own, so one server may be on with several (each served apart, see
  *   `UpstreamTools`); a removal that names none turns every connection of it off. Other kinds ignore connections.
  */
-import type { Bundle, Client } from "@agx-hub/domain";
-import { ContextTag, Resource, Rule, Selection } from "@agx-hub/domain";
+import type * as Bundle from "@agx-hub/domain/Bundle";
+import type * as Client from "@agx-hub/domain/Client";
+import * as ContextTag from "@agx-hub/domain/ContextTag";
+import * as Resource from "@agx-hub/domain/Resource";
+import * as Rule from "@agx-hub/domain/Rule";
+import * as Selection from "@agx-hub/domain/Selection";
 import * as DateTime from "effect/DateTime";
 import * as Glob from "effect/Glob";
 import * as Match from "effect/Match";

@@ -1,6 +1,7 @@
-import { Skill } from "@agx-hub/domain";
-import type { Resource, Session } from "@agx-hub/domain";
-import { McpSkills } from "@agx-hub/mcp";
+import * as Skill from "@agx-hub/domain/Skill";
+import type * as Resource from "@agx-hub/domain/Resource";
+import type * as Session from "@agx-hub/domain/Session";
+import * as McpSkills from "@agx-hub/mcp/McpSkills";
 import * as Clock from "effect/Clock";
 import * as Context from "effect/Context";
 import * as Digest from "effect/crypto/Digest";
@@ -32,7 +33,7 @@ interface FileBytes {
 
 /** A skill version as a commit of a local source records it. */
 interface Entry {
-  readonly name: Skill.SkillName;
+  readonly name: Resource.SkillName;
   readonly manifestHash: string;
   readonly description: string;
   readonly frontmatter: McpSkills.Frontmatter;
@@ -91,14 +92,14 @@ export const templateOf = (name: string, description: string) =>
 /** A new skill: where it goes, its name, the first version's message and files. */
 export interface NewSkill {
   readonly target: Skill.LocalTarget;
-  readonly name: Skill.SkillName;
+  readonly name: Resource.SkillName;
   readonly message: string;
   readonly files: ReadonlyArray<Skill.DraftFile>;
 }
 
 export interface NewSkillCreated {
   readonly sourceId: Skill.SkillSourceId;
-  readonly skillName: Skill.SkillName;
+  readonly skillName: Resource.SkillName;
   readonly commit: Skill.CommitSha;
   readonly resourceId: Resource.ResourceId | null;
 }
@@ -147,7 +148,7 @@ export class LocalSkills extends Context.Service<
       organizationId: Session.OrganizationId,
       author: Skill.VersionAuthor,
       sourceId: Skill.SkillSourceId,
-      skillName: Skill.SkillName,
+      skillName: Resource.SkillName,
       request: Skill.SaveSkill,
     ) => Effect.Effect<
       Skill.SkillDetail,
@@ -163,7 +164,7 @@ export class LocalSkills extends Context.Service<
       organizationId: Session.OrganizationId,
       author: Skill.VersionAuthor,
       sourceId: Skill.SkillSourceId,
-      skillName: Skill.SkillName,
+      skillName: Resource.SkillName,
       request: Skill.RestoreSkill,
     ) => Effect.Effect<
       Skill.SkillDetail,
@@ -174,7 +175,7 @@ export class LocalSkills extends Context.Service<
       organizationId: Session.OrganizationId,
       author: Skill.VersionAuthor,
       sourceId: Skill.SkillSourceId,
-      skillName: Skill.SkillName,
+      skillName: Resource.SkillName,
     ) => Effect.Effect<
       void,
       Skill.SkillSourceNotFound | Skill.SkillSourceNotLocal | Skill.SkillVersionNotFound | Failure
@@ -187,7 +188,7 @@ export class LocalSkills extends Context.Service<
       organizationId: Session.OrganizationId,
       author: Skill.VersionAuthor,
       sourceId: Skill.SkillSourceId,
-      skillName: Skill.SkillName,
+      skillName: Resource.SkillName,
       request: Skill.ForkSkill,
       creator?: Session.UserId | null,
     ) => Effect.Effect<
@@ -204,7 +205,7 @@ export class LocalSkills extends Context.Service<
     readonly upstream: (
       organizationId: Session.OrganizationId,
       sourceId: Skill.SkillSourceId,
-      skillName: Skill.SkillName,
+      skillName: Resource.SkillName,
     ) => Effect.Effect<Skill.UpstreamStatus | null, Skill.SkillSourceNotFound | Skill.SkillVersionNotFound | Failure>;
     /** The problems serving would find in a `SKILL.md`, by the SDK parser imports use. */
     readonly validate: (request: Skill.ValidateSkill) => Effect.Effect<Skill.SkillValidation>;
@@ -278,7 +279,7 @@ export const make = Effect.fn("LocalSkills.make")(function* () {
   const versionAt = Effect.fn("LocalSkills.versionAt")(function* (
     organizationId: Session.OrganizationId,
     sourceId: Skill.SkillSourceId,
-    skillName: Skill.SkillName,
+    skillName: Resource.SkillName,
     commit: string | null,
   ) {
     const found = commit === null ? Option.none() : yield* findVersion({ organizationId, sourceId, commit, skillName });
@@ -309,7 +310,7 @@ export const make = Effect.fn("LocalSkills.make")(function* () {
    * puts them and their manifest in the blob store.
    */
   const prepare = Effect.fn("LocalSkills.prepare")(function* (
-    name: Skill.SkillName,
+    name: Resource.SkillName,
     files: ReadonlyArray<FileBytes>,
     origin: Skill.SkillOrigin | null,
   ) {
@@ -430,7 +431,7 @@ export const make = Effect.fn("LocalSkills.make")(function* () {
       .pipe(Effect.tap(() => store.announce(organizationId, sourceId)));
 
   /** The skill as just committed, which is there. */
-  const detail = (organizationId: Session.OrganizationId, sourceId: Skill.SkillSourceId, name: Skill.SkillName) =>
+  const detail = (organizationId: Session.OrganizationId, sourceId: Skill.SkillSourceId, name: Resource.SkillName) =>
     sources
       .skill(organizationId, sourceId, name, Option.none())
       .pipe(Effect.catchTags({ SkillSourceNotFound: Effect.die, SkillVersionNotFound: Effect.die }));
@@ -528,7 +529,7 @@ export const make = Effect.fn("LocalSkills.make")(function* () {
 
   /** The bytes of a draft's files; a `Stored` file must be one of `known`, so no other skill's blob is read. */
   const resolveDraft = Effect.fn("LocalSkills.resolveDraft")(function* (
-    name: Skill.SkillName,
+    name: Resource.SkillName,
     files: ReadonlyArray<Skill.DraftFile>,
     known: ReadonlySet<string>,
   ) {
@@ -556,7 +557,7 @@ export const make = Effect.fn("LocalSkills.make")(function* () {
     organizationId: Session.OrganizationId,
     author: Skill.VersionAuthor,
     sourceId: Skill.SkillSourceId,
-    skillName: Skill.SkillName,
+    skillName: Resource.SkillName,
     request: Skill.SaveSkill,
   ) {
     yield* localRow(organizationId, sourceId);
@@ -592,7 +593,7 @@ export const make = Effect.fn("LocalSkills.make")(function* () {
     organizationId: Session.OrganizationId,
     author: Skill.VersionAuthor,
     sourceId: Skill.SkillSourceId,
-    skillName: Skill.SkillName,
+    skillName: Resource.SkillName,
     request: Skill.RestoreSkill,
   ) {
     yield* localRow(organizationId, sourceId);
@@ -608,7 +609,7 @@ export const make = Effect.fn("LocalSkills.make")(function* () {
     organizationId: Session.OrganizationId,
     author: Skill.VersionAuthor,
     sourceId: Skill.SkillSourceId,
-    skillName: Skill.SkillName,
+    skillName: Resource.SkillName,
   ) {
     yield* commit(organizationId, sourceId, author, `Delete ${skillName}`, (current, head) =>
       current.some((row) => row.skill_name === skillName)
@@ -621,7 +622,7 @@ export const make = Effect.fn("LocalSkills.make")(function* () {
     organizationId: Session.OrganizationId,
     author: Skill.VersionAuthor,
     sourceId: Skill.SkillSourceId,
-    skillName: Skill.SkillName,
+    skillName: Resource.SkillName,
     request: Skill.ForkSkill,
     creator: Session.UserId | null = null,
   ) {
@@ -678,7 +679,7 @@ export const make = Effect.fn("LocalSkills.make")(function* () {
   const upstream = Effect.fn("LocalSkills.upstream")(function* (
     organizationId: Session.OrganizationId,
     sourceId: Skill.SkillSourceId,
-    skillName: Skill.SkillName,
+    skillName: Resource.SkillName,
   ) {
     const row = yield* sourceRow(organizationId, sourceId);
     const head = yield* versionAt(organizationId, sourceId, skillName, row.locked_commit);

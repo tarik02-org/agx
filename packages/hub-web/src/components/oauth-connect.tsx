@@ -1,5 +1,5 @@
-import { Credential } from "@agx-hub/domain";
-import type { Resource } from "@agx-hub/domain";
+import * as Credential from "@agx-hub/domain/Credential";
+import type * as Resource from "@agx-hub/domain/Resource";
 import { useMutation, useQueryClient } from "@tanstack/react-query";
 import * as Data from "effect/Data";
 import * as DateTime from "effect/DateTime";

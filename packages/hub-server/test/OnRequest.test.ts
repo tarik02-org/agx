@@ -1,6 +1,11 @@
-import { Bundle, Client, Resource, Rule, Approval } from "@agx-hub/domain";
-import type { Session } from "@agx-hub/domain";
-import type { McpClient, McpSchema } from "@agx-hub/mcp";
+import * as Bundle from "@agx-hub/domain/Bundle";
+import * as Client from "@agx-hub/domain/Client";
+import * as Resource from "@agx-hub/domain/Resource";
+import * as Rule from "@agx-hub/domain/Rule";
+import * as Approval from "@agx-hub/domain/Approval";
+import type * as Session from "@agx-hub/domain/Session";
+import type * as McpClient from "@agx-hub/mcp/McpClient";
+import type * as McpSchema from "@agx-hub/mcp/McpSchema";
 import { describe, expect, it } from "@effect/vitest";
 import * as DateTime from "effect/DateTime";
 import * as Effect from "effect/Effect";
@@ -14,6 +19,7 @@ import * as Cleanup from "../src/Cleanup.ts";
 import * as Configuration from "../src/Configuration.ts";
 import * as McpContexts from "../src/McpContexts.ts";
 import * as Approvals from "../src/Approvals.ts";
+import type * as MemberAccess from "../src/MemberAccess.ts";
 import * as FakeUpstreams from "./FakeUpstreams.ts";
 import * as TestServer from "./TestServer.ts";
 
@@ -64,7 +70,7 @@ const offerServer = Effect.fn("offerServer")(function* (
   });
 });
 
-const ownRules = (member: Configuration.Member) =>
+const ownRules = (member: MemberAccess.Member) =>
   Effect.flatMap(Configuration.Configuration, (configuration) =>
     Effect.map(configuration.listRules(member.membership.id, member.userId), (rules) =>
       rules.filter((rule) => Rule.Owner.guards.User(rule.owner)),
@@ -74,7 +80,7 @@ const ownRules = (member: Configuration.Member) =>
 /** Asks for `id` without elicitation, and answers the access request the Approvals page shows. */
 const requestThroughWeb = Effect.fn("requestThroughWeb")(function* (
   client: McpClient.McpClient["Service"],
-  member: Configuration.Member,
+  member: MemberAccess.Member,
   id: string,
 ) {
   const approvals = yield* Approvals.Approvals;

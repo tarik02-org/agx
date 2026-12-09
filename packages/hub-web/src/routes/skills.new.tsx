@@ -3,7 +3,8 @@
  * first save, which makes the skill, its first version, its new source (when it goes into one) and its skill resource,
  * turned on for the writer, in one call. Opened from My setup, it is turned on where the page was showing.
  */
-import { Resource, Skill } from "@agx-hub/domain";
+import * as Resource from "@agx-hub/domain/Resource";
+import * as Skill from "@agx-hub/domain/Skill";
 import { useMutation, useQuery } from "@tanstack/react-query";
 import { createFileRoute, useNavigate } from "@tanstack/react-router";
 import * as Option from "effect/Option";
@@ -47,7 +48,7 @@ const initialDraft: Files = new Map([
 
 const noFiles: Files = new Map();
 
-const isSkillName = Schema.is(Skill.SkillName);
+const isSkillName = Schema.is(Resource.SkillName);
 const isSkillExists = Schema.is(Skill.SkillExists);
 
 /** The choice of the source picker that writes into a new source. */

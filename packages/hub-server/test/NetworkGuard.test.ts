@@ -1,6 +1,6 @@
 // @effect-diagnostics unstableApiUsage:off experimentalApiUsage:off
 // A static resolver and literal addresses, as `NetworkGuard` itself uses them.
-import { McpOAuth } from "@agx-hub/mcp";
+import * as McpOAuth from "@agx-hub/mcp/McpOAuth";
 import { describe, expect, it } from "@effect/vitest";
 import * as Effect from "effect/Effect";
 import * as Layer from "effect/Layer";

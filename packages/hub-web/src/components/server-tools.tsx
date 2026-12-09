@@ -2,7 +2,7 @@
  * An MCP server's tools, listed live with your access to it, each with its policy: allow, ask first, or block (the
  * tool is hidden). Saving writes the server's policy; who may save is who may change the server.
  */
-import { Resource } from "@agx-hub/domain";
+import * as Resource from "@agx-hub/domain/Resource";
 import { useMutation, useQuery } from "@tanstack/react-query";
 import { CircleAlert, RefreshCw, Wrench } from "lucide-react";
 import * as Match from "effect/Match";

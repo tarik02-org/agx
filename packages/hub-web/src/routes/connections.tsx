@@ -1,5 +1,6 @@
-import { Credential, Resource } from "@agx-hub/domain";
-import type { Team } from "@agx-hub/domain";
+import * as Credential from "@agx-hub/domain/Credential";
+import * as Resource from "@agx-hub/domain/Resource";
+import type * as Team from "@agx-hub/domain/Team";
 import { useQuery } from "@tanstack/react-query";
 import { createFileRoute, Link, useRouter } from "@tanstack/react-router";
 import * as Match from "effect/Match";

@@ -3,9 +3,10 @@
  * lock, the blobs and manifest of a version, its `skill_versions` row, the skill resource made for it, and announcing
  * that a source serves other versions. The transaction is the caller's.
  */
-import { Resource } from "@agx-hub/domain";
-import type { Session, Skill } from "@agx-hub/domain";
-import { McpSkills } from "@agx-hub/mcp";
+import * as Resource from "@agx-hub/domain/Resource";
+import type * as Session from "@agx-hub/domain/Session";
+import type * as Skill from "@agx-hub/domain/Skill";
+import * as McpSkills from "@agx-hub/mcp/McpSkills";
 import * as Context from "effect/Context";
 import * as Effect from "effect/Effect";
 import * as Layer from "effect/Layer";

@@ -1,4 +1,5 @@
-import { HubApi, Session } from "@agx-hub/domain";
+import * as HubApi from "@agx-hub/domain/HubApi";
+import * as Session from "@agx-hub/domain/Session";
 import * as Effect from "effect/Effect";
 import * as HttpServerRequest from "effect/http/HttpServerRequest";
 import * as HttpApiBuilder from "effect/http-api/HttpApiBuilder";

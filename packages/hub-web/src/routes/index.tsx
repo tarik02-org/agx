@@ -1,4 +1,4 @@
-import { Resource } from "@agx-hub/domain";
+import * as Resource from "@agx-hub/domain/Resource";
 import { useQuery } from "@tanstack/react-query";
 import { createFileRoute, Link } from "@tanstack/react-router";
 import { ArrowRight, Check, Circle, KeyRound, Monitor, Plug, ShieldCheck } from "lucide-react";

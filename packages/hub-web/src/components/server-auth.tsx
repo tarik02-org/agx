@@ -3,8 +3,9 @@
  * more configurations), token or headers, and with shared credentials of the organization or a team. A call takes
  * the person's own connection first, then a shared credential that applies to them, then no credential.
  */
-import { Credential, Resource } from "@agx-hub/domain";
-import type { ServerProbe } from "@agx-hub/domain";
+import * as Credential from "@agx-hub/domain/Credential";
+import * as Resource from "@agx-hub/domain/Resource";
+import type * as ServerProbe from "@agx-hub/domain/ServerProbe";
 import { useQuery } from "@tanstack/react-query";
 import { Link } from "@tanstack/react-router";
 import * as Effect from "effect/Effect";

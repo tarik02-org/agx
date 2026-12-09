@@ -8,9 +8,6 @@ import * as Session from "./Session.ts";
 export const SkillSourceId = Resource.Slug.pipe(Schema.brand("SkillSourceId"));
 export type SkillSourceId = typeof SkillSourceId.Type;
 
-export const SkillName = Resource.SkillName;
-export type SkillName = Resource.SkillName;
-
 /** A full Git object name: SHA-1 (40 hex digits) or SHA-256 (64). */
 export const CommitSha = Schema.String.check(
   Schema.isPattern(/^(?:[0-9a-f]{40}|[0-9a-f]{64})$/, { message: "Use a full commit hash" }),
@@ -107,7 +104,7 @@ export interface ImportProblem extends Schema.Schema.Type<typeof ImportProblem> 
 
 /** A skill as an import found it, before or after storing. */
 export const SkillSummary = Schema.Struct({
-  name: SkillName,
+  name: Resource.SkillName,
   description: Schema.String,
   /** The skill's directory in the repository. */
   path: Schema.String,
@@ -129,7 +126,7 @@ export interface SkillSourcePreview extends Schema.Schema.Type<typeof SkillSourc
 /** The skill version a fork was copied from: a skill of a source at one of its commits. */
 export const SkillOrigin = Schema.Struct({
   sourceId: SkillSourceId,
-  skillName: SkillName,
+  skillName: Resource.SkillName,
   commit: CommitSha,
 });
 export interface SkillOrigin extends Schema.Schema.Type<typeof SkillOrigin> {}
@@ -412,7 +409,7 @@ export type LocalTarget = typeof LocalTarget.Type;
  */
 export const CreateLocalSkill = Schema.Struct({
   target: LocalTarget,
-  name: SkillName,
+  name: Resource.SkillName,
   message: VersionMessage,
   /** Every file it holds; with no earlier version, none is `Stored`. */
   files: Schema.Array(DraftFile),
@@ -425,7 +422,7 @@ export const ForkSkill = Schema.Struct({
   commit: Schema.optionalKey(CommitSha),
   target: LocalTarget,
   /** The fork's name; its `SKILL.md` `name` is rewritten to match when it differs. */
-  name: SkillName,
+  name: Resource.SkillName,
   /** Also create a skill resource for the fork, with the ID `Resource.skillResourceId` gives it. */
   createResource: Schema.Boolean,
 });
@@ -433,7 +430,7 @@ export interface ForkSkill extends Schema.Schema.Type<typeof ForkSkill> {}
 
 export const CreatedSkill = Schema.Struct({
   sourceId: SkillSourceId,
-  skillName: SkillName,
+  skillName: Resource.SkillName,
   commit: CommitSha,
   /** The skill resource created for it. */
   resourceId: Resource.ResourceId,
@@ -442,7 +439,7 @@ export interface CreatedSkill extends Schema.Schema.Type<typeof CreatedSkill> {}
 
 export const Forked = Schema.Struct({
   sourceId: SkillSourceId,
-  skillName: SkillName,
+  skillName: Resource.SkillName,
   commit: CommitSha,
   /** The skill resource created for the fork, if one was. */
   resourceId: Schema.NullOr(Schema.String),
@@ -453,7 +450,7 @@ export const RestoreSkill = Schema.Struct({ commit: CommitSha, message: Schema.o
 export interface RestoreSkill extends Schema.Schema.Type<typeof RestoreSkill> {}
 
 /** A `SKILL.md` to check as a save would, for the skill in directory `name`. */
-export const ValidateSkill = Schema.Struct({ name: SkillName, skillMd: Schema.String });
+export const ValidateSkill = Schema.Struct({ name: Resource.SkillName, skillMd: Schema.String });
 export interface ValidateSkill extends Schema.Schema.Type<typeof ValidateSkill> {}
 
 export const SkillValidation = Schema.Struct({ problems: Schema.Array(Schema.String) });
@@ -476,7 +473,7 @@ export interface SkillHistoryEntry extends Schema.Schema.Type<typeof SkillHistor
 export const SkillHistory = Schema.Struct({
   sourceId: SkillSourceId,
   kind: SourceKind,
-  skillName: SkillName,
+  skillName: Resource.SkillName,
   /** Newest first. */
   entries: Schema.Array(SkillHistoryEntry),
 });

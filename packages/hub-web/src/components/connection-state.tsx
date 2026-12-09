@@ -1,5 +1,5 @@
-import { Resource } from "@agx-hub/domain";
-import type { Credential } from "@agx-hub/domain";
+import * as Resource from "@agx-hub/domain/Resource";
+import type * as Credential from "@agx-hub/domain/Credential";
 import { CircleAlert, CircleCheck } from "lucide-react";
 import type { ComponentProps, ReactNode } from "react";
 import { Badge } from "#/components/ui/badge.tsx";

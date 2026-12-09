@@ -1,4 +1,4 @@
-import { Skill } from "@agx-hub/domain";
+import * as Skill from "@agx-hub/domain/Skill";
 import { describe, expect, it } from "@effect/vitest";
 import * as Option from "effect/Option";
 import {

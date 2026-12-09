@@ -1,5 +1,9 @@
-import { Bundle, Resource, Rule, Session, Team } from "@agx-hub/domain";
-import type { Selection } from "@agx-hub/domain";
+import * as Bundle from "@agx-hub/domain/Bundle";
+import * as Resource from "@agx-hub/domain/Resource";
+import * as Rule from "@agx-hub/domain/Rule";
+import * as Session from "@agx-hub/domain/Session";
+import * as Team from "@agx-hub/domain/Team";
+import type * as Selection from "@agx-hub/domain/Selection";
 import * as DateTime from "effect/DateTime";
 import * as SecureRandom from "effect/crypto/SecureRandom";
 import * as Effect from "effect/Effect";

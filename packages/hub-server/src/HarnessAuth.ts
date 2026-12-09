@@ -1,4 +1,6 @@
-import { Client, Resource, Session } from "@agx-hub/domain";
+import * as Client from "@agx-hub/domain/Client";
+import * as Resource from "@agx-hub/domain/Resource";
+import * as Session from "@agx-hub/domain/Session";
 import * as Context from "effect/Context";
 import * as Digest from "effect/crypto/Digest";
 import * as Effect from "effect/Effect";

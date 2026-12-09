@@ -3,7 +3,8 @@
  * owners and admins make), or a personal Git credential (`Me`): a token or headers of one's own, which only one's own
  * skill sources fetch with. The secret stays sealed unless it is replaced; an OAuth credential signs in from here.
  */
-import { Credential, Resource } from "@agx-hub/domain";
+import * as Credential from "@agx-hub/domain/Credential";
+import * as Resource from "@agx-hub/domain/Resource";
 import { useMutation, useQuery } from "@tanstack/react-query";
 import * as Match from "effect/Match";
 import * as Schema from "effect/Schema";

@@ -1,4 +1,6 @@
-import { HubApi, Organization, Session } from "@agx-hub/domain";
+import * as HubApi from "@agx-hub/domain/HubApi";
+import * as Organization from "@agx-hub/domain/Organization";
+import * as Session from "@agx-hub/domain/Session";
 import * as Effect from "effect/Effect";
 import * as Layer from "effect/Layer";
 import * as Option from "effect/Option";

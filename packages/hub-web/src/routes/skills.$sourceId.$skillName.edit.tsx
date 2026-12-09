@@ -1,4 +1,4 @@
-import type { Skill } from "@agx-hub/domain";
+import type * as Skill from "@agx-hub/domain/Skill";
 import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
 import { createFileRoute } from "@tanstack/react-router";
 import * as Duration from "effect/Duration";

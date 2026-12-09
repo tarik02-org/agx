@@ -2,7 +2,7 @@
  * How the app names a skill: `$name`, the way a person invokes it in a harness. A source's skill shows its own name;
  * a skill resource, what harnesses get, shows the name it is served under.
  */
-import { Resource } from "@agx-hub/domain";
+import * as Resource from "@agx-hub/domain/Resource";
 import { cn } from "#/lib/utils.ts";
 
 export const skillLabel = (name: string): string => `$${name}`;

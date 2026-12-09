@@ -1,5 +1,8 @@
-import { ContextTag, Selection, Session } from "@agx-hub/domain";
-import type { Client, Organization } from "@agx-hub/domain";
+import * as ContextTag from "@agx-hub/domain/ContextTag";
+import * as Selection from "@agx-hub/domain/Selection";
+import * as Session from "@agx-hub/domain/Session";
+import type * as Client from "@agx-hub/domain/Client";
+import type * as Organization from "@agx-hub/domain/Organization";
 import { useQuery } from "@tanstack/react-query";
 import * as Schema from "effect/Schema";
 import { useId } from "react";

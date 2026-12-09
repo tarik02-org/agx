@@ -1,4 +1,4 @@
-import { Session } from "@agx-hub/domain";
+import * as Session from "@agx-hub/domain/Session";
 import { useMutation, useQuery } from "@tanstack/react-query";
 import { createFileRoute } from "@tanstack/react-router";
 import * as Match from "effect/Match";

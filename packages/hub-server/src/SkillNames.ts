@@ -9,7 +9,7 @@
  * itself (`renameSkillMd`), since clients check that the two agree, with that file's digest and size. The same skill of
  * the same source served under one name by two resources is one skill, served once.
  */
-import type { Resource } from "@agx-hub/domain";
+import type * as Resource from "@agx-hub/domain/Resource";
 
 /** A selected skill resource's skill and the name it is served under. */
 export interface NamedRef {

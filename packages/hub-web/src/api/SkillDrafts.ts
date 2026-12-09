@@ -3,7 +3,7 @@
  * the version it was started from, in IndexedDB (uploads make them too big for `localStorage`). Values are decoded
  * through a schema when read; a draft that does not decode is dropped.
  */
-import { Skill } from "@agx-hub/domain";
+import * as Skill from "@agx-hub/domain/Skill";
 import * as BrowserKeyValueStore from "@effect/platform-browser/BrowserKeyValueStore";
 import * as IndexedDb from "@effect/platform-browser/IndexedDb";
 import * as Context from "effect/Context";

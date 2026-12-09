@@ -30,9 +30,10 @@ import * as Effect from "effect/Effect";
 import * as Layer from "effect/Layer";
 import * as PubSub from "effect/PubSub";
 import * as SynchronizedRef from "effect/SynchronizedRef";
-import { McpServer } from "@agx-hub/mcp";
+import * as McpServer from "@agx-hub/mcp/McpServer";
 import * as EventBus from "./EventBus.ts";
 import * as UpstreamTools from "./UpstreamTools.ts";
+import * as UpstreamServing from "./UpstreamServing.ts";
 
 /** What the connection under a key was last served. */
 export interface Watch {
@@ -178,7 +179,7 @@ export const make = Effect.fn("McpChanges.make")(function* () {
         notify(servedUrl(url), (entry) =>
           Effect.forEach(
             entry.watch?.serverIds.get(url) ?? [],
-            (serverId) => entry.notifier.resourceUpdated(UpstreamTools.proxiedUri(serverId, uri)),
+            (serverId) => entry.notifier.resourceUpdated(UpstreamServing.proxiedUri(serverId, uri)),
             { discard: true },
           ),
         ),

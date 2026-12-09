@@ -2,7 +2,7 @@
  * Email and password: signing in (with the second factor when it is on), creating an account from an invitation or
  * the bootstrap token, and the pieces of setting TOTP up.
  */
-import { Session } from "@agx-hub/domain";
+import * as Session from "@agx-hub/domain/Session";
 import { useMutation } from "@tanstack/react-query";
 import * as Schema from "effect/Schema";
 import { useState } from "react";

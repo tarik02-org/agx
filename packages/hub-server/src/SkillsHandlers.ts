@@ -1,4 +1,7 @@
-import { HubApi, Bundle, Rule, Skill } from "@agx-hub/domain";
+import * as HubApi from "@agx-hub/domain/HubApi";
+import * as Bundle from "@agx-hub/domain/Bundle";
+import * as Rule from "@agx-hub/domain/Rule";
+import * as Skill from "@agx-hub/domain/Skill";
 import * as Effect from "effect/Effect";
 import * as Option from "effect/Option";
 import * as HttpApiBuilder from "effect/http-api/HttpApiBuilder";
@@ -7,6 +10,7 @@ import * as ConfigurationHandlers from "./ConfigurationHandlers.ts";
 import * as LocalSkills from "./LocalSkills.ts";
 import * as SkillSources from "./SkillSources.ts";
 import * as Database from "./Database.ts";
+import * as MemberAccess from "./MemberAccess.ts";
 
 /**
  * Skill sources: members read the organization's and their own personal ones with their skills; owners and admins
@@ -23,7 +27,7 @@ export const layer = HttpApiBuilder.group(HubApi.HubApi, "skills", (handlers) =>
     const asViewer = Effect.map(member, ({ user, membership }) => ({
       organizationId: membership.id,
       membership,
-      viewer: { userId: user.id, manager: Configuration.isManager(membership) } satisfies SkillSources.Viewer,
+      viewer: { userId: user.id, manager: MemberAccess.isManager(membership) } satisfies SkillSources.Viewer,
       author: { id: user.id, name: user.name } satisfies Skill.VersionAuthor,
     }));
     /** The caller, once they may read (or, with `change`, change) the source. */

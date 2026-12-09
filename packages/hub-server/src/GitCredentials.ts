@@ -13,8 +13,8 @@
  * SSH is not offered: an SSH key also needs the host's key pinned (`known_hosts`), or agx hub would trust whichever
  * host answers, and every Git host serves HTTPS with tokens. `Git` keeps the secret out of process arguments and logs.
  */
-import { Skill } from "@agx-hub/domain";
-import type { Session } from "@agx-hub/domain";
+import * as Skill from "@agx-hub/domain/Skill";
+import type * as Session from "@agx-hub/domain/Session";
 import * as Context from "effect/Context";
 import * as Effect from "effect/Effect";
 import * as Base64 from "effect/encoding/Base64";
@@ -25,8 +25,8 @@ import * as SqlClient from "effect/sql/SqlClient";
 import * as SqlSchema from "effect/sql/SqlSchema";
 import * as Encryption from "./Encryption.ts";
 import type * as Git from "./Git.ts";
-import * as UpstreamCredentials from "./UpstreamCredentials.ts";
 import type * as Database from "./Database.ts";
+import * as CredentialStore from "./CredentialStore.ts";
 
 const CredentialRow = Schema.Struct({
   id: Schema.String,
@@ -115,8 +115,8 @@ export const make = Effect.fn("GitCredentials.make")(function* () {
         return yield* refused(`No Git credential ${credentialId} of the source's owner`);
       }
     }
-    const secret = yield* UpstreamCredentials.openSecret(encryption, row.id, row.sealed);
-    const auth = UpstreamCredentials.Secret.match(secret, {
+    const secret = yield* CredentialStore.openSecret(encryption, row.id, row.sealed);
+    const auth = CredentialStore.Secret.match(secret, {
       Bearer: ({ token }): Git.Auth | undefined => bearerHeaders(token),
       Headers: ({ headers }): Git.Auth | undefined => ({ headers: Object.entries(headers) }),
       None: () => undefined,

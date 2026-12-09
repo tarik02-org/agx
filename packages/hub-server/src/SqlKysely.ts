@@ -126,5 +126,3 @@ export const make = Effect.fn("SqlKysely.make")(function* (
   };
   return dialect;
 });
-
-export type { Dialect } from "kysely";

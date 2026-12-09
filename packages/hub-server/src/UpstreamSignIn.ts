@@ -3,9 +3,10 @@
  * starting a sign-in, finishing it from the provider's redirect, keeping the grant's access token fresh, and revoking a
  * removed credential's tokens.
  */
-import { Credential, Session } from "@agx-hub/domain";
-import type { Resource } from "@agx-hub/domain";
-import { McpOAuth } from "@agx-hub/mcp";
+import * as Credential from "@agx-hub/domain/Credential";
+import * as Session from "@agx-hub/domain/Session";
+import type * as Resource from "@agx-hub/domain/Resource";
+import * as McpOAuth from "@agx-hub/mcp/McpOAuth";
 import * as Clock from "effect/Clock";
 import * as SecureRandom from "effect/crypto/SecureRandom";
 import * as DateTime from "effect/DateTime";

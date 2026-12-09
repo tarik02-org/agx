@@ -1,4 +1,4 @@
-import { HubApi } from "@agx-hub/domain";
+import * as HubApi from "@agx-hub/domain/HubApi";
 import * as Effect from "effect/Effect";
 import * as HttpApiBuilder from "effect/http-api/HttpApiBuilder";
 import * as Auth from "./Auth.ts";

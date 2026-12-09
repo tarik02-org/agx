@@ -11,7 +11,8 @@
  *
  * Listens on `AGX_HUB_DEMO_MCP_HOST`:`AGX_HUB_DEMO_MCP_PORT` (default `127.0.0.1:4390`). The answers are canned.
  */
-import { McpSchema, McpServer } from "@agx-hub/mcp";
+import * as McpSchema from "@agx-hub/mcp/McpSchema";
+import * as McpServer from "@agx-hub/mcp/McpServer";
 import * as NodeHttpServer from "@effect/platform-node/NodeHttpServer";
 import * as NodeRuntime from "@effect/platform-node/NodeRuntime";
 import * as Config from "effect/Config";

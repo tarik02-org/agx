@@ -1,5 +1,5 @@
-import { HubApi } from "@agx-hub/domain";
-import { McpServer } from "@agx-hub/mcp";
+import * as HubApi from "@agx-hub/domain/HubApi";
+import * as McpServer from "@agx-hub/mcp/McpServer";
 import * as Effect from "effect/Effect";
 import * as Layer from "effect/Layer";
 import * as HttpRouter from "effect/http/HttpRouter";

@@ -2,9 +2,13 @@
  * What every management tool shares: the connection it serves (`Context`, built per caller by `McpManagement`), and
  * how a tool answers and fails.
  */
-import type { Selection, Session, Skill, Audit } from "@agx-hub/domain";
-import { McpError, McpServer } from "@agx-hub/mcp";
-import type { McpSchema } from "@agx-hub/mcp";
+import type * as Selection from "@agx-hub/domain/Selection";
+import type * as Session from "@agx-hub/domain/Session";
+import type * as Skill from "@agx-hub/domain/Skill";
+import type * as Audit from "@agx-hub/domain/Audit";
+import * as McpError from "@agx-hub/mcp/McpError";
+import * as McpServer from "@agx-hub/mcp/McpServer";
+import type * as McpSchema from "@agx-hub/mcp/McpSchema";
 import * as Effect from "effect/Effect";
 import type * as Option from "effect/Option";
 import * as Predicate from "effect/Predicate";
@@ -20,6 +24,7 @@ import type * as SecretRequests from "./SecretRequests.ts";
 import type * as SkillSources from "./SkillSources.ts";
 import type * as UpstreamCredentials from "./UpstreamCredentials.ts";
 import type * as UpstreamProbe from "./UpstreamProbe.ts";
+import type * as MemberAccess from "./MemberAccess.ts";
 
 /** The connection a management tool serves: the services it changes configuration through, as the caller. */
 export interface Context {
@@ -34,7 +39,7 @@ export interface Context {
   readonly organizations: Organizations.Organizations["Service"];
 
   readonly principal: HarnessAuth.Principal;
-  readonly member: Configuration.Member;
+  readonly member: MemberAccess.Member;
   readonly organizationId: Session.OrganizationId;
   readonly author: Skill.VersionAuthor;
   readonly viewer: SkillSources.Viewer;

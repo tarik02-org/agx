@@ -2,8 +2,11 @@
  * Where upstream credentials are kept: the `upstream_credentials` rows, each secret sealed with `Encryption` under the
  * credential's record, and the row lock that serializes changes to an OAuth credential's grant.
  */
-import { Credential, Resource, Session, Team } from "@agx-hub/domain";
-import { McpOAuth } from "@agx-hub/mcp";
+import * as Credential from "@agx-hub/domain/Credential";
+import * as Resource from "@agx-hub/domain/Resource";
+import * as Session from "@agx-hub/domain/Session";
+import * as Team from "@agx-hub/domain/Team";
+import * as McpOAuth from "@agx-hub/mcp/McpOAuth";
 import * as SecureRandom from "effect/crypto/SecureRandom";
 import * as Effect from "effect/Effect";
 import * as Option from "effect/Option";

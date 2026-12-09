@@ -3,8 +3,8 @@
  * is decided before the page opens, so the form only has that kind's fields. What you add is yours and on for you;
  * sharing it is a later step on its page.
  */
-import { Resource } from "@agx-hub/domain";
-import type { Rule } from "@agx-hub/domain";
+import * as Resource from "@agx-hub/domain/Resource";
+import type * as Rule from "@agx-hub/domain/Rule";
 import { useMutation, useQuery } from "@tanstack/react-query";
 import * as Effect from "effect/Effect";
 import * as Match from "effect/Match";

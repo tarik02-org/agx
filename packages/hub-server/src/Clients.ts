@@ -4,7 +4,11 @@
  * as their reference ID; see `Auth`). A client decides what its sessions get (context tags, tool loading, manage
  * permission); its credentials only prove who is asking.
  */
-import { Client, ContextTag, Organization, Resource, Session } from "@agx-hub/domain";
+import * as Client from "@agx-hub/domain/Client";
+import * as ContextTag from "@agx-hub/domain/ContextTag";
+import * as Organization from "@agx-hub/domain/Organization";
+import * as Resource from "@agx-hub/domain/Resource";
+import * as Session from "@agx-hub/domain/Session";
 import * as Context from "effect/Context";
 import * as Digest from "effect/crypto/Digest";
 import * as SecureRandom from "effect/crypto/SecureRandom";

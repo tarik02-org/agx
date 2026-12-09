@@ -5,7 +5,8 @@
  * and the Connections page. A user with several connections to a server puts them in their order by dragging a row
  * by its handle, or with Move up and Move down in its menu.
  */
-import { Credential, Resource } from "@agx-hub/domain";
+import * as Credential from "@agx-hub/domain/Credential";
+import * as Resource from "@agx-hub/domain/Resource";
 import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
 import type { QueryKey } from "@tanstack/react-query";
 import * as Schema from "effect/Schema";

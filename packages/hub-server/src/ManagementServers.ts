@@ -1,6 +1,8 @@
 /** `hub_add_mcp_server`: adding an upstream MCP server by URL, checked and enabled, with its sign-in link. */
-import { Resource, ServerProbe } from "@agx-hub/domain";
-import { McpError, McpServer } from "@agx-hub/mcp";
+import * as Resource from "@agx-hub/domain/Resource";
+import * as ServerProbe from "@agx-hub/domain/ServerProbe";
+import * as McpError from "@agx-hub/mcp/McpError";
+import * as McpServer from "@agx-hub/mcp/McpServer";
 import * as Effect from "effect/Effect";
 import * as Option from "effect/Option";
 import * as ManagementApply from "./ManagementApply.ts";

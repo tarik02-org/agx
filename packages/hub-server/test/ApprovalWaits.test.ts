@@ -1,6 +1,10 @@
-import { Bundle, Resource, Rule } from "@agx-hub/domain";
-import type { Session, Approval } from "@agx-hub/domain";
-import type { McpClient, McpSchema } from "@agx-hub/mcp";
+import * as Bundle from "@agx-hub/domain/Bundle";
+import * as Resource from "@agx-hub/domain/Resource";
+import * as Rule from "@agx-hub/domain/Rule";
+import type * as Session from "@agx-hub/domain/Session";
+import type * as Approval from "@agx-hub/domain/Approval";
+import type * as McpClient from "@agx-hub/mcp/McpClient";
+import type * as McpSchema from "@agx-hub/mcp/McpSchema";
 import { describe, expect, it } from "@effect/vitest";
 import * as Duration from "effect/Duration";
 import * as Effect from "effect/Effect";
@@ -12,6 +16,7 @@ import * as AccessGrants from "../src/AccessGrants.ts";
 import * as Configuration from "../src/Configuration.ts";
 import * as Approvals from "../src/Approvals.ts";
 import * as AuditLog from "../src/AuditLog.ts";
+import type * as MemberAccess from "../src/MemberAccess.ts";
 import * as FakeUpstreams from "./FakeUpstreams.ts";
 import * as TestServer from "./TestServer.ts";
 
@@ -53,7 +58,7 @@ const addAskServer = Effect.fn("addAskServer")(function* (membership: Session.Me
 });
 
 /** The newest approval of the member once it is in `status`; polls, since the call that asks for it runs elsewhere. */
-const approvalIn = (member: Configuration.Member, status: Approval.ApprovalStatus) =>
+const approvalIn = (member: MemberAccess.Member, status: Approval.ApprovalStatus) =>
   Effect.gen(function* () {
     const approvals = yield* Approvals.Approvals;
     for (let attempt = 0; attempt < 500; attempt++) {
@@ -67,7 +72,7 @@ const approvalIn = (member: Configuration.Member, status: Approval.ApprovalStatu
   });
 
 /** The member's audit outcomes, newest first, once there are `count` of them. */
-const outcomes = (member: Configuration.Member, count: number) =>
+const outcomes = (member: MemberAccess.Member, count: number) =>
   Effect.gen(function* () {
     const auditLog = yield* AuditLog.AuditLog;
     for (let attempt = 0; attempt < 500; attempt++) {

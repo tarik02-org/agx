@@ -1,5 +1,13 @@
-import { Bundle, ContextTag, Harness, Organization, Resource, Rule, Session, Team } from "@agx-hub/domain";
-import type { Client, Selection } from "@agx-hub/domain";
+import * as Bundle from "@agx-hub/domain/Bundle";
+import * as ContextTag from "@agx-hub/domain/ContextTag";
+import * as Harness from "@agx-hub/domain/Harness";
+import * as Organization from "@agx-hub/domain/Organization";
+import * as Resource from "@agx-hub/domain/Resource";
+import * as Rule from "@agx-hub/domain/Rule";
+import * as Session from "@agx-hub/domain/Session";
+import * as Team from "@agx-hub/domain/Team";
+import type * as Client from "@agx-hub/domain/Client";
+import type * as Selection from "@agx-hub/domain/Selection";
 import * as Context from "effect/Context";
 import * as DateTime from "effect/DateTime";
 import * as SecureRandom from "effect/crypto/SecureRandom";
@@ -18,10 +26,7 @@ import * as ResourceStore from "./ResourceStore.ts";
 import * as RuleStore from "./RuleStore.ts";
 import * as SelectionEngine from "./SelectionEngine.ts";
 import type * as Database from "./Database.ts";
-import { isManager, servedTo, visibleTo } from "./MemberAccess.ts";
-import type { Member } from "./MemberAccess.ts";
-
-export { isManager, mayChange, requireManager, servedTo, visibleTo, type Member } from "./MemberAccess.ts";
+import * as MemberAccess from "./MemberAccess.ts";
 
 type Failure = Database.Failure;
 
@@ -55,15 +60,17 @@ export class Configuration extends Context.Service<
       organizationId: Session.OrganizationId,
     ) => Effect.Effect<ReadonlyArray<Resource.Resource>, Failure>;
     /** The resources the member sees (`visibleTo`). */
-    readonly visibleResources: (member: Member) => Effect.Effect<ReadonlyArray<Resource.Resource>, Failure>;
+    readonly visibleResources: (
+      member: MemberAccess.Member,
+    ) => Effect.Effect<ReadonlyArray<Resource.Resource>, Failure>;
     /** A resource the member sees; one they do not is not found. */
     readonly visibleResource: (
-      member: Member,
+      member: MemberAccess.Member,
       resourceId: Resource.ResourceId,
     ) => Effect.Effect<Resource.Resource, Resource.ResourceNotFound | Failure>;
     /** A resource the member sees and may change (`mayChange`). */
     readonly changeableResource: (
-      member: Member,
+      member: MemberAccess.Member,
       resourceId: Resource.ResourceId,
     ) => Effect.Effect<Resource.Resource, Resource.ResourceNotFound | Session.Forbidden | Failure>;
     /**
@@ -71,11 +78,11 @@ export class Configuration extends Context.Service<
      * organization's.
      */
     readonly createResourceAs: (
-      member: Member,
+      member: MemberAccess.Member,
       request: Resource.CreateResource,
     ) => Effect.Effect<Resource.Resource, Resource.ResourceIdTaken | Session.Forbidden | Failure>;
     readonly updateResourceAs: (
-      member: Member,
+      member: MemberAccess.Member,
       resourceId: Resource.ResourceId,
       request: Resource.UpdateResource,
     ) => Effect.Effect<
@@ -83,15 +90,15 @@ export class Configuration extends Context.Service<
       Resource.ResourceNotFound | Resource.ResourceKindChanged | Session.Forbidden | Failure
     >;
     readonly removeResourceAs: (
-      member: Member,
+      member: MemberAccess.Member,
       resourceId: Resource.ResourceId,
     ) => Effect.Effect<void, Resource.ResourceNotFound | Session.Forbidden | Failure>;
     readonly instructionHistory: (
-      member: Member,
+      member: MemberAccess.Member,
       resourceId: Resource.ResourceId,
     ) => Effect.Effect<Resource.InstructionHistory, Resource.ResourceNotFound | Session.InvalidRequest | Failure>;
     readonly rollbackInstruction: (
-      member: Member,
+      member: MemberAccess.Member,
       resourceId: Resource.ResourceId,
       request: Resource.RollbackInstruction,
     ) => Effect.Effect<
@@ -304,7 +311,7 @@ export const make = Effect.fn("Configuration.make")(function* () {
     if (userId === callerId) {
       return;
     }
-    if (!isManager(membership)) {
+    if (!MemberAccess.isManager(membership)) {
       return yield* new Session.Forbidden({ message: "Only owners and admins act for other members" });
     }
     if (Option.isNone(yield* organizations.member(membership.id, userId))) {
@@ -353,7 +360,7 @@ export const make = Effect.fn("Configuration.make")(function* () {
   ) {
     const organizationId = membership.id;
     const resource = yield* getResource(organizationId, resourceId);
-    if (!visibleTo(resource, userId, isManager(membership))) {
+    if (!MemberAccess.visibleTo(resource, userId, MemberAccess.isManager(membership))) {
       return yield* new Resource.ResourceNotFound({ resourceId });
     }
     const targets = [Bundle.Item.cases.Resource.make({ resourceId })];
@@ -376,7 +383,7 @@ export const make = Effect.fn("Configuration.make")(function* () {
       }).pipe(Effect.catchTags({ ...impossibleRuleErrors, ClientNotFound: Effect.die }));
       return yield* getResource(organizationId, resourceId);
     }
-    if (!isManager(membership)) {
+    if (!MemberAccess.isManager(membership)) {
       return yield* new Session.Forbidden({ message: "Only owners and admins share resources with teams or everyone" });
     }
     const owner = Resource.ShareResource.guards.Team(share)
@@ -416,7 +423,7 @@ export const make = Effect.fn("Configuration.make")(function* () {
       { concurrency: "unbounded" },
     );
     return SelectionEngine.resolve({
-      resources: resources.filter((resource) => servedTo(resource, userId)),
+      resources: resources.filter((resource) => MemberAccess.servedTo(resource, userId)),
       bundles,
       rules,
       teams: SelectionEngine.orderTeams(teams),
@@ -452,7 +459,7 @@ export const make = Effect.fn("Configuration.make")(function* () {
     membership: Session.Membership,
     userId: Session.UserId,
   ) {
-    const people = isManager(membership)
+    const people = MemberAccess.isManager(membership)
       ? sql`SELECT user_id FROM members WHERE organization_id = ${membership.id}`
       : sql`SELECT ${userId}::text`;
     const rows = yield* SqlSchema.findAll({

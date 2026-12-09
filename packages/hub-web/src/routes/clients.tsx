@@ -1,4 +1,5 @@
-import { Client, ContextTag } from "@agx-hub/domain";
+import * as Client from "@agx-hub/domain/Client";
+import * as ContextTag from "@agx-hub/domain/ContextTag";
 import { useMutation, useQuery } from "@tanstack/react-query";
 import type { UseQueryResult } from "@tanstack/react-query";
 import { createFileRoute } from "@tanstack/react-router";

@@ -1,4 +1,4 @@
-import { Audit } from "@agx-hub/domain";
+import * as Audit from "@agx-hub/domain/Audit";
 import { useInfiniteQuery, useQuery } from "@tanstack/react-query";
 import { createFileRoute } from "@tanstack/react-router";
 import * as DateTime from "effect/DateTime";

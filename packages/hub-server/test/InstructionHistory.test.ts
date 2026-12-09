@@ -1,5 +1,8 @@
-import { Bundle, HubApi, Resource, Rule } from "@agx-hub/domain";
-import type { Session } from "@agx-hub/domain";
+import * as Bundle from "@agx-hub/domain/Bundle";
+import * as HubApi from "@agx-hub/domain/HubApi";
+import * as Resource from "@agx-hub/domain/Resource";
+import * as Rule from "@agx-hub/domain/Rule";
+import type * as Session from "@agx-hub/domain/Session";
 import { describe, expect, it } from "@effect/vitest";
 import * as Effect from "effect/Effect";
 import * as HttpClient from "effect/http/HttpClient";

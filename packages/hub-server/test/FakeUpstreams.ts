@@ -13,7 +13,9 @@
  *   straight back with a code, or refusing a client it does not know), checks PKCE, refreshes tokens (rotating the
  *   refresh token) and revokes them.
  */
-import { McpError, McpSchema, McpServer } from "@agx-hub/mcp";
+import * as McpError from "@agx-hub/mcp/McpError";
+import * as McpSchema from "@agx-hub/mcp/McpSchema";
+import * as McpServer from "@agx-hub/mcp/McpServer";
 import * as NodeHttpServer from "@effect/platform-node/NodeHttpServer";
 import * as Context from "effect/Context";
 import * as Digest from "effect/crypto/Digest";

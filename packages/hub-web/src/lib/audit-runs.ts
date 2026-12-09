@@ -2,7 +2,7 @@
  * The audit log as the Tool calls page lays it out: a heading per day, and runs of calls from the same source (same
  * user, client, agent and session, to the same server) made one after the other, which fold into one row.
  */
-import { Audit } from "@agx-hub/domain";
+import * as Audit from "@agx-hub/domain/Audit";
 import * as Data from "effect/Data";
 import * as DateTime from "effect/DateTime";
 

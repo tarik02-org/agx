@@ -20,14 +20,17 @@ import {
   oauthProviderOpenIdConfigMetadata,
 } from "@better-auth/oauth-provider";
 import { passkey } from "@better-auth/passkey";
-import type { Client, OAuthConsent } from "@agx-hub/domain";
-import { Resource, Session } from "@agx-hub/domain";
+import type * as Client from "@agx-hub/domain/Client";
+import type * as OAuthConsent from "@agx-hub/domain/OAuthConsent";
+import * as Resource from "@agx-hub/domain/Resource";
+import * as Session from "@agx-hub/domain/Session";
 import { betterAuth } from "better-auth";
 import { APIError, createAuthMiddleware, getSessionFromCtx } from "better-auth/api";
 import { getMigrations } from "better-auth/db/migration";
 import { genericOAuth } from "better-auth/plugins/generic-oauth";
 import { organization } from "better-auth/plugins/organization";
 import { twoFactor } from "better-auth/plugins/two-factor";
+import type { Dialect } from "kysely";
 import * as Context from "effect/Context";
 import * as Mac from "effect/crypto/Mac";
 import * as Effect from "effect/Effect";
@@ -394,7 +397,7 @@ const invalidCode = () => new APIError("UNAUTHORIZED", { code: "INVALID_CODE", m
 
 const makeOptions = (
   config: AuthConfig.AuthConfig["Service"],
-  dialect: SqlKysely.Dialect,
+  dialect: Dialect,
   run: <A, E>(effect: Effect.Effect<A, E, SqlClient.SqlClient>) => Promise<A>,
   pendingClients: Map<string, string>,
   createOwnerOrganization: (userId: string) => Promise<void>,

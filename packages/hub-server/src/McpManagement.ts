@@ -14,8 +14,11 @@
  * first, as `ask` tools of upstream servers do (`Approvals.ask`). Every change announces itself on the `EventBus`, so
  * connected harnesses hear `list_changed` and list again.
  */
-import type { Selection, Session, Skill, Audit } from "@agx-hub/domain";
-import type { McpServer } from "@agx-hub/mcp";
+import type * as Selection from "@agx-hub/domain/Selection";
+import type * as Session from "@agx-hub/domain/Session";
+import type * as Skill from "@agx-hub/domain/Skill";
+import type * as Audit from "@agx-hub/domain/Audit";
+import type * as McpServer from "@agx-hub/mcp/McpServer";
 import * as Clock from "effect/Clock";
 import * as Context from "effect/Context";
 import * as Effect from "effect/Effect";
@@ -44,6 +47,7 @@ import * as Approvals from "./Approvals.ts";
 import * as AuditLog from "./AuditLog.ts";
 import * as UpstreamCredentials from "./UpstreamCredentials.ts";
 import * as UpstreamProbe from "./UpstreamProbe.ts";
+import * as MemberAccess from "./MemberAccess.ts";
 
 /** What the server instructions say about the management tools, when they are listed. */
 export const instructions =
@@ -56,7 +60,7 @@ export const instructions =
 /** Who calls, from where: the connection the tools serve. */
 export interface Caller {
   readonly principal: HarnessAuth.Principal;
-  readonly member: Configuration.Member;
+  readonly member: MemberAccess.Member;
   readonly key: McpContexts.Key;
   /** The agent the connection said it is, which management calls are recorded with. */
   readonly agent: Audit.Agent;
@@ -124,7 +128,7 @@ export const make = Effect.fn("McpManagement.make")(function* () {
     const { member, principal } = caller;
     const organizationId = member.membership.id;
     const author: Skill.VersionAuthor = { id: member.userId, name: principal.user.name };
-    const viewer: SkillSources.Viewer = { userId: member.userId, manager: Configuration.isManager(member.membership) };
+    const viewer: SkillSources.Viewer = { userId: member.userId, manager: MemberAccess.isManager(member.membership) };
 
     const context: ManagementTool.Context = {
       sql,

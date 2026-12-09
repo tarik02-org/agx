@@ -4,8 +4,10 @@
  * the user allows it); and, folded, what rules left off. Each resource carries a short "why" (the rule that decided
  * it), which opens the full list of steps and, for a server whose tool policy rules tightened, where it came from.
  */
-import { Resource, Selection } from "@agx-hub/domain";
-import type { Credential, Skill } from "@agx-hub/domain";
+import * as Resource from "@agx-hub/domain/Resource";
+import * as Selection from "@agx-hub/domain/Selection";
+import type * as Credential from "@agx-hub/domain/Credential";
+import type * as Skill from "@agx-hub/domain/Skill";
 import { Link } from "@tanstack/react-router";
 import * as Option from "effect/Option";
 import * as Schema from "effect/Schema";

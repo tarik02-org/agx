@@ -1,4 +1,4 @@
-import type { Skill } from "@agx-hub/domain";
+import type * as Skill from "@agx-hub/domain/Skill";
 import { Link } from "@tanstack/react-router";
 import Markdown from "react-markdown";
 import remarkGfm from "remark-gfm";

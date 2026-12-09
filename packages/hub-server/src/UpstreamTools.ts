@@ -2,8 +2,10 @@
  * The upstream MCP servers of a connection's selection, as tools, prompts and resources of agx hub's `/mcp` endpoint
  * (`UpstreamServing`), reached over pooled connections (`UpstreamPool`) and called through `UpstreamCall`.
  */
-import { Resource } from "@agx-hub/domain";
-import type { Credential, Selection, Team } from "@agx-hub/domain";
+import * as Resource from "@agx-hub/domain/Resource";
+import type * as Credential from "@agx-hub/domain/Credential";
+import type * as Selection from "@agx-hub/domain/Selection";
+import type * as Team from "@agx-hub/domain/Team";
 import * as Context from "effect/Context";
 import * as Effect from "effect/Effect";
 import * as Layer from "effect/Layer";
@@ -23,9 +25,8 @@ import * as UpstreamCall from "./UpstreamCall.ts";
 import * as UpstreamCredentials from "./UpstreamCredentials.ts";
 import * as UpstreamPool from "./UpstreamPool.ts";
 import * as UpstreamServing from "./UpstreamServing.ts";
-
-export { maxToolName, namespacedName, proxiedUri, ServerReport } from "./UpstreamServing.ts";
-export type { ContextGrants, Upstream } from "./UpstreamServing.ts";
+import * as UpstreamAccess from "./UpstreamAccess.ts";
+import * as MemberAccess from "./MemberAccess.ts";
 
 type Failure = Database.Failure;
 
@@ -44,7 +45,7 @@ export class UpstreamTools extends Context.Service<
     readonly invalidateAll: Effect.Effect<void>;
     /** A server's tools fetched now with the member's own access to it, for the web app. */
     readonly preview: (
-      member: UpstreamCredentials.Member,
+      member: MemberAccess.Member,
       resourceId: Resource.ResourceId,
       connection: Resource.ConnectionName,
     ) => Effect.Effect<Credential.ServerTools, Resource.ResourceNotFound | Failure>;
@@ -60,7 +61,7 @@ export const make = Effect.fn("UpstreamTools.make")(function* () {
   const serving = yield* UpstreamServing.make(pool, callUpstream);
 
   const preview = Effect.fn("UpstreamTools.preview")(function* (
-    member: UpstreamCredentials.Member,
+    member: MemberAccess.Member,
     resourceId: Resource.ResourceId,
     connection: Resource.ConnectionName,
   ) {
@@ -69,7 +70,7 @@ export const make = Effect.fn("UpstreamTools.make")(function* () {
     if (
       resource === undefined ||
       !Resource.ResourceSpec.guards.McpServer(resource.spec) ||
-      !Configuration.visibleTo(resource, member.userId, Configuration.isManager(member.membership))
+      !MemberAccess.visibleTo(resource, member.userId, MemberAccess.isManager(member.membership))
     ) {
       return yield* new Resource.ResourceNotFound({ resourceId });
     }
@@ -92,7 +93,7 @@ export const make = Effect.fn("UpstreamTools.make")(function* () {
       tools: [],
       error,
     });
-    return yield* UpstreamCredentials.Access.match(access, {
+    return yield* UpstreamAccess.Access.match(access, {
       NeedsConnection: () => Effect.succeed(failed("Connect to this server first: sign in or enter your token")),
       Unavailable: ({ reason }) => Effect.succeed(failed(reason)),
       Ready: ({ credentialId, key, via, credentialName }) => {

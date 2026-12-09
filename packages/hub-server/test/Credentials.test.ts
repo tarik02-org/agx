@@ -1,5 +1,9 @@
-import { Credential, HubApi, Client, Resource, Team } from "@agx-hub/domain";
-import type { Session } from "@agx-hub/domain";
+import * as Credential from "@agx-hub/domain/Credential";
+import * as HubApi from "@agx-hub/domain/HubApi";
+import * as Client from "@agx-hub/domain/Client";
+import * as Resource from "@agx-hub/domain/Resource";
+import * as Team from "@agx-hub/domain/Team";
+import type * as Session from "@agx-hub/domain/Session";
 import { describe, expect, it } from "@effect/vitest";
 import * as Context from "effect/Context";
 import * as Digest from "effect/crypto/Digest";
@@ -28,6 +32,8 @@ import * as Clients from "../src/Clients.ts";
 import * as Organizations from "../src/Organizations.ts";
 import * as UpstreamCredentials from "../src/UpstreamCredentials.ts";
 import * as UpstreamProbe from "../src/UpstreamProbe.ts";
+import * as UpstreamAccess from "../src/UpstreamAccess.ts";
+import type * as MemberAccess from "../src/MemberAccess.ts";
 import * as FakeUpstreams from "./FakeUpstreams.ts";
 import * as TestServer from "./TestServer.ts";
 
@@ -256,7 +262,7 @@ const setupOAuth = Effect.fn("setupOAuth")(function* (prefix: string, redirect: 
     organization: { id: `org-${prefix}`, name: prefix, role: "owner" },
   });
   const membership = yield* organizations.membership(userId).pipe(Effect.flatMap(Effect.fromOption), Effect.orDie);
-  const member: UpstreamCredentials.Member = { userId, membership };
+  const member: MemberAccess.Member = { userId, membership };
   const url = yield* FakeUpstreams.Origin;
   const spec = (redirect: Resource.OAuthRedirect) =>
     Resource.ResourceSpec.cases.McpServer.make({
@@ -304,7 +310,7 @@ const signIn = (authorizationUrl: string) =>
 /** Connects the member's personal OAuth connection to a server through `credentials`, end to end. */
 const connectOAuth = Effect.fn("connectOAuth")(function* (
   credentials: UpstreamCredentials.UpstreamCredentials["Service"],
-  member: UpstreamCredentials.Member,
+  member: MemberAccess.Member,
   resourceId: Resource.ResourceId,
 ) {
   const authorization = yield* credentials.authorizeConnection(member, resourceId, "default", {});
@@ -345,7 +351,7 @@ const authorizationStatus = (authorizationUrl: string) =>
   );
 
 /** GETs `/test/token` through a credential's middleware; answers the token the request was let through with. */
-const tokenThrough = (transform: UpstreamCredentials.Transform, url: string) =>
+const tokenThrough = (transform: UpstreamAccess.Transform, url: string) =>
   Effect.gen(function* () {
     const client = transform(yield* HttpClient.HttpClient);
     const response = yield* client.get(`${url}/test/token`);
@@ -429,7 +435,7 @@ describe("UpstreamCredentials OAuth", () => {
         const otherId = yield* TestServer.seedUser("dcr-other", {
           organization: { id: "org-dcr", name: "dcr", role: "member" },
         });
-        const other: UpstreamCredentials.Member = {
+        const other: MemberAccess.Member = {
           userId: otherId,
           membership: yield* organizations.membership(otherId).pipe(Effect.flatMap(Effect.fromOption), Effect.orDie),
         };
@@ -640,7 +646,7 @@ const server = (auth: Resource.McpAuth) =>
     auth,
     policy: Resource.defaultPolicy,
   });
-const targetOf = (member: UpstreamCredentials.Member, teamIds: ReadonlyArray<string>) => ({
+const targetOf = (member: MemberAccess.Member, teamIds: ReadonlyArray<string>) => ({
   organizationId: member.membership.id,
   userId: member.userId,
   teamIds: teamIds.map((id) => Team.TeamId.make(id)),
@@ -648,8 +654,8 @@ const targetOf = (member: UpstreamCredentials.Member, teamIds: ReadonlyArray<str
 
 const orgServer = (id: string) => ({ id: rid(id), ownerId: null });
 
-const viaOf = (access: UpstreamCredentials.Access) =>
-  UpstreamCredentials.Access.guards.Ready(access) ? access.via : access._tag;
+const viaOf = (access: UpstreamAccess.Access) =>
+  UpstreamAccess.Access.guards.Ready(access) ? access.via : access._tag;
 
 describe("UpstreamCredentials access", () => {
   it.layer(TestServer.layerServices)((it) => {
@@ -687,7 +693,7 @@ describe("UpstreamCredentials access", () => {
             organizations.membership(userId).pipe(
               Effect.flatMap(Effect.fromOption),
               Effect.orDie,
-              Effect.map((membership): UpstreamCredentials.Member => ({ userId, membership })),
+              Effect.map((membership): MemberAccess.Member => ({ userId, membership })),
             );
           const ownerId = yield* TestServer.seedUser("ac-owner", {
             organization: { id: "org-ac", name: "Access", role: "owner" },
@@ -765,7 +771,7 @@ describe("UpstreamCredentials access", () => {
             Resource.McpAuthMethod.cases.Shared.make({ credentialId: teamCredential.id }),
           ]);
           expect(yield* credentials.access(targetOf(outside, []), closed, orgServer("closed"), "default")).toEqual(
-            UpstreamCredentials.Access.cases.NeedsConnection.make({ kinds: ["oauth"] }),
+            UpstreamAccess.Access.cases.NeedsConnection.make({ kinds: ["oauth"] }),
           );
           const sharedOnly = server([Resource.McpAuthMethod.cases.Shared.make({ credentialId: teamCredential.id })]);
           const unavailable = yield* credentials.access(
@@ -775,7 +781,7 @@ describe("UpstreamCredentials access", () => {
             "default",
           );
           expect(unavailable._tag).toBe("Unavailable");
-          expect(UpstreamCredentials.Access.guards.Unavailable(unavailable) ? unavailable.reason : "").toContain(
+          expect(UpstreamAccess.Access.guards.Unavailable(unavailable) ? unavailable.reason : "").toContain(
             "belongs to a team you are not in",
           );
         }),
@@ -790,7 +796,7 @@ describe("UpstreamCredentials access", () => {
           organizations.membership(userId).pipe(
             Effect.flatMap(Effect.fromOption),
             Effect.orDie,
-            Effect.map((membership): UpstreamCredentials.Member => ({ userId, membership })),
+            Effect.map((membership): MemberAccess.Member => ({ userId, membership })),
           );
         const owner = yield* memberOf(
           yield* TestServer.seedUser("sp-owner", { organization: { id: "org-sp", name: "Secrets", role: "owner" } }),
@@ -852,7 +858,7 @@ describe("connection order", () => {
           organizations.membership(userId).pipe(
             Effect.flatMap(Effect.fromOption),
             Effect.orDie,
-            Effect.map((membership): UpstreamCredentials.Member => ({ userId, membership })),
+            Effect.map((membership): MemberAccess.Member => ({ userId, membership })),
           );
         const organization = { id: "org-co", name: "Order", role: "owner" as const };
         const owner = yield* memberOf(yield* TestServer.seedUser("co-owner", { organization }));
@@ -872,14 +878,14 @@ describe("connection order", () => {
           },
           null,
         );
-        const connect = (member: UpstreamCredentials.Member, connection: string) =>
+        const connect = (member: MemberAccess.Member, connection: string) =>
           credentials.connect(
             member,
             rid("notes"),
             Resource.ConnectionName.make(connection),
             Credential.PersonalSecretInput.cases.Bearer.make({ token: `${member.userId}-${connection}` }),
           );
-        const namesOf = (member: UpstreamCredentials.Member) =>
+        const namesOf = (member: MemberAccess.Member) =>
           Effect.map(credentials.connections(member), (servers) =>
             (servers.find((found) => found.resourceId === rid("notes"))?.connections ?? []).map(
               (connection) => connection.name,

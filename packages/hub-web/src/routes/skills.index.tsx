@@ -1,4 +1,7 @@
-import { Bundle, Resource, Rule, Skill } from "@agx-hub/domain";
+import * as Bundle from "@agx-hub/domain/Bundle";
+import * as Resource from "@agx-hub/domain/Resource";
+import * as Rule from "@agx-hub/domain/Rule";
+import * as Skill from "@agx-hub/domain/Skill";
 import { useMutation, useQuery } from "@tanstack/react-query";
 import { createFileRoute, Link, useNavigate } from "@tanstack/react-router";
 import * as Schema from "effect/Schema";

@@ -7,8 +7,10 @@
  * personal method, under a name (`Resource.ConnectionName`): a user may keep several per server, one per account;
  * each user manages their own. A team's credential is used only for that team's members.
  */
-import { Credential } from "@agx-hub/domain";
-import type { Resource, Session, Team } from "@agx-hub/domain";
+import * as Credential from "@agx-hub/domain/Credential";
+import type * as Resource from "@agx-hub/domain/Resource";
+import type * as Session from "@agx-hub/domain/Session";
+import type * as Team from "@agx-hub/domain/Team";
 import * as Context from "effect/Context";
 import * as SecureRandom from "effect/crypto/SecureRandom";
 import * as Effect from "effect/Effect";
@@ -27,15 +29,9 @@ import * as UpstreamAccess from "./UpstreamAccess.ts";
 import * as UpstreamConnections from "./UpstreamConnections.ts";
 import * as UpstreamSignIn from "./UpstreamSignIn.ts";
 import type * as Database from "./Database.ts";
-
-export { openSecret, Secret } from "./CredentialStore.ts";
-export { Access, type Target, type Transform } from "./UpstreamAccess.ts";
-export { callbackPath } from "./UpstreamSignIn.ts";
+import type * as MemberAccess from "./MemberAccess.ts";
 
 type Failure = Database.Failure;
-
-/** Who is asking: a user and their organization membership. */
-export type Member = Configuration.Member;
 
 /** A finished OAuth sign-in: the credential it filled, and the page it started from, if it said. */
 export interface Completed {
@@ -47,13 +43,13 @@ export class UpstreamCredentials extends Context.Service<
   UpstreamCredentials,
   {
     /** The organization's shared credentials and the member's own personal ones. */
-    readonly list: (member: Member) => Effect.Effect<ReadonlyArray<Credential.Credential>, Failure>;
+    readonly list: (member: MemberAccess.Member) => Effect.Effect<ReadonlyArray<Credential.Credential>, Failure>;
     readonly create: (
-      member: Member,
+      member: MemberAccess.Member,
       request: Credential.CreateCredential,
     ) => Effect.Effect<Credential.Credential, Session.Forbidden | Session.InvalidRequest | Team.TeamNotFound | Failure>;
     readonly update: (
-      member: Member,
+      member: MemberAccess.Member,
       credentialId: Credential.CredentialId,
       request: Credential.UpdateCredential,
     ) => Effect.Effect<
@@ -61,12 +57,12 @@ export class UpstreamCredentials extends Context.Service<
       Session.Forbidden | Session.InvalidRequest | Credential.CredentialNotFound | Failure
     >;
     readonly remove: (
-      member: Member,
+      member: MemberAccess.Member,
       credentialId: Credential.CredentialId,
     ) => Effect.Effect<void, Session.Forbidden | Credential.CredentialNotFound | Failure>;
     /** Starts the OAuth sign-in of a shared OAuth credential. */
     readonly authorize: (
-      member: Member,
+      member: MemberAccess.Member,
       credentialId: Credential.CredentialId,
       options: Credential.StartAuthorization,
     ) => Effect.Effect<
@@ -75,16 +71,18 @@ export class UpstreamCredentials extends Context.Service<
     >;
 
     /** The servers the member sees that allow a personal method, with the member's connections to each. */
-    readonly connections: (member: Member) => Effect.Effect<ReadonlyArray<Credential.ServerConnections>, Failure>;
+    readonly connections: (
+      member: MemberAccess.Member,
+    ) => Effect.Effect<ReadonlyArray<Credential.ServerConnections>, Failure>;
     /** Writes the member's connection to a server under a name, creating it when they have none of that name. */
     readonly connect: (
-      member: Member,
+      member: MemberAccess.Member,
       resourceId: Resource.ResourceId,
       connection: Resource.ConnectionName,
       secret: Credential.PersonalSecretInput,
     ) => Effect.Effect<Credential.ServerConnections, Resource.ResourceNotFound | Session.InvalidRequest | Failure>;
     readonly renameConnection: (
-      member: Member,
+      member: MemberAccess.Member,
       resourceId: Resource.ResourceId,
       connection: Resource.ConnectionName,
       name: Resource.ConnectionName,
@@ -94,12 +92,12 @@ export class UpstreamCredentials extends Context.Service<
     >;
     /** Puts the member's connections to a server in the order of `names`, those not named after them. */
     readonly reorderConnections: (
-      member: Member,
+      member: MemberAccess.Member,
       resourceId: Resource.ResourceId,
       names: ReadonlyArray<Resource.ConnectionName>,
     ) => Effect.Effect<Credential.ServerConnections, Resource.ResourceNotFound | Failure>;
     readonly disconnect: (
-      member: Member,
+      member: MemberAccess.Member,
       resourceId: Resource.ResourceId,
       connection: Resource.ConnectionName,
     ) => Effect.Effect<void, Resource.ResourceNotFound | Failure>;
@@ -108,7 +106,7 @@ export class UpstreamCredentials extends Context.Service<
      * that name), with one of its OAuth methods.
      */
     readonly authorizeConnection: (
-      member: Member,
+      member: MemberAccess.Member,
       resourceId: Resource.ResourceId,
       connection: Resource.ConnectionName,
       options: Credential.StartAuthorization,
@@ -157,8 +155,8 @@ export const make = Effect.fn("UpstreamCredentials.make")(function* () {
   // What agx hub can reach changes with credentials: announce it once committed, so MCP connections list again.
   const selectionChanged = (organizationId: Session.OrganizationId | null, userId: Session.UserId | null) =>
     events.publish(EventBus.Event.cases.SelectionChanged.make({ organizationId, userId }));
-  const shared = (member: Member) => selectionChanged(member.membership.id, null);
-  const personal = (member: Member) => selectionChanged(member.membership.id, member.userId);
+  const shared = (member: MemberAccess.Member) => selectionChanged(member.membership.id, null);
+  const personal = (member: MemberAccess.Member) => selectionChanged(member.membership.id, member.userId);
 
   return UpstreamCredentials.of({
     list: management.list,

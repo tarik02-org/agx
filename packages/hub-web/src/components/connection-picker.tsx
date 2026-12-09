@@ -2,8 +2,9 @@
  * Which of the user's connections a rule turns an MCP server on with: `default` unless they pick another of theirs.
  * Connections are made on the Connections page (or the server's page) before a rule names them.
  */
-import { Bundle, Resource } from "@agx-hub/domain";
-import type { Credential } from "@agx-hub/domain";
+import * as Bundle from "@agx-hub/domain/Bundle";
+import * as Resource from "@agx-hub/domain/Resource";
+import type * as Credential from "@agx-hub/domain/Credential";
 import * as Schema from "effect/Schema";
 import type { Choice } from "#/components/choice.tsx";
 

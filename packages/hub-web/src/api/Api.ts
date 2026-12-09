@@ -1,4 +1,10 @@
-import type { Organization, Resource, SecretRequest, Selection, Session, Skill, Audit } from "@agx-hub/domain";
+import type * as Organization from "@agx-hub/domain/Organization";
+import type * as Resource from "@agx-hub/domain/Resource";
+import type * as SecretRequest from "@agx-hub/domain/SecretRequest";
+import type * as Selection from "@agx-hub/domain/Selection";
+import type * as Session from "@agx-hub/domain/Session";
+import type * as Skill from "@agx-hub/domain/Skill";
+import type * as Audit from "@agx-hub/domain/Audit";
 import { infiniteQueryOptions, matchQuery, MutationCache, queryOptions } from "@tanstack/react-query";
 import type { Mutation, QueryClient, QueryKey } from "@tanstack/react-query";
 import type * as Effect from "effect/Effect";

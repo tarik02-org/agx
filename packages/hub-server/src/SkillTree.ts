@@ -2,7 +2,7 @@
  * The pure parts of importing skills: which commit a source's policy resolves to, which directories of a tree are
  * skills, and the tree manifest of a skill version. `SkillSources` runs `git` and stores what these decide.
  */
-import { Skill } from "@agx-hub/domain";
+import * as Skill from "@agx-hub/domain/Skill";
 import * as Option from "effect/Option";
 import * as Order from "effect/Order";
 import * as Result from "effect/Result";

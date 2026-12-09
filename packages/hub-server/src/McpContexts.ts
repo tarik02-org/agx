@@ -12,7 +12,10 @@
  * A launcher may also send the context in headers on every request (`fromHeaders`), so the first request already
  * selects by it. Those are not kept: a context set with `hub_set_context` wins over them, and their tags join the kept ones.
  */
-import { ContextTag, Harness, Resource, Selection } from "@agx-hub/domain";
+import * as ContextTag from "@agx-hub/domain/ContextTag";
+import * as Harness from "@agx-hub/domain/Harness";
+import * as Resource from "@agx-hub/domain/Resource";
+import * as Selection from "@agx-hub/domain/Selection";
 import * as Context from "effect/Context";
 import * as SecureRandom from "effect/crypto/SecureRandom";
 import * as Effect from "effect/Effect";

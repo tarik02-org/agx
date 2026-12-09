@@ -8,9 +8,10 @@
  * every tool of a server missing from a `tools/list`, so one slow or failing listing would take them away from every
  * session that lists again meanwhile (after a `list_changed`, or on reconnecting).
  */
-import type { Credential } from "@agx-hub/domain";
-import { McpClient } from "@agx-hub/mcp";
-import type { McpError, McpSchema } from "@agx-hub/mcp";
+import type * as Credential from "@agx-hub/domain/Credential";
+import * as McpClient from "@agx-hub/mcp/McpClient";
+import type * as McpError from "@agx-hub/mcp/McpError";
+import type * as McpSchema from "@agx-hub/mcp/McpSchema";
 import * as Cause from "effect/Cause";
 import * as Clock from "effect/Clock";
 import * as Data from "effect/Data";

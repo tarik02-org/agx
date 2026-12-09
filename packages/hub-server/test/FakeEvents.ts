@@ -9,7 +9,9 @@
  * `FakeEvents` lets a test change gamma's tools, announce changes from either server, and see which `hang` calls
  * started and which were cancelled.
  */
-import { McpError, McpSchema, McpServer } from "@agx-hub/mcp";
+import * as McpError from "@agx-hub/mcp/McpError";
+import * as McpSchema from "@agx-hub/mcp/McpSchema";
+import * as McpServer from "@agx-hub/mcp/McpServer";
 import * as Context from "effect/Context";
 import * as Effect from "effect/Effect";
 import * as Layer from "effect/Layer";

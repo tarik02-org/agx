@@ -1,6 +1,7 @@
 /** `hub_explain`: what agx hub serves the caller in a context, and the rules that decided it. */
-import { Resource, Selection } from "@agx-hub/domain";
-import { McpServer } from "@agx-hub/mcp";
+import * as Resource from "@agx-hub/domain/Resource";
+import * as Selection from "@agx-hub/domain/Selection";
+import * as McpServer from "@agx-hub/mcp/McpServer";
 import * as Effect from "effect/Effect";
 import * as Schema from "effect/Schema";
 import * as ManagementInput from "./ManagementInput.ts";

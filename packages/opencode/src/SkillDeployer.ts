@@ -1,6 +1,6 @@
 import { Skill } from "@opencode/schema/skill";
 import * as Context from "effect/Context";
-import { Digest } from "effect/crypto";
+import * as Digest from "effect/crypto/Digest";
 import * as Effect from "effect/Effect";
 import * as FileSystem from "effect/FileSystem";
 import * as Layer from "effect/Layer";

@@ -1,7 +1,10 @@
 /** `hub_list` and `hub_get`: the management tools that read configuration. */
-import { Bundle, Resource, Rule, Skill } from "@agx-hub/domain";
-import type { Team } from "@agx-hub/domain";
-import { McpServer } from "@agx-hub/mcp";
+import * as Bundle from "@agx-hub/domain/Bundle";
+import * as Resource from "@agx-hub/domain/Resource";
+import * as Rule from "@agx-hub/domain/Rule";
+import * as Skill from "@agx-hub/domain/Skill";
+import type * as Team from "@agx-hub/domain/Team";
+import * as McpServer from "@agx-hub/mcp/McpServer";
 import * as DateTime from "effect/DateTime";
 import * as Effect from "effect/Effect";
 import * as Option from "effect/Option";
@@ -211,7 +214,7 @@ const getItem = (context: ManagementTool.Context, kind: ManagementInput.GetKind,
       case "skill": {
         const [sourcePart, skillPart] = id.split("/");
         const sourceId = yield* Schema.decodeUnknownEffect(Skill.SkillSourceId)(sourcePart);
-        const skillName = yield* Schema.decodeUnknownEffect(Skill.SkillName)(skillPart);
+        const skillName = yield* Schema.decodeUnknownEffect(Resource.SkillName)(skillPart);
         yield* sources.access(organizationId, sourceId, viewer, false);
         const contents = yield* sources.contents(organizationId, sourceId, skillName, Option.none());
         return {

@@ -1,8 +1,10 @@
 /**
  * The form of the rule dialog: whose rule it is, its conditions, action and mode, expiry, what it turns on or off, and the tool policies it tightens.
  */
-import { Bundle, Resource, Rule } from "@agx-hub/domain";
-import type { Organization } from "@agx-hub/domain";
+import * as Bundle from "@agx-hub/domain/Bundle";
+import * as Resource from "@agx-hub/domain/Resource";
+import * as Rule from "@agx-hub/domain/Rule";
+import type * as Organization from "@agx-hub/domain/Organization";
 import { useMutation, useQuery } from "@tanstack/react-query";
 import * as Match from "effect/Match";
 import * as Schema from "effect/Schema";

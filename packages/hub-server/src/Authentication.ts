@@ -1,4 +1,4 @@
-import { Session } from "@agx-hub/domain";
+import * as Session from "@agx-hub/domain/Session";
 import * as Effect from "effect/Effect";
 import * as Layer from "effect/Layer";
 import * as Option from "effect/Option";

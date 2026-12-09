@@ -110,6 +110,13 @@ const noRelativeIntoPackages = {
   message: "Import another package by its name.",
 };
 
+// A workspace package's root is its barrel, for outside consumers; code in the workspace imports the module it uses.
+const noBarrelImports = {
+  regex: `^(${Object.values(packageNames).map(escapeRegex).join("|")})$`,
+  message:
+    'Import the defining module\'s subpath as a namespace: import * as Resource from "@agx-hub/domain/Resource".',
+};
+
 const noSqlImports = {
   regex: String.raw`^(effect/sql|@effect/sql-[a-z]+)(/|$)`,
   message: "Only the database modules listed in vite.config.ts run SQL; go through their services.",
@@ -144,6 +151,7 @@ const restrictedImports = (
       ...(allow.node ? [] : [noNodeImports]),
       ...(allow.sql ? [] : [noSqlImports]),
       noRelativeIntoPackages,
+      noBarrelImports,
       packageBoundary(directory),
     ],
   },
@@ -422,21 +430,6 @@ export default defineConfig({
           ),
           "effecttsgo/prefer-namespace-import": "error",
         },
-      },
-      {
-        // TODO(effect-guidelines phase 2): import `effect/crypto` modules by namespace.
-        files: [
-          "packages/opencode/src/SkillDeployer.ts",
-          "packages/opencode/src/lease.ts",
-          "packages/opencode/src/runtime.ts",
-          "packages/opencode/src/sessions.ts",
-        ],
-        rules: { "effecttsgo/prefer-namespace-import": "off" },
-      },
-      {
-        // TODO(effect-guidelines phase 2): import `@agx-hub/domain` modules by namespace, once.
-        files: ["packages/hub-server/test/McpManagement.test.ts"],
-        rules: { "import/no-duplicates": "off" },
       },
       {
         // Tests are read-only during the effect-guidelines refactor: the fixture server's switch leaves

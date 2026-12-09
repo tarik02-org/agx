@@ -3,7 +3,7 @@
  * the file selected. The existing skill editor and the editor of a new skill share it; the draft and the selected file
  * are theirs.
  */
-import { Skill } from "@agx-hub/domain";
+import * as Skill from "@agx-hub/domain/Skill";
 import * as Base64 from "effect/encoding/Base64";
 import * as Option from "effect/Option";
 import * as Result from "effect/Result";

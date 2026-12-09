@@ -2,7 +2,7 @@
  * The list of one kind of resource on its own page: a search, a tag filter, and a row per resource with what matters
  * for that kind, whether it is yours, shared, or someone else's, and whether it is on for you.
  */
-import { Resource } from "@agx-hub/domain";
+import * as Resource from "@agx-hub/domain/Resource";
 import { useQuery } from "@tanstack/react-query";
 import { Link } from "@tanstack/react-router";
 import type { LinkOptions } from "@tanstack/react-router";

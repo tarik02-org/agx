@@ -1,4 +1,5 @@
-import { Resource, SecretRequest } from "@agx-hub/domain";
+import * as Resource from "@agx-hub/domain/Resource";
+import * as SecretRequest from "@agx-hub/domain/SecretRequest";
 import { useQuery } from "@tanstack/react-query";
 import { createFileRoute, Link } from "@tanstack/react-router";
 import * as Match from "effect/Match";

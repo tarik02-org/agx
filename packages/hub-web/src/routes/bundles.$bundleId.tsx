@@ -1,4 +1,4 @@
-import { Bundle } from "@agx-hub/domain";
+import * as Bundle from "@agx-hub/domain/Bundle";
 import { useQuery, useQueryClient } from "@tanstack/react-query";
 import { createFileRoute, useNavigate } from "@tanstack/react-router";
 import * as Schema from "effect/Schema";

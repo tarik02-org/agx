@@ -1,6 +1,8 @@
 /** `hub_import_skills` and `hub_edit_skill`: skill sources from Git, and local skills kept in agx hub. */
-import { Resource, Skill } from "@agx-hub/domain";
-import { McpError, McpServer } from "@agx-hub/mcp";
+import * as Resource from "@agx-hub/domain/Resource";
+import * as Skill from "@agx-hub/domain/Skill";
+import * as McpError from "@agx-hub/mcp/McpError";
+import * as McpServer from "@agx-hub/mcp/McpServer";
 import * as Effect from "effect/Effect";
 import * as Option from "effect/Option";
 import * as Schema from "effect/Schema";
@@ -110,7 +112,7 @@ export const importSkills = (context: ManagementTool.Context): McpServer.Tool<ne
 const saveFiles = Effect.fn("McpManagement.saveFiles")(function* (
   context: ManagementTool.Context,
   sourceId: Skill.SkillSourceId,
-  skillName: Skill.SkillName,
+  skillName: Resource.SkillName,
   edits: ReadonlyArray<typeof ManagementInput.FileEdit.Type>,
   message: string,
   baseCommit: Skill.CommitSha | undefined,

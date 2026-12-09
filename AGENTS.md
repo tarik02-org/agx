@@ -29,7 +29,7 @@ Effect 4 differs from v3: read its source (github.com/Effect-TS/effect, `package
   - one PascalCase module per concept, re-exported as `export * as X from "./X.ts"`;
   - `class X extends Context.Service<X, {...}>()("@agx-hub/<package>/X") {}` (`agx-release/X` in the release tool), a module-level `make` built with `Effect.fn("X.make")`, `layer`/`layerTest` as separate values;
   - every failure a `Schema.TaggedError`, error channels fully typed, branch with `Effect.catchTags` / `Match`.
-- Import Effect by module: `import * as Effect from "effect/Effect"`. Relative imports use `.ts`.
+- Import Effect and workspace packages by module, from the defining module's subpath: `import * as Effect from "effect/Effect"`, `import * as Resource from "@agx-hub/domain/Resource"`. A package lists each public module in `package.json` `exports`; its `index.ts` is the only barrel and nothing else re-exports. Relative imports use `.ts`.
 - Values crossing a boundary (HTTP, MCP, database rows, stored JSON) are decoded through a `Schema`.
 - Hub migrations (`packages/hub-server/src/migrations`) are appended from `0002`; an applied one is never edited (`Migrations.ts`).
 

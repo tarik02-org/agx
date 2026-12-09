@@ -1,6 +1,14 @@
 /** `hub_apply`: a batch of configuration changes in one transaction, against the revision the caller read. */
-import { Bundle, ContextTag, Harness, Client, Resource, Rule, Selection, Team } from "@agx-hub/domain";
-import { McpError, McpServer } from "@agx-hub/mcp";
+import * as Bundle from "@agx-hub/domain/Bundle";
+import * as ContextTag from "@agx-hub/domain/ContextTag";
+import * as Harness from "@agx-hub/domain/Harness";
+import * as Client from "@agx-hub/domain/Client";
+import * as Resource from "@agx-hub/domain/Resource";
+import * as Rule from "@agx-hub/domain/Rule";
+import * as Selection from "@agx-hub/domain/Selection";
+import * as Team from "@agx-hub/domain/Team";
+import * as McpError from "@agx-hub/mcp/McpError";
+import * as McpServer from "@agx-hub/mcp/McpServer";
 import * as Effect from "effect/Effect";
 import * as Glob from "effect/Glob";
 import * as Match from "effect/Match";

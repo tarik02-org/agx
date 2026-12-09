@@ -1,12 +1,12 @@
 import { Code } from "@connectrpc/connect";
 import type { Skill } from "@opencode/schema/skill";
-import { AgxClient } from "agx-client/AgxClient";
-import { AgxConnection } from "agx-client/AgxConnection";
+import * as AgxClient from "agx-client/AgxClient";
+import * as AgxConnection from "agx-client/AgxConnection";
 import type { DaemonError } from "agx-client/error";
 import type { Discovery } from "agx-client/schema";
 import * as Clock from "effect/Clock";
 import * as Config from "effect/Config";
-import { Digest } from "effect/crypto";
+import * as Digest from "effect/crypto/Digest";
 import * as Effect from "effect/Effect";
 import * as Option from "effect/Option";
 import * as Schedule from "effect/Schedule";
@@ -56,8 +56,8 @@ const urlsOf = (applied: Applied) =>
 export const acquireLease = Effect.fn("acquireLease")(function* (
   onChange: (changes: ResourceChanges) => Effect.Effect<void>,
 ) {
-  const client = yield* AgxClient;
-  const connection = yield* AgxConnection;
+  const client = yield* AgxClient.AgxClient;
+  const connection = yield* AgxConnection.AgxConnection;
   const configuration = yield* Configuration;
   const deployer = yield* SkillDeployer;
   const digest = yield* Digest.Digest;

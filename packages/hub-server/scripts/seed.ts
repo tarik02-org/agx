@@ -16,10 +16,16 @@
  * - `AGX_HUB_DEMO_MCP_URL`: where agx hub reaches the demo MCP server, default `http://127.0.0.1:4390`;
  * - `AGX_HUB_DEMO_OPS_TOKEN`: the demo ops server's token, default `demo-ops-token`.
  */
-import { HubApi, Bundle, Credential, Resource, Rule, Skill } from "@agx-hub/domain";
-import type { Organization, Session } from "@agx-hub/domain";
-import { McpClient } from "@agx-hub/mcp";
-import type { McpSchema } from "@agx-hub/mcp";
+import * as HubApi from "@agx-hub/domain/HubApi";
+import * as Bundle from "@agx-hub/domain/Bundle";
+import * as Credential from "@agx-hub/domain/Credential";
+import * as Resource from "@agx-hub/domain/Resource";
+import * as Rule from "@agx-hub/domain/Rule";
+import * as Skill from "@agx-hub/domain/Skill";
+import type * as Organization from "@agx-hub/domain/Organization";
+import type * as Session from "@agx-hub/domain/Session";
+import * as McpClient from "@agx-hub/mcp/McpClient";
+import type * as McpSchema from "@agx-hub/mcp/McpSchema";
 import * as NodeRuntime from "@effect/platform-node/NodeRuntime";
 import * as Arr from "effect/Array";
 import * as Config from "effect/Config";

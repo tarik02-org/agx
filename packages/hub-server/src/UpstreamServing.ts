@@ -21,9 +21,13 @@
  * granted to it (see `AccessGrants`): a harness that does not list tools again mid-session still reaches a server it
  * was granted.
  */
-import { Resource } from "@agx-hub/domain";
-import type { Selection, Session, Audit } from "@agx-hub/domain";
-import { McpError, McpSchema, McpServer } from "@agx-hub/mcp";
+import * as Resource from "@agx-hub/domain/Resource";
+import type * as Selection from "@agx-hub/domain/Selection";
+import type * as Session from "@agx-hub/domain/Session";
+import type * as Audit from "@agx-hub/domain/Audit";
+import * as McpError from "@agx-hub/mcp/McpError";
+import * as McpSchema from "@agx-hub/mcp/McpSchema";
+import * as McpServer from "@agx-hub/mcp/McpServer";
 import * as Effect from "effect/Effect";
 import * as Hash from "effect/Hash";
 import * as Option from "effect/Option";
@@ -38,6 +42,7 @@ import * as ToolSearch from "./ToolSearch.ts";
 import type * as UpstreamCall from "./UpstreamCall.ts";
 import * as UpstreamCredentials from "./UpstreamCredentials.ts";
 import * as UpstreamPool from "./UpstreamPool.ts";
+import * as UpstreamAccess from "./UpstreamAccess.ts";
 
 /** MCP tool names: 1 to 128 of `A-Z a-z 0-9 _ - .`. */
 export const maxToolName = 128;
@@ -295,7 +300,7 @@ export const make = Effect.fn("UpstreamServing.make")(function* (
 
   /** The servers of a selection, with agx hub's access to each for the target. */
   const resolveServers = Effect.fn("UpstreamTools.resolveServers")(function* (
-    target: UpstreamCredentials.Target,
+    target: UpstreamAccess.Target,
     entries: ReadonlyArray<ServerEntry>,
   ) {
     return yield* Effect.forEach(
@@ -344,7 +349,7 @@ export const make = Effect.fn("UpstreamServing.make")(function* (
     ) {
       return emptyUpstream;
     }
-    const target: UpstreamCredentials.Target = {
+    const target: UpstreamAccess.Target = {
       organizationId: organization.id,
       userId: principal.user.id,
       teamIds: selection.teams.map((team) => team.id),
@@ -354,7 +359,7 @@ export const make = Effect.fn("UpstreamServing.make")(function* (
     const served = yield* Effect.forEach(
       resolved,
       ({ entry, access }) =>
-        UpstreamCredentials.Access.match(access, {
+        UpstreamAccess.Access.match(access, {
           NeedsConnection: ({ kinds }) =>
             Effect.succeed({
               report: report(entry, {

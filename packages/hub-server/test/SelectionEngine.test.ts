@@ -1,5 +1,9 @@
-import type { Client, Team } from "@agx-hub/domain";
-import { Bundle, Resource, Rule, Selection } from "@agx-hub/domain";
+import type * as Client from "@agx-hub/domain/Client";
+import type * as Team from "@agx-hub/domain/Team";
+import * as Bundle from "@agx-hub/domain/Bundle";
+import * as Resource from "@agx-hub/domain/Resource";
+import * as Rule from "@agx-hub/domain/Rule";
+import * as Selection from "@agx-hub/domain/Selection";
 import { describe, expect, it } from "@effect/vitest";
 import * as DateTime from "effect/DateTime";
 import * as AccessGrants from "../src/AccessGrants.ts";

@@ -1,4 +1,4 @@
-import { Resource } from "@agx-hub/domain";
+import * as Resource from "@agx-hub/domain/Resource";
 import { describe, expect, it } from "@effect/vitest";
 import { MutationObserver, QueryClient } from "@tanstack/react-query";
 import * as Effect from "effect/Effect";

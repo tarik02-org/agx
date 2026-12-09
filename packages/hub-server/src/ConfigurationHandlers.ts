@@ -1,4 +1,7 @@
-import { HubApi, Organization, Session, Team } from "@agx-hub/domain";
+import * as HubApi from "@agx-hub/domain/HubApi";
+import * as Organization from "@agx-hub/domain/Organization";
+import * as Session from "@agx-hub/domain/Session";
+import * as Team from "@agx-hub/domain/Team";
 import * as Effect from "effect/Effect";
 import * as Layer from "effect/Layer";
 import * as Option from "effect/Option";
@@ -9,6 +12,7 @@ import * as Configuration from "./Configuration.ts";
 import * as EventBus from "./EventBus.ts";
 import * as Organizations from "./Organizations.ts";
 import * as Database from "./Database.ts";
+import * as MemberAccess from "./MemberAccess.ts";
 
 /**
  * `member`: the signed-in user and their organization, or `NoOrganization`; `manager`: the same, only for owners and
@@ -26,7 +30,7 @@ export const access = Effect.gen(function* () {
   });
   const manager = Effect.gen(function* () {
     const found = yield* member;
-    if (!Configuration.isManager(found.membership)) {
+    if (!MemberAccess.isManager(found.membership)) {
       return yield* new Session.Forbidden({
         message: "Only owners and admins change the organization's configuration",
       });
@@ -40,7 +44,7 @@ const resources = HttpApiBuilder.group(HubApi.HubApi, "resources", (handlers) =>
   Effect.gen(function* () {
     const { member } = yield* access;
     const configuration = yield* Configuration.Configuration;
-    const asMember = Effect.map(member, ({ user, membership }): Configuration.Member => ({
+    const asMember = Effect.map(member, ({ user, membership }): MemberAccess.Member => ({
       userId: user.id,
       membership,
     }));

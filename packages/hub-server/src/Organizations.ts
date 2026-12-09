@@ -1,5 +1,7 @@
-import type { Selection } from "@agx-hub/domain";
-import { Organization, Session, Team } from "@agx-hub/domain";
+import type * as Selection from "@agx-hub/domain/Selection";
+import * as Organization from "@agx-hub/domain/Organization";
+import * as Session from "@agx-hub/domain/Session";
+import * as Team from "@agx-hub/domain/Team";
 import * as Context from "effect/Context";
 import * as Effect from "effect/Effect";
 import * as Layer from "effect/Layer";

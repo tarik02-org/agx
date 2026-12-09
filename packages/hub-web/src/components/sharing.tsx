@@ -3,7 +3,10 @@
  * share it with a team or everyone later; then it becomes the organization's, and its assignments (with cascade modes)
  * are edited here too.
  */
-import { Bundle, Resource, Rule, Team } from "@agx-hub/domain";
+import * as Bundle from "@agx-hub/domain/Bundle";
+import * as Resource from "@agx-hub/domain/Resource";
+import * as Rule from "@agx-hub/domain/Rule";
+import * as Team from "@agx-hub/domain/Team";
 import { useMutation, useQuery } from "@tanstack/react-query";
 import * as Effect from "effect/Effect";
 import * as Schema from "effect/Schema";

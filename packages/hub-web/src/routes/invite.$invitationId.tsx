@@ -1,4 +1,4 @@
-import type { Organization } from "@agx-hub/domain";
+import type * as Organization from "@agx-hub/domain/Organization";
 import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
 import { createFileRoute, Link, useNavigate } from "@tanstack/react-router";
 import * as Api from "#/api/Api.ts";

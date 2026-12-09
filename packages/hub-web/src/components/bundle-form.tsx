@@ -2,7 +2,8 @@
  * A bundle's name, ID, description and items: the new-bundle dialog on the Bundles page, and the Details tab of a
  * bundle's page.
  */
-import { Bundle, Resource } from "@agx-hub/domain";
+import * as Bundle from "@agx-hub/domain/Bundle";
+import * as Resource from "@agx-hub/domain/Resource";
 import { useMutation, useQuery } from "@tanstack/react-query";
 import * as Schema from "effect/Schema";
 import { useMemo, useState } from "react";

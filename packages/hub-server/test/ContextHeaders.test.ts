@@ -1,4 +1,4 @@
-import { Selection } from "@agx-hub/domain";
+import * as Selection from "@agx-hub/domain/Selection";
 import { describe, expect, it } from "@effect/vitest";
 import * as Headers from "effect/http/Headers";
 import * as McpContexts from "../src/McpContexts.ts";

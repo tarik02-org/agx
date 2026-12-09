@@ -1,4 +1,8 @@
-import { Credential, HubApi, Organization, Resource, Session } from "@agx-hub/domain";
+import * as Credential from "@agx-hub/domain/Credential";
+import * as HubApi from "@agx-hub/domain/HubApi";
+import * as Organization from "@agx-hub/domain/Organization";
+import * as Resource from "@agx-hub/domain/Resource";
+import * as Session from "@agx-hub/domain/Session";
 import * as Effect from "effect/Effect";
 import * as Layer from "effect/Layer";
 import * as Option from "effect/Option";
@@ -10,7 +14,6 @@ import * as AccessGrants from "./AccessGrants.ts";
 import * as Approvals from "./Approvals.ts";
 import * as AuditLog from "./AuditLog.ts";
 import * as AuthConfig from "./AuthConfig.ts";
-import * as Configuration from "./Configuration.ts";
 import * as Organizations from "./Organizations.ts";
 import * as SecretRequests from "./SecretRequests.ts";
 import * as SignInPage from "./SignInPage.ts";
@@ -18,6 +21,8 @@ import * as UpstreamCredentials from "./UpstreamCredentials.ts";
 import * as UpstreamProbe from "./UpstreamProbe.ts";
 import * as UpstreamTools from "./UpstreamTools.ts";
 import * as Database from "./Database.ts";
+import * as UpstreamSignIn from "./UpstreamSignIn.ts";
+import * as MemberAccess from "./MemberAccess.ts";
 
 /** `current`: the signed-in user as a member of their organization, or `NoOrganization`. */
 const member = Effect.gen(function* () {
@@ -28,7 +33,7 @@ const member = Effect.gen(function* () {
     if (Option.isNone(found)) {
       return yield* new Organization.NoOrganization({ message: "You belong to no organization yet" });
     }
-    const resolved: UpstreamCredentials.Member = { userId: user.id, membership: found.value };
+    const resolved: MemberAccess.Member = { userId: user.id, membership: found.value };
     return resolved;
   });
   return { current };
@@ -110,7 +115,7 @@ const servers = HttpApiBuilder.group(HubApi.HubApi, "servers", (handlers) =>
     const probe = yield* UpstreamProbe.UpstreamProbe;
     const manager = Effect.filterOrFail(
       current,
-      (found) => Configuration.isManager(found.membership),
+      (found) => MemberAccess.isManager(found.membership),
       () => new Session.Forbidden({ message: "Only owners and admins change servers' OAuth clients" }),
     );
     return handlers
@@ -214,7 +219,7 @@ export const callback = HttpRouter.use((router) =>
 
     yield* router.add(
       "GET",
-      UpstreamCredentials.callbackPath,
+      UpstreamSignIn.callbackPath,
       Effect.gen(function* () {
         const request = yield* HttpServerRequest.HttpServerRequest;
         // The path and query are what matter; the origin is agx hub's own, as the provider was told.

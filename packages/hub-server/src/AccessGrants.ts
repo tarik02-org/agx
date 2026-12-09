@@ -17,9 +17,16 @@
  * Every grant announces the session's context changed, so its harness is told `tools/list_changed`; since not every
  * harness lists again mid-session, a server granted to a session is also reachable through `hub_call_tool`.
  */
-import { Bundle, ContextTag, Resource, Rule, Selection, Approval } from "@agx-hub/domain";
-import type { Session } from "@agx-hub/domain";
-import { McpError, McpSchema, McpServer } from "@agx-hub/mcp";
+import * as Bundle from "@agx-hub/domain/Bundle";
+import * as ContextTag from "@agx-hub/domain/ContextTag";
+import * as Resource from "@agx-hub/domain/Resource";
+import * as Rule from "@agx-hub/domain/Rule";
+import * as Selection from "@agx-hub/domain/Selection";
+import * as Approval from "@agx-hub/domain/Approval";
+import type * as Session from "@agx-hub/domain/Session";
+import * as McpError from "@agx-hub/mcp/McpError";
+import * as McpSchema from "@agx-hub/mcp/McpSchema";
+import * as McpServer from "@agx-hub/mcp/McpServer";
 import * as Context from "effect/Context";
 import * as DateTime from "effect/DateTime";
 import * as Effect from "effect/Effect";
@@ -37,6 +44,7 @@ import * as McpContexts from "./McpContexts.ts";
 import * as SelectionEngine from "./SelectionEngine.ts";
 import * as Approvals from "./Approvals.ts";
 import type * as Database from "./Database.ts";
+import type * as MemberAccess from "./MemberAccess.ts";
 
 type Failure = Database.Failure;
 
@@ -67,7 +75,7 @@ export const placeLabel = (place: Rule.Conditions): string =>
 
 /** A resource granted to one session. */
 export interface Grant {
-  readonly member: Configuration.Member;
+  readonly member: MemberAccess.Member;
   /** The session's context key. */
   readonly key: McpContexts.Key;
   readonly resourceId: Resource.ResourceId;
@@ -91,7 +99,7 @@ export class AccessGrants extends Context.Service<
     ) => Effect.Effect<void, Failure>;
     /** Records the user's decision on an approval from the web app, and applies what it grants. */
     readonly decide: (
-      member: Configuration.Member,
+      member: MemberAccess.Member,
       approvalId: Approval.ApprovalId,
       decision: Approval.Decision,
     ) => Effect.Effect<
@@ -106,7 +114,7 @@ export class AccessGrants extends Context.Service<
 /** What `hub_request_access` acts for. */
 export interface RequestSession {
   readonly principal: HarnessAuth.Principal;
-  readonly member: Configuration.Member;
+  readonly member: MemberAccess.Member;
   readonly key: McpContexts.Key;
   readonly selection: Selection.Selection;
 }
@@ -249,7 +257,7 @@ export const make = Effect.fn("AccessGrants.make")(function* () {
   });
 
   const applyDecision = Effect.fn("AccessGrants.applyDecision")(function* (
-    member: Configuration.Member,
+    member: MemberAccess.Member,
     approvalId: Approval.ApprovalId,
     decision: Approval.Decision,
   ) {
@@ -287,7 +295,7 @@ export const make = Effect.fn("AccessGrants.make")(function* () {
 
   /** Records the decision and applies its grant; then a call waiting for it, on whichever replica, goes on. */
   const decide = Effect.fn("AccessGrants.decide")(function* (
-    member: Configuration.Member,
+    member: MemberAccess.Member,
     approvalId: Approval.ApprovalId,
     decision: Approval.Decision,
   ) {

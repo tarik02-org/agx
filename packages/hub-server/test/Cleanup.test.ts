@@ -1,4 +1,6 @@
-import { Client, Session, Skill } from "@agx-hub/domain";
+import * as Client from "@agx-hub/domain/Client";
+import * as Session from "@agx-hub/domain/Session";
+import * as Skill from "@agx-hub/domain/Skill";
 import { describe, expect, it } from "@effect/vitest";
 import * as DateTime from "effect/DateTime";
 import * as Duration from "effect/Duration";

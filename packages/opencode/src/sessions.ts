@@ -8,14 +8,11 @@ import {
   UnauthorizedError,
 } from "@opencode/protocol/errors";
 import { Session } from "@opencode/schema/session";
-import { AgxConnection } from "agx-client/AgxConnection";
+import * as AgxConnection from "agx-client/AgxConnection";
 import type { Discovery } from "agx-client/schema";
-import {
-  SessionProviderClient,
-  type ProviderSessionInput,
-  type SessionSourceInput,
-} from "agx-client/SessionProviderClient";
-import { Digest, SecureRandom } from "effect/crypto";
+import * as SessionProviderClient from "agx-client/SessionProviderClient";
+import * as Digest from "effect/crypto/Digest";
+import * as SecureRandom from "effect/crypto/SecureRandom";
 import * as DateTime from "effect/DateTime";
 import * as Deferred from "effect/Deferred";
 import * as Effect from "effect/Effect";
@@ -82,7 +79,7 @@ const failNative = Effect.fn("sessions.failNative")(function* (
   );
 });
 
-const summary = (session: Session.Info): ProviderSessionInput => ({
+const summary = (session: Session.Info): SessionProviderClient.ProviderSessionInput => ({
   id: session.id,
   directory: session.location.directory,
   title: session.title ?? "",
@@ -99,8 +96,8 @@ const summary = (session: Session.Info): ProviderSessionInput => ({
 
 export const registerSessions = Effect.fn("registerSessions")(function* (ctx: Context) {
   const configuration = yield* Configuration;
-  const connection = yield* AgxConnection;
-  const client = yield* SessionProviderClient;
+  const connection = yield* AgxConnection.AgxConnection;
+  const client = yield* SessionProviderClient.SessionProviderClient;
   const digest = yield* Digest.Digest;
   const random = yield* SecureRandom.SecureRandom;
   const options = yield* Schema.decodeUnknownEffect(SessionOptions)(ctx.options);
@@ -169,14 +166,15 @@ export const registerSessions = Effect.fn("registerSessions")(function* (ctx: Co
   });
   const publish = Effect.fn("sessions.publish")(function* (
     target: Discovery,
-    source: SessionSourceInput,
+    source: SessionProviderClient.SessionSourceInput,
   ) {
     const sessions = yield* list();
     yield* client.publish(target, { source, replace: true, sessions: sessions.map(summary) });
   }, gate.withPermits(1));
 
   const reconcile = Effect.fn("sessions.reconcile")(
-    (target: Discovery, source: SessionSourceInput) => publish(target, source),
+    (target: Discovery, source: SessionProviderClient.SessionSourceInput) =>
+      publish(target, source),
     Effect.catchTags({
       NativeSessionError: (error) => Effect.logWarning(error),
       SchemaError: (cause) =>

@@ -6,7 +6,10 @@
  * A request names its user, organization, server, connection and what to paste; only that user sees it, for `lifetimeMillis`,
  * and it is claimed in the same transaction that stores the connection, so it works once.
  */
-import { Credential, Resource, SecretRequest, Session } from "@agx-hub/domain";
+import * as Credential from "@agx-hub/domain/Credential";
+import * as Resource from "@agx-hub/domain/Resource";
+import * as SecretRequest from "@agx-hub/domain/SecretRequest";
+import * as Session from "@agx-hub/domain/Session";
 import * as Clock from "effect/Clock";
 import * as Context from "effect/Context";
 import * as SecureRandom from "effect/crypto/SecureRandom";
@@ -18,10 +21,10 @@ import * as Schema from "effect/Schema";
 import * as SqlClient from "effect/sql/SqlClient";
 import * as SqlSchema from "effect/sql/SqlSchema";
 import * as AuthConfig from "./AuthConfig.ts";
-import type * as Configuration from "./Configuration.ts";
 import * as RandomId from "./RandomId.ts";
 import * as UpstreamCredentials from "./UpstreamCredentials.ts";
 import type * as Database from "./Database.ts";
+import type * as MemberAccess from "./MemberAccess.ts";
 
 type Failure = Database.Failure;
 
@@ -58,19 +61,19 @@ export class SecretRequests extends Context.Service<
      * one.
      */
     readonly create: (
-      member: Configuration.Member,
+      member: MemberAccess.Member,
       resourceId: Resource.ResourceId,
       connection: Resource.ConnectionName,
       kind: SecretRequest.SecretKind,
     ) => Effect.Effect<Created, Resource.ResourceNotFound | Session.InvalidRequest | Failure>;
     /** A request of the member's; anyone else's is not found. */
     readonly get: (
-      member: Configuration.Member,
+      member: MemberAccess.Member,
       requestId: SecretRequest.SecretRequestId,
     ) => Effect.Effect<SecretRequest.SecretRequest, SecretRequest.SecretRequestNotFound | Failure>;
     /** Stores the secret as the member's connection and closes the request. */
     readonly submit: (
-      member: Configuration.Member,
+      member: MemberAccess.Member,
       requestId: SecretRequest.SecretRequestId,
       secret: Credential.PersonalSecretInput,
     ) => Effect.Effect<
@@ -110,7 +113,7 @@ export const make = Effect.fn("SecretRequests.make")(function* () {
 
   /** The member's connection to a server; it says how they may connect. */
   const connectionOf = Effect.fn("SecretRequests.connectionOf")(function* (
-    member: Configuration.Member,
+    member: MemberAccess.Member,
     resourceId: Resource.ResourceId,
   ) {
     const found = (yield* credentials.connections(member)).find((candidate) => candidate.resourceId === resourceId);
@@ -124,7 +127,7 @@ export const make = Effect.fn("SecretRequests.make")(function* () {
     row.used_at !== null ? "used" : DateTime.isLessThanOrEqualTo(row.expires_at, at) ? "expired" : "open";
 
   const create = Effect.fn("SecretRequests.create")(function* (
-    member: Configuration.Member,
+    member: MemberAccess.Member,
     resourceId: Resource.ResourceId,
     connection: Resource.ConnectionName,
     kind: SecretRequest.SecretKind,
@@ -148,7 +151,7 @@ export const make = Effect.fn("SecretRequests.make")(function* () {
   });
 
   const ownRow = Effect.fn("SecretRequests.ownRow")(function* (
-    member: Configuration.Member,
+    member: MemberAccess.Member,
     requestId: SecretRequest.SecretRequestId,
   ) {
     const found = yield* findRow({ id: requestId, userId: member.userId, organizationId: member.membership.id });
@@ -159,7 +162,7 @@ export const make = Effect.fn("SecretRequests.make")(function* () {
   });
 
   const get = Effect.fn("SecretRequests.get")(function* (
-    member: Configuration.Member,
+    member: MemberAccess.Member,
     requestId: SecretRequest.SecretRequestId,
   ) {
     const row = yield* ownRow(member, requestId);
@@ -180,7 +183,7 @@ export const make = Effect.fn("SecretRequests.make")(function* () {
   });
 
   const submit = Effect.fn("SecretRequests.submit")(function* (
-    member: Configuration.Member,
+    member: MemberAccess.Member,
     requestId: SecretRequest.SecretRequestId,
     secret: Credential.PersonalSecretInput,
   ) {

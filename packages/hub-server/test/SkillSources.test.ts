@@ -1,6 +1,10 @@
-import { Bundle, Client, Resource, Rule } from "@agx-hub/domain";
-import type { Session, Skill } from "@agx-hub/domain";
-import { McpClient } from "@agx-hub/mcp";
+import * as Bundle from "@agx-hub/domain/Bundle";
+import * as Client from "@agx-hub/domain/Client";
+import * as Resource from "@agx-hub/domain/Resource";
+import * as Rule from "@agx-hub/domain/Rule";
+import type * as Session from "@agx-hub/domain/Session";
+import type * as Skill from "@agx-hub/domain/Skill";
+import * as McpClient from "@agx-hub/mcp/McpClient";
 import { describe, expect, it } from "@effect/vitest";
 import * as Effect from "effect/Effect";
 import * as Option from "effect/Option";

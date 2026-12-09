@@ -1,6 +1,10 @@
-import { ContextTag, Harness, Resource, Selection } from "@agx-hub/domain";
-import type { Audit } from "@agx-hub/domain";
-import { McpError, McpServer } from "@agx-hub/mcp";
+import * as ContextTag from "@agx-hub/domain/ContextTag";
+import * as Harness from "@agx-hub/domain/Harness";
+import * as Resource from "@agx-hub/domain/Resource";
+import * as Selection from "@agx-hub/domain/Selection";
+import type * as Audit from "@agx-hub/domain/Audit";
+import * as McpError from "@agx-hub/mcp/McpError";
+import * as McpServer from "@agx-hub/mcp/McpServer";
 import * as Effect from "effect/Effect";
 import * as Option from "effect/Option";
 import * as Order from "effect/Order";
@@ -25,6 +29,7 @@ import * as ServerConfig from "./ServerConfig.ts";
 import * as ServerInstructions from "./ServerInstructions.ts";
 import * as SkillsServing from "./SkillsServing.ts";
 import * as UpstreamTools from "./UpstreamTools.ts";
+import * as UpstreamServing from "./UpstreamServing.ts";
 
 /** Where MCP clients find the authorization server for `/mcp` (RFC 9728), linked from every 401 challenge. */
 export const protectedResourceMetadataPath = `/.well-known/oauth-protected-resource${Auth.mcpPath}` as const;
@@ -205,7 +210,7 @@ const ContextSummary = Schema.Struct({
   excluded: Schema.Array(ResourceSummary),
   issues: Schema.Array(IssueJson),
   /** The selected MCP servers: whether their tools are served, and what to do when they are not. */
-  servers: Schema.Array(UpstreamTools.ServerReport),
+  servers: Schema.Array(UpstreamServing.ServerReport),
 });
 type ContextSummary = typeof ContextSummary.Type;
 
@@ -254,7 +259,7 @@ const summary = (
   kept: McpContexts.Kept,
   headers: McpContexts.FromHeaders,
   harness: Harness.HarnessName | null,
-  servers: ReadonlyArray<UpstreamTools.ServerReport>,
+  servers: ReadonlyArray<UpstreamServing.ServerReport>,
 ): ContextSummary => ({
   client: { id: principal.client.id, slug: principal.client.slug, name: principal.client.name },
   launch: key.launch,

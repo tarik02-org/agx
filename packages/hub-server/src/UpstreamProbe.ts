@@ -7,8 +7,8 @@
  * It sends the request itself instead of going through `McpClient`: the SDK client hides the HTTP status and the
  * `WWW-Authenticate` challenge, which are exactly what the probe is after.
  */
-import type { ServerProbe } from "@agx-hub/domain";
-import { McpOAuth } from "@agx-hub/mcp";
+import type * as ServerProbe from "@agx-hub/domain/ServerProbe";
+import * as McpOAuth from "@agx-hub/mcp/McpOAuth";
 import * as Context from "effect/Context";
 import * as Effect from "effect/Effect";
 import * as Layer from "effect/Layer";

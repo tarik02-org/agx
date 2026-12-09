@@ -2,8 +2,10 @@
  * Which credential agx hub reaches an upstream server with for a user, and the `HttpClient` middleware that
  * authenticates its requests with it.
  */
-import { Credential, Resource } from "@agx-hub/domain";
-import type { Session, Team } from "@agx-hub/domain";
+import * as Credential from "@agx-hub/domain/Credential";
+import * as Resource from "@agx-hub/domain/Resource";
+import type * as Session from "@agx-hub/domain/Session";
+import type * as Team from "@agx-hub/domain/Team";
 import * as DateTime from "effect/DateTime";
 import * as Effect from "effect/Effect";
 import * as Option from "effect/Option";

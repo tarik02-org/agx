@@ -1,7 +1,9 @@
 /**
  * Why something is on, offered or off in a selection: the step that decided it, the rule behind it in a few words, the steps before it, and the issues found.
  */
-import { Resource, Rule, Selection } from "@agx-hub/domain";
+import * as Resource from "@agx-hub/domain/Resource";
+import * as Rule from "@agx-hub/domain/Rule";
+import * as Selection from "@agx-hub/domain/Selection";
 import * as Match from "effect/Match";
 import { Lock } from "lucide-react";
 import {

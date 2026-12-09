@@ -10,10 +10,13 @@
  * fails with the link only when no decision comes in time, the approval then letting the next identical call through
  * (`Approvals.ask`). Either way the user may allow the tool for the session instead.
  */
-import { Resource } from "@agx-hub/domain";
-import type { Session, Approval, Audit } from "@agx-hub/domain";
-import { McpError } from "@agx-hub/mcp";
-import type { McpSchema, McpServer } from "@agx-hub/mcp";
+import * as Resource from "@agx-hub/domain/Resource";
+import type * as Session from "@agx-hub/domain/Session";
+import type * as Approval from "@agx-hub/domain/Approval";
+import type * as Audit from "@agx-hub/domain/Audit";
+import * as McpError from "@agx-hub/mcp/McpError";
+import type * as McpSchema from "@agx-hub/mcp/McpSchema";
+import type * as McpServer from "@agx-hub/mcp/McpServer";
 import * as Clock from "effect/Clock";
 import * as Effect from "effect/Effect";
 import * as Option from "effect/Option";

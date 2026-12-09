@@ -3,8 +3,9 @@
  * The button opens a popup whose first row is the search box, listing what exists; for a rule, an MCP server the user
  * has several connections to is listed once per connection. The box itself has no text input.
  */
-import { Bundle, Resource } from "@agx-hub/domain";
-import type { Credential } from "@agx-hub/domain";
+import * as Bundle from "@agx-hub/domain/Bundle";
+import * as Resource from "@agx-hub/domain/Resource";
+import type * as Credential from "@agx-hub/domain/Credential";
 import { Combobox as ComboboxPrimitive } from "@base-ui/react";
 import { useQuery } from "@tanstack/react-query";
 import { Plus, Search } from "lucide-react";

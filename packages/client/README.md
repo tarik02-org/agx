@@ -13,19 +13,19 @@ recover crashed daemon instances. The application supplies platform layers.
 
 ```ts
 import * as NodeServices from "@effect/platform-node/NodeServices";
-import { AgxClient, AgxClientLive } from "agx-client/AgxClient";
-import { AgxConnection, AgxConnectionLive } from "agx-client/AgxConnection";
+import * as AgxClient from "agx-client/AgxClient";
+import * as AgxConnection from "agx-client/AgxConnection";
 import * as Effect from "effect/Effect";
 import * as Layer from "effect/Layer";
 
 const services = Layer.merge(
-  AgxClientLive,
-  AgxConnectionLive({ config: "/absolute/path/to/agx.yaml" }),
+  AgxClient.AgxClientLive,
+  AgxConnection.AgxConnectionLive({ config: "/absolute/path/to/agx.yaml" }),
 ).pipe(Layer.provide(NodeServices.layer));
 
 const program = Effect.gen(function* () {
-  const connection = yield* AgxConnection;
-  const client = yield* AgxClient;
+  const connection = yield* AgxConnection.AgxConnection;
+  const client = yield* AgxClient.AgxClient;
   const target = yield* connection.discover();
 
   return yield* client.resolve(target, {

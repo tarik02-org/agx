@@ -2,7 +2,9 @@
  * A member's connections: their personal credentials for the servers that allow a personal method, made, renamed,
  * removed and signed in from the server, and the static OAuth client secrets those servers' methods sign in with.
  */
-import { Credential, Resource, Session } from "@agx-hub/domain";
+import * as Credential from "@agx-hub/domain/Credential";
+import * as Resource from "@agx-hub/domain/Resource";
+import * as Session from "@agx-hub/domain/Session";
 import * as Effect from "effect/Effect";
 import * as Option from "effect/Option";
 import * as Schema from "effect/Schema";
@@ -14,8 +16,9 @@ import * as Encryption from "./Encryption.ts";
 import * as Organizations from "./Organizations.ts";
 import * as UpstreamAccess from "./UpstreamAccess.ts";
 import type * as UpstreamSignIn from "./UpstreamSignIn.ts";
+import * as MemberAccess from "./MemberAccess.ts";
 
-type Member = Configuration.Member;
+type Member = MemberAccess.Member;
 
 const serverSecretRecord = (organizationId: string, resourceId: string) =>
   `server-secret:${organizationId}:${resourceId}`;
@@ -61,11 +64,11 @@ export const make = Effect.fn("UpstreamConnections.make")(function* (
   /** The MCP servers the member sees that allow a personal method. */
   const personalServers = Effect.fn("UpstreamCredentials.personalServers")(function* (member: Member) {
     const resources = yield* configuration.listResources(member.membership.id);
-    const manages = Configuration.isManager(member.membership);
+    const manages = MemberAccess.isManager(member.membership);
     return resources.flatMap((resource): ReadonlyArray<ServerEntry> => {
       if (
         !Resource.ResourceSpec.guards.McpServer(resource.spec) ||
-        !Configuration.visibleTo(resource, member.userId, manages)
+        !MemberAccess.visibleTo(resource, member.userId, manages)
       ) {
         return [];
       }

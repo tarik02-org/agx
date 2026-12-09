@@ -1,5 +1,5 @@
-import { Rule } from "@agx-hub/domain";
-import type { Bundle } from "@agx-hub/domain";
+import * as Rule from "@agx-hub/domain/Rule";
+import type * as Bundle from "@agx-hub/domain/Bundle";
 import { useQuery } from "@tanstack/react-query";
 import { Link } from "@tanstack/react-router";
 import { Plus } from "lucide-react";

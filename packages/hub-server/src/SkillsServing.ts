@@ -1,6 +1,10 @@
-import { Skill } from "@agx-hub/domain";
-import type { Selection, Session } from "@agx-hub/domain";
-import { McpError, McpSchema, McpServer, McpSkills } from "@agx-hub/mcp";
+import * as Skill from "@agx-hub/domain/Skill";
+import type * as Selection from "@agx-hub/domain/Selection";
+import type * as Session from "@agx-hub/domain/Session";
+import * as McpError from "@agx-hub/mcp/McpError";
+import * as McpSchema from "@agx-hub/mcp/McpSchema";
+import * as McpServer from "@agx-hub/mcp/McpServer";
+import * as McpSkills from "@agx-hub/mcp/McpSkills";
 import * as Context from "effect/Context";
 import * as Digest from "effect/crypto/Digest";
 import * as Effect from "effect/Effect";

@@ -4,7 +4,7 @@
  * the typed one. The box itself has no text input. What is typed becomes a tag the way `Resource.tagOf` reads it
  * (lowercased, spaces as dashes). Fixed tags (agx hub's own) show first, without ×.
  */
-import { Resource } from "@agx-hub/domain";
+import * as Resource from "@agx-hub/domain/Resource";
 import { Combobox as ComboboxPrimitive } from "@base-ui/react";
 import * as Schema from "effect/Schema";
 import { Plus, Search, Sparkles, Tag as TagIcon } from "lucide-react";

@@ -1,5 +1,5 @@
-import { Organization } from "@agx-hub/domain";
-import type { Session } from "@agx-hub/domain";
+import * as Organization from "@agx-hub/domain/Organization";
+import type * as Session from "@agx-hub/domain/Session";
 import { useMutation, useQuery } from "@tanstack/react-query";
 import { createFileRoute, Link } from "@tanstack/react-router";
 import * as Schema from "effect/Schema";

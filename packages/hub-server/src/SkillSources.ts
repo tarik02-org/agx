@@ -1,5 +1,7 @@
-import { Session, Skill } from "@agx-hub/domain";
-import { McpSkills } from "@agx-hub/mcp";
+import * as Resource from "@agx-hub/domain/Resource";
+import * as Session from "@agx-hub/domain/Session";
+import * as Skill from "@agx-hub/domain/Skill";
+import * as McpSkills from "@agx-hub/mcp/McpSkills";
 import * as Cache from "effect/Cache";
 import * as Context from "effect/Context";
 import * as Effect from "effect/Effect";
@@ -73,7 +75,7 @@ export const selectSources = `
 export const VersionRow = Schema.Struct({
   source_id: Skill.SkillSourceId,
   commit_sha: Skill.CommitSha,
-  skill_name: Skill.SkillName,
+  skill_name: Resource.SkillName,
   path: Schema.String,
   manifest_hash: Schema.String,
   description: Schema.String,
@@ -81,7 +83,7 @@ export const VersionRow = Schema.Struct({
   file_count: Schema.Finite,
   total_size: Schema.FiniteFromString,
   origin_source_id: Schema.NullOr(Skill.SkillSourceId),
-  origin_skill_name: Schema.NullOr(Skill.SkillName),
+  origin_skill_name: Schema.NullOr(Resource.SkillName),
   origin_commit: Schema.NullOr(Skill.CommitSha),
 });
 export type VersionRow = typeof VersionRow.Type;
@@ -213,7 +215,7 @@ const summaryOf = (skill: ScannedSkill): Skill.SkillSummary => ({
 /** A skill version a connection is served: the locked version of a source's skill. */
 export interface ServedSkill {
   readonly sourceId: Skill.SkillSourceId;
-  readonly name: Skill.SkillName;
+  readonly name: Resource.SkillName;
   readonly description: string;
   readonly frontmatter: McpSkills.Frontmatter;
   readonly manifestHash: BlobStore.BlobHash;
@@ -237,7 +239,7 @@ export interface Viewer {
 
 /**
  * Who sees a source: the organization's are everyone's; a personal one is its owner's and the owners' and admins'
- * (as `Configuration.visibleTo` has it for personal resources).
+ * (as `MemberAccess.visibleTo` has it for personal resources).
  */
 export const visibleTo = (ownerId: Session.UserId | null, viewer: Viewer): boolean =>
   ownerId === null || ownerId === viewer.userId || viewer.manager;
@@ -345,21 +347,21 @@ export class SkillSources extends Context.Service<
     readonly skill: (
       organizationId: Session.OrganizationId,
       sourceId: Skill.SkillSourceId,
-      skillName: Skill.SkillName,
+      skillName: Resource.SkillName,
       commit: Option.Option<Skill.CommitSha>,
     ) => Effect.Effect<Skill.SkillDetail, Skill.SkillSourceNotFound | Skill.SkillVersionNotFound | Failure>;
     /** Every file of a skill version, with the text of text files. */
     readonly contents: (
       organizationId: Session.OrganizationId,
       sourceId: Skill.SkillSourceId,
-      skillName: Skill.SkillName,
+      skillName: Resource.SkillName,
       commit: Option.Option<Skill.CommitSha>,
     ) => Effect.Effect<Skill.SkillContents, Skill.SkillSourceNotFound | Skill.SkillVersionNotFound | Failure>;
     /** The versions of one skill: the commits where its files or fork point changed, newest first. */
     readonly history: (
       organizationId: Session.OrganizationId,
       sourceId: Skill.SkillSourceId,
-      skillName: Skill.SkillName,
+      skillName: Resource.SkillName,
     ) => Effect.Effect<Skill.SkillHistory, Skill.SkillSourceNotFound | Skill.SkillVersionNotFound | Failure>;
     /** The locked versions of the skills `refs` name, in their order; refs to nothing are left out. */
     readonly served: (
@@ -931,7 +933,7 @@ export const make = Effect.fn("SkillSources.make")(function* () {
   const version = Effect.fn("SkillSources.version")(function* (
     organizationId: Session.OrganizationId,
     sourceId: Skill.SkillSourceId,
-    skillName: Skill.SkillName,
+    skillName: Resource.SkillName,
     commit: Option.Option<Skill.CommitSha>,
   ) {
     const row = yield* sourceRow(organizationId, sourceId);
@@ -947,7 +949,7 @@ export const make = Effect.fn("SkillSources.make")(function* () {
   const skill = Effect.fn("SkillSources.skill")(function* (
     organizationId: Session.OrganizationId,
     sourceId: Skill.SkillSourceId,
-    skillName: Skill.SkillName,
+    skillName: Resource.SkillName,
     commit: Option.Option<Skill.CommitSha>,
   ) {
     const row = yield* version(organizationId, sourceId, skillName, commit);
@@ -967,7 +969,7 @@ export const make = Effect.fn("SkillSources.make")(function* () {
   const contents = Effect.fn("SkillSources.contents")(function* (
     organizationId: Session.OrganizationId,
     sourceId: Skill.SkillSourceId,
-    skillName: Skill.SkillName,
+    skillName: Resource.SkillName,
     commit: Option.Option<Skill.CommitSha>,
   ) {
     const row = yield* version(organizationId, sourceId, skillName, commit);
@@ -986,7 +988,7 @@ export const make = Effect.fn("SkillSources.make")(function* () {
   const history = Effect.fn("SkillSources.history")(function* (
     organizationId: Session.OrganizationId,
     sourceId: Skill.SkillSourceId,
-    skillName: Skill.SkillName,
+    skillName: Resource.SkillName,
   ) {
     const row = yield* sourceRow(organizationId, sourceId);
     const [versions, imports] = yield* Effect.all([

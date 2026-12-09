@@ -9,7 +9,7 @@
  * changed and left, or the form was submitted. A failed submit's server error goes on the field it is about
  * (`showOnField`); every other one is a toast, from the mutation's `meta: { error: { title, fields } }`.
  */
-import { Resource } from "@agx-hub/domain";
+import * as Resource from "@agx-hub/domain/Resource";
 import { createFormHook, createFormHookContexts, useStore } from "@tanstack/react-form";
 import type { AnyFieldApi, AnyFormApi } from "@tanstack/react-form";
 import * as Option from "effect/Option";

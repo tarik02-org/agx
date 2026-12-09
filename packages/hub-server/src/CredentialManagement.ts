@@ -2,15 +2,17 @@
  * Managing credentials directly: the organization's and teams' shared ones, which owners and admins change, and a
  * member's own, each changed by its owner. Connections are made through their server (`UpstreamConnections`).
  */
-import { Credential, Session, Team } from "@agx-hub/domain";
+import * as Credential from "@agx-hub/domain/Credential";
+import * as Session from "@agx-hub/domain/Session";
+import * as Team from "@agx-hub/domain/Team";
 import * as Effect from "effect/Effect";
 import * as Option from "effect/Option";
-import * as Configuration from "./Configuration.ts";
 import * as CredentialStore from "./CredentialStore.ts";
 import * as Organizations from "./Organizations.ts";
 import type * as UpstreamSignIn from "./UpstreamSignIn.ts";
+import * as MemberAccess from "./MemberAccess.ts";
 
-type Member = Configuration.Member;
+type Member = MemberAccess.Member;
 
 const forbidden = (message: string) => new Session.Forbidden({ message });
 const invalid = (message: string) => new Session.InvalidRequest({ message });
@@ -36,7 +38,7 @@ export const make = Effect.fn("CredentialManagement.make")(function* (
   /** Shared credentials are the managers'; personal ones their owner's. */
   const manageable = Effect.fn("UpstreamCredentials.manageable")(function* (member: Member, credentialId: string) {
     const row = yield* visible(member, credentialId);
-    if (row.owner !== "user" && !Configuration.isManager(member.membership)) {
+    if (row.owner !== "user" && !MemberAccess.isManager(member.membership)) {
       return yield* forbidden("Only owners and admins change shared credentials");
     }
     return row;
@@ -52,7 +54,7 @@ export const make = Effect.fn("CredentialManagement.make")(function* (
     request: Credential.CreateCredential,
   ) {
     const managers = (owner: Credential.Owner) =>
-      Configuration.isManager(member.membership)
+      MemberAccess.isManager(member.membership)
         ? Effect.succeed(owner)
         : Effect.fail(forbidden("Only owners and admins create shared credentials"));
     const owner: Credential.Owner = yield* Credential.NewOwner.match(request.owner, {

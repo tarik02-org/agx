@@ -1,5 +1,9 @@
-import type { Client } from "@agx-hub/domain";
-import { Bundle, ContextTag, Resource, Rule, Selection } from "@agx-hub/domain";
+import type * as Client from "@agx-hub/domain/Client";
+import * as Bundle from "@agx-hub/domain/Bundle";
+import * as ContextTag from "@agx-hub/domain/ContextTag";
+import * as Resource from "@agx-hub/domain/Resource";
+import * as Rule from "@agx-hub/domain/Rule";
+import * as Selection from "@agx-hub/domain/Selection";
 import { describe, expect, it } from "@effect/vitest";
 import * as DateTime from "effect/DateTime";
 import * as SelectionEngine from "../src/SelectionEngine.ts";

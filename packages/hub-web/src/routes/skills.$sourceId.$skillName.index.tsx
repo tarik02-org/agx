@@ -1,4 +1,5 @@
-import { Skill } from "@agx-hub/domain";
+import * as Resource from "@agx-hub/domain/Resource";
+import * as Skill from "@agx-hub/domain/Skill";
 import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
 import { createFileRoute, Link, useNavigate } from "@tanstack/react-router";
 import * as Option from "effect/Option";
@@ -561,7 +562,7 @@ function CompareView({ sourceId, skillName }: { readonly sourceId: Skill.SkillSo
 const NEW_SOURCE = "+new";
 
 const isSlug = Schema.is(Skill.SkillSourceId);
-const isSkillName = Schema.is(Skill.SkillName);
+const isSkillName = Schema.is(Resource.SkillName);
 
 const ForkForm = formSchema(
   {

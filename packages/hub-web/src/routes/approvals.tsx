@@ -1,4 +1,5 @@
-import type { Rule, Approval } from "@agx-hub/domain";
+import type * as Rule from "@agx-hub/domain/Rule";
+import type * as Approval from "@agx-hub/domain/Approval";
 import { useMutation, useQuery } from "@tanstack/react-query";
 import { createFileRoute } from "@tanstack/react-router";
 import * as Match from "effect/Match";
