@@ -58,8 +58,7 @@ const setup = Effect.fn("setup")(function* (prefix: string, gammaTimeoutSeconds?
       );
       yield* configuration.createRule(membership, userId, {
         owner: Rule.Owner.cases.Org.make({}),
-        action: "add",
-        targets: [Bundle.Item.cases.Resource.make({ resourceId: rid(id) })],
+        on: [Bundle.Item.cases.Resource.make({ resourceId: rid(id) })],
         mode: "default",
       });
     });

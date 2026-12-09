@@ -133,8 +133,7 @@ const setup = Effect.fn("setup")(function* (name: string, mode: Flaky["mode"] = 
   );
   yield* configuration.createRule(membership, userId, {
     owner: Rule.Owner.cases.Org.make({}),
-    action: "add",
-    targets: [Bundle.Item.cases.Resource.make({ resourceId: rid("flaky") })],
+    on: [Bundle.Item.cases.Resource.make({ resourceId: rid("flaky") })],
     mode: "default",
   });
   const server = yield* flakyOf(name);

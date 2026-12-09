@@ -157,7 +157,7 @@ export type McpAuth = typeof McpAuth.Type;
 export const ToolPolicy = Schema.Literals(["allow", "ask", "block"]);
 export type ToolPolicy = typeof ToolPolicy.Type;
 
-/** A server's policy: one for its tools, and overrides by upstream tool name. */
+/** A server's policy: one for its tools, and overrides by upstream tool name or pattern (`ToolPattern`). */
 export const McpServerPolicy = Schema.Struct({
   default: ToolPolicy,
   tools: Schema.Record(Schema.String, ToolPolicy),
@@ -166,8 +166,48 @@ export type McpServerPolicy = typeof McpServerPolicy.Type;
 
 export const defaultPolicy: McpServerPolicy = { default: "allow", tools: {} };
 
-/** The policy of one upstream tool of a server. */
-export const policyOf = (policy: McpServerPolicy, tool: string): ToolPolicy => policy.tools[tool] ?? policy.default;
+/**
+ * A tool name, or a pattern over a server's tool names in which `*` matches any run of characters: `delete_*`,
+ * `*_write`, `*`. `*` is the only wildcard, so `?`, `[`, `]`, `{` and `}` are refused rather than taken literally.
+ */
+export const ToolPattern = Schema.Trimmed.check(
+  Schema.isMinLength(1),
+  Schema.isMaxLength(200),
+  Schema.isPattern(/^[^\s?[\]{}]+$/, {
+    message: "Use a tool name, or a pattern in which * matches any characters, without spaces, ?, [ ], { }",
+  }),
+);
+export type ToolPattern = typeof ToolPattern.Type;
+export const isToolPattern = Schema.is(ToolPattern);
+
+/** Whether a tool pattern has a wildcard, rather than naming one tool. */
+export const isWildcard = (pattern: string): boolean => pattern.includes("*");
+
+/**
+ * Whether `pattern` (`ToolPattern`) matches the tool name `tool`. Hand-rolled: `effect/Glob` is a path glob, where
+ * `*` stops at `/` and `?`, `[…]` and `{…}` are wildcards too.
+ */
+export const toolPatternMatches = (pattern: string, tool: string): boolean => {
+  const parts = pattern.split("*");
+  const first = parts[0] ?? "";
+  const last = parts.at(-1) ?? "";
+  if (parts.length === 1) {
+    return pattern === tool;
+  }
+  if (tool.length < first.length + last.length || !tool.startsWith(first) || !tool.endsWith(last)) {
+    return false;
+  }
+  const end = tool.length - last.length;
+  let at = first.length;
+  for (const middle of parts.slice(1, -1)) {
+    const found = tool.indexOf(middle, at);
+    if (found === -1 || found + middle.length > end) {
+      return false;
+    }
+    at = found + middle.length;
+  }
+  return true;
+};
 
 const strictness: Record<ToolPolicy, number> = { allow: 0, ask: 1, block: 2 };
 
@@ -175,22 +215,37 @@ const strictness: Record<ToolPolicy, number> = { allow: 0, ask: 1, block: 2 };
 export const stricter = (a: ToolPolicy, b: ToolPolicy): ToolPolicy => (strictness[b] > strictness[a] ? b : a);
 
 /**
- * The strictest of several policies, tool by tool: what a server's own policy and the tightenings of the rules that
- * apply come to. Since a tool none of them names gets each one's default, the result's default is the strictest
- * default and each named tool the strictest of what each gives it.
+ * The policy one policy gives an upstream tool: the entry of its name; else of the matching pattern with the most
+ * literal characters (`delete_repo_*` over `delete_*` over `*`), the stricter of patterns as long; else the default.
  */
-export const strictest = (policies: ReadonlyArray<McpServerPolicy>): McpServerPolicy => {
-  const names = new Set(policies.flatMap((policy) => Object.keys(policy.tools)));
-  const fallback = policies.reduce<ToolPolicy>((current, policy) => stricter(current, policy.default), "allow");
-  const tools: Record<string, ToolPolicy> = {};
-  for (const name of names) {
-    const value = policies.reduce<ToolPolicy>((current, policy) => stricter(current, policyOf(policy, name)), "allow");
-    if (value !== fallback) {
-      tools[name] = value;
+export const policyOf = (policy: McpServerPolicy, tool: string): ToolPolicy => {
+  const own = Object.hasOwn(policy.tools, tool) ? policy.tools[tool] : undefined;
+  if (own !== undefined) {
+    return own;
+  }
+  let best: { readonly literal: number; readonly value: ToolPolicy } | undefined;
+  for (const [pattern, value] of Object.entries(policy.tools)) {
+    if (!isWildcard(pattern) || !toolPatternMatches(pattern, tool)) {
+      continue;
+    }
+    const literal = pattern.replaceAll("*", "").length;
+    if (
+      best === undefined ||
+      literal > best.literal ||
+      (literal === best.literal && stricter(best.value, value) === value)
+    ) {
+      best = { literal, value };
     }
   }
-  return { default: fallback, tools };
+  return best?.value ?? policy.default;
 };
+
+/**
+ * The policy a call to an upstream tool gets under several policies at once, a server's own and the tightenings of
+ * the rules that apply: the strictest any of them gives the tool (`policyOf`).
+ */
+export const toolPolicy = (policies: ReadonlyArray<McpServerPolicy>, tool: string): ToolPolicy =>
+  policies.reduce<ToolPolicy>((current, policy) => stricter(current, policyOf(policy, tool)), "allow");
 
 export const PromptArgument = Schema.Struct({
   name: Schema.Trimmed.check(Schema.isMinLength(1), Schema.isMaxLength(100)),

@@ -123,7 +123,7 @@ export const Tightening = Schema.Struct({
   ruleId: Rule.RuleId,
   owner: Rule.Owner,
   matched: Rule.Conditions,
-  policy: Resource.McpServerPolicy,
+  policy: Rule.Tightening,
 });
 export type Tightening = typeof Tightening.Type;
 
@@ -135,8 +135,8 @@ export type Tightening = typeof Tightening.Type;
  * `requestable` lists the connections it is on request with (`default` for other kinds, when it is off), `granted`
  * the ones a grant of the connection's session turned on from on request (`default` for other kinds).
  *
- * An MCP server's `policy` is what its calls get: the strictest of its own and every applying rule's tightening
- * (`tightenings`, in the order the rules apply); `null` for other kinds.
+ * An MCP server's `tightenings` are those of every rule that applies, in the order the rules apply; its calls get the
+ * strictest of its own policy and these (`policiesOf`). Empty for other kinds.
  */
 export const Entry = Schema.Struct({
   resource: Resource.Resource,
@@ -144,10 +144,18 @@ export const Entry = Schema.Struct({
   requestable: Schema.Array(Resource.ConnectionName),
   granted: Schema.Array(Resource.ConnectionName),
   steps: Schema.Array(Step),
-  policy: Schema.NullOr(Resource.McpServerPolicy),
   tightenings: Schema.Array(Tightening),
 });
 export type Entry = typeof Entry.Type;
+
+/**
+ * The policies a call to a tool of the entry's MCP server gets the strictest of (`Resource.toolPolicy`): the server's
+ * own, then each applying rule's tightening. Empty for other kinds.
+ */
+export const policiesOf = (entry: Entry): ReadonlyArray<Resource.McpServerPolicy> =>
+  Resource.ResourceSpec.guards.McpServer(entry.resource.spec)
+    ? [entry.resource.spec.policy, ...entry.tightenings.map((tightening) => tightening.policy)]
+    : [];
 
 /**
  * Something the selection cannot serve as it stands:

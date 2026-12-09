@@ -138,7 +138,7 @@ const rule = (
   target: Bundle.Item | readonly [Bundle.Item, ...Array<Bundle.Item>],
   mode: Rule.CascadeMode = "default",
   when: Rule.Conditions = {},
-): Rule.CreateRule => ({ owner, when, action, targets: "_tag" in target ? [target] : target, mode });
+): Rule.CreateRule => ({ owner, when, [Rule.listOf[action]]: "_tag" in target ? [target] : target, mode });
 const me = Owner.cases.User.make({});
 const resourceItem = (id: string) => Bundle.Item.cases.Resource.make({ resourceId: Resource.ResourceId.make(id) });
 const bundleItem = (id: string) => Bundle.Item.cases.Bundle.make({ bundleId: Bundle.BundleId.make(id) });
@@ -430,8 +430,8 @@ const program = Effect.gen(function* () {
     owner.bundles.create({ payload }).pipe(step(`create bundle ${payload.id}`)),
   );
 
-  // Rules of every owner, with each cascade mode and each kind of condition; one per owner, conditions, action and
-  // mode, so the first two of mine are one batch.
+  // Rules of every owner, with each cascade mode and each kind of condition; one per owner, conditions and mode, so
+  // the first three of mine are one batch.
   const rules: ReadonlyArray<Rule.CreateRule> = [
     rule(Owner.cases.Org.make({}), "add", resourceItem("handbook"), "enforce"),
     rule(Owner.cases.Org.make({}), "add", [resourceItem("demo-tools"), bundleItem("engineering-skills")], "default"),
@@ -451,6 +451,21 @@ const program = Effect.gen(function* () {
     rule(me, "add", [resourceItem("on-call"), resourceItem("ops")], "default", {
       tags: ["harness:claude-code", "harness:codex"],
     }),
+    // One rule doing all three, with a tool policy tightened by pattern.
+    {
+      owner: me,
+      when: { tags: ["harness:opencode"] },
+      on: [resourceItem("demo-tools")],
+      offer: [resourceItem("linear")],
+      off: [resourceItem("tdd")],
+      mode: "default",
+      tighten: {
+        [Resource.ResourceId.make("demo-tools")]: {
+          default: "allow",
+          tools: { "build_*": "ask", "delete_*": "block" },
+        },
+      },
+    },
   ];
   yield* Effect.forEach(rules, (payload, index) =>
     owner.rules.create({ payload }).pipe(step(`create rule ${index + 1} of ${rules.length}`)),

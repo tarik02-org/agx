@@ -103,8 +103,7 @@ const rule = (
     id: ruleId,
     seq,
     ...scope,
-    action,
-    targets: [target],
+    ...Rule.listsOf({ [Rule.listOf[action]]: [target] }),
     mode,
     tighten: {},
     expiresAt: null,
@@ -872,6 +871,14 @@ const tightening = (base: SelectionEngine.StoredRule, tighten: Rule.Tightenings)
   tighten,
 });
 
+/** What one user rule tightening github with `tools` gives a call to `tool`. */
+const policyFor = (tools: Record<string, Resource.ToolPolicy>, tool: string) => {
+  const entry = resolve({
+    rules: [tightening(add(scopes.user, R("github")), { [rid("github")]: { default: "allow", tools } })],
+  }).selected[0];
+  return entry === undefined ? undefined : Resource.toolPolicy(Selection.policiesOf(entry), tool);
+};
+
 describe("resources on request", () => {
   it("follows rule precedence among on, on request and off", () => {
     // the user's tier beats the org's, either way
@@ -961,9 +968,107 @@ describe("resources on request", () => {
       ],
     });
     const [entry] = selection.requestable;
-    expect(entry?.policy).toEqual({ default: "ask", tools: { delete_repo: "block", push: "block" } });
+    const policies = entry === undefined ? [] : Selection.policiesOf(entry);
+    expect(
+      Object.fromEntries(
+        ["delete_repo", "push", "merge", "list"].map((tool) => [tool, Resource.toolPolicy(policies, tool)]),
+      ),
+    ).toEqual({ delete_repo: "block", push: "block", merge: "ask", list: "ask" });
     expect(entry?.tightenings.map((item) => item.owner._tag)).toEqual(["Org", "User", "User"]);
-    expect(Resource.policyOf(entry!.policy!, "merge")).toBe("ask");
-    expect(Resource.policyOf(entry!.policy!, "list")).toBe("ask");
+  });
+
+  it("takes tool names and patterns with *, and refuses other wildcards", () => {
+    expect(["delete_repo", "delete_*", "*_write", "*", "get_*_by_id"].every(Resource.isToolPattern)).toBe(true);
+    expect(["", " ", "delete_?", "[ab]_tool", "{a,b}", "two words"].some(Resource.isToolPattern)).toBe(false);
+  });
+
+  it("resolves a tool by its own name over patterns, then the longest pattern, then the stricter", () => {
+    // `*` matches any run of characters, also none
+    expect(policyFor({ "delete_*": "block" }, "delete_repo")).toBe("block");
+    expect(policyFor({ "delete_*": "block" }, "delete_")).toBe("block");
+    expect(policyFor({ "*_write": "ask" }, "file_write")).toBe("ask");
+    expect(policyFor({ "*_write": "ask" }, "file_read")).toBe("allow");
+    expect(policyFor({ "*": "ask" }, "anything")).toBe("ask");
+    expect(policyFor({ "get_*_by_id": "block" }, "get_issue_by_id")).toBe("block");
+    expect(policyFor({ "get_*_by_id": "block" }, "get_issue")).toBe("allow");
+    // a tool's own name beats every pattern, also a stricter one
+    expect(policyFor({ "delete_*": "block", delete_draft: "ask" }, "delete_draft")).toBe("ask");
+    // the pattern with the most literal characters wins, also when it is the looser one
+    expect(policyFor({ "*": "block", "read_*": "ask" }, "read_file")).toBe("ask");
+    expect(policyFor({ "*": "block", "read_*": "ask" }, "write_file")).toBe("block");
+    // patterns as long: the stricter
+    expect(policyFor({ "get_*": "ask", "*_raw": "block" }, "get_raw")).toBe("block");
+    expect(policyFor({ "*_raw": "block", "get_*": "ask" }, "get_raw")).toBe("block");
+  });
+
+  it("takes the strictest of the server's own and each rule's pattern, each resolved on its own", () => {
+    // one rule's longer pattern does not hide another rule's shorter one
+    const selection = resolve({
+      rules: [
+        tightening(add(scopes.org, R("github")), { [rid("github")]: { default: "allow", tools: { "abc*": "ask" } } }),
+        tightening(add(scopes.user, R("github")), { [rid("github")]: { default: "allow", tools: { "*d": "block" } } }),
+      ],
+    });
+    const policies = Selection.policiesOf(selection.selected[0]!);
+    expect(Resource.toolPolicy(policies, "abcd")).toBe("block");
+    expect(Resource.toolPolicy(policies, "abce")).toBe("ask");
+    expect(Resource.toolPolicy(policies, "xyz")).toBe("allow");
+  });
+});
+
+/** A rule of `scope` with the lists `given`. */
+const lists = (scope: Scope, given: Partial<Rule.TargetLists>, id?: string): SelectionEngine.StoredRule => ({
+  ...add(scope, R("none"), "default", id),
+  ...Rule.listsOf(given),
+});
+
+describe("several lists in one rule", () => {
+  it("turns on, offers and turns off at once", () => {
+    const selection = resolve({
+      rules: [lists(scopes.user, { on: [R("github")], offer: [R("jira")], off: [R("style")] })],
+    });
+    expect(selectedIds(selection)).toEqual(["github"]);
+    expect(requestableIds(selection)).toEqual(["jira"]);
+    expect(excludedIds(selection)).toEqual(["style"]);
+    const steps = [...selection.selected, ...selection.requestable, ...selection.excluded].map((entry) =>
+      entry.steps.map((step) => SelectionEngine.describeStep(step, selection)),
+    );
+    expect(steps).toEqual([["me: add -> included"], ["me: request -> requestable"], ["me: remove -> removed"]]);
+  });
+
+  it("applies its lists in order, so what it turns off of a bundle it turns on stays off", () => {
+    const selection = resolve({
+      bundles: [{ id: bid("base"), items: [R("github"), R("jira")] }],
+      rules: [lists(scopes.user, { off: [R("jira")], on: [B("base")] })],
+    });
+    expect(selectedIds(selection)).toEqual(["github"]);
+    expect(outcomes(selection, "jira")).toEqual(["included", "removed"]);
+  });
+
+  it("gives its cascade mode only to what it turns on", () => {
+    const selection = resolve({
+      rules: [
+        lists(scopes.org, { on: [R("github")], off: [R("jira")] }),
+        add(scopes.user, R("jira")),
+        remove(scopes.user, R("github")),
+      ].map((rule, index) => (index === 0 ? { ...rule, mode: "enforce" as const } : rule)),
+    });
+    expect(selectedIds(selection)).toEqual(["github", "jira"]);
+    expect(outcomes(selection, "github")).toEqual(["enforced", "blocked"]);
+    expect(outcomes(selection, "jira")).toEqual(["removed", "included"]);
+  });
+
+  it("tightens the servers it offers, not only those it turns on", () => {
+    const selection = resolve({
+      rules: [
+        tightening(lists(scopes.user, { offer: [R("github")] }), {
+          [rid("github")]: { default: "allow", tools: { "push*": "block" } },
+        }),
+      ],
+    });
+    const [entry] = selection.requestable;
+    expect(entry === undefined ? [] : entry.tightenings.map((item) => item.policy.tools)).toEqual([
+      { "push*": "block" },
+    ]);
   });
 });

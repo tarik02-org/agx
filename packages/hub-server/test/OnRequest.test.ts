@@ -65,8 +65,7 @@ const offerServer = Effect.fn("offerServer")(function* (
   );
   yield* configuration.createRule(membership, userId, {
     owner: Rule.Owner.cases.Org.make({}),
-    action: options.action ?? "request",
-    targets: [Bundle.Item.cases.Resource.make({ resourceId: rid(id) })],
+    [Rule.listOf[options.action ?? "request"]]: [Bundle.Item.cases.Resource.make({ resourceId: rid(id) })],
     mode: "default",
   });
 });
@@ -246,7 +245,10 @@ describe("resources on request", () => {
         expect(request.place).toEqual({ path: ["/work/api"] });
         yield* grants.decide(member, request.id, { approve: true, grant: "hours", hours: 2 });
         const [rule] = yield* ownRules(member);
-        expect(rule).toMatchObject({ action: "add", when: { path: ["/work/api"] } });
+        expect(rule).toMatchObject({
+          on: [Bundle.Item.cases.Resource.make({ resourceId: rid("alpha") })],
+          when: { path: ["/work/api"] },
+        });
         expect(rule?.expiresAt).toEqual(DateTime.add(yield* DateTime.now, { hours: 2 }));
         // another session in the same place gets it through the rule
         const other = yield* TestServer.connect(secret, { launch: "other" });
@@ -263,7 +265,11 @@ describe("resources on request", () => {
         const again = yield* requestThroughWeb(client, member, "alpha");
         yield* grants.decide(member, again.id, { approve: true, grant: "always" });
         expect(yield* ownRules(member)).toMatchObject([
-          { action: "add", expiresAt: null, when: { path: ["/work/api"] } },
+          {
+            on: [Bundle.Item.cases.Resource.make({ resourceId: rid("alpha") })],
+            expiresAt: null,
+            when: { path: ["/work/api"] },
+          },
         ]);
         yield* TestClock.adjust("30 days");
         expect(yield* toolNames(other)).toContain("alpha__echo");
@@ -323,8 +329,7 @@ describe("resources on request", () => {
         // the user's own rule can only tighten: allowing danger here does nothing, asking for echo does
         yield* configuration.createRule(membership, userId, {
           owner: Rule.Owner.cases.User.make({}),
-          action: "add",
-          targets: [Bundle.Item.cases.Resource.make({ resourceId: rid("alpha") })],
+          on: [Bundle.Item.cases.Resource.make({ resourceId: rid("alpha") })],
           mode: "default",
           tighten: { [rid("alpha")]: { default: "allow", tools: { danger: "allow", echo: "ask" } } },
         });
@@ -334,8 +339,7 @@ describe("resources on request", () => {
         const misplaced = yield* configuration
           .createRule(membership, userId, {
             owner: Rule.Owner.cases.User.make({}),
-            action: "remove",
-            targets: [Bundle.Item.cases.Resource.make({ resourceId: rid("alpha") })],
+            off: [Bundle.Item.cases.Resource.make({ resourceId: rid("alpha") })],
             mode: "default",
             tighten: { [rid("alpha")]: { default: "ask", tools: {} } },
           })

@@ -408,9 +408,8 @@ describe("/mcp skills", () => {
         // only alpha is selected
         yield* configuration.createRule(membership, erin, {
           owner: Rule.Owner.cases.Org.make({}),
-          action: "add",
           // SAFETY: created above from the skill's name.
-          targets: [Bundle.Item.cases.Resource.make({ resourceId: "alpha" as Resource.ResourceId })],
+          on: [Bundle.Item.cases.Resource.make({ resourceId: "alpha" as Resource.ResourceId })],
           mode: "default",
         });
         const created = yield* TestServer.createToken(

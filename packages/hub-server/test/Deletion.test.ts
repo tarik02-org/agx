@@ -47,7 +47,7 @@ const addRule = (
   first: Bundle.Item,
   rest: ReadonlyArray<Bundle.Item>,
   { owner = Rule.Owner.cases.Org.make({}), mode = "default" }: { owner?: Rule.Owner; mode?: Rule.CascadeMode } = {},
-): Rule.CreateRule => ({ owner, action: "add", targets: [first, ...rest], mode });
+): Rule.CreateRule => ({ owner, on: [first, ...rest], mode });
 
 describe("deletion", () => {
   it.layer(TestServer.layerServices)((it) => {
@@ -86,7 +86,7 @@ describe("deletion", () => {
           );
           expect((yield* configuration.listBundles(organizationId))[0]?.items).toEqual([R("style")]);
           const [rule] = yield* configuration.listRules(organizationId, owner.userId);
-          expect(rule?.targets).toEqual([R("style")]);
+          expect(rule?.on).toEqual([R("style")]);
           expect(yield* sql`SELECT count(*)::int AS count FROM rule_targets WHERE resource_id = 'notes'`).toEqual([
             { count: 0 },
           ]);
@@ -120,8 +120,8 @@ describe("deletion", () => {
         expect(rules.map((rule) => rule.id)).toEqual([shared.id]);
         expect(yield* sql`SELECT id FROM rules WHERE id = ${lonely.id}`).toEqual([]);
 
-        yield* configuration.editRule(owner.membership, owner.userId, shared.id, { addTargets: [R("added")] });
-        expect((yield* configuration.listRules(owner.membership.id, owner.userId))[0]?.targets).toEqual([
+        yield* configuration.editRule(owner.membership, owner.userId, shared.id, { on: [R("added")] });
+        expect((yield* configuration.listRules(owner.membership.id, owner.userId))[0]?.on).toEqual([
           R("kept"),
           R("added"),
         ]);

@@ -10,21 +10,22 @@
  * - Rules apply by owner tier: org, then the user's teams (by name, then ID), then the user's own. Within a tier the
  *   less specific rule applies first, so the more specific one wins: fewer conditions (tag groups, path, remote)
  *   first, then the shallower matching path or remote pattern (fewer `/`-separated segments), then the older rule.
- * - A rule's targets apply one after another, in their order; each names a resource, a bundle or a tag. A tag reaches every resource that has it when the selection is
- *   resolved, so resources tagged later are included. A bundle expands, recursively, into its resources before the
+ * - A rule's targets apply list by list (`on`, `offer`, `off`, see `Rule.TargetLists`), each list in its order; each
+ *   names a resource, a bundle or a tag. So a rule turning a bundle on and one resource of it off leaves that one off.
+ *   A tag reaches every resource that has it when the selection is resolved, so resources tagged later are included. A bundle expands, recursively, into its resources before the
  *   rule applies, so removing a bundle removes each of its resources and a deeper rule can remove one resource an
  *   inherited bundle added (and a still deeper one add it back).
- * - `add` turns resources on; for an org or team rule its cascade mode decides how: `default` on, `enforce` on and
+ * - `add` (the `on` list) turns resources on; for an org or team rule its cascade mode decides how: `default` on, `enforce` on and
  *   immune to every later removal, `optional` only offered (off until a later rule adds it). A user's own additions
  *   are `default`.
- * - `remove` turns resources off, unless they are enforced: then the removal is recorded as `blocked`.
- * - `request` puts resources on request: off, but listed as requestable (`Selection.requestable`), so the harness sees
+ * - `remove` (the `off` list) turns resources off, unless they are enforced: then the removal is recorded as `blocked`.
+ * - `request` (the `offer` list) puts resources on request: off, but listed as requestable (`Selection.requestable`), so the harness sees
  *   them and may ask the user for them. It follows the same precedence as `add` and `remove`; an enforced resource
  *   stays on (`blocked`). A grant of the connection's session (`Input.grants`) turns a connection that ends up on
  *   request on, after every rule; it does nothing to one that is on or off.
- * - Tool policy: an `add` or `request` rule may tighten the policy of MCP servers among its targets
- *   (`Rule.Tightenings`). Every applying rule's tightening counts, whatever later rules turn on or off, and an
- *   entry's `policy` is the strictest of them and the server's own (`Resource.strictest`): `block` there is final.
+ * - Tool policy: a rule may tighten the policy of MCP servers it turns on or offers (`Rule.Tightenings`). Every
+ *   applying rule's tightening counts, whatever later rules turn on or off, and a call gets the strictest of them and
+ *   the server's own (`Selection.policiesOf`, `Resource.toolPolicy`): `block` there is final.
  * - A rule past its `expiresAt` (at `Input.now`) does not apply, nor does a grant past its own.
  * - A missing resource or bundle, or a bundle cycle, is reported as an issue; the rest of the rule still applies.
  * - Selected skill resources serving different skills under one served name serve only one: the one a more specific
@@ -348,11 +349,11 @@ interface ResourceState {
 const isOrgWide = Rule.Owner.isAnyOf(["Org", "Team"]);
 
 /** Whether the cascade mode counts: only additions of org and team rules carry one. */
-const effectiveMode = (rule: StoredRule): Rule.CascadeMode =>
-  rule.action === "add" && isOrgWide(rule.owner) ? rule.mode : "default";
+const effectiveMode = (rule: StoredRule, action: Rule.Action): Rule.CascadeMode =>
+  action === "add" && isOrgWide(rule.owner) ? rule.mode : "default";
 
-const outcomeOf = (rule: StoredRule, mode: Rule.CascadeMode, state: State): Selection.Outcome =>
-  Match.value(rule.action).pipe(
+const outcomeOf = (action: Rule.Action, mode: Rule.CascadeMode, state: State): Selection.Outcome =>
+  Match.value(action).pipe(
     Match.when("remove", () => (state.enforced ? ("blocked" as const) : ("removed" as const))),
     Match.when("request", () => (state.enforced ? ("blocked" as const) : ("requestable" as const))),
     Match.when("add", () =>
@@ -479,13 +480,12 @@ export const resolve = (input: Input): Selection.Selection => {
     specificity.set(entry.rule.id, rank);
   });
   for (const { rule, matched } of placed) {
-    const mode = effectiveMode(rule);
-    if (rule.action !== "remove") {
-      for (const [id, policy] of Record.toEntries(rule.tighten)) {
-        tightenings.set(id, [...(tightenings.get(id) ?? []), { ruleId: rule.id, owner: rule.owner, matched, policy }]);
-      }
+    for (const [id, policy] of Record.toEntries(rule.tighten)) {
+      tightenings.set(id, [...(tightenings.get(id) ?? []), { ruleId: rule.id, owner: rule.owner, matched, policy }]);
     }
-    for (const target of rule.targets) {
+    for (const { list, target } of Rule.targetsOf(rule)) {
+      const action = Rule.actionOf[list];
+      const mode = effectiveMode(rule, action);
       const expansion = expand(rule.id, target, resourceIds, bundles, tagged);
       issues.push(...expansion.issues);
       for (const { resourceId, connection, via, tag } of expansion.reached) {
@@ -496,19 +496,19 @@ export const resolve = (input: Input): Selection.Selection => {
         const named = usesConnections ? connection : null;
         // A removal naming no connection turns off each one turned on so far; anything else concerns one connection.
         const touched =
-          rule.action === "remove" && named === null && state.connections.size > 0
+          action === "remove" && named === null && state.connections.size > 0
             ? [...state.connections.keys()]
             : [named ?? Resource.defaultConnection];
         for (const key of touched) {
           const current = state.connections.get(key) ?? { included: false, enforced: false, requestable: false };
           state.connections.set(key, current);
-          const outcome = outcomeOf(rule, mode, current);
+          const outcome = outcomeOf(action, mode, current);
           apply(current, outcome);
           state.steps.push({
             ruleId: rule.id,
             owner: rule.owner,
             matched,
-            action: rule.action,
+            action,
             mode,
             via,
             tag,
@@ -551,7 +551,6 @@ export const resolve = (input: Input): Selection.Selection => {
     const base = {
       resource,
       steps: state.steps,
-      policy: isServer ? Resource.strictest([resource.spec.policy, ...own.map((item) => item.policy)]) : null,
       tightenings: isServer ? own : [],
     };
     const on = defaultFirst([...state.connections].flatMap(([key, current]) => (current.included ? [key] : [])));

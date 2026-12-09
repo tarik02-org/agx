@@ -1,8 +1,7 @@
 /**
  * An organization's rules (`rules`) and their targets in order (`rule_targets`): org, team and user rules, one per
- * owner, conditions, action, mode and expiry (`rules_unique_scope`).
+ * owner, conditions, mode and expiry (`rules_unique_scope`), its targets each in one of its lists.
  */
-import type * as Bundle from "@agx-hub/domain/Bundle";
 import * as Rule from "@agx-hub/domain/Rule";
 import type * as DateTime from "effect/DateTime";
 import type * as Session from "@agx-hub/domain/Session";
@@ -19,19 +18,18 @@ export interface RuleKey {
   readonly ruleId: Rule.RuleId;
 }
 
-/** What a rule is, besides its targets: its owner, conditions, action, mode, tightenings and expiry. */
+/** What a rule is, besides its targets: its owner, conditions, mode, tightenings and expiry. */
 export interface RuleColumns {
   readonly owner: Rule.Owner;
   /** The member a user rule is for; `null` for org and team rules. */
   readonly userId: Session.UserId | null;
   readonly conditions: Rule.Conditions;
-  readonly action: Rule.Action;
   readonly mode: Rule.CascadeMode;
   readonly tighten: Rule.Tightenings;
   readonly expiresAt: DateTime.Utc | null;
 }
 
-/** Another rule already has the owner, conditions, action, mode and expiry a rule was changed to. */
+/** Another rule already has the owner, conditions, mode and expiry a rule was changed to. */
 export class RuleScopeTaken extends Schema.TaggedError<RuleScopeTaken>()("RuleScopeTaken", {
   ruleId: Rule.RuleId,
   /** The rule that has them, unless it is gone by the time it is looked up. */
@@ -64,10 +62,8 @@ export class RuleStore extends Context.Service<
     ) => Effect.Effect<Rule.RuleId, Failure>;
     /** Changes what a rule is, keeping its ID, age and targets. */
     readonly update: (rule: RuleKey & RuleColumns) => Effect.Effect<void, RuleScopeTaken | Failure>;
-    /** Stores `targets` in place of the rule's targets, under its row lock, in the caller's transaction. */
-    readonly replaceTargets: (
-      rule: RuleKey & { readonly targets: ReadonlyArray<Bundle.Item> },
-    ) => Effect.Effect<void, Failure>;
+    /** Stores `targets` in place of the rule's lists of targets, under its row lock, in the caller's transaction. */
+    readonly replaceTargets: (rule: RuleKey & { readonly targets: Rule.TargetLists }) => Effect.Effect<void, Failure>;
     readonly delete: (ruleId: Rule.RuleId) => Effect.Effect<void, Failure>;
     /** Deletes the organization's rules whose last target went with a resource or bundle. */
     readonly deleteEmptyIn: (organizationId: Session.OrganizationId) => Effect.Effect<void, Failure>;

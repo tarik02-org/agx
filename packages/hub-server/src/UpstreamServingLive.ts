@@ -1,5 +1,5 @@
 import * as Resource from "@agx-hub/domain/Resource";
-import type * as Selection from "@agx-hub/domain/Selection";
+import * as Selection from "@agx-hub/domain/Selection";
 import type * as Session from "@agx-hub/domain/Session";
 import * as McpError from "@agx-hub/mcp/McpError";
 import * as McpSchema from "@agx-hub/mcp/McpSchema";
@@ -49,7 +49,7 @@ export const serverEntries = (selection: Selection.Selection): ReadonlyArray<Ser
       connection,
       servedId: index === 0 ? entry.resource.id : `${entry.resource.id}-${connection}`,
       label: index === 0 ? entry.resource.name : `${entry.resource.name} (${connection})`,
-      policy: entry.policy ?? spec.policy,
+      policies: Selection.policiesOf(entry),
     }));
   });
 
@@ -302,7 +302,7 @@ export const makeUpstreamServing = Effect.fn("makeUpstreamServing")(function* ()
                   tools: Option.match(cached, {
                     onNone: () => 0,
                     onSome: (tools) =>
-                      tools.filter((tool) => Resource.policyOf(entry.policy, tool.name) !== "block").length,
+                      tools.filter((tool) => Resource.toolPolicy(entry.policies, tool.name) !== "block").length,
                   }),
                 }),
                 tools: [],
@@ -527,7 +527,7 @@ export const makeUpstreamServing = Effect.fn("makeUpstreamServing")(function* ()
     const seen = new Set<string>();
     return tools.flatMap((tool): ReadonlyArray<McpServer.Tool<never>> => {
       const name = namespacedName(server.servedId, tool.name);
-      if (Resource.policyOf(server.policy, tool.name) === "block" || seen.has(name)) {
+      if (Resource.toolPolicy(server.policies, tool.name) === "block" || seen.has(name)) {
         return [];
       }
       seen.add(name);
@@ -571,7 +571,7 @@ export const makeUpstreamServing = Effect.fn("makeUpstreamServing")(function* ()
           );
           const candidates = lists.flatMap(({ server, tools }) =>
             tools
-              .filter((tool) => Resource.policyOf(server.policy, tool.name) !== "block")
+              .filter((tool) => Resource.toolPolicy(server.policies, tool.name) !== "block")
               .map((tool) => ({
                 server: server.servedId,
                 name: tool.name,

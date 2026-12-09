@@ -375,8 +375,7 @@ describe("/mcp served skill names", () => {
           );
           yield* configuration.createRule(membership, userId, {
             owner: Rule.Owner.cases.Org.make({}),
-            action: "add",
-            targets: [Bundle.Item.cases.Resource.make({ resourceId: rid(id) })],
+            on: [Bundle.Item.cases.Resource.make({ resourceId: rid(id) })],
             mode: "default",
           });
         }
@@ -419,8 +418,7 @@ describe("/mcp served skill names", () => {
         // A rule of the user's own is more specific than the org's.
         yield* configuration.createRule(membership, userId, {
           owner: Rule.Owner.cases.User.make({}),
-          action: "add",
-          targets: [Bundle.Item.cases.Resource.make({ resourceId: rid("alpha-d") })],
+          on: [Bundle.Item.cases.Resource.make({ resourceId: rid("alpha-d") })],
           mode: "default",
         });
         const vendorAlpha = yield* client.callTool("hub_get_skill", { name: "alpha" });

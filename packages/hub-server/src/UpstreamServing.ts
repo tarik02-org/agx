@@ -112,8 +112,8 @@ export interface ServerEntry {
   readonly servedId: string;
   /** Its name in messages: the resource's, with the connection's unless it is the first. */
   readonly label: string;
-  /** What its calls get: its own policy tightened by the rules that apply (`Selection.Entry.policy`). */
-  readonly policy: Resource.McpServerPolicy;
+  /** What its calls get the strictest of (`Resource.toolPolicy`): its own policy and the applying rules' tightenings. */
+  readonly policies: ReadonlyArray<Resource.McpServerPolicy>;
 }
 
 /**

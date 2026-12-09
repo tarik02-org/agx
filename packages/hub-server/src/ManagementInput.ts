@@ -206,8 +206,11 @@ export const Change = Schema.Union([
     op: Schema.Literal("update_rule"),
     id: Rule.RuleId,
     when: Schema.optionalKey(WhenInput),
-    add_targets: Schema.optionalKey(Schema.Array(TargetInput)),
+    on: Schema.optionalKey(Schema.Array(TargetInput)),
+    offer: Schema.optionalKey(Schema.Array(TargetInput)),
+    off: Schema.optionalKey(Schema.Array(TargetInput)),
     remove_targets: Schema.optionalKey(Schema.Array(TargetInput)),
+    tighten: Schema.optionalKey(Rule.Tightenings),
   }),
   Schema.Struct({
     op: Schema.Literal("share"),

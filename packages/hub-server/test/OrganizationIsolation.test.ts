@@ -72,8 +72,7 @@ describe("organization isolation over the API", () => {
         );
         const rule = yield* configuration.createRule(bobs.membership, bob, {
           owner: Rule.Owner.cases.Org.make({}),
-          action: "add",
-          targets: [Bundle.Item.cases.Resource.make({ resourceId })],
+          on: [Bundle.Item.cases.Resource.make({ resourceId })],
           mode: "default",
         });
         const credential = yield* credentials.create(bobs, {
@@ -89,14 +88,14 @@ describe("organization isolation over the API", () => {
         const ruleId = { params: { ruleId: rule.id } };
         expect((yield* asAlice.rules.list()).map((found) => found.id)).not.toContain(rule.id);
         expect(yield* tagOf(asAlice.rules.delete(ruleId))).toBe("RuleNotFound");
-        expect(yield* tagOf(asAlice.rules.edit({ ...ruleId, payload: { removeTargets: rule.targets } }))).toBe(
+        expect(yield* tagOf(asAlice.rules.edit({ ...ruleId, payload: { removeTargets: rule.on } }))).toBe(
           "RuleNotFound",
         );
         expect(
           yield* tagOf(
             asAlice.rules.update({
               ...ruleId,
-              payload: { owner: rule.owner, action: "remove", targets: rule.targets, mode: "default" },
+              payload: { owner: rule.owner, off: rule.on, mode: "default" },
             }),
           ),
         ).toBe("RuleNotFound");

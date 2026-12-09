@@ -109,6 +109,47 @@ const findCycle = (
 const uniqueTargets = (targets: ReadonlyArray<Bundle.Item>): ReadonlyArray<Bundle.Item> =>
   targets.filter((target, index) => targets.findIndex((other) => Rule.sameTarget(other, target)) === index);
 
+/** A target as an error message names it. */
+const targetLabel = (target: Bundle.Item): string =>
+  Bundle.Item.match(target, {
+    Resource: ({ resourceId, connection }) =>
+      connection === undefined ? resourceId : `${resourceId} with connection ${connection}`,
+    Bundle: ({ bundleId }) => `Bundle ${bundleId}`,
+    Tag: ({ tag }) => `Tag ${tag}`,
+  });
+
+/**
+ * A rule's lists with targets put in lists: each leaves the list it was in, and joins the end of its new one unless
+ * it is there already.
+ */
+const putInLists = (current: Rule.TargetLists, put: Rule.TargetLists): Rule.TargetLists => {
+  const moved = Rule.targetsOf(put).map(({ target }) => target);
+  const listed = (list: Rule.List) =>
+    uniqueTargets([
+      ...current[list].filter(
+        (target) =>
+          !moved.some((other) => Rule.sameTarget(other, target)) ||
+          put[list].some((other) => Rule.sameTarget(other, target)),
+      ),
+      ...put[list],
+    ]);
+  return { on: listed("on"), offer: listed("offer"), off: listed("off") };
+};
+
+/** The servers a rule may tighten the policy of: the resources it turns on or offers. */
+const tightenableIn = (targets: Rule.TargetLists): ReadonlySet<string> =>
+  new Set(
+    [...targets.on, ...targets.offer].flatMap((target) =>
+      Bundle.Item.guards.Resource(target) ? [target.resourceId] : [],
+    ),
+  );
+
+/** Tightenings of the servers a rule still turns on or offers: one of a server it no longer does goes. */
+const keptTightenings = (tighten: Rule.Tightenings, targets: Rule.TargetLists): Rule.Tightenings => {
+  const tightenable = tightenableIn(targets);
+  return Object.fromEntries(Object.entries(tighten).filter(([resourceId]) => tightenable.has(resourceId)));
+};
+
 const isOrgWide: (owner: Rule.Owner) => boolean = Rule.Owner.isAnyOf(["Org", "Team"]);
 
 /** What a selection does with a resource target and its connection, as the action a rule would take for it. */
@@ -602,9 +643,9 @@ export const makeConfiguration = Effect.fn("makeConfiguration")(function* () {
     if (isOrgWide(ruleOwner) && !MemberAccess.isManager(membership)) {
       return yield* new Session.Forbidden({ message: "Only owners and admins change org and team rules" });
     }
-    if (request.mode !== "default" && (request.action !== "add" || !isOrgWide(ruleOwner))) {
+    if (request.mode !== "default" && (!isOrgWide(ruleOwner) || (request.on ?? []).length === 0)) {
       return yield* new Session.InvalidRequest({
-        message: "Only additions of org or team rules have a cascade mode; use default",
+        message: "Only org and team rules that turn something on have a cascade mode; use default",
       });
     }
     if (isOrgWide(ruleOwner) && request.userId !== undefined && request.userId !== callerId) {
@@ -621,7 +662,27 @@ export const makeConfiguration = Effect.fn("makeConfiguration")(function* () {
       return yield* new Team.TeamNotFound({ teamId: ruleOwner.teamId });
     }
     const conditions = Rule.conditionsOf(request.when ?? {});
-    const targets = uniqueTargets(request.targets);
+    const given = Rule.listsOf(request);
+    const targets: Rule.TargetLists = {
+      on: uniqueTargets(given.on),
+      offer: uniqueTargets(given.offer),
+      off: uniqueTargets(given.off),
+    };
+    const count = Rule.targetCount(targets);
+    if (count === 0) {
+      return yield* new Session.InvalidRequest({
+        message: "A rule turns on, offers or turns off at least one resource, bundle or tag",
+      });
+    }
+    if (count > 500) {
+      return yield* new Session.InvalidRequest({ message: "A rule has at most 500 targets" });
+    }
+    const repeated = Rule.repeatedTarget(targets);
+    if (repeated !== undefined) {
+      return yield* new Session.InvalidRequest({
+        message: `${targetLabel(repeated)} is in more than one list of the rule; a rule turns a target on, offers it or turns it off`,
+      });
+    }
     const expiresAt = request.expiresAt ?? null;
     if (expiresAt !== null && DateTime.isLessThanOrEqualTo(expiresAt, yield* DateTime.now)) {
       return yield* new Session.InvalidRequest({ message: "A rule's expiry must lie in the future" });
@@ -630,20 +691,15 @@ export const makeConfiguration = Effect.fn("makeConfiguration")(function* () {
       const normalized = Rule.normalizeTightening(policy);
       return Rule.isNoTightening(normalized) ? [] : [[resourceId, normalized] as const];
     });
-    if (request.action === "remove" && tightenings.length > 0) {
-      return yield* new Session.InvalidRequest({
-        message: "Only rules that turn things on or offer them tighten policy",
-      });
-    }
+    const tightenable = tightenableIn(targets);
     for (const [resourceId] of tightenings) {
-      const named = targets.some((target) => Bundle.Item.guards.Resource(target) && target.resourceId === resourceId);
-      if (!named) {
+      if (!tightenable.has(resourceId)) {
         return yield* new Session.InvalidRequest({
-          message: `A rule tightens the policy only of MCP servers it names; ${resourceId} is not one of its targets`,
+          message: `A rule tightens the policy only of MCP servers it turns on or offers; ${resourceId} is not one of them`,
         });
       }
     }
-    for (const target of targets) {
+    for (const { target } of Rule.targetsOf(targets)) {
       yield* Bundle.Item.match(target, {
         Resource: ({ resourceId, connection }) =>
           Effect.gen(function* () {
@@ -680,7 +736,6 @@ export const makeConfiguration = Effect.fn("makeConfiguration")(function* () {
         owner: ruleOwner,
         userId: owner,
         conditions,
-        action: request.action,
         mode: request.mode,
         tighten,
         expiresAt,
@@ -714,13 +769,18 @@ export const makeConfiguration = Effect.fn("makeConfiguration")(function* () {
         const ruleId = yield* rules.upsert({ id, organizationId, ...columns });
         if (ruleId === id) {
           yield* rules.replaceTargets({ organizationId, ruleId, targets });
-        } else {
-          const current = yield* getRule(organizationId, ruleId);
-          yield* rules.replaceTargets({
-            organizationId,
-            ruleId,
-            targets: uniqueTargets([...current.targets, ...targets]),
-          });
+          return yield* getRule(organizationId, ruleId);
+        }
+        // Joining the rule that has this scope: each target goes to its list here, out of another one of the rule.
+        const current = yield* getRule(organizationId, ruleId);
+        const merged = putInLists(current, targets);
+        yield* rules.replaceTargets({ organizationId, ruleId, targets: merged });
+        const kept = keptTightenings(current.tighten, merged);
+        if (Object.keys(kept).length !== Object.keys(current.tighten).length) {
+          yield* rules.update({ organizationId, ruleId, ...columns, tighten: kept }).pipe(
+            // Its own scope, unchanged.
+            Effect.catchTag("RuleScopeTaken", Effect.die),
+          );
         }
         return yield* getRule(organizationId, ruleId);
       }),
@@ -769,7 +829,7 @@ export const makeConfiguration = Effect.fn("makeConfiguration")(function* () {
         Effect.catchTag("RuleScopeTaken", ({ twinId }) =>
           Effect.fail(
             new Session.InvalidRequest({
-              message: `${twinId === null ? "Another rule" : `Rule ${twinId}`} already has this owner, these conditions, action and mode; add the targets to it`,
+              message: `${twinId === null ? "Another rule" : `Rule ${twinId}`} already has this owner, these conditions and mode; add the targets to it`,
             }),
           ),
         ),
@@ -787,27 +847,20 @@ export const makeConfiguration = Effect.fn("makeConfiguration")(function* () {
     yield* rules.lock({ organizationId: membership.id, ruleId });
     const current = yield* removable(membership, userId, ruleId);
     const removed = edit.removeTargets ?? [];
-    const targets = uniqueTargets([...current.targets, ...(edit.addTargets ?? [])]).filter(
-      (target) => !removed.some((gone) => Rule.sameTarget(gone, target)),
-    );
-    const [first, ...rest] = targets;
-    if (first === undefined) {
+    const put = putInLists(current, Rule.listsOf(edit));
+    const kept = (list: ReadonlyArray<Bundle.Item>) =>
+      list.filter((target) => !removed.some((gone) => Rule.sameTarget(gone, target)));
+    const targets: Rule.TargetLists = { on: kept(put.on), offer: kept(put.offer), off: kept(put.off) };
+    if (Rule.targetCount(targets) === 0) {
       yield* rules.delete(ruleId);
       return null;
     }
-    const kept = new Set<string>(
-      targets.flatMap((target) => (Bundle.Item.guards.Resource(target) ? [target.resourceId] : [])),
-    );
-    const tighten = Object.fromEntries(
-      Object.entries({ ...current.tighten, ...edit.tighten }).filter(([resourceId]) => kept.has(resourceId)),
-    );
     return yield* updateRule(membership, userId, ruleId, {
       owner: current.owner,
       when: edit.when ?? current.when,
-      action: current.action,
+      ...targets,
       mode: current.mode,
-      targets: [first, ...rest],
-      tighten,
+      tighten: keptTightenings({ ...current.tighten, ...edit.tighten }, targets),
       expiresAt: current.expiresAt,
     });
   }, transactions.run);
@@ -818,6 +871,7 @@ export const makeConfiguration = Effect.fn("makeConfiguration")(function* () {
     request: Selection.SetState,
   ) {
     const { owner, action, targets } = request;
+    const list = Rule.listOf[action];
     const when = Rule.conditionsOf(request.when ?? {});
     const expiresAt = request.expiresAt ?? null;
     const orgWide = isOrgWide(owner);
@@ -839,21 +893,26 @@ export const makeConfiguration = Effect.fn("makeConfiguration")(function* () {
               rule.expiresAt === null &&
               Rule.sameOwner(rule.owner, owner) &&
               Rule.sameConditions(rule.when, when) &&
-              (orgWide ? rule.userId === null : rule.userId === userId) &&
-              (rule.action !== action || rule.mode !== mode),
+              (orgWide ? rule.userId === null : rule.userId === userId),
           );
     const changed: Array<Rule.RuleId> = [];
     const undone = new Set<Bundle.Item>();
     for (const rule of lasting) {
-      const gone = rule.targets.filter((ruleTarget) =>
-        targets.some((target) => {
-          const hit = covers(ruleTarget, target, rule.action);
-          if (hit && rule.action !== action) {
+      // What the rule does otherwise: its other lists, and every list of a rule of another mode.
+      const gone = Rule.targetsOf(rule).flatMap(({ list: ruleList, target: ruleTarget }) => {
+        if (rule.mode === mode && ruleList === list) {
+          return [];
+        }
+        const ruleAction = Rule.actionOf[ruleList];
+        const hit = targets.some((target) => {
+          const covered = covers(ruleTarget, target, ruleAction);
+          if (covered && ruleAction !== action) {
             undone.add(target);
           }
-          return hit;
-        }),
-      );
+          return covered;
+        });
+        return hit ? [ruleTarget] : [];
+      });
       if (gone.length > 0) {
         yield* editRule(membership, userId, rule.id, { removeTargets: gone }).pipe(
           // Listed just now, as the caller's own or one they manage.
@@ -871,20 +930,18 @@ export const makeConfiguration = Effect.fn("makeConfiguration")(function* () {
       }
       return stateIn(selection, target) !== action;
     });
-    const [first, ...rest] = needed;
-    if (first === undefined) {
+    if (needed.length === 0) {
       const done: Selection.StateSet = { rule: null, changed };
       return done;
     }
     const rule = yield* createRule(membership, userId, {
       owner,
       when,
-      action,
-      targets: [first, ...rest],
+      [list]: needed,
       mode,
       expiresAt,
     });
-    const done: Selection.StateSet = { rule: rule.id, changed: changed.filter((id) => id !== rule.id) };
+    const done: Selection.StateSet = { rule: rule.id, changed };
     return done;
   }, transactions.run);
 

@@ -32,11 +32,12 @@ import * as SqlClient from "effect/sql/SqlClient";
  * - `instruction_versions`: every saved version of an instructions resource.
  * - `bundles`, `bundle_items`: a bundle's ordered items, each a resource (with the connection its MCP server is used
  *   with), another bundle or a tag.
- * - `rules`: a rule of an owner (`Org`, `Team`, `User`) with `conditions` (`Rule.Conditions`), an action and a
- *   mode, `tighten` (`Rule.Tightenings`) and an optional expiry. `seq` is the creation order, which orders rules
- *   within a scope. One rule per owner, conditions, action, mode and expiry (`rules_unique_scope`): a second one of
+ * - `rules`: a rule of an owner (`Org`, `Team`, `User`) with `conditions` (`Rule.Conditions`), a mode, `tighten`
+ *   (`Rule.Tightenings`) and an optional expiry. `seq` is the creation order, which orders rules within a scope.
+ *   One rule per owner, conditions, mode and expiry (`rules_unique_scope`): a second one of
  *   the same adds its targets to the first.
- * - `rule_targets`: a rule's targets, in order (`Configuration` drops rules left without one).
+ * - `rule_targets`: a rule's targets, each in one of its lists (`on`, `offer`, `off`), in order (`Configuration` drops
+ *   rules left without one).
  * - `config_revisions`: one counter per organization, bumped by triggers on every write to the tables above, which
  *   `hub_apply` compares with the revision the caller last read.
  *
@@ -334,7 +335,6 @@ export default Effect.gen(function* () {
       team_id text,
       user_id text,
       conditions jsonb NOT NULL DEFAULT '{}',
-      action text NOT NULL,
       mode text NOT NULL,
       tighten jsonb NOT NULL DEFAULT '{}',
       expires_at timestamptz,
@@ -353,17 +353,16 @@ export default Effect.gen(function* () {
         OR (owner = 'user' AND team_id IS NULL AND user_id IS NOT NULL)
       ),
       CONSTRAINT rules_conditions CHECK (jsonb_typeof(conditions) = 'object'),
-      CONSTRAINT rules_action_check CHECK (action IN ('add', 'request', 'remove')),
       CONSTRAINT rules_mode_check CHECK (mode IN ('enforce', 'default', 'optional')),
-      CONSTRAINT rules_mode CHECK (mode = 'default' OR (action = 'add' AND owner IN ('org', 'team'))),
-      CONSTRAINT rules_tighten CHECK (jsonb_typeof(tighten) = 'object' AND (action <> 'remove' OR tighten = '{}'))
+      CONSTRAINT rules_mode CHECK (mode = 'default' OR owner IN ('org', 'team')),
+      CONSTRAINT rules_tighten CHECK (jsonb_typeof(tighten) = 'object')
     )
   `;
   // The conditions by their hash: equal conditions are equal JSON (`Rule.conditionsOf` sorts every list), and a
   // long list of paths would not fit a B-tree entry.
   yield* sql`
     CREATE UNIQUE INDEX rules_unique_scope
-    ON rules (organization_id, owner, team_id, user_id, (md5(conditions::text)), action, mode, expires_at)
+    ON rules (organization_id, owner, team_id, user_id, (md5(conditions::text)), mode, expires_at)
     NULLS NOT DISTINCT
   `;
   yield* sql`CREATE INDEX rules_organization ON rules (organization_id, owner) WHERE user_id IS NULL`;
@@ -374,18 +373,22 @@ export default Effect.gen(function* () {
     CREATE TABLE rule_targets (
       organization_id text NOT NULL,
       rule_id text NOT NULL,
+      list text NOT NULL,
       position integer NOT NULL,
       resource_id text,
       connection_name text,
       bundle_id text,
       tag text,
       CONSTRAINT rule_targets_pkey PRIMARY KEY (rule_id, position),
+      -- A target is in one list of a rule at most.
+      CONSTRAINT rule_targets_one_list UNIQUE NULLS NOT DISTINCT (rule_id, resource_id, connection_name, bundle_id, tag),
       CONSTRAINT rule_targets_rule_fkey FOREIGN KEY (organization_id, rule_id)
         REFERENCES rules (organization_id, id) ON DELETE CASCADE,
       CONSTRAINT rule_targets_resource_fkey FOREIGN KEY (organization_id, resource_id)
         REFERENCES resources (organization_id, id) ON DELETE CASCADE,
       CONSTRAINT rule_targets_bundle_fkey FOREIGN KEY (organization_id, bundle_id)
         REFERENCES bundles (organization_id, id) ON DELETE CASCADE,
+      CONSTRAINT rule_targets_list_check CHECK (list IN ('on', 'offer', 'off')),
       CONSTRAINT rule_targets_position_check CHECK (position >= 0),
       CONSTRAINT rule_targets_one_target CHECK (num_nonnulls(resource_id, bundle_id, tag) = 1),
       CONSTRAINT rule_targets_connection_name CHECK (

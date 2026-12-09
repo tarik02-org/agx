@@ -123,7 +123,7 @@ const scope = {
 };
 
 const ruleOf = (where: Scope, action: Rule.Action, target: Bundle.Item, mode: Rule.CascadeMode = "default") =>
-  ({ ...where, action, targets: [target], mode }) satisfies Rule.CreateRule;
+  ({ ...where, [Rule.listOf[action]]: [target], mode }) satisfies Rule.CreateRule;
 
 /** The tag of the error `effect` fails with. */
 const tagOf = <A, E extends { readonly _tag: string }, R>(effect: Effect.Effect<A, E, R>) =>
@@ -334,7 +334,7 @@ describe("Configuration", () => {
             tag: "work",
           });
           expect(
-            (yield* configuration.listRules(orgId, owner.userId)).flatMap((rule) => rule.targets.map((t) => t._tag)),
+            (yield* configuration.listRules(orgId, owner.userId)).flatMap((rule) => rule.on.map((t) => t._tag)),
           ).toEqual(["Tag", "Bundle"]);
         }),
       );
@@ -500,7 +500,7 @@ describe("Configuration", () => {
           expect(enforced).toMatchObject({
             ...scope.team(team),
             mode: "enforce",
-            targets: [R("github")],
+            on: [R("github")],
           });
           const mine = yield* configuration.createRule(
             member.membership,
@@ -584,9 +584,10 @@ describe("Configuration", () => {
             userId: member.userId,
           });
           expect(onMembersLaptop).toMatchObject({ userId: member.userId, when: { tags: ["client:laptop"] } });
-          // naming oneself is the same as naming no one
+          // naming oneself is the same as naming no one (other conditions: rules of an owner with the same conditions
+          // and mode are one)
           const ownClientRule = yield* create(member, {
-            ...ruleOf(scope.client(memberLaptop.slug), "remove", R("github")),
+            ...ruleOf(scope.when({ tags: ["client:laptop", "work"] }), "remove", R("github")),
             userId: member.userId,
           });
           expect(ownClientRule.userId).toBe(member.userId);
@@ -639,13 +640,13 @@ describe("Configuration", () => {
             configuration.updateRule(who.membership, who.userId, ruleId, request);
 
           // a member edits their own rule: it keeps its ID and place
-          const edited = yield* update(member, first.id, ruleOf(scope.client(memberLaptop.slug), "add", R("github")));
+          // (other conditions than clientRule's: rules of an owner with the same conditions and mode are one)
+          const edited = yield* update(member, first.id, ruleOf(scope.when({ path: ["/work/*"] }), "add", R("github")));
           expect(edited).toMatchObject({
             id: first.id,
             createdAt: first.createdAt,
-            ...scope.client(memberLaptop.slug),
-            action: "add",
-            targets: [R("github")],
+            ...scope.when({ path: ["/work/*"] }),
+            on: [R("github")],
             userId: member.userId,
           });
           expect((yield* configuration.listRules(orgId, member.userId)).map((rule) => rule.id)).toEqual([
@@ -849,8 +850,7 @@ describe("Configuration", () => {
           const create = (when: Rule.Conditions, ...targets: ReadonlyArray<string>) =>
             configuration.createRule(owner.membership, owner.userId, {
               ...scope.when(when),
-              action: "add",
-              targets: targets.map(R),
+              on: targets.map(R),
               mode: "default",
             });
           const onLaptop = yield* create({ tags: ["client:laptop"] }, "jira", "sentry");
@@ -861,7 +861,7 @@ describe("Configuration", () => {
           // targets it lacked
           yield* clients.remove(owner.userId, desktop.id);
           const left = yield* configuration.listRules(orgId, owner.userId);
-          expect(left.map((rule) => [rule.id, rule.when, resourceIds(rule.targets)])).toEqual([
+          expect(left.map((rule) => [rule.id, rule.when, resourceIds(rule.on)])).toEqual([
             [onLaptop.id, { tags: ["client:laptop"] }, ["jira", "sentry"]],
             [onLaptopAtWork.id, { tags: ["client:laptop", "work"] }, ["github", "sentry"]],
           ]);

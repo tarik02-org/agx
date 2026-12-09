@@ -121,8 +121,12 @@ const ResourceSummary = Schema.Struct({
   connections: Schema.optionalKey(Schema.Array(Schema.String)),
   /** The connections it is on request with: ask for them with hub_request_access. */
   requestable: Schema.optionalKey(Schema.Array(Schema.String)),
-  /** MCP servers: the tool policy calls get, when rules tightened the server's own. */
-  policy: Schema.optionalKey(Resource.McpServerPolicy),
+  /**
+   * MCP servers whose policy rules tightened: the server's own policy, then each tightening. A tool call gets the
+   * strictest any of them gives the tool; in each, the tool's own name wins over patterns (`*` any characters), then
+   * the longest pattern.
+   */
+  policies: Schema.optionalKey(Schema.Array(Resource.McpServerPolicy)),
   /** Skills: the name the harness gets the skill under. */
   served_name: Schema.optionalKey(Schema.NullOr(Schema.String)),
   /** Instructions: where they go among the others, lower first. */
@@ -250,8 +254,8 @@ const summarize = (entry: Selection.Entry, selection: Selection.Selection): Reso
   if (entry.requestable.length > 0) {
     summary.requestable = entry.requestable;
   }
-  if (entry.policy !== null && entry.tightenings.length > 0) {
-    summary.policy = entry.policy;
+  if (entry.tightenings.length > 0) {
+    summary.policies = Selection.policiesOf(entry);
   }
   return summary;
 };

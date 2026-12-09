@@ -85,8 +85,7 @@ const addServer = Effect.fn("addServer")(function* (
   );
   yield* configuration.createRule(membership, userId, {
     owner: Rule.Owner.cases.Org.make({}),
-    action: "add",
-    targets: [Bundle.Item.cases.Resource.make({ resourceId: rid(id) })],
+    on: [Bundle.Item.cases.Resource.make({ resourceId: rid(id) })],
     mode: "default",
   });
 });
@@ -525,11 +524,10 @@ describe("upstream servers through /mcp", () => {
 
         const rule = yield* configuration.createRule(membership, userId, {
           owner: Rule.Owner.cases.User.make({}),
-          action: "add",
-          targets: [Bundle.Item.cases.Resource.make({ resourceId: rid("tracker"), connection: "client-x" })],
+          on: [Bundle.Item.cases.Resource.make({ resourceId: rid("tracker"), connection: "client-x" })],
           mode: "default",
         });
-        expect(rule.targets).toEqual([
+        expect(rule.on).toEqual([
           Bundle.Item.cases.Resource.make({ resourceId: rid("tracker"), connection: "client-x" }),
         ]);
 

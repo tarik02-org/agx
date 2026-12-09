@@ -199,11 +199,11 @@ describe("Cleanup", () => {
             VALUES ('org-left', ${id}, 'instructions', ${id}, '{}', ${owner})
           `;
           yield* sql`
-            INSERT INTO rules (id, organization_id, owner, user_id, conditions, action, mode)
-            VALUES (${`rul_${id}`}, 'org-left', 'user', ${owner}, '{}'::jsonb, 'add', 'default')
+            INSERT INTO rules (id, organization_id, owner, user_id, conditions, mode)
+            VALUES (${`rul_${id}`}, 'org-left', 'user', ${owner}, '{}'::jsonb, 'default')
           `;
           yield* sql`
-            INSERT INTO rule_targets (organization_id, rule_id, position, tag) VALUES ('org-left', ${`rul_${id}`}, 0, 'work')
+            INSERT INTO rule_targets (organization_id, rule_id, list, position, tag) VALUES ('org-left', ${`rul_${id}`}, 'on', 0, 'work')
           `;
         }
         const kept = yield* token(stays, "stays-laptop");

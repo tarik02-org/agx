@@ -5,7 +5,7 @@
  * are cancelled upstream when the client cancels them, and time out after the server's `callTimeoutSeconds`.
  *
  * Every call goes through the server's effective policy (`allow`, `ask`, `block`: the strictest of its own and the
- * applying rules' tightenings, `Selection.Entry.policy`) and into the audit log. `ask` asks the user through an
+ * applying rules' tightenings, `Selection.policiesOf`) and into the audit log. `ask` asks the user through an
  * elicitation when the harness can answer one; otherwise the call waits for the user to decide in the web app, and
  * fails with the link only when no decision comes in time, the approval then letting the next identical call through
  * (`Approvals.ask`). Either way the user may allow the tool for the session instead.

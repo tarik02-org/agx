@@ -258,11 +258,9 @@ describe("personal skill sources over the API", () => {
         const rules = yield* asMember.rules.list();
         expect(
           rules.filter((rule) =>
-            rule.targets.some(
-              (target) => Bundle.Item.guards.Resource(target) && target.resourceId === created.resourceId,
-            ),
+            rule.on.some((target) => Bundle.Item.guards.Resource(target) && target.resourceId === created.resourceId),
           ),
-        ).toMatchObject([{ owner: Rule.Owner.cases.User.make({}), when: { path: ["/work/notes"] }, action: "add" }]);
+        ).toMatchObject([{ owner: Rule.Owner.cases.User.make({}), when: { path: ["/work/notes"] } }]);
 
         // a skill written into a new source makes the source, the writer's own, with it
         const fresh = yield* write(

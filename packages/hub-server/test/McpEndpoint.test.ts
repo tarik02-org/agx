@@ -224,8 +224,7 @@ describe("/mcp", () => {
           configuration.createRule(membership, dana, {
             owner,
             when,
-            action: "add",
-            targets: [Bundle.Item.cases.Resource.make({ resourceId: rid(resourceId) })],
+            on: [Bundle.Item.cases.Resource.make({ resourceId: rid(resourceId) })],
             mode: "default",
           });
         yield* add(Rule.Owner.cases.Org.make({}), {}, "house-style");
@@ -351,8 +350,7 @@ describe("/mcp", () => {
             yuri,
             {
               owner: Rule.Owner.cases.Org.make({}),
-              action: "add",
-              targets: [Bundle.Item.cases.Resource.make({ resourceId: id })],
+              on: [Bundle.Item.cases.Resource.make({ resourceId: id })],
               mode: "default",
             },
           );
@@ -432,8 +430,7 @@ describe("/mcp", () => {
         yield* configuration.createRule(membership, hana, {
           owner: Rule.Owner.cases.User.make({}),
           when: { tags: ["harness:codex"] },
-          action: "add",
-          targets: [Bundle.Item.cases.Resource.make({ resourceId: rid("codex-notes") })],
+          on: [Bundle.Item.cases.Resource.make({ resourceId: rid("codex-notes") })],
           mode: "default",
         });
         const created = yield* TestServer.createToken(
@@ -489,8 +486,7 @@ describe("/mcp", () => {
           configuration.createRule(membership, jo, {
             owner: Rule.Owner.cases.User.make({}),
             when,
-            action: "add",
-            targets: [Bundle.Item.cases.Resource.make({ resourceId: rid(resourceId) })],
+            on: [Bundle.Item.cases.Resource.make({ resourceId: rid(resourceId) })],
             mode: "default",
           });
         yield* add({ path: ["/work/acme/api"] }, "path-notes");
@@ -564,8 +560,7 @@ describe("/mcp", () => {
         yield* configuration.createRule(membership, lev, {
           owner: Rule.Owner.cases.User.make({}),
           when: { tags: ["harness:codex", "harness-def:codex-lb"] },
-          action: "add",
-          targets: [Bundle.Item.cases.Resource.make({ resourceId: rid("lb-notes") })],
+          on: [Bundle.Item.cases.Resource.make({ resourceId: rid("lb-notes") })],
           mode: "default",
         });
         const created = yield* TestServer.createToken(
@@ -630,8 +625,7 @@ describe("/mcp", () => {
         yield* configuration.createRule(membership, ivo, {
           owner: Rule.Owner.cases.User.make({}),
           when: { tags: ["client:build-server"] },
-          action: "add",
-          targets: [Bundle.Item.cases.Resource.make({ resourceId: rid("build-secrets") })],
+          on: [Bundle.Item.cases.Resource.make({ resourceId: rid("build-secrets") })],
           mode: "default",
         });
         const created = yield* TestServer.createToken(
@@ -691,8 +685,7 @@ describe("/mcp server instructions within the budget", () => {
             yield* configuration.createRule(una.membership, una.userId, {
               owner: Rule.Owner.cases.Org.make({}),
               when: {},
-              action: "add",
-              targets: [Bundle.Item.cases.Resource.make({ resourceId: rid(id) })],
+              on: [Bundle.Item.cases.Resource.make({ resourceId: rid(id) })],
               mode: "default",
             });
           });

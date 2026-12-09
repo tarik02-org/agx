@@ -1,4 +1,3 @@
-import * as Bundle from "@agx-hub/domain/Bundle";
 import * as Rule from "@agx-hub/domain/Rule";
 import * as Session from "@agx-hub/domain/Session";
 import * as Team from "@agx-hub/domain/Team";
@@ -24,9 +23,8 @@ const RuleRow = Schema.Struct({
   team_id: Schema.NullOr(Team.TeamId),
   user_id: Schema.NullOr(Session.UserId),
   conditions: Rule.Conditions,
-  action: Rule.Action,
   mode: Rule.CascadeMode,
-  targets: Schema.Array(Bundle.Item),
+  targets: Rule.TargetLists,
   tighten: Rule.Tightenings,
   expires_at: Schema.NullOr(Schema.DateTimeUtcFromDate),
   created_at: Schema.DateTimeUtcFromDate,
@@ -50,8 +48,7 @@ const toRule = Effect.fn("RuleStore.toRule")(function* (row: RuleRow) {
     seq: row.seq,
     owner,
     when: row.conditions,
-    action: row.action,
-    targets: row.targets,
+    ...row.targets,
     mode: row.mode,
     tighten: row.tighten,
     expiresAt: row.expires_at,
@@ -70,6 +67,7 @@ const teamOf = (owner: Rule.Owner) => (Rule.Owner.guards.Team(owner) ? owner.tea
 type RuleTargetInsert = {
   readonly organization_id: string;
   readonly rule_id: string;
+  readonly list: Rule.List;
   readonly position: number;
   readonly resource_id: string | null;
   readonly bundle_id: string | null;
@@ -95,13 +93,17 @@ const count = (rows: ReadonlyArray<unknown>) => rows.length;
 export const makeRuleStore = Effect.fn("makeRuleStore")(function* () {
   const sql = yield* SqlClient.SqlClient;
 
+  const target = sql.literal(itemJson("t.resource_id", "t.bundle_id", "t.tag", "t.connection_name"));
   const selectRules = sql`
-    SELECT id, seq::text AS seq, owner, team_id, user_id, conditions, action, mode, tighten, expires_at,
-           coalesce((
-             SELECT jsonb_agg(${sql.literal(itemJson("t.resource_id", "t.bundle_id", "t.tag", "t.connection_name"))}
-                              ORDER BY t.position)
+    SELECT id, seq::text AS seq, owner, team_id, user_id, conditions, mode, tighten, expires_at,
+           (
+             SELECT jsonb_build_object(
+               'on', coalesce(jsonb_agg(${target} ORDER BY t.position) FILTER (WHERE t.list = 'on'), '[]'::jsonb),
+               'offer', coalesce(jsonb_agg(${target} ORDER BY t.position) FILTER (WHERE t.list = 'offer'), '[]'::jsonb),
+               'off', coalesce(jsonb_agg(${target} ORDER BY t.position) FILTER (WHERE t.list = 'off'), '[]'::jsonb)
+             )
              FROM rule_targets t WHERE t.rule_id = rules.id
-           ), '[]'::jsonb) AS targets,
+           ) AS targets,
            created_at
     FROM rules
   `;
@@ -160,17 +162,17 @@ export const makeRuleStore = Effect.fn("makeRuleStore")(function* () {
   ) {
     const conditions = yield* encodeConditionsJson(rule.conditions);
     const tighten = yield* encodeTightenJson(rule.tighten);
-    // One rule per owner, conditions, action, mode and expiry (`rules_unique_scope`): a rule like one that exists
+    // One rule per owner, conditions, mode and expiry (`rules_unique_scope`): a rule like one that exists
     // adds its targets to it, its tightenings over the existing ones. The conflict locks the existing row until
     // its targets are written, so replicas creating the same rule at once take turns.
     const upserted = yield* decodeRuleIds(
       yield* sql`
-        INSERT INTO rules (id, organization_id, owner, team_id, user_id, conditions, action, mode, tighten, expires_at)
+        INSERT INTO rules (id, organization_id, owner, team_id, user_id, conditions, mode, tighten, expires_at)
         VALUES (
           ${rule.id}, ${rule.organizationId}, ${Rule.ownerKindOf(rule.owner)}, ${teamOf(rule.owner)}, ${rule.userId},
-          ${conditions}::jsonb, ${rule.action}, ${rule.mode}, ${tighten}::jsonb, ${expiresColumn(rule.expiresAt)}
+          ${conditions}::jsonb, ${rule.mode}, ${tighten}::jsonb, ${expiresColumn(rule.expiresAt)}
         )
-        ON CONFLICT (organization_id, owner, team_id, user_id, (md5(conditions::text)), action, mode, expires_at)
+        ON CONFLICT (organization_id, owner, team_id, user_id, (md5(conditions::text)), mode, expires_at)
         DO UPDATE SET tighten = rules.tighten || excluded.tighten
         RETURNING id
       `,
@@ -194,13 +196,13 @@ export const makeRuleStore = Effect.fn("makeRuleStore")(function* () {
         sql`
           UPDATE rules
           SET owner = ${owner}, team_id = ${teamId}, user_id = ${rule.userId},
-              conditions = ${conditions}::jsonb, action = ${rule.action}, mode = ${rule.mode},
+              conditions = ${conditions}::jsonb, mode = ${rule.mode},
               tighten = ${tighten}::jsonb, expires_at = ${expires}
           WHERE organization_id = ${organizationId} AND id = ${ruleId}
         `,
       )
       .pipe(
-        // Rules stay one per owner, conditions, action, mode and expiry: a change making this one another's twin is
+        // Rules stay one per owner, conditions, mode and expiry: a change making this one another's twin is
         // refused, naming the twin.
         Effect.catchTag("SqlError", (error) =>
           Effect.gen(function* () {
@@ -212,7 +214,7 @@ export const makeRuleStore = Effect.fn("makeRuleStore")(function* () {
                 SELECT id FROM rules
                 WHERE organization_id = ${organizationId} AND id <> ${ruleId} AND owner = ${owner}
                   AND team_id IS NOT DISTINCT FROM ${teamId} AND user_id IS NOT DISTINCT FROM ${rule.userId}
-                  AND conditions = ${conditions}::jsonb AND action = ${rule.action} AND mode = ${rule.mode}
+                  AND conditions = ${conditions}::jsonb AND mode = ${rule.mode}
                   AND expires_at IS NOT DISTINCT FROM ${expires}
               `,
             );
@@ -226,14 +228,15 @@ export const makeRuleStore = Effect.fn("makeRuleStore")(function* () {
     organizationId,
     ruleId,
     targets,
-  }: RuleKey & { readonly targets: ReadonlyArray<Bundle.Item> }) {
+  }: RuleKey & { readonly targets: Rule.TargetLists }) {
     yield* lock({ organizationId, ruleId });
     yield* sql`DELETE FROM rule_targets WHERE rule_id = ${ruleId}`;
-    const rows = targets.map((target, index): RuleTargetInsert => {
+    const rows = Rule.targetsOf(targets).map(({ list, target }, index): RuleTargetInsert => {
       const columns = itemColumns(target);
       return {
         organization_id: organizationId,
         rule_id: ruleId,
+        list,
         position: index,
         resource_id: columns.resourceId,
         bundle_id: columns.bundleId,
@@ -268,8 +271,8 @@ export const makeRuleStore = Effect.fn("makeRuleStore")(function* () {
 
   /**
    * Gives each of the user's rules whose tags condition holds `tag` the conditions without it. Rules stay one per
-   * owner, conditions, action, mode and expiry (`rules_unique_scope`): a rule whose new conditions another one already
-   * has merges into it, which takes the targets it lacks (after its own) and the tightenings it has none of.
+   * owner, conditions, mode and expiry (`rules_unique_scope`): a rule whose new conditions another one already has merges
+   * into it, which takes the targets it lacks (after its own, in their lists) and the tightenings it has none of.
    */
   const dropClientTag = Effect.fn("RuleStore.dropClientTag")(function* ({
     userId,
@@ -302,7 +305,7 @@ export const makeRuleStore = Effect.fn("makeRuleStore")(function* () {
           SELECT twin.id FROM rules twin JOIN rules rule ON rule.id = ${rule.id}
           WHERE twin.id <> rule.id AND twin.organization_id = rule.organization_id AND twin.owner = rule.owner
             AND twin.team_id IS NOT DISTINCT FROM rule.team_id AND twin.user_id IS NOT DISTINCT FROM rule.user_id
-            AND twin.conditions = ${rule.conditions}::jsonb AND twin.action = rule.action AND twin.mode = rule.mode
+            AND twin.conditions = ${rule.conditions}::jsonb AND twin.mode = rule.mode
             AND twin.expires_at IS NOT DISTINCT FROM rule.expires_at
           FOR UPDATE OF twin
         `,
@@ -313,8 +316,8 @@ export const makeRuleStore = Effect.fn("makeRuleStore")(function* () {
         continue;
       }
       yield* sql`
-        INSERT INTO rule_targets (organization_id, rule_id, position, resource_id, connection_name, bundle_id, tag)
-        SELECT source.organization_id, ${twin.id},
+        INSERT INTO rule_targets (organization_id, rule_id, list, position, resource_id, connection_name, bundle_id, tag)
+        SELECT source.organization_id, ${twin.id}, source.list,
                (SELECT coalesce(max(position), -1) FROM rule_targets WHERE rule_id = ${twin.id})
                  + (row_number() OVER (ORDER BY source.position))::integer,
                source.resource_id, source.connection_name, source.bundle_id, source.tag

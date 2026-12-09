@@ -16,7 +16,8 @@ export const explain = (context: ManagementTool.Context): McpServer.Tool<never> 
     name: "hub_explain",
     title: "Explain the selection",
     description:
-      "Explains what agx hub serves you on this client and why: the rules that turned each resource on or off. " +
+      "Explains what agx hub serves you on this client and why: the rules that turned each resource on or off, and " +
+      "for an MCP server whose policy rules tightened its policies (a call gets the strictest any gives the tool). " +
       "resource_id explains one resource, including why it is missing; path or git_remote explains another context " +
       "than this connection's.\n" +
       'Examples: {"resource_id":"github"} · {"path":"/home/me/work/api"}',
@@ -53,7 +54,11 @@ export const explain = (context: ManagementTool.Context): McpServer.Tool<never> 
             why: entry.steps.map((step) => SelectionEngine.describeStep(step, selection)),
           };
           return Resource.ResourceSpec.match(entry.resource.spec, {
-            McpServer: (): Schema.JsonObject => (on ? { ...base, connections: connectionsJson(entry) } : base),
+            McpServer: (): Schema.JsonObject => {
+              const served = on ? { ...base, connections: connectionsJson(entry) } : base;
+              // What a tool call gets the strictest of: the server's own policy, then each applying tightening.
+              return entry.tightenings.length === 0 ? served : { ...served, policies: Selection.policiesOf(entry) };
+            },
             Skill: (spec): Schema.JsonObject => ({ ...base, served_name: Resource.servedNameOf(spec) }),
             Instructions: ({ order }): Schema.JsonObject => ({ ...base, order }),
             Prompt: (): Schema.JsonObject => base,

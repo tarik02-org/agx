@@ -55,8 +55,7 @@ describe("instruction history", () => {
         // Enable it for the owner so `/mcp` serves its instructions.
         yield* configuration.createRule(owner.membership, owner.userId, {
           owner: Rule.Owner.cases.Org.make({}),
-          action: "add",
-          targets: [Bundle.Item.cases.Resource.make({ resourceId })],
+          on: [Bundle.Item.cases.Resource.make({ resourceId })],
           mode: "default",
         });
 

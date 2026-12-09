@@ -76,7 +76,7 @@ export const makeUpstreamCall = Effect.fn("makeUpstreamCall")(function* () {
           .pipe(Effect.catchCause((cause) => Effect.logWarning("Could not record a tool call", cause))),
       );
     const refuse = (text: string) => Effect.fail(McpError.toolError(tool, text));
-    const policy = Resource.policyOf(server.policy, tool);
+    const policy = Resource.toolPolicy(server.policies, tool);
 
     if (policy === "block") {
       yield* finish("blocked");

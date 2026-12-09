@@ -114,8 +114,7 @@ export const layer = HttpApiBuilder.group(HubApi.HubApi, "skills", (handlers) =>
                 configuration.createRule(membership, viewer.userId, {
                   owner: Rule.Owner.cases.User.make({}),
                   when: payload.turnOnWhen ?? {},
-                  action: "add",
-                  targets: [Bundle.Item.cases.Resource.make({ resourceId })],
+                  on: [Bundle.Item.cases.Resource.make({ resourceId })],
                   mode: "default",
                 }),
               ).pipe(

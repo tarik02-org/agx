@@ -75,6 +75,10 @@ const conditionsFor = Effect.fn("ManagementApply.conditionsFor")(function* (
   return Rule.conditionsOf({ tags, path, gitRemote });
 });
 
+/** Targets as a model wrote them, none when left out. */
+const itemsOf = (targets: ReadonlyArray<ManagementInput.TargetInput> | undefined) =>
+  Effect.forEach(targets ?? [], ManagementInput.itemOf);
+
 /**
  * Turns targets on, on request or off for an owner under conditions (`Configuration.setState`). No `at`: what an
  * agent asks for explicitly gets its rule, even where a broader rule has the same effect now.
@@ -224,12 +228,15 @@ const runChange = Effect.fn("ManagementApply.runChange")(function* (
       return { op: change.op, id: change.id };
     }
     case "update_rule": {
-      const addTargets = yield* Effect.forEach(change.add_targets ?? [], ManagementInput.itemOf);
-      const removeTargets = yield* Effect.forEach(change.remove_targets ?? [], ManagementInput.itemOf);
+      const lists = {
+        on: yield* itemsOf(change.on),
+        offer: yield* itemsOf(change.offer),
+        off: yield* itemsOf(change.off),
+        removeTargets: yield* itemsOf(change.remove_targets),
+        tighten: change.tighten ?? {},
+      };
       const edit: Rule.EditRule =
-        change.when === undefined
-          ? { addTargets, removeTargets }
-          : { when: yield* conditionsFor(context, change.when), addTargets, removeTargets };
+        change.when === undefined ? lists : { ...lists, when: yield* conditionsFor(context, change.when) };
       const edited = yield* configuration.editRule(member.membership, member.userId, change.id, edit);
       return edited === null
         ? { op: change.op, id: change.id, deleted: true }
@@ -307,9 +314,10 @@ export const apply = (context: ManagementTool.Context): McpServer.Tool<never> =>
       "tags?}\n" +
       "- delete_resource {id} · tag {id, add?, remove?}\n" +
       "- enable / request / disable {target or targets: {resource|bundle|tag, connection?} or a list of them, owner?: me " +
-      "(default)|team|org, team?, when?, mode?: enforce|default|optional (team, org)}. An owner keeps one rule per " +
-      "when, action and mode, holding a list of targets: enable adds the targets to it (making it if needed) and " +
-      'takes them out of the opposite rule with the same when. when is "here" (this connection\'s path or remote, ' +
+      "(default)|team|org, team?, when?, mode?: enforce|default|optional (team, org; what enable turns on)}. An " +
+      "owner keeps one rule per when and mode, with three lists of targets: on, offer (on request) and off. enable " +
+      "puts the targets in on (making the rule if needed), request in offer, disable in off, each taking them out " +
+      "of the other lists of the owner's rules with the same when. when is \"here\" (this connection's path or remote, " +
       "see hub_set_context) or {tags?, path?, git_remote?}, each one value or a list. tags are context tags: " +
       `harness:<${Harness.known.join("|")}|another harness> (harness:this), client:<slug> (client:this), the ` +
       "client's own tags, and request tags (project:foo); tags sharing a key (before :) match if any does, " +
@@ -321,8 +329,12 @@ export const apply = (context: ManagementTool.Context): McpServer.Tool<never> =>
       "server on with two connections is served twice, the second as <resource>-<connection>__<tool>. request puts " +
       "targets on request: listed, but used only once the user allows it (hub_request_access)\n" +
       "- update_client {client: this|name, name?, tags?}: rename a client of yours or set its tags\n" +
-      "- update_rule {id, when?, add_targets?, remove_targets?}: change one rule (IDs from hub_list kind rule); " +
-      "a rule left without targets is deleted · delete_rule {id}\n" +
+      "- update_rule {id, when?, on?, offer?, off?, remove_targets?, tighten?}: change one rule (IDs from hub_list " +
+      "kind rule): on, offer and off put targets in that list (moving them from another), remove_targets takes " +
+      "them out; a rule left without targets is deleted. tighten {<server resource>: {default: allow|ask|block, " +
+      "tools: {<tool or pattern>: ask|block}}} makes calls to servers it turns on or offers stricter where it " +
+      "applies, never looser; in a pattern * matches any characters (delete_*, *_write, *); a tool's own name wins, " +
+      "then the longest pattern · delete_rule {id}\n" +
       "- share {id, with: me|team|org, team?, mode?}\n" +
       "- create_bundle {id, name, items: [{resource|bundle|tag}]} · update_bundle {id, items?|add?|remove?} · " +
       "delete_bundle {id}\n" +

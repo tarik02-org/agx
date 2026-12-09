@@ -185,21 +185,18 @@ describe("organization members", () => {
         yield* configuration.createRule(memberMembership, member, {
           owner: Rule.Owner.cases.User.make({}),
           when: { tags: [`client:${laptop.name}`] },
-          action: "add",
-          targets: [target],
+          on: [target],
           mode: "default",
         });
         const kept = yield* configuration.createRule(ownerMembership, owner, {
           owner: Rule.Owner.cases.User.make({}),
-          action: "add",
-          targets: [target],
+          on: [target],
           mode: "default",
           userId: stays,
         });
         yield* configuration.createRule(ownerMembership, owner, {
           owner: Rule.Owner.cases.User.make({}),
-          action: "add",
-          targets: [target],
+          on: [target],
           mode: "default",
           userId: member,
         });

@@ -44,8 +44,15 @@ const seed = Effect.fn("seed")(function* (id: string, ids: ReadonlyArray<string>
   return { userId, membership };
 });
 
+const idsOf = (targets: ReadonlyArray<Bundle.Item>) =>
+  targets.map((target) => (Bundle.Item.guards.Resource(target) ? target.resourceId : target._tag));
 const targetIds = (rule: Rule.Rule | null) =>
-  (rule?.targets ?? []).map((target) => (Bundle.Item.guards.Resource(target) ? target.resourceId : target._tag));
+  idsOf(rule === null ? [] : Rule.targetsOf(rule).map(({ target }) => target));
+/** A rule's lists that hold targets, each as the action it takes and its targets. */
+const batchesOf = (rule: Rule.Rule) =>
+  Rule.lists.flatMap((list) =>
+    rule[list].length === 0 ? [] : [{ action: Rule.actionOf[list], ids: idsOf(rule[list]) }],
+  );
 
 const isJsonObject = Schema.is(Schema.Record(Schema.String, Schema.Json));
 const structured = (result: McpSchema.CallToolResult): { readonly [key: string]: Schema.Json } =>
@@ -74,7 +81,9 @@ describe("rules in batches", () => {
           configuration.setState(membership, userId, { owner: me, when, action, targets: [R("a")], ...extra });
         const mine = () =>
           Effect.map(configuration.listRules(membership.id, userId), (rules) =>
-            rules.map((rule) => [rule.action, rule.when, targetIds(rule), rule.expiresAt !== null]),
+            rules.flatMap((rule) =>
+              batchesOf(rule).map(({ action, ids }) => [action, rule.when, ids, rule.expiresAt !== null]),
+            ),
           );
 
         // On everywhere, then off on the laptop: a removal there, since the broader rule still adds it.
@@ -104,7 +113,7 @@ describe("rules in batches", () => {
       }),
     );
 
-    it.effect("merge targets into the owner's rule with the same conditions, action and mode", () =>
+    it.effect("merge targets into the owner's rule with the same conditions and mode", () =>
       Effect.gen(function* () {
         const configuration = yield* Configuration.Configuration;
         const { userId, membership } = yield* seed("batch", ["a", "b", "c"]);
@@ -112,8 +121,7 @@ describe("rules in batches", () => {
           configuration.createRule(membership, userId, {
             owner: me,
             when,
-            action: "add",
-            targets: [targets[0] ?? R("a"), ...targets.slice(1)],
+            on: [targets[0] ?? R("a"), ...targets.slice(1)],
             mode: "default",
           });
         const first = yield* add([R("a")]);
@@ -127,7 +135,7 @@ describe("rules in batches", () => {
         expect(tagged.when).toEqual({ tags: ["harness:codex", "work"] });
 
         const edited = yield* configuration.editRule(membership, userId, first.id, {
-          addTargets: [R("c")],
+          on: [R("c")],
           removeTargets: [R("a")],
         });
         expect(targetIds(edited)).toEqual(["b", "c"]);
@@ -175,8 +183,7 @@ describe("rules in batches", () => {
           configuration.createRule(membership, userId, {
             owner: me,
             when: { tags },
-            action: "add",
-            targets: [R(target)],
+            on: [R(target)],
             mode: "default",
           });
         const only = yield* rule(["client:old-laptop"], "a");
@@ -238,7 +245,7 @@ describe("rules in batches", () => {
         // Turning off what this rule turns on takes it out of the rule; no removal rule is written.
         const disabled = yield* apply({ op: "disable", targets: [{ resource: "a" }, { resource: "d" }], when });
         const after = yield* rules();
-        expect(after.map((rule) => [rule.action, targetIds(rule)])).toEqual([
+        expect(after.flatMap((rule) => batchesOf(rule).map(({ action, ids }) => [action, ids]))).toEqual([
           ["add", ["b", "c"]],
           ["remove", ["d"]],
         ]);
@@ -254,7 +261,7 @@ describe("rules in batches", () => {
           id: batch?.id ?? "",
           when: { tags: ["harness:codex", "harness:opencode"] },
           remove_targets: [{ resource: "b" }],
-          add_targets: [{ resource: "a" }],
+          on: [{ resource: "a" }],
         });
         const [updated] = yield* rules();
         expect(updated?.id).toBe(batch?.id);
@@ -265,10 +272,85 @@ describe("rules in batches", () => {
           {
             id: batch?.id,
             when: "harness:codex | harness:opencode",
-            targets: [{ resource: "c" }, { resource: "d" }, { resource: "a" }],
+            on: [{ resource: "c" }, { resource: "d" }, { resource: "a" }],
           },
         ]);
       }).pipe(Effect.scoped),
+    );
+
+    it.effect("keep each target in one list of a rule, and move targets between the lists of one batch", () =>
+      Effect.gen(function* () {
+        const configuration = yield* Configuration.Configuration;
+        const { userId, membership } = yield* seed("lists", ["a", "b", "c"]);
+        const rule = yield* configuration.createRule(membership, userId, {
+          owner: me,
+          on: [R("a")],
+          offer: [R("b")],
+          off: [R("c")],
+          mode: "default",
+        });
+        expect(batchesOf(rule)).toEqual([
+          { action: "add", ids: ["a"] },
+          { action: "request", ids: ["b"] },
+          { action: "remove", ids: ["c"] },
+        ]);
+
+        // A target in two lists is refused, in a new rule and in a changed one; so is a rule without targets.
+        const twice = yield* configuration
+          .createRule(membership, userId, { owner: me, on: [R("a")], off: [R("a")], mode: "default" })
+          .pipe(Effect.flip);
+        expect(twice._tag).toBe("InvalidRequest");
+        expect(twice.message).toContain("more than one list");
+        const changed = yield* configuration
+          .updateRule(membership, userId, rule.id, {
+            owner: me,
+            on: [R("a"), R("b")],
+            offer: [R("b")],
+            mode: "default",
+          })
+          .pipe(Effect.flip);
+        expect(changed._tag).toBe("InvalidRequest");
+        const empty = yield* configuration
+          .createRule(membership, userId, { owner: me, mode: "default" })
+          .pipe(Effect.flip);
+        expect(empty._tag).toBe("InvalidRequest");
+
+        // A rule of the same scope joins the batch: each target into its list, out of the one it was in.
+        const joined = yield* configuration.createRule(membership, userId, {
+          owner: me,
+          off: [R("a")],
+          mode: "default",
+        });
+        expect(joined.id).toBe(rule.id);
+        expect(batchesOf(joined)).toEqual([
+          { action: "request", ids: ["b"] },
+          { action: "remove", ids: ["c", "a"] },
+        ]);
+        const edited = yield* configuration.editRule(membership, userId, rule.id, { on: [R("c")] });
+        expect(edited === null ? [] : batchesOf(edited)).toEqual([
+          { action: "add", ids: ["c"] },
+          { action: "request", ids: ["b"] },
+          { action: "remove", ids: ["a"] },
+        ]);
+
+        // A switch moves a target within the batch rather than writing another rule.
+        const set = yield* configuration.setState(membership, userId, {
+          owner: me,
+          action: "request",
+          targets: [R("a")],
+        });
+        expect(set.rule).toBe(rule.id);
+        const rules = yield* configuration.listRules(membership.id, userId);
+        expect(rules.map((found) => [found.id, batchesOf(found)])).toEqual([
+          [
+            rule.id,
+            [
+              { action: "add", ids: ["c"] },
+              { action: "request", ids: ["b", "a"] },
+            ],
+          ],
+        ]);
+      }),
     );
 
     it.effect("match the client's tags and the tags a request sends", () =>
@@ -279,8 +361,7 @@ describe("rules in batches", () => {
           configuration.createRule(membership, userId, {
             owner: me,
             when: { tags },
-            action: "add",
-            targets: [R(target)],
+            on: [R(target)],
             mode: "default",
           });
         yield* rule(["ci"], "ci-notes");

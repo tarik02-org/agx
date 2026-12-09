@@ -49,9 +49,11 @@ export const ruleSummary = (context: ManagementTool.Context, rule: Rule.Rule): S
   id: rule.id,
   owner: SelectionEngine.ownerLabel(rule.owner, context.selection.teams),
   when: SelectionEngine.conditionsLabel(rule.when) || "always",
-  action: rule.action,
+  on: rule.on.map(ManagementInput.targetJson),
+  offer: rule.offer.map(ManagementInput.targetJson),
+  off: rule.off.map(ManagementInput.targetJson),
   mode: rule.mode,
-  targets: rule.targets.map(ManagementInput.targetJson),
+  tighten: rule.tighten,
   mine: rule.userId === context.member.userId,
 });
 

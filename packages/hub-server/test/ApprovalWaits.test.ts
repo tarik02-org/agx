@@ -51,8 +51,7 @@ const addAskServer = Effect.fn("addAskServer")(function* (membership: Session.Me
   );
   yield* configuration.createRule(membership, userId, {
     owner: Rule.Owner.cases.Org.make({}),
-    action: "add",
-    targets: [Bundle.Item.cases.Resource.make({ resourceId: rid("gated") })],
+    on: [Bundle.Item.cases.Resource.make({ resourceId: rid("gated") })],
     mode: "default",
   });
 });
@@ -236,8 +235,7 @@ describe("calls waiting for approval in the web app", () => {
         );
         yield* configuration.createRule(membership, userId, {
           owner: Rule.Owner.cases.Org.make({}),
-          action: "request",
-          targets: [Bundle.Item.cases.Resource.make({ resourceId: rid("alpha") })],
+          offer: [Bundle.Item.cases.Resource.make({ resourceId: rid("alpha") })],
           mode: "default",
         });
         const client = yield* TestServer.connect(secret);
