@@ -1,6 +1,7 @@
-import type * as Organization from "@agx-hub/domain/Organization";
+import * as Organization from "@agx-hub/domain/Organization";
 import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
 import { createFileRoute, Link, useNavigate } from "@tanstack/react-router";
+import * as Schema from "effect/Schema";
 import * as Api from "#/api/Api.ts";
 import * as Members from "#/api/Members.ts";
 import { runtime } from "#/api/runtime.ts";
@@ -12,17 +13,17 @@ import { PasswordSignUp } from "#/components/password.tsx";
 import { Separator } from "#/components/ui/separator.tsx";
 import { Button, buttonVariants } from "#/components/ui/button.tsx";
 import { Card, CardContent, CardDescription, CardFooter, CardHeader, CardTitle } from "#/components/ui/card.tsx";
+import { decodeParams } from "#/lib/route-params.ts";
 
 export const Route = createFileRoute("/invite/$invitationId")({
+  params: { parse: decodeParams(Schema.Struct({ invitationId: Organization.InvitationId })) },
   head: () => ({ meta: [{ title: pageTitle("Invitation") }] }),
   component: Invite,
 });
 
 function Invite() {
-  const { invitationId } = Route.useParams();
+  const { invitationId: id } = Route.useParams();
   const navigate = useNavigate();
-  // SAFETY: the router only matches this route with an ID in the path; the server checks it.
-  const id = invitationId as Organization.InvitationId;
   const invitation = useQuery(Api.invitation(id));
   const me = useQuery(Api.me);
   const options = useQuery(Api.signInOptions);

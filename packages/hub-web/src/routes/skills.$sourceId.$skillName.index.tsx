@@ -7,6 +7,7 @@ import * as Schema from "effect/Schema";
 import type { ReactNode } from "react";
 import { Code, Eye, GitCompare, GitFork, Pencil, Trash2, Undo2 } from "lucide-react";
 import * as Api from "#/api/Api.ts";
+import { decodeParams } from "#/lib/route-params.ts";
 import { runtime } from "#/api/runtime.ts";
 import * as Skills from "#/api/Skills.ts";
 import { CodeEditor, SkillDiff } from "#/components/lazy-code.tsx";
@@ -67,8 +68,14 @@ const SkillSearch = Schema.Struct({
   ...SkillDialogs.fields,
 });
 
+const SkillParams = Schema.Struct({ sourceId: Skill.SkillSourceId, skillName: Schema.String });
+
 export const Route = createFileRoute("/skills/$sourceId/$skillName/")({
-  head: ({ params }) => ({ meta: [{ title: pageTitle(skillLabel(params.skillName)) }] }),
+  params: { parse: decodeParams(SkillParams) },
+  // Annotated: inferring the parsed parameters from `head` too leaves them untyped.
+  head: ({ params }: { readonly params: typeof SkillParams.Type }) => ({
+    meta: [{ title: pageTitle(skillLabel(params.skillName)) }],
+  }),
   validateSearch: Schema.toStandardSchemaV1(SkillSearch),
   component: SkillViewer,
 });
@@ -80,10 +87,7 @@ const encodeJson = Schema.encodeOption(Schema.fromJsonString(Schema.Json));
 const jsonText = (value: Schema.Json): string => Option.getOrElse(encodeJson(value), () => "");
 
 function SkillViewer() {
-  const params = Route.useParams();
-  // SAFETY: the router only matches this route with a source ID in the path; the server checks it.
-  const sourceId = params.sourceId as Skill.SkillSourceId;
-  const skillName = params.skillName;
+  const { sourceId, skillName } = Route.useParams();
   const search = Route.useSearch();
   const navigate = Route.useNavigate();
   const dialogs = useSearchDialogs(SkillDialogs);

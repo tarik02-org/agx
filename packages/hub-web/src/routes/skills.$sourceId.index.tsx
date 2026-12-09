@@ -5,6 +5,7 @@ import * as Schema from "effect/Schema";
 import { Pencil, Plus, RefreshCw, Trash2, Undo2 } from "lucide-react";
 import { useState } from "react";
 import * as Api from "#/api/Api.ts";
+import { decodeParams } from "#/lib/route-params.ts";
 import { runtime } from "#/api/runtime.ts";
 import * as Skills from "#/api/Skills.ts";
 import { useChangesSource } from "#/components/config.tsx";
@@ -42,16 +43,20 @@ const SourceDialogs = Schema.Struct({
 /** Over the edit dialog: the new-credential dialog of its Credential field. */
 const SourceSearch = Schema.Struct({ ...SourceDialogs.fields, ...CredentialSearch.fields });
 
+const SourceParams = Schema.Struct({ sourceId: Skill.SkillSourceId });
+
 export const Route = createFileRoute("/skills/$sourceId/")({
-  head: ({ params }) => ({ meta: [{ title: pageTitle(params.sourceId) }] }),
+  params: { parse: decodeParams(SourceParams) },
+  // Annotated: inferring the parsed parameters from `head` too leaves them untyped.
+  head: ({ params }: { readonly params: typeof SourceParams.Type }) => ({
+    meta: [{ title: pageTitle(params.sourceId) }],
+  }),
   validateSearch: Schema.toStandardSchemaV1(SourceSearch),
   component: SkillSourceDetail,
 });
 
 function SkillSourceDetail() {
-  const { sourceId: raw } = Route.useParams();
-  // SAFETY: the router only matches this route with an ID in the path; the server checks it.
-  const sourceId = raw as Skill.SkillSourceId;
+  const { sourceId } = Route.useParams();
   const queryClient = useQueryClient();
   const navigate = useNavigate();
   const dialogs = useSearchDialogs(SourceDialogs);

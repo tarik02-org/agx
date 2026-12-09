@@ -7,7 +7,7 @@
 import * as Resource from "@agx-hub/domain/Resource";
 import * as Selection from "@agx-hub/domain/Selection";
 import type * as Credential from "@agx-hub/domain/Credential";
-import type * as Skill from "@agx-hub/domain/Skill";
+import * as Skill from "@agx-hub/domain/Skill";
 import { Link } from "@tanstack/react-router";
 import * as Option from "effect/Option";
 import * as Schema from "effect/Schema";
@@ -313,7 +313,7 @@ function InstructionsBlock({
 
 interface SkillGroup {
   readonly key: string;
-  readonly sourceId: string | null;
+  readonly sourceId: Skill.SkillSourceId | null;
   readonly name: string;
   readonly entries: ReadonlyArray<Selection.Entry>;
 }
@@ -324,7 +324,9 @@ const groupSkills = (
 ): ReadonlyArray<SkillGroup> => {
   const groups = new Map<string, SkillGroup>();
   for (const entry of entries) {
-    const sourceId = Resource.skillSpecOf(entry.resource.spec)?.sourceId ?? null;
+    const linked = Resource.skillSpecOf(entry.resource.spec)?.sourceId ?? null;
+    // A skill resource links its source by the source's ID, the same slug.
+    const sourceId = linked === null ? null : Skill.SkillSourceId.make(linked);
     const key = sourceId ?? "";
     const group = groups.get(key) ?? {
       key,

@@ -1,4 +1,4 @@
-import type * as Skill from "@agx-hub/domain/Skill";
+import * as Skill from "@agx-hub/domain/Skill";
 import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
 import { createFileRoute } from "@tanstack/react-router";
 import * as Duration from "effect/Duration";
@@ -10,6 +10,7 @@ import { useEffect, useMemo, useRef, useState } from "react";
 import type { ReactNode } from "react";
 import type { GitStatus } from "@pierre/trees";
 import * as Api from "#/api/Api.ts";
+import { decodeParams } from "#/lib/route-params.ts";
 import * as Drafts from "#/api/Drafts.ts";
 import { draftsRuntime, runtime } from "#/api/runtime.ts";
 import type * as SkillDrafts from "#/api/SkillDrafts.ts";
@@ -50,8 +51,14 @@ const EditSearch = Schema.Struct({
   ...EditDialogs.fields,
 });
 
+const SkillParams = Schema.Struct({ sourceId: Skill.SkillSourceId, skillName: Schema.String });
+
 export const Route = createFileRoute("/skills/$sourceId/$skillName/edit")({
-  head: ({ params }) => ({ meta: [{ title: pageTitle(`Editing ${skillLabel(params.skillName)}`) }] }),
+  params: { parse: decodeParams(SkillParams) },
+  // Annotated: inferring the parsed parameters from `head` too leaves them untyped.
+  head: ({ params }: { readonly params: typeof SkillParams.Type }) => ({
+    meta: [{ title: pageTitle(`Editing ${skillLabel(params.skillName)}`) }],
+  }),
   validateSearch: Schema.toStandardSchemaV1(EditSearch),
   component: SkillEditor,
 });
@@ -69,10 +76,7 @@ const draftQueryKey = (sourceId: string, skillName: string) => ["skill-draft", s
 const filesOfDraft = (draft: SkillDrafts.StoredDraft): Files => new Map(draft.files.map((file) => [file.path, file]));
 
 function SkillEditor() {
-  const params = Route.useParams();
-  // SAFETY: the router only matches this route with a source ID in the path; the server checks it.
-  const sourceId = params.sourceId as Skill.SkillSourceId;
-  const skillName = params.skillName;
+  const { sourceId, skillName } = Route.useParams();
   const head = useQuery({ ...Api.skillContents(sourceId, skillName, undefined), staleTime: Number.POSITIVE_INFINITY });
   const upstream = useQuery(Api.skillUpstream(sourceId, skillName));
   // A draft this browser kept from an earlier visit; read once per visit, then the editor owns it.
