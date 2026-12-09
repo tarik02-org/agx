@@ -32,7 +32,7 @@ import {
 } from "#/components/ui/dropdown-menu.tsx";
 import { Card, CardAction, CardContent, CardDescription, CardHeader, CardTitle } from "#/components/ui/card.tsx";
 import { ToggleGroup, ToggleGroupItem } from "#/components/ui/toggle-group.tsx";
-import { seenSetupKey } from "#/lib/onboarding.ts";
+import { seenSetup, writeStored } from "#/lib/local-storage.ts";
 
 const SetupSearch = Schema.Struct({
   ...ContextSearch.fields,
@@ -159,7 +159,7 @@ function Setup() {
   const choice = choices.find((candidate) => candidate.value === search.at) ?? choices[0];
   const when = choice?.when ?? {};
   useEffect(() => {
-    window.localStorage.setItem(seenSetupKey, "yes");
+    writeStored(seenSetup, "yes");
   }, []);
 
   const toggle = useMutation({

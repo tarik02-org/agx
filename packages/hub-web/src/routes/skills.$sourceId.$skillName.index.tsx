@@ -37,7 +37,8 @@ import { SelectControl } from "#/components/choice.tsx";
 import { Table, TableBody, TableCell, TableHead, TableHeader, TableRow } from "#/components/ui/table.tsx";
 import { Tabs, TabsList, TabsTrigger } from "#/components/ui/tabs.tsx";
 import { ToggleGroup, ToggleGroupItem } from "#/components/ui/toggle-group.tsx";
-import { useStoredChoice } from "#/lib/stored-choice.ts";
+import { isMarkdownMode, markdownModeSetting, useStored } from "#/lib/local-storage.ts";
+import type { MarkdownMode } from "#/lib/local-storage.ts";
 import { emptyFiles, filesOf } from "#/lib/skill-files.ts";
 import type { FileState } from "#/lib/skill-files.ts";
 
@@ -217,7 +218,7 @@ function FilesView({
   const navigate = Route.useNavigate();
   const files = filesOf(contents);
   const selected = search.file !== undefined && files.has(search.file) ? search.file : "SKILL.md";
-  const [markdownMode, setMarkdownMode] = useStoredChoice("agx-hub:markdown-mode", markdownModes, "rendered");
+  const [markdownMode, setMarkdownMode] = useStored(markdownModeSetting, "rendered");
   const setSelected = (path: string) =>
     void navigate({ search: (prev) => ({ ...prev, file: path === "SKILL.md" ? undefined : path }) });
   const file = files.get(selected);
@@ -274,10 +275,6 @@ function FilesView({
   );
 }
 
-/** How Markdown files show, for the whole app: rendered or as their source. */
-const markdownModes = ["rendered", "source"] as const;
-type MarkdownMode = (typeof markdownModes)[number];
-
 function MarkdownModeToggle({
   mode,
   onChange,
@@ -293,8 +290,8 @@ function MarkdownModeToggle({
       aria-label="Show Markdown"
       value={[mode]}
       onValueChange={(next: Array<string>) => {
-        const picked = markdownModes.find((candidate) => candidate === next[0]);
-        if (picked !== undefined) {
+        const picked = next[0];
+        if (isMarkdownMode(picked)) {
           onChange(picked);
         }
       }}

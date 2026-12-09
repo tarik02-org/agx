@@ -29,7 +29,7 @@ import { Card, CardContent } from "#/components/ui/card.tsx";
 import { Table, TableBody, TableCell, TableHead, TableHeader, TableRow } from "#/components/ui/table.tsx";
 import { Tabs, TabsContent, TabsList, TabsTrigger } from "#/components/ui/tabs.tsx";
 import { ToggleGroup, ToggleGroupItem } from "#/components/ui/toggle-group.tsx";
-import { useStoredChoice } from "#/lib/stored-choice.ts";
+import { isMarkdownMode, markdownModeSetting, useStored } from "#/lib/local-storage.ts";
 
 const ItemTab = Schema.Literals(["details", "history", "compare", "sharing"]);
 type ItemTab = typeof ItemTab.Type;
@@ -276,8 +276,6 @@ function CatalogResource({
   );
 }
 
-const markdownModes = ["rendered", "source"] as const;
-
 function InstructionNote({ entry }: { readonly entry: Resource.InstructionVersion }) {
   return (
     <span className="text-sm">
@@ -310,7 +308,7 @@ function InstructionVersionView({
 }) {
   const navigate = Route.useNavigate();
   const dialogs = useSearchDialogs(CatalogDialogs);
-  const [markdownMode, setMarkdownMode] = useStoredChoice("agx-hub:markdown-mode", markdownModes, "rendered");
+  const [markdownMode, setMarkdownMode] = useStored(markdownModeSetting, "rendered");
   const entry = entries.find((candidate) => candidate.version === version);
   const current = entries.find((candidate) => candidate.current);
 
@@ -389,8 +387,8 @@ function InstructionVersionView({
               aria-label="Show Markdown"
               value={[markdownMode]}
               onValueChange={(next: Array<string>) => {
-                const picked = markdownModes.find((candidate) => candidate === next[0]);
-                if (picked !== undefined) {
+                const picked = next[0];
+                if (isMarkdownMode(picked)) {
                   setMarkdownMode(picked);
                 }
               }}
