@@ -284,7 +284,7 @@ export function AuthMethodsEditor({
 }) {
   const credentials = useQuery(Api.credentials);
   const teams = useQuery(Api.teams);
-  const shared = (credentials.data ?? []).filter((credential) => !Credential.Owner.guards.User(credential.owner));
+  const shared = (credentials.data ?? []).filter((credential) => Credential.isShared(credential.owner));
   const set = (patch: Partial<AuthValues>) => onChange({ ...values, ...patch });
   const ownerOf = (credential: Credential.Credential) =>
     Credential.Owner.match(credential.owner, {

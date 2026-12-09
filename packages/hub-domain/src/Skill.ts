@@ -50,6 +50,9 @@ export type UpdatePolicy = typeof UpdatePolicy.Type;
 export const SourceKind = Schema.Literals(["git", "local"]);
 export type SourceKind = typeof SourceKind.Type;
 
+/** Whether the source keeps its skills in agx hub, where they are edited, rather than importing them. */
+export const isLocal = (source: { readonly kind: SourceKind }): boolean => source.kind === "local";
+
 export const Ref = Schema.Trimmed.check(Schema.isMinLength(1), Schema.isMaxLength(200));
 
 /** What a source imports: the repository, the directory in it, and the update policy with its ref. */

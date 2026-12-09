@@ -195,7 +195,7 @@ export function SelectionView({
         <Section title="MCP servers" count={servers.length}>
           <Card className="gap-0 divide-y py-0">
             {servers.map((entry) => {
-              const spec = entry.resource.spec;
+              const server = Resource.mcpServerSpecOf(entry.resource.spec);
               return (
                 <Row
                   key={entry.resource.id}
@@ -203,7 +203,7 @@ export function SelectionView({
                   state="on"
                   names={names}
                   control={control}
-                  detail={Resource.ResourceSpec.guards.McpServer(spec) ? hostOf(spec.url) : undefined}
+                  detail={server === undefined ? undefined : hostOf(server.url)}
                   extra={
                     <span className="inline-flex flex-wrap items-center gap-2">
                       {entry.connections.map((connection) => (
@@ -290,7 +290,7 @@ function InstructionsBlock({
   readonly names: Names;
   readonly control: Control | undefined;
 }) {
-  const content = Resource.ResourceSpec.guards.Instructions(entry.resource.spec) ? entry.resource.spec.content : "";
+  const content = Resource.instructionsContentOf(entry.resource.spec);
   return (
     <div className="grid gap-1 px-3 py-2">
       <div className="flex min-w-0 flex-wrap items-center gap-x-2 gap-y-1">
@@ -324,7 +324,7 @@ const groupSkills = (
 ): ReadonlyArray<SkillGroup> => {
   const groups = new Map<string, SkillGroup>();
   for (const entry of entries) {
-    const sourceId = Resource.ResourceSpec.guards.Skill(entry.resource.spec) ? entry.resource.spec.sourceId : null;
+    const sourceId = Resource.skillSpecOf(entry.resource.spec)?.sourceId ?? null;
     const key = sourceId ?? "";
     const group = groups.get(key) ?? {
       key,
@@ -395,7 +395,7 @@ function SkillGroups({
                 {group.entries
                   .map((entry) => {
                     const spec = entry.resource.spec;
-                    const skill = Resource.ResourceSpec.guards.Skill(spec) ? spec : null;
+                    const skill = Resource.skillSpecOf(spec) ?? null;
                     return {
                       entry,
                       skill,

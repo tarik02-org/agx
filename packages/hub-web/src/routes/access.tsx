@@ -162,7 +162,7 @@ function Assignments() {
       key: team.id,
       title: `Team ${team.name}`,
       description: `What the ${team.members.length} member${team.members.length === 1 ? "" : "s"} of ${team.name} get.`,
-      rules: shared.filter((rule) => Rule.Owner.guards.Team(rule.owner) && rule.owner.teamId === team.id),
+      rules: shared.filter((rule) => Rule.teamOf(rule.owner) === team.id),
     })),
     ...(manages
       ? (members.data ?? []).flatMap((member) => {

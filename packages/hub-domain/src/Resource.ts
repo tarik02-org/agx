@@ -303,6 +303,53 @@ export const ResourceSpec = Schema.TaggedUnion({
   },
 });
 export type ResourceSpec = typeof ResourceSpec.Type;
+export type McpServerSpec = typeof ResourceSpec.cases.McpServer.Type;
+export type SkillSpec = typeof ResourceSpec.cases.Skill.Type;
+
+/** The spec of an MCP server; other kinds have none. */
+export const mcpServerSpecOf = (spec: ResourceSpec): McpServerSpec | undefined =>
+  ResourceSpec.match(spec, {
+    McpServer: (server) => server,
+    Skill: () => undefined,
+    Instructions: () => undefined,
+    Prompt: () => undefined,
+  });
+
+/** The spec of a skill resource; other kinds have none. */
+export const skillSpecOf = (spec: ResourceSpec): SkillSpec | undefined =>
+  ResourceSpec.match(spec, {
+    McpServer: () => undefined,
+    Skill: (skill) => skill,
+    Instructions: () => undefined,
+    Prompt: () => undefined,
+  });
+
+/** The tool policy a resource's own spec sets: an MCP server's; other kinds call no tools and have the default. */
+export const toolPolicyOf = (spec: ResourceSpec): McpServerPolicy =>
+  ResourceSpec.match(spec, {
+    McpServer: (server) => server.policy,
+    Skill: () => defaultPolicy,
+    Instructions: () => defaultPolicy,
+    Prompt: () => defaultPolicy,
+  });
+
+/** Where instructions go among the others they are joined with; other kinds sort as the default. */
+export const instructionsOrderOf = (spec: ResourceSpec): number =>
+  ResourceSpec.match(spec, {
+    McpServer: () => defaultInstructionsOrder,
+    Skill: () => defaultInstructionsOrder,
+    Instructions: (instructions) => instructions.order,
+    Prompt: () => defaultInstructionsOrder,
+  });
+
+/** The Markdown instructions give harnesses; other kinds give none. */
+export const instructionsContentOf = (spec: ResourceSpec): string =>
+  ResourceSpec.match(spec, {
+    McpServer: () => "",
+    Skill: () => "",
+    Instructions: (instructions) => instructions.content,
+    Prompt: () => "",
+  });
 
 /**
  * A label on resources that lists filter by and rules select by: lowercase letters, digits and `:/._-`, e.g. `work`

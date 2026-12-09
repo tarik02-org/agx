@@ -85,7 +85,7 @@ function NewSkill() {
     () =>
       (sources.data ?? [])
         .filter(
-          (source) => source.kind === "local" && (source.ownerId === userId || (source.ownerId === null && manages)),
+          (source) => Skill.isLocal(source) && (source.ownerId === userId || (source.ownerId === null && manages)),
         )
         .toSorted((a, b) => Number(a.ownerId === null) - Number(b.ownerId === null)),
     [sources.data, userId, manages],

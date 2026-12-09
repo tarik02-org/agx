@@ -67,8 +67,7 @@ function ServerPage() {
   const me = useQuery(Api.me);
   const manages = useManages();
   const resource = resources.data?.find((candidate) => candidate.id === resourceId);
-  const spec =
-    resource !== undefined && Resource.ResourceSpec.guards.McpServer(resource.spec) ? resource.spec : undefined;
+  const spec = resource === undefined ? undefined : Resource.mcpServerSpecOf(resource.spec);
 
   if (resource === undefined || spec === undefined) {
     return (

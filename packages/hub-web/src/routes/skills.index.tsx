@@ -252,7 +252,7 @@ function SourceHeader({
           <PolicyLabel source={source} />
           <span>·</span>
           <CommitLabel commit={source.lockedCommit} />
-          {source.kind === "local" ? null : (
+          {Skill.isLocal(source) ? null : (
             <>
               <span>·</span>
               <span>

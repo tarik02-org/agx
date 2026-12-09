@@ -69,7 +69,7 @@ function SkillSourceDetail() {
   const openDialog = dialogs.open;
 
   const source = detail.data?.source;
-  const local = source?.kind === "local";
+  const local = source !== undefined && Skill.isLocal(source);
   return (
     <>
       <PageHeader
@@ -294,7 +294,7 @@ function SkillSourceDetail() {
         }
         title={(shown) => `Delete ${shown.name}?`}
         description={(shown) =>
-          shown.kind === "local"
+          Skill.isLocal(shown)
             ? "Its skills and every saved version go with it; resources that serve them stop working."
             : "Its import history goes with it; resources that serve its skills stop working."
         }

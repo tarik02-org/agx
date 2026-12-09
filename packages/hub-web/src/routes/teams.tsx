@@ -198,12 +198,8 @@ function TeamCard({
 }) {
   const rules = useQuery(Api.rules);
   const credentials = useQuery(Api.credentials);
-  const assignments = (rules.data ?? []).filter(
-    (rule) => Rule.Owner.guards.Team(rule.owner) && rule.owner.teamId === team.id,
-  ).length;
-  const shared = (credentials.data ?? []).filter(
-    (credential) => Credential.Owner.guards.Team(credential.owner) && credential.owner.teamId === team.id,
-  );
+  const assignments = (rules.data ?? []).filter((rule) => Rule.teamOf(rule.owner) === team.id).length;
+  const shared = (credentials.data ?? []).filter((credential) => Credential.teamOf(credential.owner) === team.id);
   const members = useQuery({ ...Api.members, enabled: manages });
   const candidates = (members.data ?? [])
     .filter((member) => !team.members.some((user) => user.id === member.user.id))

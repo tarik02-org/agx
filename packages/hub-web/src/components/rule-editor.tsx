@@ -58,7 +58,7 @@ const valuesOf = (rule: Rule.Rule | undefined, defaults: RuleDefaults, pickOwner
   return {
     pickOwner,
     level: owner._tag,
-    teamId: Rule.Owner.guards.Team(owner) ? owner.teamId : "",
+    teamId: Rule.teamOf(owner) ?? "",
     userId: rule?.userId ?? "",
     action: rule?.action ?? "add",
     mode: rule?.mode ?? "default",
@@ -371,7 +371,7 @@ function ServerTightening({
   const [adding, setAdding] = useState("");
   const [level, setLevel] = useState<Resource.ToolPolicy>("ask");
   const listed = useQuery(Api.serverTools(resource.id));
-  const own = Resource.ResourceSpec.guards.McpServer(resource.spec) ? resource.spec.policy : Resource.defaultPolicy;
+  const own = Resource.toolPolicyOf(resource.spec);
   const toolNames = [
     ...new Set([...(listed.data?.tools.map((tool) => tool.name) ?? []), ...Object.keys(own.tools)]),
   ].filter((name) => policy.tools[name] === undefined);

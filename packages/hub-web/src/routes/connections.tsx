@@ -70,7 +70,7 @@ function CredentialsPage() {
   );
   // Connections show under their servers; personal Git credentials beside the shared ones.
   const shared = (credentials.data ?? []).filter(
-    (credential) => !Credential.Owner.guards.User(credential.owner) || isPersonalGit(credential),
+    (credential) => Credential.isShared(credential.owner) || isPersonalGit(credential),
   );
   const changeable = (credential: Credential.Credential) => manages || isPersonalGit(credential);
 
@@ -141,8 +141,7 @@ function EditSharedCredential({
   readonly onSaved: () => void;
 }) {
   const credential = credentials.data?.find(
-    (candidate) =>
-      candidate.id === credentialId && (!Credential.Owner.guards.User(candidate.owner) || isPersonalGit(candidate)),
+    (candidate) => candidate.id === credentialId && (Credential.isShared(candidate.owner) || isPersonalGit(candidate)),
   );
   if (credential === undefined) {
     return (

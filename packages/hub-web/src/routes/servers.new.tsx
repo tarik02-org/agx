@@ -116,7 +116,7 @@ function NewServer() {
   const step = search.step ?? (search.id === undefined ? "server" : "auth");
   const resources = useQuery(Api.resources);
   const draft = resources.data?.find((resource) => resource.id === search.id);
-  const spec = draft !== undefined && Resource.ResourceSpec.guards.McpServer(draft.spec) ? draft.spec : undefined;
+  const spec = draft === undefined ? undefined : Resource.mcpServerSpecOf(draft.spec);
 
   return (
     <>

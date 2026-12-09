@@ -97,7 +97,7 @@ function SkillViewer() {
   const history = useQuery(Api.skillHistory(sourceId, skillName));
   const upstream = useQuery(Api.skillUpstream(sourceId, skillName));
 
-  const local = source.data?.source.kind === "local";
+  const local = source.data !== undefined && Skill.isLocal(source.data.source);
   const version = contents.data?.version;
   const served = history.data?.entries.find((entry) => entry.locked);
   const setTab = (next: Tab) =>
@@ -620,7 +620,7 @@ function ForkFields({
 }) {
   const navigate = useNavigate();
   const changes = useChangesSource();
-  const locals = sources.filter((source) => source.kind === "local" && changes(source.ownerId));
+  const locals = sources.filter((source) => Skill.isLocal(source) && changes(source.ownerId));
   const takenSources = new Set(sources.map((source) => source.id));
   const fork = useMutation({
     meta: {

@@ -54,7 +54,7 @@ function GitCredentialField() {
   const usable = (credentials.data ?? []).filter(
     (credential) =>
       gitKinds.includes(credential.kind) &&
-      (isPersonalGit(credential) || (manages && !Credential.Owner.guards.User(credential.owner))),
+      (isPersonalGit(credential) || (manages && Credential.isShared(credential.owner))),
   );
   return (
     <FieldFrame

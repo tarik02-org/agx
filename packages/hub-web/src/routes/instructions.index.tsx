@@ -27,8 +27,7 @@ export const Route = createFileRoute("/instructions/")({
   component: List,
 });
 
-const orderOf = (resource: Resource.Resource): number =>
-  Resource.ResourceSpec.guards.Instructions(resource.spec) ? resource.spec.order : Resource.defaultInstructionsOrder;
+const orderOf = (resource: Resource.Resource): number => Resource.instructionsOrderOf(resource.spec);
 
 /** The order harnesses get instructions in: by order, then by ID. */
 const byOrder = (a: Resource.Resource, b: Resource.Resource): number =>
@@ -139,7 +138,7 @@ function List() {
             : null
         }
         aside={(resource) => {
-          const content = Resource.ResourceSpec.guards.Instructions(resource.spec) ? resource.spec.content.trim() : "";
+          const content = Resource.instructionsContentOf(resource.spec).trim();
           return (
             <div className="flex min-w-0 items-center gap-3 max-md:pl-11">
               {content === "" ? (

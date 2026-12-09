@@ -29,6 +29,10 @@ const ownerKinds: Readonly<Record<Owner["_tag"], OwnerKind>> = { Org: "org", Tea
 /** The kind of an owner. */
 export const ownerKindOf = (owner: { readonly _tag: Owner["_tag"] }): OwnerKind => ownerKinds[owner._tag];
 
+/** The team whose rule it is; the organization's and a person's own rules have none. */
+export const teamOf = (owner: Owner): Team.TeamId | undefined =>
+  Owner.match(owner, { Org: () => undefined, Team: ({ teamId }) => teamId, User: () => undefined });
+
 const Pattern = Schema.Trimmed.check(Schema.isMinLength(1), Schema.isMaxLength(1000));
 
 const values = <S extends Schema.Top>(value: S) =>

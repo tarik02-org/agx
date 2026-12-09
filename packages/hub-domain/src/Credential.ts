@@ -25,6 +25,14 @@ export const Owner = Schema.TaggedUnion({
 });
 export type Owner = typeof Owner.Type;
 
+/** Whether the credential is shared, the organization's or a team's, rather than one user's own. */
+export const isShared = (owner: Owner): boolean =>
+  Owner.match(owner, { User: () => false, Org: () => true, Team: () => true });
+
+/** The team whose credential it is; a user's and the organization's have none. */
+export const teamOf = (owner: Owner): Team.TeamId | undefined =>
+  Owner.match(owner, { User: () => undefined, Org: () => undefined, Team: ({ teamId }) => teamId });
+
 /** The owners a shared credential may have. */
 export const SharedOwner = Schema.TaggedUnion({
   Org: {},
