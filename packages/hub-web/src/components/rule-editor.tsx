@@ -1,7 +1,7 @@
 /**
- * The form of the rule dialog: whose rule it is, its conditions, then what it does: the targets it turns on, offers on
- * request and turns off, each list in a field per kind, with the mode of what it turns on, and the tool policies it
- * tightens.
+ * The form of the rule dialog: whose rule it is, its conditions, then what it does as rows of actions (turn on, offer
+ * on request or turn off targets of one kind each, see `rule-rows.ts`), with the mode of what it turns on, and the
+ * tool policies it tightens.
  */
 import * as Bundle from "@agx-hub/domain/Bundle";
 import * as Resource from "@agx-hub/domain/Resource";
@@ -20,6 +20,7 @@ import { modeDetails, cascades, tagGroupsHint, targetKey } from "#/components/co
 import type { Names } from "#/components/config.tsx";
 import { ItemsField, targetKindOf } from "#/components/items-field.tsx";
 import type { TargetKind } from "#/components/items-field.tsx";
+import { conflictIn, listsOfRows, newRow, rowKinds, rowsOf } from "#/components/rule-rows.ts";
 import {
   FieldFrame,
   formSchema,
@@ -43,10 +44,15 @@ import {
 import { DialogBody, DialogDescription, DialogFooter, DialogHeader, DialogTitle } from "#/components/ui/dialog.tsx";
 import { FieldError } from "#/components/ui/field.tsx";
 import { InputGroupAddon } from "#/components/ui/input-group.tsx";
+import { Skeleton } from "#/components/ui/skeleton.tsx";
 import { cn } from "cn";
 
-// mutable: TanStack Form only offers array helpers (push, remove) over mutable arrays
-const TargetValues = Schema.mutable(Schema.Array(Schema.toType(Bundle.Item)));
+const RowValue = Schema.Struct({
+  verb: Schema.Literals(Rule.lists),
+  kind: Schema.Literals(rowKinds),
+  // mutable: TanStack Form only offers array helpers (push, remove) over mutable arrays
+  targets: Schema.mutable(Schema.Array(Schema.toType(Bundle.Item))),
+});
 
 const RuleValues = Schema.Struct({
   /** Whether the form chooses whose rule it is (owners and admins); otherwise it is the signed-in user's. */
@@ -59,20 +65,32 @@ const RuleValues = Schema.Struct({
   tags: Schema.Array(Schema.String),
   paths: Schema.Array(Schema.String),
   remotes: Schema.Array(Schema.String),
-  on: TargetValues,
-  offer: TargetValues,
-  off: TargetValues,
-  /** Whether the optional sections are shown: a rule may only turn things on. */
-  offers: Schema.Boolean,
-  turnsOff: Schema.Boolean,
+  rows: Schema.mutable(Schema.Array(RowValue)),
 });
 type RuleValues = typeof RuleValues.Type;
+
+/** What each verb does, as its select names it. */
+const verbLabels: Readonly<Record<Rule.List, string>> = {
+  on: "Turn on",
+  offer: "Offer on request",
+  off: "Turn off",
+};
 
 const RuleForm = formSchema(RuleValues.fields, (value) => [
   [["teamId"], value.level !== "Team" || value.teamId !== "", "Choose a team"],
   [["userId"], !value.pickOwner || value.level !== "User" || value.userId !== "", "Choose a person"],
-  [["on"], Rule.targetCount(value) > 0, "Add what the rule turns on, offers or turns off"],
-  [["on"], Rule.repeatedTarget(value) === undefined, "A target is in one list of a rule only"],
+  [["rows"], Rule.targetCount(listsOfRows(value.rows)) > 0, "Add what the rule turns on, offers or turns off"],
+  ...value.rows.map((row, index) => {
+    const verbs = value.rows
+      .filter((other, at) => at !== index && other.verb !== row.verb)
+      .filter((other) => other.targets.some((target) => row.targets.some((ours) => Rule.sameTarget(ours, target))))
+      .map((other) => verbLabels[other.verb].toLowerCase());
+    return [
+      ["rows", index, "targets"],
+      conflictIn(value.rows, index) === undefined,
+      `Also in a row to ${verbs[0] ?? "do otherwise"}: a rule does one thing to a target`,
+    ] as const;
+  }),
 ]);
 
 /** Where a new rule starts: its owner, conditions and what it turns on, as the page knows them. */
@@ -82,9 +100,15 @@ export interface RuleDefaults {
   readonly targets?: ReadonlyArray<Bundle.Item> | undefined;
 }
 
-const valuesOf = (rule: Rule.Rule | undefined, defaults: RuleDefaults, pickOwner: boolean): RuleValues => {
+const valuesOf = (
+  rule: Rule.Rule | undefined,
+  defaults: RuleDefaults,
+  pickOwner: boolean,
+  names: Names,
+): RuleValues => {
   const owner = rule?.owner ?? defaults.owner ?? Rule.Owner.cases.User.make({});
   const when = rule?.when ?? defaults.when ?? {};
+  const lists = rule ?? Rule.listsOf({ on: defaults.targets });
   return {
     pickOwner,
     level: owner._tag,
@@ -95,39 +119,50 @@ const valuesOf = (rule: Rule.Rule | undefined, defaults: RuleDefaults, pickOwner
     tags: when.tags ?? [],
     paths: when.path ?? [],
     remotes: when.gitRemote ?? [],
-    on: [...(rule?.on ?? defaults.targets ?? [])],
-    offer: [...(rule?.offer ?? [])],
-    off: [...(rule?.off ?? [])],
-    offers: (rule?.offer.length ?? 0) > 0,
-    turnsOff: (rule?.off.length ?? 0) > 0,
+    rows: rowsOf(lists, (item) => targetKindOf(item, names)).map((row) => ({ ...row, targets: [...row.targets] })),
   };
 };
 
-/** The fields of a list, one per kind of target, each searching only its kind. */
-const kindFields: ReadonlyArray<{
-  readonly kind: TargetKind;
-  readonly label: string;
-  readonly search: string;
-  readonly empty: string;
-}> = [
-  { kind: "skill", label: "Skills", search: "Search skills", empty: "No skill matches." },
-  { kind: "mcp_server", label: "MCP servers", search: "Search MCP servers", empty: "No MCP server matches." },
-  { kind: "instructions", label: "Instructions", search: "Search instructions", empty: "No instructions match." },
-  { kind: "prompt", label: "Prompts", search: "Search prompts", empty: "No prompt matches." },
-  { kind: "bundle", label: "Bundles", search: "Search bundles", empty: "No bundle matches." },
-  { kind: "tag", label: "Tags", search: "Search resource tags", empty: "No tag matches." },
-];
-
-const sections: Readonly<Record<Rule.List, { readonly title: string; readonly description: string }>> = {
-  on: { title: "Turn on", description: "What harnesses get where the rule applies." },
-  offer: {
-    title: "Offer on request",
-    description: "Listed by name and what it is for; the harness asks you before using it.",
-  },
-  off: { title: "Turn off", description: "What harnesses do not get, even where a broader rule turns it on." },
+/** Each kind a row may pick: its select label and its picker's search. */
+const kindChoices: Readonly<
+  Record<TargetKind, { readonly label: string; readonly search: string; readonly empty: string }>
+> = {
+  skill: { label: "Skills", search: "Search skills", empty: "No skill matches." },
+  mcp_server: { label: "MCP servers", search: "Search MCP servers", empty: "No MCP server matches." },
+  instructions: { label: "Instructions", search: "Search instructions", empty: "No instructions match." },
+  prompt: { label: "Prompts", search: "Search prompts", empty: "No prompt matches." },
+  bundle: { label: "Bundles", search: "Search bundles", empty: "No bundle matches." },
+  tag: { label: "Tags", search: "Search resource tags", empty: "No tag matches." },
+  missing: { label: "Missing", search: "Search", empty: "Resources that are gone or not yours to see." },
 };
 
-export function RuleEditor({
+const toVerb = (value: string): Rule.List => Rule.lists.find((verb) => verb === value) ?? "on";
+const toKind = (value: string): TargetKind => rowKinds.find((kind) => kind === value) ?? "skill";
+
+/** The rule dialog's form, once the names it groups targets by are loaded. */
+export function RuleEditor(props: {
+  readonly rule: Rule.Rule | undefined;
+  readonly names: Names;
+  readonly defaults: RuleDefaults;
+  readonly members: ReadonlyArray<Organization.Member> | undefined;
+  readonly onSaved: () => void;
+}) {
+  if (!props.names.loaded) {
+    return (
+      <>
+        <DialogHeader>
+          <DialogTitle>{props.rule === undefined ? "Add a rule" : "Edit the rule"}</DialogTitle>
+        </DialogHeader>
+        <DialogBody>
+          <Skeleton className="h-40 w-full" />
+        </DialogBody>
+      </>
+    );
+  }
+  return <RuleEditorForm {...props} />;
+}
+
+function RuleEditorForm({
   rule,
   names,
   defaults,
@@ -151,7 +186,7 @@ export function RuleEditor({
       invalidates: Api.ruleChanges,
     },
   });
-  const [defaultValues] = useState(() => valuesOf(rule, defaults, members !== undefined));
+  const [defaultValues] = useState(() => valuesOf(rule, defaults, members !== undefined, names));
   const form = useAppForm({
     defaultValues,
     validators: { onChange: RuleForm },
@@ -164,11 +199,7 @@ export function RuleEditor({
             ? Rule.Owner.cases.Team.make({ teamId: team.id })
             : Rule.Owner.cases.Org.make({});
       const person = members?.find((member) => member.user.id === value.userId)?.user.id;
-      const lists: Rule.TargetLists = {
-        on: value.on,
-        offer: value.offers ? value.offer : [],
-        off: value.turnsOff ? value.off : [],
-      };
+      const lists = listsOfRows(value.rows);
       const tightenable = tightenableOf(lists);
       // A tightening goes with its server: one the rule no longer turns on or offers tightens nothing.
       const tighten: Rule.Tightenings = Object.fromEntries(
@@ -294,20 +325,8 @@ export function RuleEditor({
             </form.AppField>
           </div>
         </Section>
-        <form.Subscribe
-          selector={(state) =>
-            [
-              state.values.level,
-              state.values.userId,
-              state.values.on,
-              state.values.offer,
-              state.values.off,
-              state.values.offers,
-              state.values.turnsOff,
-            ] as const
-          }
-        >
-          {([level, userId, on, offer, off, offers, turnsOff]) => {
+        <form.Subscribe selector={(state) => [state.values.level, state.values.userId, state.values.rows] as const}>
+          {([level, userId, rows]) => {
             // The server takes a personal resource only into its owner's rules.
             const personalOf =
               members !== undefined && level !== "User"
@@ -315,37 +334,20 @@ export function RuleEditor({
                 : userId === ""
                   ? (rule?.userId ?? me.data?.user.id ?? null)
                   : userId;
-            const chosen: Rule.TargetLists = { on, offer, off };
-            // A target is in one list: each list leaves out what the others have.
-            const elsewhere = (list: Rule.List) =>
-              Rule.lists.filter((other) => other !== list).flatMap((other) => chosen[other].map(targetKey));
-            const fields = (list: Rule.List) => (
-              <form.AppField name={list}>
-                {() => (
-                  <TargetFields
-                    names={names}
-                    personalOf={personalOf}
-                    exclude={elsewhere(list)}
-                    title={sections[list].title}
-                  />
-                )}
-              </form.AppField>
-            );
-            const remove = (list: "offer" | "off", flag: "offers" | "turnsOff") => () => {
-              form.setFieldValue(list, []);
-              form.setFieldValue(flag, false);
-            };
+            // A target is in one row: each picker leaves out what the other rows have.
+            const elsewhere = (index: number) =>
+              rows.flatMap((row, at) => (at === index ? [] : row.targets.map(targetKey)));
             return (
               <>
                 <Section
-                  title={sections.on.title}
-                  description={sections.on.description}
+                  title="Then"
+                  description="Each action turns on, offers on request (the harness asks you first) or turns off targets of one kind."
                   aside={
                     members !== undefined && level !== "User" ? (
                       <form.AppField name="mode">
                         {(field) => (
                           <SelectControl
-                            aria-label="Cascade mode"
+                            aria-label="Cascade mode of what it turns on"
                             size="sm"
                             className="w-auto"
                             value={field.state.value}
@@ -354,7 +356,7 @@ export function RuleEditor({
                             }
                             options={Rule.CascadeMode.literals.map((mode) => ({
                               value: mode,
-                              label: mode,
+                              label: `Turns on: ${mode}`,
                               detail: modeDetails[mode],
                             }))}
                           />
@@ -363,54 +365,56 @@ export function RuleEditor({
                     ) : null
                   }
                 >
-                  {fields("on")}
+                  <form.AppField name="rows" mode="array">
+                    {(rowsField) => (
+                      <div className="grid gap-2">
+                        {rows.map((row, index) => (
+                          <ActionRow
+                            // Rows have no identity of their own; the index is theirs while they stand.
+                            key={index}
+                            verb={row.verb}
+                            kind={row.kind}
+                            onVerb={(verb) => form.setFieldValue(`rows[${index}].verb`, verb)}
+                            // A row's targets are of its kind: another kind starts it empty.
+                            onKind={(kind) => {
+                              form.setFieldValue(`rows[${index}].kind`, kind);
+                              form.setFieldValue(`rows[${index}].targets`, []);
+                            }}
+                            onRemove={() => rowsField.removeValue(index)}
+                          >
+                            <form.AppField name={`rows[${index}].targets`}>
+                              {() => (
+                                <ItemsField
+                                  names={names}
+                                  kind={row.kind}
+                                  searchLabel={kindChoices[row.kind].search}
+                                  emptyLabel={kindChoices[row.kind].empty}
+                                  connections={row.kind === "mcp_server"}
+                                  personalOf={personalOf}
+                                  exclude={elsewhere(index)}
+                                />
+                              )}
+                            </form.AppField>
+                          </ActionRow>
+                        ))}
+                        <RowsError />
+                        <div>
+                          <Button
+                            type="button"
+                            size="sm"
+                            variant="outline"
+                            onClick={() => rowsField.pushValue({ ...newRow(), targets: [] })}
+                          >
+                            <Plus />
+                            Add action
+                          </Button>
+                        </div>
+                      </div>
+                    )}
+                  </form.AppField>
                 </Section>
-                {offers ? (
-                  <Section
-                    title={sections.offer.title}
-                    description={sections.offer.description}
-                    onRemove={remove("offer", "offers")}
-                  >
-                    {fields("offer")}
-                  </Section>
-                ) : null}
-                {turnsOff ? (
-                  <Section
-                    title={sections.off.title}
-                    description={sections.off.description}
-                    onRemove={remove("off", "turnsOff")}
-                  >
-                    {fields("off")}
-                  </Section>
-                ) : null}
-                {offers && turnsOff ? null : (
-                  <div className="flex flex-wrap gap-2">
-                    {offers ? null : (
-                      <Button
-                        type="button"
-                        size="sm"
-                        variant="outline"
-                        onClick={() => form.setFieldValue("offers", true)}
-                      >
-                        <Plus />
-                        Offer on request
-                      </Button>
-                    )}
-                    {turnsOff ? null : (
-                      <Button
-                        type="button"
-                        size="sm"
-                        variant="outline"
-                        onClick={() => form.setFieldValue("turnsOff", true)}
-                      >
-                        <Plus />
-                        Turn off
-                      </Button>
-                    )}
-                  </div>
-                )}
                 <form.AppField name="tighten">
-                  {() => <TighteningsField names={names} targets={{ on, offer: offers ? offer : [], off: [] }} />}
+                  {() => <TighteningsField names={names} targets={listsOfRows(rows)} />}
                 </form.AppField>
               </>
             );
@@ -428,18 +432,77 @@ export function RuleEditor({
   );
 }
 
-/** A titled group of the form; a removable one has a × in its header. */
+/** The error of the rows as a whole (no target at all), once, below them. */
+function RowsError() {
+  const field = useFieldContext<ReadonlyArray<unknown>>();
+  const error = useFieldError(field);
+  return error === undefined ? null : <FieldError className="text-xs">{error}</FieldError>;
+}
+
+/** One action: what it does, to which kind, the targets (`children`, a picker of that kind), and its ×. */
+function ActionRow({
+  verb,
+  kind,
+  onVerb,
+  onKind,
+  onRemove,
+  children,
+}: {
+  readonly verb: Rule.List;
+  readonly kind: TargetKind;
+  readonly onVerb: (verb: Rule.List) => void;
+  readonly onKind: (kind: TargetKind) => void;
+  readonly onRemove: () => void;
+  readonly children: React.ReactNode;
+}) {
+  const kinds = rowKinds.filter((candidate) => candidate !== "missing" || kind === "missing");
+  return (
+    <div
+      className="flex flex-wrap items-start gap-2"
+      role="group"
+      aria-label={`${verbLabels[verb]} ${kindChoices[kind].label}`}
+    >
+      <SelectControl
+        aria-label="What the action does"
+        size="sm"
+        className="w-40"
+        value={verb}
+        onValueChange={(next) => onVerb(toVerb(next))}
+        options={Rule.lists.map((value) => ({ value, label: verbLabels[value] }))}
+      />
+      <SelectControl
+        aria-label="Kind of target"
+        size="sm"
+        className="w-36"
+        value={kind}
+        onValueChange={(next) => onKind(toKind(next))}
+        options={kinds.map((value) => ({ value, label: kindChoices[value].label }))}
+      />
+      <div className="min-w-48 flex-1">{children}</div>
+      <Button
+        type="button"
+        size="icon-sm"
+        variant="ghost"
+        aria-label="Remove the action"
+        title="Remove"
+        onClick={onRemove}
+      >
+        <X />
+      </Button>
+    </div>
+  );
+}
+
+/** A titled group of the form, with an optional control beside its title. */
 function Section({
   title,
   description,
   aside,
-  onRemove,
   children,
 }: {
   readonly title: string;
   readonly description: string;
   readonly aside?: React.ReactNode;
-  readonly onRemove?: (() => void) | undefined;
   readonly children: React.ReactNode;
 }) {
   return (
@@ -450,75 +513,9 @@ function Section({
           <p className="text-xs text-muted-foreground">{description}</p>
         </div>
         {aside}
-        {onRemove === undefined ? null : (
-          <Button
-            type="button"
-            size="icon-sm"
-            variant="ghost"
-            aria-label={`Remove ${title}`}
-            title="Remove"
-            onClick={onRemove}
-          >
-            <X />
-          </Button>
-        )}
       </header>
       {children}
     </section>
-  );
-}
-
-/**
- * One list of the rule's targets, as a field per kind (skills, MCP servers, instructions, prompts, bundles, tags),
- * with the list's error once below them. A target of a resource nobody can see shows in a field of its own.
- */
-function TargetFields({
-  names,
-  personalOf,
-  exclude,
-  title,
-}: {
-  readonly names: Names;
-  readonly personalOf: string | null;
-  readonly exclude: ReadonlyArray<string>;
-  readonly title: string;
-}) {
-  const field = useFieldContext<Array<Bundle.Item>>();
-  const error = useFieldError(field);
-  const missing = field.state.value.some((item) => targetKindOf(item, names) === "missing");
-  return (
-    <div className="grid gap-3">
-      <div className="grid gap-3 sm:grid-cols-2">
-        {kindFields.map(({ kind, label, search, empty }) => (
-          <ItemsField
-            key={kind}
-            names={names}
-            label={label}
-            kind={kind}
-            searchLabel={search}
-            emptyLabel={empty}
-            showError={false}
-            connections={kind === "mcp_server"}
-            personalOf={personalOf}
-            exclude={exclude}
-            addLabel={`Add to ${title.toLowerCase()}`}
-            description={kind === "tag" ? "Everything with the tag, also what gets it later." : undefined}
-          />
-        ))}
-        {missing ? (
-          <ItemsField
-            names={names}
-            label="Missing"
-            kind="missing"
-            showError={false}
-            personalOf={personalOf}
-            exclude={exclude}
-            description="Resources that are gone or not yours to see."
-          />
-        ) : null}
-      </div>
-      {error === undefined ? null : <FieldError className="text-xs">{error}</FieldError>}
-    </div>
   );
 }
 

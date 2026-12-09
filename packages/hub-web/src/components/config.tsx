@@ -217,6 +217,8 @@ export function useNames() {
     });
 
   return {
+    /** Whether the resources and bundles are loaded, so an item's kind is known. */
+    loaded: resources.isSuccess && bundles.isSuccess,
     resources: resources.data ?? [],
     bundles: bundles.data ?? [],
     teams: teams.data ?? [],

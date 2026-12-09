@@ -108,7 +108,8 @@ export function ItemsField({
   readonly emptyLabel?: string | undefined;
   readonly showError?: boolean | undefined;
   readonly names: Names;
-  readonly label: string;
+  /** Absent where the field is named around it (a rule's action row). */
+  readonly label?: string | undefined;
   readonly description?: string | undefined;
   readonly personalOf?: string | null | undefined;
   readonly connections?: boolean | undefined;

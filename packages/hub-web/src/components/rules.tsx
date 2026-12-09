@@ -139,7 +139,7 @@ export function RuleDialog({
   const shown = value === "new" ? value : rules.find((candidate) => candidate.id === value)?.id;
   return (
     <>
-      <RouteDialog value={shown} onClose={dialogs.close} className="sm:max-w-xl">
+      <RouteDialog value={shown} onClose={dialogs.close} className="sm:max-w-2xl">
         {(id) => (
           <RuleEditor
             key={id}
