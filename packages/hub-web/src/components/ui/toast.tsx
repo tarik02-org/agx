@@ -17,7 +17,8 @@ export function Toaster({ children }: { readonly children?: ReactNode }) {
     <Toast.Provider toastManager={toasts} timeout={6000}>
       {children}
       <Toast.Portal>
-        <Toast.Viewport className="fixed right-4 bottom-4 z-50 flex w-[min(24rem,calc(100vw-2rem))] flex-col gap-2 outline-none">
+        {/* Above dialogs and their backdrop (z-50): a failure inside a dialog is reported while it stays open. */}
+        <Toast.Viewport className="fixed right-4 bottom-4 z-100 flex w-[min(24rem,calc(100vw-2rem))] flex-col gap-2 outline-none">
           <Toasts />
         </Toast.Viewport>
       </Toast.Portal>
