@@ -8,35 +8,39 @@ import { useSyncExternalStore } from "react";
 
 export interface StoredItem<A> {
   readonly key: string;
-  /** The value as `localStorage` holds it: a string. */
-  readonly schema: Schema.Codec<A, string>;
+  readonly decode: (stored: string) => Option.Option<A>;
+  readonly encode: (value: A) => Option.Option<string>;
 }
+
+/** An item under `key`, its value kept as `schema` encodes it: the string `localStorage` holds. */
+const storedItem = <A>(key: string, schema: Schema.Codec<A, string>): StoredItem<A> => {
+  const decode = Schema.decodeUnknownOption(schema);
+  const encode = Schema.encodeOption(schema);
+  return { key, decode, encode };
+};
 
 /** How Markdown files show: rendered or as their source. */
 export const MarkdownMode = Schema.Literals(["rendered", "source"]);
 export type MarkdownMode = typeof MarkdownMode.Type;
 export const isMarkdownMode = Schema.is(MarkdownMode);
 
-export const markdownModeSetting: StoredItem<MarkdownMode> = { key: "agx-hub:markdown-mode", schema: MarkdownMode };
+export const markdownModeSetting = storedItem("agx-hub:markdown-mode", MarkdownMode);
 
 /** Set once My setup was opened, so Home's checklist can tick it; nothing else depends on it. */
-export const seenSetup: StoredItem<"yes"> = { key: "agx-hub.seen-setup", schema: Schema.Literal("yes") };
+export const seenSetup = storedItem("agx-hub.seen-setup", Schema.Literal("yes"));
 
 /** The item's value, if this browser keeps a valid one; none on the server (the prerendered shell). */
 export const readStored = <A>(item: StoredItem<A>): Option.Option<A> =>
   typeof window === "undefined"
     ? Option.none()
-    : Option.flatMap(
-        Option.fromNullishOr(window.localStorage.getItem(item.key)),
-        Schema.decodeUnknownOption(item.schema),
-      );
+    : Option.flatMap(Option.fromNullishOr(window.localStorage.getItem(item.key)), item.decode);
 
 /** Same-tab writes; other tabs hear of a change through the `storage` event. */
 const changed = new EventTarget();
 
 /** Keeps the item's value; one its schema cannot encode is not kept, as one that does not decode is not read. */
 export const writeStored = <A>(item: StoredItem<A>, value: A): void => {
-  const encoded = Schema.encodeOption(item.schema)(value);
+  const encoded = item.encode(value);
   if (Option.isSome(encoded)) {
     window.localStorage.setItem(item.key, encoded.value);
     changed.dispatchEvent(new Event(item.key));

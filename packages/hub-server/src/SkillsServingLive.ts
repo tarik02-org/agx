@@ -66,6 +66,9 @@ const SkillOverview = Schema.Struct({
   files: Schema.Array(Schema.Struct({ path: Schema.String, size: Schema.Finite })),
 });
 
+const encodeSkillListing = Schema.encodeEffect(SkillListing);
+const encodeSkillOverview = Schema.encodeEffect(SkillOverview);
+
 const unknown = (tool: string, name: string) =>
   McpError.toolError(tool, `No skill named ${name}; hub_list_skills shows the skills served`);
 
@@ -210,7 +213,7 @@ export const makeSkillsServing = Effect.fn("makeSkillsServing")(function* () {
           const text = value.skills.map((skill) => `- ${skill.name}: ${skill.description}`).join("\n");
           return {
             content: [McpSchema.text(text)],
-            structuredContent: yield* Schema.encodeEffect(SkillListing)(value),
+            structuredContent: yield* encodeSkillListing(value),
           };
         }).pipe(Unexpected.orDie),
     });
@@ -244,7 +247,7 @@ export const makeSkillsServing = Effect.fn("makeSkillsServing")(function* () {
               McpSchema.text(Option.getOrElse(text, () => "")),
               McpSchema.text(`Files of skill ${name}:\n${listing}`),
             ],
-            structuredContent: yield* Schema.encodeEffect(SkillOverview)(overview),
+            structuredContent: yield* encodeSkillOverview(overview),
           };
         }).pipe(Unexpected.orDie),
     });

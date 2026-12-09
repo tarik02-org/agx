@@ -95,6 +95,7 @@ const SearchResult = Schema.Struct({
   errors: Schema.Array(Schema.Struct({ server: Schema.String, message: Schema.String })),
 });
 type SearchResult = typeof SearchResult.Type;
+const searchResult = McpServer.jsonResult(SearchResult);
 
 const report = (
   entry: ServerEntry,
@@ -592,7 +593,7 @@ export const makeUpstreamServing = Effect.fn("makeUpstreamServing")(function* ()
               error === null ? [] : [{ server: server.servedId, message: error }],
             ),
           };
-          return yield* McpServer.jsonResult(SearchResult, result);
+          return yield* searchResult(result);
         }).pipe(Unexpected.orDie),
     });
 

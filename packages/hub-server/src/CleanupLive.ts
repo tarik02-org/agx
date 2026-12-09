@@ -44,7 +44,6 @@ const lockKey = "agx-hub:cleanup";
 const since = (duration: Duration.Duration) =>
   Effect.map(DateTime.now, (now) => DateTime.toDateUtc(DateTime.subtractDuration(now, duration)));
 
-const decodeManifest = Schema.decodeUnknownEffect(SkillTree.ManifestJson);
 const isBlobHash = Schema.is(BlobStore.BlobHash);
 
 const formatIssue = SchemaIssue.makeFormatterDefault();
@@ -87,7 +86,7 @@ export const makeCleanup = Effect.fn("makeCleanup")(function* (options: Options)
       if (Option.isNone(bytes)) {
         return yield* new SweepAborted({ manifestHash: hash, reason: "Missing" });
       }
-      const manifest = yield* decodeManifest(new TextDecoder().decode(bytes.value)).pipe(
+      const manifest = yield* SkillTree.decodeManifestJson(new TextDecoder().decode(bytes.value)).pipe(
         Effect.mapError((cause) => new SweepAborted({ manifestHash: hash, reason: "Undecodable", cause })),
       );
       for (const file of manifest.files) {

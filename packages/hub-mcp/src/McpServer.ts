@@ -71,17 +71,18 @@ export interface ToolCall {
 }
 
 /**
- * A tool result holding `value`, encoded through `schema`, as structured content, and as its JSON for clients that
- * read only text.
+ * The tool results of `schema`: one holding a value, encoded through `schema`, as structured content, and as its JSON
+ * for clients that read only text.
  */
-export const jsonResult = <S extends Schema.Codec<unknown, unknown>>(
-  schema: S,
-  value: S["Type"],
-): Effect.Effect<McpSchema.CallToolResult, Schema.SchemaError> =>
-  Effect.map(
-    Effect.all([Schema.encodeEffect(schema)(value), Schema.encodeEffect(Schema.fromJsonString(schema))(value)]),
-    ([structuredContent, text]) => ({ content: [McpSchema.text(text)], structuredContent }),
-  );
+export const jsonResult = <S extends Schema.Codec<unknown, unknown>>(schema: S) => {
+  const encode = Schema.encodeEffect(schema);
+  const encodeJson = Schema.encodeEffect(Schema.fromJsonString(schema));
+  return (value: S["Type"]): Effect.Effect<McpSchema.CallToolResult, Schema.SchemaError> =>
+    Effect.map(Effect.all([encode(value), encodeJson(value)]), ([structuredContent, text]) => ({
+      content: [McpSchema.text(text)],
+      structuredContent,
+    }));
+};
 
 /** A form elicitation: a message and the flat JSON Schema (primitive properties only) of what to answer. */
 export interface FormElicitation {

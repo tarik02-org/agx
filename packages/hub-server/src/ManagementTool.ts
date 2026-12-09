@@ -81,8 +81,10 @@ export interface Context {
   ) => Effect.Effect<Option.Option<McpServer.InputRequired>, McpError.McpToolError | Unexpected.Unexpected>;
 }
 
+const jsonAnswer = McpServer.jsonResult(Schema.Json);
+
 export const answer = (value: Schema.JsonObject): Effect.Effect<McpSchema.CallToolResult> =>
-  McpServer.jsonResult(Schema.Json, value).pipe(Unexpected.orDie);
+  jsonAnswer(value).pipe(Unexpected.orDie);
 
 /**
  * A failure of the services the tools call: every one is tagged (domain errors, `Unexpected` ones, `McpToolError`)

@@ -12,6 +12,10 @@ import { IntegrationError } from "./error.ts";
 import { Frontmatter, type SkillTree } from "./schema.ts";
 import { SkillDeployer } from "./SkillDeployer.ts";
 
+const isYamlParseError = Schema.is(Schema.instanceOf(YAMLParseError));
+const isReferenceError = Schema.is(Schema.instanceOf(ReferenceError));
+const decodeFrontmatter = Schema.decodeUnknownEffect(Frontmatter);
+
 export const makeSkillDeployer = Effect.fn("makeSkillDeployer")(function* () {
   const fs = yield* FileSystem.FileSystem;
   const path = yield* Path.Path;
@@ -80,10 +84,10 @@ export const makeSkillDeployer = Effect.fn("makeSkillDeployer")(function* () {
       frontmatter = yield* Effect.try((): unknown => parse(text.slice(4, end.index)) ?? {}).pipe(
         Effect.catchTag("UnknownError", (error) => {
           const cause = error.cause;
-          const code = Schema.is(Schema.instanceOf(YAMLParseError))(cause)
+          const code = isYamlParseError(cause)
             ? cause.code
             : // yaml exposes its alias-expansion limit without a dedicated error type or code.
-              Schema.is(Schema.instanceOf(ReferenceError))(cause) &&
+              isReferenceError(cause) &&
                 cause.message === "Excessive alias count indicates a resource exhaustion attack"
               ? "EXCESSIVE_ALIASES"
               : null;
@@ -100,7 +104,7 @@ export const makeSkillDeployer = Effect.fn("makeSkillDeployer")(function* () {
       );
       content = text.slice(end.index + end[0].length).replace(/^\n/, "");
     }
-    const metadata = yield* Schema.decodeUnknownEffect(Frontmatter)(frontmatter).pipe(
+    const metadata = yield* decodeFrontmatter(frontmatter).pipe(
       Effect.catchTag("SchemaError", (cause) =>
         Effect.fail(
           new IntegrationError({ operation: "skill metadata", reason: "content", cause }),

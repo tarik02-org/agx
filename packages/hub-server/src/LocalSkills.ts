@@ -11,13 +11,13 @@ import type * as Encryption from "./Encryption.ts";
 /** The hub's own failures: a query, decoding or encoding our values, a corrupted blob (see `SkillSources`). */
 type Failure = Database.DatabaseError | Schema.SchemaError | Encryption.OpenFailure | BlobStore.BlobIntegrityError;
 
-const YamlString = Schema.fromJsonString(Schema.String);
+const encodeYamlString = Schema.encodeEffect(Schema.fromJsonString(Schema.String));
 
 /** The `SKILL.md` a new skill starts from. */
 export const templateOf = (name: string, description: string) =>
   Effect.map(
     // A JSON string is a YAML double-quoted scalar, so any description stays one value.
-    Schema.encodeEffect(YamlString)(description),
+    encodeYamlString(description),
     (quoted) =>
       [
         "---",

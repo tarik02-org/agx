@@ -318,7 +318,7 @@ const freeName = (taken: ReadonlyArray<string>): Resource.ConnectionName => {
 const nameRule = (name: string, taken: ReadonlyArray<string>) =>
   name === ""
     ? undefined
-    : !Schema.is(Resource.ConnectionName)(name)
+    : !Resource.isConnectionName(name)
       ? "Use 1 to 32 lowercase letters, digits and dashes, starting with a letter or digit"
       : taken.includes(name)
         ? "You have a connection with this name already"

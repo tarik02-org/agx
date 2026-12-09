@@ -54,6 +54,7 @@ export class PreviewRefused extends Schema.TaggedError<PreviewRefused>()("Previe
 }
 
 const PackageJson = Schema.fromJsonString(Schema.Struct({ version: Schema.String }));
+const decodePackageJson = Schema.decodeEffect(PackageJson);
 
 /** The project's version: the root `package.json`'s, which the version pull request raises. */
 export const projectVersion = Effect.fn("Plan.projectVersion")(function* (directory: string) {
@@ -67,7 +68,7 @@ export const projectVersion = Effect.fn("Plan.projectVersion")(function* (direct
         Effect.fail(new ProjectVersionError({ path: file, reason: Unreadable.make({}), cause })),
       ),
     );
-  const { version } = yield* Schema.decodeEffect(PackageJson)(text).pipe(
+  const { version } = yield* decodePackageJson(text).pipe(
     Effect.catchTag("SchemaError", (cause) =>
       Effect.fail(new ProjectVersionError({ path: file, reason: Undecodable.make({}), cause })),
     ),

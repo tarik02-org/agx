@@ -18,11 +18,13 @@ import {
   PersonalKey,
   Row,
   Secret,
-  SecretJson,
+  encodeSecretJson,
   credentialRecord,
   openSecret,
 } from "./CredentialStore.ts";
 import type { Write } from "./CredentialStore.ts";
+
+const decodeRows = Schema.decodeUnknownEffect(Schema.Array(Row));
 
 const columns = `id, organization_id, owner, user_id, team_id, resource_id, connection_name, auth_method, name, kind, sealed,
   header_names, oauth_state, position, created_at, updated_at`;
@@ -35,18 +37,16 @@ const deleteWhere = Effect.fn("CredentialStore.deleteWhere")(function* (
   sql: SqlClient.SqlClient,
   which: Statement.Fragment,
 ) {
-  return yield* SqlSchema.findAll({
-    Request: Schema.Void,
-    Result: Row,
-    execute: () => sql`DELETE FROM upstream_credentials WHERE ${which} RETURNING ${sql.literal(columns)}`,
-  })(undefined);
+  return yield* decodeRows(
+    yield* sql`DELETE FROM upstream_credentials WHERE ${which} RETURNING ${sql.literal(columns)}`,
+  );
 }, Database.failsAs("CredentialStore.delete"));
 
-const OAuthStateJson = Schema.fromJsonString(Credential.OAuthState);
-const HeaderNamesJson = Schema.fromJsonString(Schema.Array(Schema.String));
-const ConnectionNamesJson = Schema.fromJsonString(Schema.Array(Resource.ConnectionName));
+const encodeOAuthStateJson = Schema.encodeEffect(Schema.fromJsonString(Credential.OAuthState));
+const encodeHeaderNamesJson = Schema.encodeEffect(Schema.fromJsonString(Schema.Array(Schema.String)));
+const encodeConnectionNamesJson = Schema.encodeEffect(Schema.fromJsonString(Schema.Array(Resource.ConnectionName)));
 
-const encodeState = (state: Credential.OAuthState) => Schema.encodeEffect(OAuthStateJson)(state);
+const encodeState = (state: Credential.OAuthState) => encodeOAuthStateJson(state);
 
 export const makeCredentialStore = Effect.fn("makeCredentialStore")(function* () {
   const sql = yield* SqlClient.SqlClient;
@@ -111,7 +111,7 @@ export const makeCredentialStore = Effect.fn("makeCredentialStore")(function* ()
     );
 
   const seal = Effect.fn("CredentialStore.seal")(function* (id: string, secret: Secret) {
-    const json = yield* Schema.encodeEffect(SecretJson)(secret);
+    const json = yield* encodeSecretJson(secret);
     return yield* encryption.encryptString(json, credentialRecord(id));
   });
 
@@ -157,7 +157,7 @@ export const makeCredentialStore = Effect.fn("makeCredentialStore")(function* ()
       Org: () => ({ owner: "org", userId: null, teamId: null }),
       Team: ({ teamId }) => ({ owner: "team", userId: null, teamId }),
     });
-    const headerNames = yield* Schema.encodeEffect(HeaderNamesJson)(write.headerNames);
+    const headerNames = yield* encodeHeaderNamesJson(write.headerNames);
     const state = write.oauth === null ? null : yield* encodeState(write.oauth);
     yield* sql`
       INSERT INTO upstream_credentials
@@ -177,7 +177,7 @@ export const makeCredentialStore = Effect.fn("makeCredentialStore")(function* ()
     method: string | null = row.auth_method,
   ) {
     const sealed = yield* seal(row.id, write.secret);
-    const headerNames = yield* Schema.encodeEffect(HeaderNamesJson)(write.headerNames);
+    const headerNames = yield* encodeHeaderNamesJson(write.headerNames);
     const state = write.oauth === null ? null : yield* encodeState(write.oauth);
     yield* sql`
       UPDATE upstream_credentials
@@ -215,7 +215,7 @@ export const makeCredentialStore = Effect.fn("makeCredentialStore")(function* ()
     resourceId,
     names,
   }: Omit<PersonalKey, "connection"> & { readonly names: ReadonlyArray<Resource.ConnectionName> }) {
-    const order = yield* Schema.encodeEffect(ConnectionNamesJson)(names);
+    const order = yield* encodeConnectionNamesJson(names);
     yield* sql`
       UPDATE upstream_credentials
       SET position = (

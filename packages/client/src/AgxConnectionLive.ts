@@ -9,10 +9,17 @@ import { AgxConnection } from "./AgxConnection.ts";
 import { ConnectionError } from "./error.ts";
 import { Bootstrap, BootstrapFailure, ConnectionOptions, Discovery } from "./schema.ts";
 
+const decodeConnectionOptions = Schema.decodeUnknownEffect(ConnectionOptions);
+const decodeBootstrapJson = Schema.decodeUnknownEffect(Schema.fromJsonString(Bootstrap));
+const decodeBootstrapFailureJson = Schema.decodeUnknownEffect(
+  Schema.fromJsonString(BootstrapFailure),
+);
+const decodeDiscoveryJson = Schema.decodeUnknownEffect(Schema.fromJsonString(Discovery));
+
 export const makeAgxConnection = Effect.fn("makeAgxConnection")(function* (
   input: ConnectionOptions = {},
 ) {
-  const options = yield* Schema.decodeUnknownEffect(ConnectionOptions)(input).pipe(
+  const options = yield* decodeConnectionOptions(input).pipe(
     Effect.catchTag("SchemaError", (cause) =>
       Effect.fail(
         new ConnectionError({ operation: "connection options", reason: "options", cause }),
@@ -45,10 +52,10 @@ export const makeAgxConnection = Effect.fn("makeAgxConnection")(function* (
           ),
         ),
       );
-    const result = yield* Schema.decodeUnknownEffect(Schema.fromJsonString(Bootstrap))(output).pipe(
+    const result = yield* decodeBootstrapJson(output).pipe(
       Effect.catchTag("SchemaError", (cause) =>
         // A failed command prints why as its JSON document, such as a daemon that cannot start.
-        Schema.decodeUnknownEffect(Schema.fromJsonString(BootstrapFailure))(output).pipe(
+        decodeBootstrapFailureJson(output).pipe(
           Effect.matchEffect({
             onFailure: () =>
               Effect.fail(
@@ -93,7 +100,7 @@ export const makeAgxConnection = Effect.fn("makeAgxConnection")(function* (
         ),
       ),
     );
-    return yield* Schema.decodeUnknownEffect(Schema.fromJsonString(Discovery))(text).pipe(
+    return yield* decodeDiscoveryJson(text).pipe(
       Effect.catchTag("SchemaError", (cause) =>
         Effect.fail(
           new ConnectionError({

@@ -28,8 +28,6 @@ export type KnownTag = typeof KnownTag.Type;
 /** The `_meta` key a client sends context tags under, per request: a list of tags. */
 export const metaKey = "agx-hub/tags";
 
-const isTag = Schema.is(Resource.Tag);
-
 /** The tag naming a harness: `harness:codex`. */
 export const harness = (name: Harness.HarnessName): ContextTag => `harness:${name}`;
 
@@ -63,7 +61,7 @@ export const withoutReserved = (tags: ReadonlyArray<string>): ReadonlyArray<stri
 
 /** The tags of a context, each once, sorted. */
 export const union = (...lists: ReadonlyArray<ReadonlyArray<string>>): ReadonlyArray<ContextTag> =>
-  [...new Set(lists.flat())].filter(isTag).toSorted();
+  [...new Set(lists.flat())].filter(Resource.isTag).toSorted();
 
 /**
  * The group a tag belongs to in a rule's `tags` condition: its key, the part before the first `:` (`harness` for

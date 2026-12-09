@@ -31,7 +31,9 @@ export const Secret = Schema.TaggedUnion({
   },
 });
 export type Secret = typeof Secret.Type;
-export const SecretJson = Schema.fromJsonString(Secret);
+const SecretJson = Schema.fromJsonString(Secret);
+export const encodeSecretJson = Schema.encodeEffect(SecretJson);
+const decodeSecretJson = Schema.decodeEffect(SecretJson);
 
 /**
  * The middleware that authenticates agx hub's requests to an upstream server with `secret`. An OAuth grant's token is
@@ -55,7 +57,7 @@ export const credentialRecord = (id: string) => `credential:${id}`;
  * not a request error: the edges treat its failure as unexpected.
  */
 export const openSecret = (encryption: Encryption.Encryption["Service"], id: string, sealed: Uint8Array) =>
-  encryption.decryptString(sealed, credentialRecord(id)).pipe(Effect.flatMap(Schema.decodeEffect(SecretJson)));
+  encryption.decryptString(sealed, credentialRecord(id)).pipe(Effect.flatMap(decodeSecretJson));
 
 export const Row = Schema.Struct({
   id: Credential.CredentialId,

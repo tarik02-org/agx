@@ -51,8 +51,8 @@ const toResource = (row: ResourceRow): Resource.Resource => ({
   updatedAt: row.updated_at,
 });
 
-const TagsJson = Schema.fromJsonString(Resource.Tags);
-const SpecJson = Schema.fromJsonString(Resource.ResourceSpec);
+const encodeTagsJson = Schema.encodeEffect(Schema.fromJsonString(Resource.Tags));
+const encodeSpecJson = Schema.encodeEffect(Schema.fromJsonString(Resource.ResourceSpec));
 
 const InstructionVersionRow = Schema.Struct({
   version: Resource.InstructionVersionNumber,
@@ -167,8 +167,8 @@ export const makeResourceStore = Effect.fn("makeResourceStore")(function* () {
   }, Database.failsAs("ResourceStore.usingSource"));
 
   const insert = Effect.fn("ResourceStore.insert")(function* (resource: NewResource) {
-    const spec = yield* Schema.encodeEffect(SpecJson)(resource.spec);
-    const tags = yield* Schema.encodeEffect(TagsJson)(resource.tags);
+    const spec = yield* encodeSpecJson(resource.spec);
+    const tags = yield* encodeTagsJson(resource.tags);
     const inserted = yield* decodeIds(
       yield* sql`
         INSERT INTO resources
@@ -183,8 +183,8 @@ export const makeResourceStore = Effect.fn("makeResourceStore")(function* () {
   }, Database.failsAs("ResourceStore.insert"));
 
   const update = Effect.fn("ResourceStore.update")(function* (change: ResourceChange) {
-    const spec = yield* Schema.encodeEffect(SpecJson)(change.spec);
-    const tags = change.tags === undefined ? undefined : yield* Schema.encodeEffect(TagsJson)(change.tags);
+    const spec = yield* encodeSpecJson(change.spec);
+    const tags = change.tags === undefined ? undefined : yield* encodeTagsJson(change.tags);
     const updated = yield* decodeIds(
       tags === undefined
         ? yield* sql`

@@ -22,6 +22,7 @@ export const ConnectionName = Schema.String.check(
   }),
 );
 export type ConnectionName = typeof ConnectionName.Type;
+export const isConnectionName = Schema.is(ConnectionName);
 
 /** The connection a server is used with when nothing names one, and the name a user's first connection gets. */
 export const defaultConnection: ConnectionName = "default";
@@ -361,6 +362,7 @@ export const Tag = Schema.Trimmed.check(
   }),
 );
 export type Tag = typeof Tag.Type;
+export const isTag = Schema.is(Tag);
 
 export const Tags = Schema.Array(Tag).check(Schema.isMaxLength(50, { message: "Use at most 50 tags" }));
 
@@ -409,7 +411,7 @@ export const autoTags = (spec: ResourceSpec, source: SourceRef | null): Readonly
     Instructions: () => [],
     Prompt: () => [],
   });
-  return own.filter((tag) => Schema.is(Tag)(tag));
+  return own.filter(isTag);
 };
 
 /**

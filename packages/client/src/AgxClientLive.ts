@@ -1,21 +1,20 @@
 import {
   Code,
-  ConnectError,
   createClient,
   type CallOptions,
+  type ConnectError,
   type Transport,
 } from "@connectrpc/connect";
 import { createConnectTransport } from "@connectrpc/connect-web";
 import * as Cause from "effect/Cause";
 import * as Effect from "effect/Effect";
 import * as Layer from "effect/Layer";
-import * as Schema from "effect/Schema";
 import * as Stream from "effect/Stream";
 
 import { LaunchService, ResourceService } from "../gen/agx/v1/agx_pb.ts";
 import { AgxClient } from "./AgxClient.ts";
 import type { AttachInput, PrepareInput, ResolveInput } from "./AgxClient.ts";
-import { DaemonError, EndState } from "./error.ts";
+import { DaemonError, isConnectError, isEndState } from "./error.ts";
 import type { Discovery, LifecycleToken } from "./schema.ts";
 
 const call = <A>(
@@ -32,7 +31,7 @@ const call = <A>(
     }),
   ).pipe(
     Effect.catchTag("UnknownError", (error) =>
-      Schema.is(Schema.instanceOf(ConnectError))(error.cause)
+      isConnectError(error.cause)
         ? Effect.fail(daemonError(operation, error.cause))
         : Effect.die(error.cause),
     ),
@@ -43,7 +42,7 @@ const daemonError = (operation: string, cause: ConnectError) => {
   return new DaemonError({
     operation,
     code: cause.code,
-    ended: Schema.is(EndState)(ended) ? ended : null,
+    ended: isEndState(ended) ? ended : null,
     cause,
   });
 };
@@ -67,7 +66,7 @@ const watch = (
       );
       return Stream.fromAsyncIterable(responses, (cause) => new Cause.UnknownError(cause)).pipe(
         Stream.catchTag("UnknownError", (error) =>
-          Schema.is(Schema.instanceOf(ConnectError))(error.cause)
+          isConnectError(error.cause)
             ? Stream.fail(daemonError("watch resources", error.cause))
             : Stream.die(error.cause),
         ),

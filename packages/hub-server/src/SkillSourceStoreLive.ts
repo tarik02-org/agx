@@ -28,7 +28,7 @@ const CommitKeySchema = Schema.Struct({
   sourceId: Schema.String,
   commit: Schema.String,
 });
-const ProblemsJson = Schema.fromJsonString(Schema.Array(Skill.ImportProblem));
+const encodeProblemsJson = Schema.encodeEffect(Schema.fromJsonString(Schema.Array(Skill.ImportProblem)));
 
 export const makeSkillSourceStore = Effect.fn("makeSkillSourceStore")(function* () {
   const sql = yield* SqlClient.SqlClient;
@@ -230,7 +230,7 @@ export const makeSkillSourceStore = Effect.fn("makeSkillSourceStore")(function* 
     yield* sql`
         INSERT INTO skill_imports (organization_id, source_id, commit_sha, resolved_ref, problems)
         VALUES (${organizationId}, ${sourceId}, ${commit}, ${resolvedRef},
-                ${yield* Schema.encodeEffect(ProblemsJson)(problems)}::jsonb)
+                ${yield* encodeProblemsJson(problems)}::jsonb)
         ON CONFLICT DO NOTHING
       `;
   }, Database.failsAs("SkillSourceStore.insertImport"));

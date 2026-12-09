@@ -23,20 +23,21 @@ const Manifest = Schema.Struct({
   manifests: Schema.optional(Schema.Array(Schema.Struct({ digest: Schema.String }))),
 });
 
-const ok =
-  <A, I, RD>(schema: Schema.Codec<A, I, RD>) =>
-  (response: HttpClientResponse.HttpClientResponse) =>
-    HttpClientResponse.matchStatus(response, {
-      "2xx": (success) => HttpClientResponse.schemaBodyJson(schema)(success),
-      orElse: Responses.unexpected,
-    });
+const ok = <A, I, RD>(schema: Schema.Codec<A, I, RD>) => {
+  const decode = HttpClientResponse.schemaBodyJson(schema);
+  return (response: HttpClientResponse.HttpClientResponse) =>
+    HttpClientResponse.matchStatus(response, { "2xx": (success) => decode(success), orElse: Responses.unexpected });
+};
+
+const decodeToken = ok(Token);
+const decodeManifest = ok(Manifest);
 
 /** A token to pull `image` with, which the registry's token service trades for the client's credential. */
 export const pullToken = Effect.fn("Registry.pullToken")(function* (service: string, image: string) {
   const http = yield* RegistryClient;
   const body = yield* http
     .get("/token", { urlParams: { service, scope: `repository:${image}:pull` } })
-    .pipe(Effect.flatMap(ok(Token)));
+    .pipe(Effect.flatMap(decodeToken));
   return Redacted.make(body.token);
 });
 
@@ -54,6 +55,6 @@ export const childDigests = Effect.fn("Registry.childDigests")(function* (
   );
   const manifest = yield* http
     .get(UrlPath.make`/v2/${UrlPath.segments(image)}/manifests/${digest}`, { accept: manifestTypes })
-    .pipe(Effect.flatMap(ok(Manifest)));
+    .pipe(Effect.flatMap(decodeManifest));
   return (manifest.manifests ?? []).map((child) => child.digest);
 });

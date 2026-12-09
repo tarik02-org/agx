@@ -15,14 +15,15 @@ import * as Predicate from "effect/Predicate";
 import * as Schema from "effect/Schema";
 import * as SelectionEngine from "./SelectionEngine.ts";
 
+const decodeJson = Schema.decodeUnknownEffect(Schema.fromJsonString(Schema.Json));
+const decodeResourceSpec = Schema.decodeUnknownEffect(Resource.ResourceSpec);
+
 /** A domain value as JSON, through its schema (dates become ISO strings). */
-export const toJson = <S extends Schema.Codec<unknown, unknown>>(
-  schema: S,
-  value: S["Type"],
-): Effect.Effect<Schema.Json, Schema.SchemaError> =>
-  Schema.encodeUnknownEffect(Schema.fromJsonString(schema))(value).pipe(
-    Effect.flatMap(Schema.decodeUnknownEffect(Schema.fromJsonString(Schema.Json))),
-  );
+export const toJson = <S extends Schema.Codec<unknown, unknown>>(schema: S) => {
+  const encode = Schema.encodeUnknownEffect(Schema.fromJsonString(schema));
+  return (value: S["Type"]): Effect.Effect<Schema.Json, Schema.SchemaError> =>
+    encode(value).pipe(Effect.flatMap(decodeJson));
+};
 
 /** A key in snake_case: `servedName` is `served_name`. */
 const snakeKey = (key: string): string => key.replaceAll(/[A-Z]/g, (letter) => `_${letter.toLowerCase()}`);
@@ -53,8 +54,10 @@ const renameKeys =
 export const snakeCase = renameKeys(snakeKey);
 
 /** A domain value as the management tools answer it: `toJson`, keys in snake_case. */
-export const toSnakeJson = <S extends Schema.Codec<unknown, unknown>>(schema: S, value: S["Type"]) =>
-  Effect.map(toJson(schema, value), snakeCase);
+export const toSnakeJson = <S extends Schema.Codec<unknown, unknown>>(schema: S) => {
+  const json = toJson(schema);
+  return (value: S["Type"]) => Effect.map(json(value), snakeCase);
+};
 
 export const Limit = Schema.Int.check(Schema.isBetween({ minimum: 1, maximum: 200 }));
 export const Offset = Schema.Int.check(Schema.isGreaterThanOrEqualTo(0));
@@ -460,14 +463,15 @@ export const matchesQuery = (query: string | undefined, texts: ReadonlyArray<str
 };
 
 /** The parameters of a call as the arguments an approval is for: the same JSON the harness sent. */
-export const argumentsOf = <S extends Schema.Codec<unknown, unknown>>(schema: S, params: S["Type"]) =>
-  toJson(schema, params).pipe(
-    Effect.filterOrElse(isJsonObject, () => Effect.die("Tool parameters encode to a JSON object")),
-  );
+export const argumentsOf = <S extends Schema.Codec<unknown, unknown>>(schema: S) => {
+  const json = toJson(schema);
+  return (params: S["Type"]) =>
+    json(params).pipe(Effect.filterOrElse(isJsonObject, () => Effect.die("Tool parameters encode to a JSON object")));
+};
 
 /** A resource spec from JSON a model wrote (keys in snake_case), or why it does not fit its kind. */
 export const decodeSpec = (json: Readonly<Record<string, Schema.Json>>) =>
-  Schema.decodeUnknownEffect(Resource.ResourceSpec)(renameKeys(camelKey)(json)).pipe(
+  decodeResourceSpec(renameKeys(camelKey)(json)).pipe(
     Effect.mapError((error) => McpError.toolError("hub_apply", `The spec does not fit its kind: ${error.message}`)),
   );
 

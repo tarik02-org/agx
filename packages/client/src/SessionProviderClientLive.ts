@@ -1,13 +1,17 @@
-import { ConnectError, createClient, type CallOptions, type Transport } from "@connectrpc/connect";
+import {
+  createClient,
+  type CallOptions,
+  type ConnectError,
+  type Transport,
+} from "@connectrpc/connect";
 import { createConnectTransport } from "@connectrpc/connect-web";
 import * as Cause from "effect/Cause";
 import * as Effect from "effect/Effect";
 import * as Layer from "effect/Layer";
-import * as Schema from "effect/Schema";
 import * as Stream from "effect/Stream";
 
 import { SessionProviderService } from "../gen/agx/v1/agx_pb.ts";
-import { DaemonError } from "./error.ts";
+import { DaemonError, isConnectError } from "./error.ts";
 import type { Discovery } from "./schema.ts";
 import { SessionProviderClient } from "./SessionProviderClient.ts";
 import type { PublishInput } from "./SessionProviderClient.ts";
@@ -29,7 +33,7 @@ const call = <A>(
     }),
   ).pipe(
     Effect.catchTag("UnknownError", (error) =>
-      Schema.is(Schema.instanceOf(ConnectError))(error.cause)
+      isConnectError(error.cause)
         ? Effect.fail(failure(operation, error.cause))
         : Effect.die(error.cause),
     ),
@@ -64,7 +68,7 @@ export const makeSessionProviderClient = Effect.fn("makeSessionProviderClient")(
               (cause) => new Cause.UnknownError(cause),
             ).pipe(
               Stream.catchTag("UnknownError", (error) =>
-                Schema.is(Schema.instanceOf(ConnectError))(error.cause)
+                isConnectError(error.cause)
                   ? Stream.fail(failure("connect session source", error.cause))
                   : Stream.die(error.cause),
               ),

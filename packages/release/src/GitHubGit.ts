@@ -18,6 +18,11 @@ const Commit = Schema.Struct({ sha: Schema.String, tree: Schema.Struct({ sha: Sc
 const Sha = Schema.Struct({ sha: Schema.String });
 const Commits = Schema.Array(Schema.Struct({ sha: Schema.String }));
 
+const decodeRef = GitHubApi.json(Ref);
+const decodeCommit = GitHubApi.json(Commit);
+const decodeSha = GitHubApi.json(Sha);
+const decodeCommits = GitHubApi.json(Commits);
+
 /** A file of a commit made through the API: its new contents, or `null` to delete it. */
 export interface FileChange {
   readonly path: string;
@@ -29,7 +34,7 @@ export const getRef = Effect.fn("GitHubGit.getRef")(function* (repository: Repos
   const http = yield* GitHubClient;
   const found = yield* http
     .get(UrlPath.make`${GitHubApi.repositoryPath(repository)}/git/ref/${UrlPath.segments(ref)}`)
-    .pipe(Effect.flatMap(GitHubApi.json(Ref)));
+    .pipe(Effect.flatMap(decodeRef));
   return found.object.sha;
 });
 
@@ -86,7 +91,7 @@ export const getCommit = Effect.fn("GitHubGit.getCommit")(function* (repository:
   const http = yield* GitHubClient;
   return yield* http
     .get(UrlPath.make`${GitHubApi.repositoryPath(repository)}/git/commits/${sha}`)
-    .pipe(Effect.flatMap(GitHubApi.json(Commit)));
+    .pipe(Effect.flatMap(decodeCommit));
 });
 
 /** A tree of `changes` on top of `baseTree`; its sha. */
@@ -106,7 +111,7 @@ export const createTree = Effect.fn("GitHubGit.createTree")(function* (
       ),
     }),
     http.execute,
-    Effect.flatMap(GitHubApi.json(Sha)),
+    Effect.flatMap(decodeSha),
   );
   return tree.sha;
 });
@@ -120,7 +125,7 @@ export const createCommit = Effect.fn("GitHubGit.createCommit")(function* (
   const commit = yield* HttpClientRequest.post(UrlPath.make`${GitHubApi.repositoryPath(repository)}/git/commits`).pipe(
     HttpClientRequest.bodyJsonUnsafe(input),
     http.execute,
-    Effect.flatMap(GitHubApi.json(Sha)),
+    Effect.flatMap(decodeSha),
   );
   return commit.sha;
 });
@@ -134,7 +139,7 @@ export const commitsTouching = Effect.fn("GitHubGit.commitsTouching")(function* 
   const commits = yield* GitHubApi.all(
     UrlPath.make`${GitHubApi.repositoryPath(repository)}/commits`,
     { path, sha: branch, per_page: "100" },
-    GitHubApi.json(Commits),
+    decodeCommits,
   );
   return commits.map((commit) => commit.sha);
 });

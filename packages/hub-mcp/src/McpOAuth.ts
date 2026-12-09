@@ -38,6 +38,7 @@ export const ErrorResponse = Schema.Struct({
   error_description: Schema.optional(Schema.String),
 });
 export type ErrorResponse = typeof ErrorResponse.Type;
+const decodeErrorResponse = HttpClientResponse.schemaBodyJson(ErrorResponse);
 
 export class McpOAuthError extends Schema.TaggedError<McpOAuthError>()("McpOAuthError", {
   step: Step,
@@ -452,7 +453,7 @@ export type TokenTypeHint = "access_token" | "refresh_token";
 const refused = Effect.fnUntraced(function* (endpoint: string, response: HttpClientResponse.HttpClientResponse) {
   const status = response.status;
   // A refusal without an RFC 6749 error body is still a refusal; its status says what there is to say.
-  const answer = yield* HttpClientResponse.schemaBodyJson(ErrorResponse)(response).pipe(Effect.result);
+  const answer = yield* decodeErrorResponse(response).pipe(Effect.result);
   return yield* Result.match(answer, {
     onFailure: (cause) =>
       new McpOAuthError({ step: "revocation", url: endpoint, status, description: `HTTP ${status}`, cause }),

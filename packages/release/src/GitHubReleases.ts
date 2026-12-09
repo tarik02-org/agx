@@ -25,6 +25,9 @@ export const Release = Schema.Struct({
 });
 export type Release = typeof Release.Type;
 
+const decodeRelease = GitHubApi.json(Release);
+const decodeReleases = GitHubApi.json(Schema.Array(Release));
+
 export interface ReleaseInput {
   readonly tag: string;
   readonly target: string;
@@ -53,7 +56,7 @@ export const list = Effect.fn("GitHubReleases.list")(function* (repository: Repo
   return yield* GitHubApi.all(
     UrlPath.make`${GitHubApi.repositoryPath(repository)}/releases`,
     { per_page: "100" },
-    GitHubApi.json(Schema.Array(Release)),
+    decodeReleases,
   );
 });
 
@@ -66,7 +69,7 @@ export const createDraft = Effect.fn("GitHubReleases.createDraft")(function* (
   return yield* HttpClientRequest.post(UrlPath.make`${GitHubApi.repositoryPath(repository)}/releases`).pipe(
     HttpClientRequest.bodyJsonUnsafe({ ...releaseBody(input), draft: true }),
     http.execute,
-    Effect.flatMap(GitHubApi.json(Release)),
+    Effect.flatMap(decodeRelease),
   );
 });
 
@@ -79,7 +82,7 @@ export const update = Effect.fn("GitHubReleases.update")(function* (
   return yield* HttpClientRequest.patch(UrlPath.make`${GitHubApi.repositoryPath(repository)}/releases/${id}`).pipe(
     HttpClientRequest.bodyJsonUnsafe(releaseBody(input)),
     http.execute,
-    Effect.flatMap(GitHubApi.json(Release)),
+    Effect.flatMap(decodeRelease),
   );
 });
 
@@ -93,7 +96,7 @@ export const publish = Effect.fn("GitHubReleases.publish")(function* (
   return yield* HttpClientRequest.patch(UrlPath.make`${GitHubApi.repositoryPath(repository)}/releases/${id}`).pipe(
     HttpClientRequest.bodyJsonUnsafe({ draft: false, make_latest: latest ? "true" : "false" }),
     http.execute,
-    Effect.flatMap(GitHubApi.json(Release)),
+    Effect.flatMap(decodeRelease),
   );
 });
 

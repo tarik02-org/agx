@@ -23,11 +23,15 @@ export type PullRequest = typeof PullRequest.Type;
 
 const Numbered = Schema.Array(Schema.Struct({ number: Schema.Int }));
 
+const decodePullRequest = GitHubApi.json(PullRequest);
+const decodePullRequests = GitHubApi.json(Schema.Array(PullRequest));
+const decodeNumbered = GitHubApi.json(Numbered);
+
 export const get = Effect.fn("GitHubPulls.get")(function* (repository: Repository.Repository, number: number) {
   const http = yield* GitHubClient;
   return yield* http
     .get(UrlPath.make`${GitHubApi.repositoryPath(repository)}/pulls/${number}`)
-    .pipe(Effect.flatMap(GitHubApi.json(PullRequest)));
+    .pipe(Effect.flatMap(decodePullRequest));
 });
 
 /** The numbers of the repository's open pull requests. */
@@ -35,7 +39,7 @@ export const listOpen = Effect.fn("GitHubPulls.listOpen")(function* (repository:
   const pulls = yield* GitHubApi.all(
     UrlPath.make`${GitHubApi.repositoryPath(repository)}/pulls`,
     { state: "open", per_page: "100" },
-    GitHubApi.json(Numbered),
+    decodeNumbered,
   );
   return pulls.map((pull) => pull.number);
 });
@@ -50,7 +54,7 @@ export const openFrom = Effect.fn("GitHubPulls.openFrom")(function* (
     .get(UrlPath.make`${GitHubApi.repositoryPath(repository)}/pulls`, {
       urlParams: { state: "open", head: `${repository.owner}:${branch}` },
     })
-    .pipe(Effect.flatMap(GitHubApi.json(Schema.Array(PullRequest))));
+    .pipe(Effect.flatMap(decodePullRequests));
   return Option.fromNullishOr(pulls[0]);
 });
 
@@ -62,7 +66,7 @@ export const create = Effect.fn("GitHubPulls.create")(function* (
   return yield* HttpClientRequest.post(UrlPath.make`${GitHubApi.repositoryPath(repository)}/pulls`).pipe(
     HttpClientRequest.bodyJsonUnsafe(input),
     http.execute,
-    Effect.flatMap(GitHubApi.json(PullRequest)),
+    Effect.flatMap(decodePullRequest),
   );
 });
 
@@ -75,7 +79,7 @@ export const update = Effect.fn("GitHubPulls.update")(function* (
   return yield* HttpClientRequest.patch(UrlPath.make`${GitHubApi.repositoryPath(repository)}/pulls/${number}`).pipe(
     HttpClientRequest.bodyJsonUnsafe(input),
     http.execute,
-    Effect.flatMap(GitHubApi.json(PullRequest)),
+    Effect.flatMap(decodePullRequest),
   );
 });
 
@@ -84,6 +88,6 @@ export const ofCommit = Effect.fn("GitHubPulls.ofCommit")(function* (repository:
   const http = yield* GitHubClient;
   const pulls = yield* http
     .get(UrlPath.make`${GitHubApi.repositoryPath(repository)}/commits/${sha}/pulls`)
-    .pipe(Effect.flatMap(GitHubApi.json(Numbered)));
+    .pipe(Effect.flatMap(decodeNumbered));
   return Option.map(Option.fromNullishOr(pulls[0]), (pull) => pull.number);
 });

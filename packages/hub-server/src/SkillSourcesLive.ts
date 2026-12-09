@@ -9,7 +9,6 @@ import * as Layer from "effect/Layer";
 import * as Option from "effect/Option";
 import * as Path from "effect/Path";
 import * as Result from "effect/Result";
-import * as Schema from "effect/Schema";
 import * as BlobStore from "./BlobStore.ts";
 import type * as CredentialStore from "./CredentialStore.ts";
 import * as Git from "./Git.ts";
@@ -615,7 +614,7 @@ export const makeSkillSources = Effect.fn("makeSkillSources")(function* () {
         if (Option.isNone(bytes)) {
           return yield* Effect.die(`Manifest ${hash} is missing from the blob store`);
         }
-        return yield* Schema.decodeEffect(SkillTree.ManifestJson)(new TextDecoder().decode(bytes.value));
+        return yield* SkillTree.decodeManifestJson(new TextDecoder().decode(bytes.value));
       }),
   });
 

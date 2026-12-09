@@ -34,6 +34,8 @@ import { Tooltip, TooltipContent, TooltipTrigger } from "#/components/ui/tooltip
 import { formatMillis, Row, rowsOf, summaryOf } from "#/lib/audit-runs.ts";
 import { cn } from "#/lib/utils.ts";
 
+const isOutcome = Schema.is(Audit.Outcome);
+
 const values = Schema.optional(Schema.Array(Schema.String));
 
 /** The filters, each any of several values (`Audit.Filter`). */
@@ -259,7 +261,7 @@ function AuditLog() {
           searchPlaceholder="Find an outcome…"
           options={(facets.data?.outcomes ?? []).map((outcome) => ({ value: outcome, label: outcomeLabel[outcome] }))}
           value={search.outcome ?? []}
-          onChange={(chosen) => setFilter("outcome")(chosen.filter((outcome) => Schema.is(Audit.Outcome)(outcome)))}
+          onChange={(chosen) => setFilter("outcome")(chosen.filter(isOutcome))}
         />
         {filtering ? (
           <Button variant="ghost" size="sm" className="text-muted-foreground" onClick={clearFilters}>

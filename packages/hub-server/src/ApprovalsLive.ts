@@ -35,6 +35,8 @@ export const accessPendingMillis = 24 * 60 * 60 * 1000;
 export const waitTickMillis = 10_000;
 
 const PreviewJson = Schema.fromJsonString(Approval.ArgumentsPreview);
+const encodePreviewJson = Schema.encodeEffect(PreviewJson);
+const decodePreviewJson = Schema.decodeUnknownEffect(PreviewJson);
 const approvalRecord = (id: string) => `approval:${id}`;
 
 const later = (from: DateTime.Utc, milliseconds: number) => DateTime.toDateUtc(DateTime.add(from, { milliseconds }));
@@ -72,17 +74,13 @@ export const makeApprovals = Effect.fn("makeApprovals")(function* () {
 
   /** Seals a preview under its approval's ID. */
   const seal = (id: string, shown: Approval.ArgumentsPreview) =>
-    Effect.flatMap(Schema.encodeEffect(PreviewJson)(shown), (json) =>
-      encryption.encryptString(json, approvalRecord(id)),
-    );
+    Effect.flatMap(encodePreviewJson(shown), (json) => encryption.encryptString(json, approvalRecord(id)));
 
   /** The preview a row keeps; a ciphertext that does not open under its row's ID fails as for credentials. */
   const unseal = (row: Stored) =>
     row.sealedArguments === null
       ? Effect.succeed(null)
-      : encryption
-          .decryptString(row.sealedArguments, approvalRecord(row.id))
-          .pipe(Effect.flatMap(Schema.decodeUnknownEffect(PreviewJson)));
+      : encryption.decryptString(row.sealedArguments, approvalRecord(row.id)).pipe(Effect.flatMap(decodePreviewJson));
 
   const now = Effect.map(Clock.currentTimeMillis, (millis) => DateTime.toUtc(DateTime.makeUnsafe(millis)));
 

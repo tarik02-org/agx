@@ -76,6 +76,12 @@ const InvitationResult = Schema.Struct({ id: Schema.String });
 
 const TeamResult = Schema.Struct({ id: Team.TeamId });
 
+const decodeSessionResult = Schema.decodeEffect(SessionResult);
+const decodeRedirectResult = Schema.decodeEffect(RedirectResult);
+const decodePublicClient = Schema.decodeEffect(PublicClient);
+const decodeInvitationResult = Schema.decodeEffect(InvitationResult);
+const decodeTeamResult = Schema.decodeEffect(TeamResult);
+
 const toWebHeaders = (headers: Headers.Headers): globalThis.Headers => {
   const web = new globalThis.Headers();
   for (const [name, value] of Object.entries(headers)) {
@@ -505,7 +511,7 @@ export const makeAuth = Effect.fn("makeAuth")(function* () {
         AuthRejected: unexpectedRefusal,
       }),
     );
-    const decoded = yield* Schema.decodeEffect(SessionResult)(result);
+    const decoded = yield* decodeSessionResult(result);
     return Option.map(Option.fromNullishOr(decoded), ({ session, user }) => ({
       sessionId: session.id,
       user: { id: user.id, name: user.name, email: user.email, image: user.image ?? null },
@@ -538,7 +544,7 @@ export const makeAuth = Effect.fn("makeAuth")(function* () {
           () => answer,
           () => Effect.sync(() => pendingClients.delete(sessionId)),
         );
-    const { url } = yield* Schema.decodeEffect(RedirectResult)(result);
+    const { url } = yield* decodeRedirectResult(result);
     return { redirectUrl: url };
   });
 
@@ -546,7 +552,7 @@ export const makeAuth = Effect.fn("makeAuth")(function* () {
     const result = yield* call("oauthClient", () =>
       auth.api.getOAuthClientPublic({ headers: toWebHeaders(headers), query: { client_id: oauthClientId } }),
     );
-    const client = yield* Schema.decodeEffect(PublicClient)(result);
+    const client = yield* decodePublicClient(result);
     return {
       oauthClientId: client.client_id,
       name: client.client_name ?? null,
@@ -565,7 +571,7 @@ export const makeAuth = Effect.fn("makeAuth")(function* () {
         body: { email: request.email.trim().toLowerCase(), role: request.role, organizationId: request.organizationId },
       }),
     );
-    return (yield* Schema.decodeEffect(InvitationResult)(result)).id;
+    return (yield* decodeInvitationResult(result)).id;
   });
 
   const resendInvitation = Effect.fn("Auth.resendInvitation")(function* (
@@ -578,7 +584,7 @@ export const makeAuth = Effect.fn("makeAuth")(function* () {
         body: { email: request.email, role: request.role, organizationId: request.organizationId, resend: true },
       }),
     );
-    return (yield* Schema.decodeEffect(InvitationResult)(result)).id;
+    return (yield* decodeInvitationResult(result)).id;
   });
 
   const updateMemberRole = (
@@ -623,7 +629,7 @@ export const makeAuth = Effect.fn("makeAuth")(function* () {
         body: { name: request.name, organizationId: request.organizationId },
       }),
     );
-    return (yield* Schema.decodeEffect(TeamResult)(result)).id;
+    return (yield* decodeTeamResult(result)).id;
   });
 
   const updateTeam = (

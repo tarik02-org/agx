@@ -14,6 +14,13 @@ import * as ManagementInput from "./ManagementInput.ts";
 import * as ManagementTool from "./ManagementTool.ts";
 import * as SelectionEngine from "./SelectionEngine.ts";
 
+const decodeResourceId = Schema.decodeEffect(Resource.ResourceId);
+const decodeSkillSourceId = Schema.decodeUnknownEffect(Skill.SkillSourceId);
+const decodeSkillName = Schema.decodeUnknownEffect(Resource.SkillName);
+const resourceToJson = ManagementInput.toSnakeJson(Resource.Resource);
+const bundleToJson = ManagementInput.toSnakeJson(Bundle.Bundle);
+const skillSourceToJson = ManagementInput.toSnakeJson(Skill.SkillSource);
+
 const resourceSummary = (context: ManagementTool.Context, resource: Resource.Resource): Schema.JsonObject => {
   const base = {
     id: resource.id,
@@ -165,7 +172,7 @@ const getItem = Effect.fn("ManagementList.getItem")(function* (
   const { configuration, member, organizationId, selection, sources, viewer } = context;
   switch (kind) {
     case "resource": {
-      const resourceId = yield* Schema.decodeEffect(Resource.ResourceId)(id);
+      const resourceId = yield* decodeResourceId(id);
       const resource = yield* configuration.visibleResource(member, resourceId);
       const connection = Resource.ResourceSpec.guards.McpServer(resource.spec)
         ? yield* ManagementConnect.connectionOf(context, resourceId)
@@ -175,7 +182,7 @@ const getItem = Effect.fn("ManagementList.getItem")(function* (
         (candidate) => candidate.resource.id === resourceId,
       );
       return {
-        resource: yield* ManagementInput.toSnakeJson(Resource.Resource, resource),
+        resource: yield* resourceToJson(resource),
         on_here: context.onHere(resourceId),
         on_request_here: requestable.find((candidate) => candidate.resource.id === resourceId)?.requestable ?? [],
         why: entry === undefined ? [] : entry.steps.map((step) => SelectionEngine.describeStep(step, selection)),
@@ -187,7 +194,7 @@ const getItem = Effect.fn("ManagementList.getItem")(function* (
       if (found === undefined) {
         return yield* new Bundle.BundleNotFound({ bundleId: id });
       }
-      return yield* ManagementInput.toSnakeJson(Bundle.Bundle, found);
+      return yield* bundleToJson(found);
     }
     case "rule": {
       const found = (yield* configuration.listRules(organizationId, member.userId)).find((rule) => rule.id === id);
@@ -197,11 +204,11 @@ const getItem = Effect.fn("ManagementList.getItem")(function* (
       return ruleSummary(context, found);
     }
     case "skill_source": {
-      const sourceId = yield* Schema.decodeEffect(Skill.SkillSourceId)(id);
+      const sourceId = yield* decodeSkillSourceId(id);
       yield* sources.access(organizationId, sourceId, viewer, false);
       const detail = yield* sources.get(organizationId, sourceId);
       return {
-        source: yield* ManagementInput.toSnakeJson(Skill.SkillSource, detail.source),
+        source: yield* skillSourceToJson(detail.source),
         imports: detail.imports.slice(0, 10).map((entry): Schema.JsonObject => ({
           commit: entry.commit,
           ref: entry.resolvedRef,
@@ -213,8 +220,8 @@ const getItem = Effect.fn("ManagementList.getItem")(function* (
     }
     case "skill": {
       const [sourcePart, skillPart] = id.split("/");
-      const sourceId = yield* Schema.decodeUnknownEffect(Skill.SkillSourceId)(sourcePart);
-      const skillName = yield* Schema.decodeUnknownEffect(Resource.SkillName)(skillPart);
+      const sourceId = yield* decodeSkillSourceId(sourcePart);
+      const skillName = yield* decodeSkillName(skillPart);
       yield* sources.access(organizationId, sourceId, viewer, false);
       const contents = yield* sources.contents(organizationId, sourceId, skillName, Option.none());
       return {
@@ -231,7 +238,7 @@ const getItem = Effect.fn("ManagementList.getItem")(function* (
       };
     }
     case "connection": {
-      const resourceId = yield* Schema.decodeEffect(Resource.ResourceId)(id);
+      const resourceId = yield* decodeResourceId(id);
       const found = yield* ManagementConnect.connectionOf(context, resourceId);
       if (Option.isNone(found)) {
         return yield* new Resource.ResourceNotFound({ resourceId });

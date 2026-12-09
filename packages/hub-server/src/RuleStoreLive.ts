@@ -61,8 +61,8 @@ const toRule = Effect.fn("RuleStore.toRule")(function* (row: RuleRow) {
   return rule;
 });
 
-const ConditionsJson = Schema.fromJsonString(Rule.Conditions);
-const TightenJson = Schema.fromJsonString(Rule.Tightenings);
+const encodeConditionsJson = Schema.encodeEffect(Schema.fromJsonString(Rule.Conditions));
+const encodeTightenJson = Schema.encodeEffect(Schema.fromJsonString(Rule.Tightenings));
 const expiresColumn = (expiresAt: DateTime.Utc | null) => (expiresAt === null ? null : DateTime.toDateUtc(expiresAt));
 const teamOf = (owner: Rule.Owner) => (Rule.Owner.guards.Team(owner) ? owner.teamId : null);
 
@@ -158,8 +158,8 @@ export const makeRuleStore = Effect.fn("makeRuleStore")(function* () {
   const upsert = Effect.fn("RuleStore.upsert")(function* (
     rule: RuleColumns & { readonly id: string; readonly organizationId: Session.OrganizationId },
   ) {
-    const conditions = yield* Schema.encodeEffect(ConditionsJson)(rule.conditions);
-    const tighten = yield* Schema.encodeEffect(TightenJson)(rule.tighten);
+    const conditions = yield* encodeConditionsJson(rule.conditions);
+    const tighten = yield* encodeTightenJson(rule.tighten);
     // One rule per owner, conditions, action, mode and expiry (`rules_unique_scope`): a rule like one that exists
     // adds its targets to it, its tightenings over the existing ones. The conflict locks the existing row until
     // its targets are written, so replicas creating the same rule at once take turns.
@@ -184,8 +184,8 @@ export const makeRuleStore = Effect.fn("makeRuleStore")(function* () {
 
   const update = Effect.fn("RuleStore.update")(function* (rule: RuleKey & RuleColumns) {
     const { organizationId, ruleId } = rule;
-    const conditions = yield* Schema.encodeEffect(ConditionsJson)(rule.conditions);
-    const tighten = yield* Schema.encodeEffect(TightenJson)(rule.tighten);
+    const conditions = yield* encodeConditionsJson(rule.conditions);
+    const tighten = yield* encodeTightenJson(rule.tighten);
     const owner = Rule.ownerKindOf(rule.owner);
     const teamId = teamOf(rule.owner);
     const expires = expiresColumn(rule.expiresAt);

@@ -85,7 +85,7 @@ function CredentialsPage() {
           connections={connections}
           highlight={search.connect}
           connection={
-            search.connection !== undefined && Schema.is(Resource.ConnectionName)(search.connection)
+            search.connection !== undefined && Resource.isConnectionName(search.connection)
               ? search.connection
               : undefined
           }

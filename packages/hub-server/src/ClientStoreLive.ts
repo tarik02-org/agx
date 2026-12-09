@@ -12,10 +12,10 @@ import type { Holder } from "./Clients.ts";
 import { ClientStore } from "./ClientStore.ts";
 import type { ClientChange, NewApiToken, NewClient } from "./ClientStore.ts";
 
-const TagsJson = Schema.fromJsonString(Resource.Tags);
+const encodeTagsJson = Schema.encodeEffect(Schema.fromJsonString(Resource.Tags));
 
 /** Tags as stored: each once, sorted, as JSON. */
-const encodeTags = (tags: ReadonlyArray<string>) => Schema.encodeEffect(TagsJson)([...new Set(tags)].toSorted());
+const encodeTags = (tags: ReadonlyArray<string>) => encodeTagsJson([...new Set(tags)].toSorted());
 
 /** A row of `clients`, with its credentials. */
 const ClientRow = Schema.Struct({

@@ -3,7 +3,6 @@ import type * as Session from "@agx-hub/domain/Session";
 import type * as Skill from "@agx-hub/domain/Skill";
 import * as Effect from "effect/Effect";
 import * as Layer from "effect/Layer";
-import * as Schema from "effect/Schema";
 import * as BlobStore from "./BlobStore.ts";
 import * as EventBus from "./EventBus.ts";
 import { ResourceStore } from "./ResourceStore.ts";
@@ -25,7 +24,7 @@ export const makeSkillStore = Effect.fn("makeSkillStore")(function* () {
         executable: file.executable,
       })),
     );
-    const manifest = yield* Schema.encodeEffect(SkillTree.ManifestJson)(SkillTree.manifestOf(stored));
+    const manifest = yield* SkillTree.encodeManifestJson(SkillTree.manifestOf(stored));
     const hash: string = yield* blobs.put(new TextEncoder().encode(manifest));
     return hash;
   });

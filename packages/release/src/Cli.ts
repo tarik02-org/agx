@@ -17,6 +17,8 @@ import { PublishingLive } from "./runtime.ts";
 import * as Version from "./Version.ts";
 import * as VersionPr from "./VersionPr.ts";
 
+const encodePlanJson = Schema.encodeEffect(Version.PlanJson);
+
 const dryRun = Flag.Boolean("dry-run").pipe(
   Flag.withDescription("Show what would change, and change nothing"),
   Flag.withDefault(false),
@@ -34,7 +36,7 @@ const planFlag = Flag.String("plan").pipe(
  * `GITHUB_OUTPUT` file, and on standard output.
  */
 const emit = Effect.fn("Cli.emit")(function* (plan: Version.Plan) {
-  const json = yield* Schema.encodeEffect(Version.PlanJson)(plan);
+  const json = yield* encodePlanJson(plan);
   yield* Console.log(json);
   const output = yield* Config.option(Config.String("GITHUB_OUTPUT"));
   if (Option.isSome(output)) {

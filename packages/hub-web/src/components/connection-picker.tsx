@@ -5,10 +5,7 @@
 import * as Bundle from "@agx-hub/domain/Bundle";
 import * as Resource from "@agx-hub/domain/Resource";
 import type * as Credential from "@agx-hub/domain/Credential";
-import * as Schema from "effect/Schema";
 import type { Choice } from "#/components/choice.tsx";
-
-const isConnectionName = Schema.is(Resource.ConnectionName);
 
 /** The connection choices for a server the user connects to themselves; none for other targets. */
 export const connectionChoices = (
@@ -35,6 +32,8 @@ export const connectionChoices = (
 
 /** The target with the picked connection; `""` keeps it without one (the default). */
 export const withConnection = (target: Bundle.Item, connection: string): Bundle.Item =>
-  Bundle.Item.guards.Resource(target) && isConnectionName(connection) && connection !== Resource.defaultConnection
+  Bundle.Item.guards.Resource(target) &&
+  Resource.isConnectionName(connection) &&
+  connection !== Resource.defaultConnection
     ? Bundle.Item.cases.Resource.make({ resourceId: target.resourceId, connection })
     : target;

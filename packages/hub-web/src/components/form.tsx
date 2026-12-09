@@ -67,15 +67,17 @@ const FieldErrorValue = Schema.Union([
   Schema.Array(Schema.Struct({ message: Schema.String })),
 ]);
 const decodeFieldError = Schema.decodeUnknownOption(FieldErrorValue);
+const isString = Schema.is(Schema.String);
+const isIssues = Schema.is(Schema.Array(Schema.Struct({ message: Schema.String })));
 
 const messagesOf = (errors: ReadonlyArray<unknown>): ReadonlyArray<string> =>
   errors.flatMap((error) =>
     Option.match(decodeFieldError(error), {
       onNone: () => [],
       onSome: (value) =>
-        Schema.is(Schema.String)(value)
+        isString(value)
           ? [value]
-          : Schema.is(Schema.Array(Schema.Struct({ message: Schema.String })))(value)
+          : isIssues(value)
             ? value.map((issue) => issue.message)
             : "message" in value
               ? [value.message]

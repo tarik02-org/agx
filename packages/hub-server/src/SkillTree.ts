@@ -254,6 +254,8 @@ export const Manifest = Schema.Struct({
 export type Manifest = typeof Manifest.Type;
 
 export const ManifestJson = Schema.fromJsonString(Manifest);
+export const decodeManifestJson = Schema.decodeUnknownEffect(ManifestJson);
+export const encodeManifestJson = Schema.encodeEffect(ManifestJson);
 
 /** The manifest of `files`, in its canonical order. */
 export const manifestOf = (files: ReadonlyArray<Skill.ManifestFile>): Manifest => ({

@@ -357,6 +357,7 @@ const copy = [
 ];
 
 const Sealed = Schema.Struct({ record: Schema.String, sealed: Schema.Uint8Array, id: Schema.String });
+const decodeSealedRows = Schema.decodeUnknownEffect(Schema.Array(Sealed));
 
 /** Every value sealed with the master key, with the record it was sealed under (`Encryption`): table, key, record. */
 const sealedValues = [
@@ -419,7 +420,7 @@ export const upgrade = Effect.fn("Upgrade.upgrade")(function* (secrets: Secrets)
             .unsafe<{ id: string; record: string; sealed: Uint8Array }>(
               `SELECT ${key} AS id, ${record} AS record, sealed FROM ${table}`,
             )
-            .pipe(Effect.flatMap(Schema.decodeUnknownEffect(Schema.Array(Sealed))), step(`read ${table}`));
+            .pipe(Effect.flatMap(decodeSealedRows), step(`read ${table}`));
           for (const row of rows) {
             const plain = yield* oldEncryption
               .decryptString(row.sealed, row.record)

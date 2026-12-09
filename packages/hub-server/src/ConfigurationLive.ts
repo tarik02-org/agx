@@ -43,7 +43,7 @@ const impossibleRuleErrors = {
 /** A schema issue as Effect words it (`SchemaError.message`). */
 const formatIssue = SchemaIssue.makeFormatterDefault();
 
-const isTag = Schema.is(Resource.Tag);
+const decodeConditions = Schema.decodeEffect(Rule.Conditions);
 const isSourceId = Schema.is(Skill.SkillSourceId);
 
 /** `run`, then `announce` with the same arguments once it succeeded. */
@@ -934,7 +934,7 @@ export const makeConfiguration = Effect.fn("makeConfiguration")(function* () {
       if (resource.ownerId !== userId) {
         return yield* new Session.Forbidden({ message: "Only a personal resource's owner keeps it for themselves" });
       }
-      const when = yield* Schema.decodeEffect(Rule.Conditions)(share.when ?? {}).pipe(
+      const when = yield* decodeConditions(share.when ?? {}).pipe(
         Effect.mapError((error) => new Session.InvalidRequest({ message: formatIssue(error.issue) })),
       );
       yield* resources.finishDraft({ organizationId, resourceId });
@@ -1028,7 +1028,7 @@ export const makeConfiguration = Effect.fn("makeConfiguration")(function* () {
     }
     for (const [tags, source] of found) {
       for (const tag of tags) {
-        if (isTag(tag) && !known.has(tag)) {
+        if (Resource.isTag(tag) && !known.has(tag)) {
           known.set(tag, source);
         }
       }

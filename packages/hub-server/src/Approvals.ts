@@ -160,13 +160,13 @@ const approvalForm = (remember: boolean): McpSchema.JsonSchemaObject => ({
  * missing or mistyped `approve` is no answer; extra keys are refused too rather than ignored: an answer with fields
  * the form lacks came from a different form than the one shown, and an approval is not a guess.
  */
-const decodeApprovalAnswer = (remember: boolean) =>
-  Schema.decodeUnknownOption(
-    remember
-      ? Schema.Struct({ approve: Schema.Boolean, remember: Schema.optionalKey(Schema.Literals(["once", "session"])) })
-      : Schema.Struct({ approve: Schema.Boolean }),
-    { onExcessProperty: "error" },
-  );
+const decodeApprovalAnswer = Schema.decodeUnknownOption(Schema.Struct({ approve: Schema.Boolean }), {
+  onExcessProperty: "error",
+});
+const decodeRememberedApprovalAnswer = Schema.decodeUnknownOption(
+  Schema.Struct({ approve: Schema.Boolean, remember: Schema.optionalKey(Schema.Literals(["once", "session"])) }),
+  { onExcessProperty: "error" },
+);
 /** The longest arguments preview an elicitation's message carries, in characters. */
 export const messagePreviewChars = 1000;
 
@@ -270,7 +270,7 @@ export const ask = Effect.fn("Approvals.ask")(function* (
       yield* finish("denied");
       return yield* refuse(`The call of ${tool} was declined`);
     }
-    const decided = decodeApprovalAnswer(remember)(content);
+    const decided = remember ? decodeRememberedApprovalAnswer(content) : decodeApprovalAnswer(content);
     if (Option.isNone(decided)) {
       yield* finish("denied");
       return yield* refuse(

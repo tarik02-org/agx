@@ -14,13 +14,13 @@ const selectVersions = `
   FROM skill_versions v
 `;
 
-const FrontmatterJson = Schema.fromJsonString(McpSkills.Frontmatter);
+const encodeFrontmatterJson = Schema.encodeEffect(Schema.fromJsonString(McpSkills.Frontmatter));
 
 export const makeSkillVersionStore = Effect.fn("makeSkillVersionStore")(function* () {
   const sql = yield* SqlClient.SqlClient;
 
   const insert = Effect.fn("SkillVersionStore.insert")(function* (version: Version) {
-    const frontmatter = yield* Schema.encodeEffect(FrontmatterJson)(version.frontmatter);
+    const frontmatter = yield* encodeFrontmatterJson(version.frontmatter);
     const origin = version.origin;
     yield* sql`
       INSERT INTO skill_versions (organization_id, source_id, commit_sha, skill_name, path, manifest_hash, description,

@@ -17,6 +17,8 @@ export interface ContainerPackage {
 }
 
 const Account = Schema.Struct({ type: Schema.String });
+const decodeAccount = HttpClientResponse.schemaBodyJson(Account);
+const decodePackageVersions = HttpClientResponse.schemaBodyJson(Schema.Array(Retention.PackageVersion));
 
 /** An account's type: `User` or `Organization`. Fails with `NotFound` when there is no such account. */
 export const accountType = Effect.fn("GitHubPackages.accountType")(function* (account: string) {
@@ -24,7 +26,7 @@ export const accountType = Effect.fn("GitHubPackages.accountType")(function* (ac
   const found = yield* http.get(UrlPath.make`/users/${account}`).pipe(
     Effect.flatMap(
       HttpClientResponse.matchStatus({
-        "2xx": (success) => HttpClientResponse.schemaBodyJson(Account)(success),
+        "2xx": (success) => decodeAccount(success),
         404: Responses.notFound,
         orElse: Responses.unexpected,
       }),
@@ -40,7 +42,7 @@ const packagePath = (pkg: ContainerPackage) =>
 export const listVersions = Effect.fn("GitHubPackages.listVersions")(function* (pkg: ContainerPackage) {
   return yield* GitHubApi.all(UrlPath.make`${packagePath(pkg)}/versions`, { per_page: "100" }, (response) =>
     HttpClientResponse.matchStatus(response, {
-      "2xx": (success) => HttpClientResponse.schemaBodyJson(Schema.Array(Retention.PackageVersion))(success),
+      "2xx": (success) => decodePackageVersions(success),
       404: Responses.notFound,
       orElse: Responses.unexpected,
     }),

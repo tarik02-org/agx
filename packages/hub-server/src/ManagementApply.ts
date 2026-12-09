@@ -19,6 +19,11 @@ import * as ManagementList from "./ManagementList.ts";
 import * as ManagementTool from "./ManagementTool.ts";
 import * as SelectionEngine from "./SelectionEngine.ts";
 
+const decodeTags = Schema.decodeEffect(Resource.Tags);
+const decodeClientName = Schema.decodeEffect(Client.ClientName);
+const specToJson = ManagementInput.toSnakeJson(Resource.ResourceSpec);
+const applyArguments = ManagementInput.argumentsOf(ManagementInput.ApplyParameters);
+
 /**
  * The conditions a model wrote: `here` is this connection's path or remote, `harness:this` and `client:this` the
  * tags of this connection's harness and client.
@@ -135,7 +140,7 @@ const runChange = Effect.fn("ManagementApply.runChange")(function* (
     }
     case "update_resource": {
       const current = yield* configuration.changeableResource(member, change.id);
-      const currentSpec = yield* ManagementInput.toSnakeJson(Resource.ResourceSpec, current.spec);
+      const currentSpec = yield* specToJson(current.spec);
       const spec =
         change.spec === undefined
           ? current.spec
@@ -166,7 +171,7 @@ const runChange = Effect.fn("ManagementApply.runChange")(function* (
     case "tag": {
       const current = yield* configuration.changeableResource(member, change.id);
       const dropped = new Set(change.remove ?? []);
-      const tags = yield* Schema.decodeEffect(Resource.Tags)(
+      const tags = yield* decodeTags(
         [...new Set([...current.tags, ...(change.add ?? [])])].filter((tag) => !dropped.has(tag)),
       );
       const updated = yield* configuration.updateResourceAs(member, change.id, {
@@ -207,7 +212,7 @@ const runChange = Effect.fn("ManagementApply.runChange")(function* (
       if (found === undefined) {
         return yield* McpError.toolError("hub_apply", `You have no client named ${change.client}`);
       }
-      const name = change.name === undefined ? undefined : yield* Schema.decodeEffect(Client.ClientName)(change.name);
+      const name = change.name === undefined ? undefined : yield* decodeClientName(change.name);
       const updated = yield* clients.update(member.userId, found.id, {
         name: name ?? found.name,
         tags: change.tags ?? found.tags,
@@ -331,7 +336,7 @@ export const apply = (context: ManagementTool.Context): McpServer.Tool<never> =>
         Effect.gen(function* () {
           const destructive = params.changes.filter(ManagementInput.isDestructive);
           if (destructive.length > 0) {
-            const args = yield* ManagementInput.argumentsOf(ManagementInput.ApplyParameters, params);
+            const args = yield* applyArguments(params);
             const asked = yield* context.approve(
               "hub_apply",
               args,

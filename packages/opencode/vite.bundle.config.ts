@@ -17,6 +17,8 @@ const BundleManifest = Schema.fromJsonString(
     exports: Schema.Literal("./index.mjs"),
   }),
 );
+const decodePackageMetadataJson = Schema.decodeUnknownSync(Schema.fromJsonString(PackageMetadata));
+const encodeBundleManifest = Schema.encodeSync(BundleManifest);
 const hostPackages = [/^effect(?:\/|$)/, /^@opencode\/plugin(?:\/|$)/];
 
 export const gitBundle: PackUserConfig = {
@@ -33,12 +35,10 @@ export const gitBundle: PackUserConfig = {
     onlyImport: hostPackages,
   },
   onSuccess: async () => {
-    const metadata = Schema.decodeUnknownSync(Schema.fromJsonString(PackageMetadata))(
-      await readFile("package.json", "utf8"),
-    );
+    const metadata = decodePackageMetadataJson(await readFile("package.json", "utf8"));
     await writeFile(
       "dist/git/package.json",
-      Schema.encodeSync(BundleManifest)({ ...metadata, type: "module", exports: "./index.mjs" }),
+      encodeBundleManifest({ ...metadata, type: "module", exports: "./index.mjs" }),
     );
     await copyFile("README.md", "dist/git/README.md");
     await copyFile("../../LICENSE", "dist/git/LICENSE");

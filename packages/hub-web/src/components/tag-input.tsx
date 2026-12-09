@@ -6,7 +6,6 @@
  */
 import * as Resource from "@agx-hub/domain/Resource";
 import { Combobox as ComboboxPrimitive } from "@base-ui/react";
-import * as Schema from "effect/Schema";
 import { Plus, Search, Sparkles, Tag as TagIcon } from "lucide-react";
 import { useState } from "react";
 import { Button } from "#/components/ui/button.tsx";
@@ -22,8 +21,6 @@ import {
 } from "#/components/ui/combobox.tsx";
 import { InputGroupAddon } from "#/components/ui/input-group.tsx";
 import { cn } from "#/lib/utils.ts";
-
-const isTag = Schema.is(Resource.Tag);
 
 export function TagInput({
   id,
@@ -49,7 +46,7 @@ export function TagInput({
   const [typed, setTyped] = useState("");
   const draft = Resource.tagOf(typed);
   const known = [...new Set([...value, ...suggestions])].filter((tag) => !fixed.includes(tag)).toSorted();
-  const creatable = draft !== "" && isTag(draft) && !fixed.includes(draft) && !known.includes(draft);
+  const creatable = draft !== "" && Resource.isTag(draft) && !fixed.includes(draft) && !known.includes(draft);
   // Creating comes last, so Enter on a partial query picks the existing tag it matches rather than a new one.
   const items = [...known, ...(creatable ? [draft] : [])];
 
@@ -63,7 +60,7 @@ export function TagInput({
       onInputValueChange={setTyped}
       filter={(tag, query) => tag === draft || tag.includes(Resource.tagOf(query))}
       onValueChange={(next) => {
-        onChange(next.filter((tag) => isTag(tag) && !fixed.includes(tag)));
+        onChange(next.filter((tag) => Resource.isTag(tag) && !fixed.includes(tag)));
         setTyped("");
       }}
       onOpenChange={(open) => {

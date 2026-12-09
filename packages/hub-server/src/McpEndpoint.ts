@@ -73,6 +73,8 @@ const WhoamiResult = Schema.Struct({
   ]),
 });
 
+const whoamiResult = McpServer.jsonResult(WhoamiResult);
+
 const whoamiOf = (principal: HarnessAuth.Principal): typeof WhoamiResult.Type => ({
   user: principal.user,
   organization: principal.organization,
@@ -103,7 +105,7 @@ export const whoami = McpServer.tool({
   handler: () =>
     Effect.gen(function* () {
       const principal = yield* HarnessAuth.CurrentPrincipal;
-      return yield* McpServer.jsonResult(WhoamiResult, whoamiOf(principal)).pipe(Unexpected.orDie);
+      return yield* whoamiResult(whoamiOf(principal)).pipe(Unexpected.orDie);
     }),
 });
 
@@ -214,6 +216,7 @@ const ContextSummary = Schema.Struct({
   servers: Schema.Array(UpstreamServing.ServerReport),
 });
 type ContextSummary = typeof ContextSummary.Type;
+const contextSummaryResult = McpServer.jsonResult(ContextSummary);
 
 const summarize = (entry: Selection.Entry, selection: Selection.Selection): ResourceSummary => {
   const { resource } = entry;
@@ -283,7 +286,7 @@ const summary = (
   servers,
 });
 
-const summaryResult = (value: ContextSummary) => McpServer.jsonResult(ContextSummary, value).pipe(Unexpected.orDie);
+const summaryResult = (value: ContextSummary) => contextSummaryResult(value).pipe(Unexpected.orDie);
 
 /** The instructions resources of a selection by order, then ID, each under its name. */
 export const instructionsOf = (selection: Selection.Selection): ReadonlyArray<ServerInstructions.Section> =>

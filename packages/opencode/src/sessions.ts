@@ -41,6 +41,9 @@ const sourceIdentityGate = Semaphore.makeUnsafe(1);
 const SessionOptions = Schema.Struct({
   sessionSourceId: Schema.optionalKey(Schema.NonEmptyString.check(Schema.isMaxLength(256))),
 });
+const decodeSessionOptions = Schema.decodeUnknownEffect(SessionOptions);
+const decodeSourceId = Schema.decodeUnknownEffect(Schema.NonEmptyString);
+const decodeSessionInfo = Schema.decodeUnknownEffect(Schema.toType(Session.Info));
 
 const NativeFailure = Schema.Union([
   // In-process plugin calls currently expose this internal tag instead of the protocol error.
@@ -51,13 +54,14 @@ const NativeFailure = Schema.Union([
   UnauthorizedError,
   InvalidRequestError,
 ]);
+const decodeNativeFailure = Schema.decodeUnknownOption(NativeFailure);
 
 // Native methods expose unknown failures; classify their public error schemas at this adapter.
 const failNative = Effect.fn("sessions.failNative")(function* (
   operation: string,
   failure: unknown,
 ): Effect.fn.Return<never, NativeSessionError> {
-  const parsed = Schema.decodeUnknownOption(NativeFailure)(failure);
+  const parsed = decodeNativeFailure(failure);
   if (Option.isNone(parsed)) {
     return yield* Effect.die(failure);
   }
@@ -100,7 +104,7 @@ export const registerSessions = Effect.fn("registerSessions")(function* (ctx: Co
   const client = yield* SessionProviderClient.SessionProviderClient;
   const digest = yield* Digest.Digest;
   const random = yield* SecureRandom.SecureRandom;
-  const options = yield* Schema.decodeUnknownEffect(SessionOptions)(ctx.options);
+  const options = yield* decodeSessionOptions(ctx.options);
   const sourceId = yield* Effect.gen(function* () {
     if (options.sessionSourceId !== undefined) {
       return options.sessionSourceId;
@@ -108,7 +112,7 @@ export const registerSessions = Effect.fn("registerSessions")(function* (ctx: Co
     // Native plugin storage survives service restarts and belongs to this native profile.
     const storedSource = yield* ctx.storage.get("agx.session-source-id");
     if (storedSource !== undefined) {
-      return yield* Schema.decodeUnknownEffect(Schema.NonEmptyString)(storedSource);
+      return yield* decodeSourceId(storedSource);
     }
     const created = yield* random.uuidV4();
     yield* ctx.storage.set("agx.session-source-id", created);
@@ -140,7 +144,7 @@ export const registerSessions = Effect.fn("registerSessions")(function* (ctx: Co
       }
       const page = response.success;
       for (const value of page.data) {
-        const session = yield* Schema.decodeUnknownEffect(Schema.toType(Session.Info))(value);
+        const session = yield* decodeSessionInfo(value);
         if (
           session.location.directory === ctx.location.directory &&
           session.location.workspaceID === ctx.location.workspaceID &&

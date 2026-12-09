@@ -240,6 +240,7 @@ export default defineConfig({
     jsPlugins: [
       { name: "anti-slop", specifier: "@spacemansh/anti-slop" },
       { name: "anti-slop-effect", specifier: "@spacemansh/anti-slop/effect" },
+      { name: "schema-parsers", specifier: "./lint/schema-parsers.ts" },
     ],
     options: {
       typeAware: true,
@@ -278,6 +279,7 @@ export default defineConfig({
       "anti-slop-effect/no-manual-tagged-construction": "error",
       "anti-slop-effect/no-service-constructor-imports": "error",
       "anti-slop-effect/prefer-effect-match": "error",
+      "schema-parsers/built-once": "error",
     },
     overrides: [
       {
@@ -318,6 +320,11 @@ export default defineConfig({
             })),
           ],
         },
+      },
+      {
+        // Tests build a schema's parser where they check it.
+        files: ["packages/*/test/**", "packages/*/src/**/*.test.ts"],
+        rules: { "schema-parsers/built-once": "off" },
       },
       {
         // Tests send headers and cookies encoded the way harnesses and browsers encode them.

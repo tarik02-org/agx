@@ -14,9 +14,9 @@ import type { Key, Kept } from "./McpContexts.ts";
 import { McpContextStore } from "./McpContextStore.ts";
 import type { OAuthContexts, Upsert } from "./McpContextStore.ts";
 
-const ContextJson = Schema.fromJsonString(Selection.Context);
-const TagsJson = Schema.fromJsonString(ContextTag.ContextTags);
-const GrantsJson = Schema.fromJsonString(Grants);
+const encodeContextJson = Schema.encodeEffect(Schema.fromJsonString(Selection.Context));
+const encodeTagsJson = Schema.encodeEffect(Schema.fromJsonString(ContextTag.ContextTags));
+const encodeGrantsJson = Schema.encodeEffect(Schema.fromJsonString(Grants));
 
 const KeptRow = Schema.Struct({
   context: Selection.Context,
@@ -64,10 +64,10 @@ export const makeMcpContextStore = Effect.fn("makeMcpContextStore")(function* ()
   const upsert = Effect.fn("McpContextStore.upsert")(function* ({ id, key, columns }: Upsert) {
     const set: Record<string, string | null> = {};
     if (columns.context !== undefined) {
-      set["context"] = yield* Schema.encodeEffect(ContextJson)(columns.context);
+      set["context"] = yield* encodeContextJson(columns.context);
     }
     if (columns.tags !== undefined) {
-      set["tags"] = yield* Schema.encodeEffect(TagsJson)(columns.tags);
+      set["tags"] = yield* encodeTagsJson(columns.tags);
     }
     if (columns.harness !== undefined) {
       set["harness"] = columns.harness;
@@ -84,7 +84,7 @@ export const makeMcpContextStore = Effect.fn("makeMcpContextStore")(function* ()
       api_token_id: key.apiTokenId,
       oauth_client_id: key.oauthClientId,
       launch: key.launch,
-      context: yield* Schema.encodeEffect(ContextJson)(Selection.Context.cases.None.make({})),
+      context: yield* encodeContextJson(Selection.Context.cases.None.make({})),
       ...set,
     };
     const names = Object.keys(set);
@@ -120,7 +120,7 @@ export const makeMcpContextStore = Effect.fn("makeMcpContextStore")(function* ()
   }, Database.failsAs("McpContextStore.findKey"));
 
   const addGrants = Effect.fn("McpContextStore.addGrants")(function* (id: ContextId, grants: Grants) {
-    const added = yield* Schema.encodeEffect(GrantsJson)(grants);
+    const added = yield* encodeGrantsJson(grants);
     yield* sql`
       UPDATE mcp_contexts SET grants = jsonb_build_object(
         'resources', (

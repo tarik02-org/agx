@@ -14,7 +14,7 @@ import * as McpContexts from "./McpContexts.ts";
 import { ApprovalStore } from "./ApprovalStore.ts";
 import type { AccessKey, CallKey, Decision, PendingAccess, PendingCall, State, Stored } from "./ApprovalStore.ts";
 
-const PlaceJson = Schema.fromJsonString(Rule.Conditions);
+const encodePlaceJson = Schema.encodeEffect(Schema.fromJsonString(Rule.Conditions));
 
 const Status = Schema.Literals(["pending", "approved", "denied", "used"]);
 
@@ -188,7 +188,7 @@ export const makeApprovalStore = Effect.fn("makeApprovalStore")(function* () {
   }, Database.failsAs("ApprovalStore.findPendingAccess"));
 
   const upsertPendingAccess = Effect.fn("ApprovalStore.upsertPendingAccess")(function* (access: PendingAccess) {
-    const place = yield* Schema.encodeEffect(PlaceJson)(access.place);
+    const place = yield* encodePlaceJson(access.place);
     // One pending request per session and resource (`approvals_pending_access`), as for calls.
     const inserted = yield* decodeIds(
       yield* sql`

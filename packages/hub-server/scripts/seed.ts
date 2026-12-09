@@ -77,6 +77,7 @@ interface Person {
 }
 
 const SocialSignIn = Schema.Struct({ url: Schema.String });
+const decodeSocialSignIn = HttpClientResponse.schemaBodyJson(SocialSignIn);
 
 /** What the mock provider puts in the ID token: its login form takes them as JSON. */
 const encodeClaims = Schema.encodeEffect(
@@ -108,7 +109,7 @@ const signIn = Effect.fn("seed.signIn")(function* (baseUrl: string, provider: st
         HttpClientRequest.bodyJsonUnsafe({ provider, callbackURL: "/" }),
       ),
     )
-    .pipe(Effect.flatMap(HttpClientResponse.schemaBodyJson(SocialSignIn)));
+    .pipe(Effect.flatMap(decodeSocialSignIn));
   const claims = yield* encodeClaims({ email: person.email, email_verified: true, name: person.name });
   const authorized = yield* client.execute(
     HttpClientRequest.post(started.url).pipe(HttpClientRequest.bodyUrlParams({ username: person.email, claims })),

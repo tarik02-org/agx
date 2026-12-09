@@ -62,14 +62,21 @@ const protocolError = (method: string) => (cause: unknown) =>
   new McpError.McpProtocolError({ method, reason: sdkFailure(cause) });
 
 // The SDK validates results with its own schemas; decoding gives agx hub its typed view.
-const decode =
-  <S extends Schema.Decoder<unknown>>(method: string, schema: S) =>
-  <Raw>(raw: Raw): Effect.Effect<S["Type"], McpError.McpProtocolError, S["DecodingServices"]> =>
-    Schema.decodeUnknownEffect(schema)(raw).pipe(
+const decode = <S extends Schema.Decoder<unknown>>(method: string, schema: S) => {
+  const decodeResult = Schema.decodeUnknownEffect(schema);
+  return <Raw>(raw: Raw): Effect.Effect<S["Type"], McpError.McpProtocolError, S["DecodingServices"]> =>
+    decodeResult(raw).pipe(
       Effect.mapError(
         (cause) => new McpError.McpProtocolError({ method, reason: new McpError.InvalidResult({ cause }) }),
       ),
     );
+};
+
+const decodeCallToolResult = decode("tools/call", McpSchema.CallToolResult);
+const decodeGetPromptResult = decode("prompts/get", McpSchema.GetPromptResult);
+const decodeReadResourceResult = decode("resources/read", McpSchema.ReadResourceResult);
+const decodeCompleteResult = decode("completion/complete", McpSchema.CompleteResult);
+const decodeVerifiedSkillFile = decode("resources/read", McpSchema.VerifiedSkillFile);
 
 const LogParams = Schema.Struct({
   level: McpSchema.LoggingLevel,
@@ -314,7 +321,7 @@ export const makeMcpClient = Effect.fn("makeMcpClient")(function* (options: Opti
       (tag) => Effect.sync(() => inFlight.delete(tag)),
     );
     const raw = yield* tracked;
-    const result = yield* decode("tools/call", McpSchema.CallToolResult)(raw);
+    const result = yield* decodeCallToolResult(raw);
     if (result.isError === true) {
       return yield* new McpError.McpToolError({
         tool: name,
@@ -329,12 +336,12 @@ export const makeMcpClient = Effect.fn("makeMcpClient")(function* (options: Opti
     const raw = yield* request("prompts/get", (signal) =>
       client.getPrompt(args === undefined ? { name } : { name, arguments: { ...args } }, { signal }),
     );
-    return yield* decode("prompts/get", McpSchema.GetPromptResult)(raw);
+    return yield* decodeGetPromptResult(raw);
   });
 
   const readResource = Effect.fn("McpClient.readResource")(function* (uri: string) {
     const raw = yield* request("resources/read", (signal) => client.readResource({ uri }, { signal }));
-    const result = yield* decode("resources/read", McpSchema.ReadResourceResult)(raw);
+    const result = yield* decodeReadResourceResult(raw);
     return result.contents;
   });
 
@@ -375,7 +382,7 @@ export const makeMcpClient = Effect.fn("makeMcpClient")(function* (options: Opti
         { signal },
       ),
     );
-    const result = yield* decode("completion/complete", McpSchema.CompleteResult)(raw);
+    const result = yield* decodeCompleteResult(raw);
     return result.completion;
   });
 
@@ -389,7 +396,7 @@ export const makeMcpClient = Effect.fn("makeMcpClient")(function* (options: Opti
   const readSkill = Effect.fn("McpClient.readSkill")(function* (skillUri: string, path?: string) {
     const { skill } = yield* request("skills/get", (signal) => skills.get(skillUri, { signal }));
     const file = yield* request("resources/read", (signal) => skills.read(skill, path, { signal }));
-    return yield* decode("resources/read", McpSchema.VerifiedSkillFile)(file);
+    return yield* decodeVerifiedSkillFile(file);
   });
 
   return McpClient.of({

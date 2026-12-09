@@ -61,11 +61,15 @@ const Flow = Schema.Struct({
   returnTo: Schema.NullOr(Schema.String),
 });
 const FlowJson = Schema.fromJsonString(Flow);
+const encodeFlowJson = Schema.encodeEffect(FlowJson);
+const decodeFlowJson = Schema.decodeEffect(FlowJson);
 
 const flowRecord = (state: string) => `oauth-flow:${state}`;
 const oauthClientRecord = (organizationId: string, userId: string, resourceId: string) =>
   `oauth-client:${organizationId}:${userId}:${resourceId}`;
 const ClientJson = Schema.fromJsonString(McpOAuth.Client);
+const decodeClientJson = Schema.decodeEffect(ClientJson);
+const encodeClientJson = Schema.encodeEffect(ClientJson);
 
 const utc = (millis: number): DateTime.Utc => DateTime.toUtc(DateTime.makeUnsafe(millis));
 
@@ -95,7 +99,7 @@ export const makeUpstreamSignIn = Effect.fn("makeUpstreamSignIn")(function* () {
   const now = Effect.map(Clock.currentTimeMillis, utc);
 
   const unsealClient = (sealed: Uint8Array, record: string) =>
-    encryption.decryptString(sealed, record).pipe(Effect.flatMap(Schema.decodeEffect(ClientJson)));
+    encryption.decryptString(sealed, record).pipe(Effect.flatMap(decodeClientJson));
 
   /**
    * Records that a personal connection's kept registration got tokens, so later sign-ins reuse it
@@ -164,7 +168,7 @@ export const makeUpstreamSignIn = Effect.fn("makeUpstreamSignIn")(function* () {
       return yield* unsealClient(stored.value.sealed, record);
     }
     const client = yield* register;
-    const json = yield* Schema.encodeEffect(ClientJson)(client);
+    const json = yield* encodeClientJson(client);
     const sealed = yield* encryption.encryptString(json, record);
     yield* oauthStore.putClient(key, { issuer, redirectUri, sealed });
     return client;
@@ -190,7 +194,7 @@ export const makeUpstreamSignIn = Effect.fn("makeUpstreamSignIn")(function* () {
           : McpOAuth.staticClient(discovery, settings.clientId, clientSecret);
       const state = yield* RandomId.make("ofl_").pipe(Effect.provideService(SecureRandom.SecureRandom, random));
       const signIn = yield* McpOAuth.startSignIn({ discovery, client, redirectUri, scope, state });
-      const flow = yield* Schema.encodeEffect(FlowJson)({
+      const flow = yield* encodeFlowJson({
         verifier: signIn.verifier,
         redirectUri,
         client,
@@ -231,7 +235,7 @@ export const makeUpstreamSignIn = Effect.fn("makeUpstreamSignIn")(function* () {
     }
     const flow = yield* encryption
       .decryptString(flowRow.sealed, flowRecord(state))
-      .pipe(Effect.flatMap(Schema.decodeEffect(FlowJson)));
+      .pipe(Effect.flatMap(decodeFlowJson));
     const row = yield* store.getRow(flowRow.credentialId);
     const current = row.oauth_state;
     const secret = yield* store.unseal(row);

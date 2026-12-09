@@ -11,6 +11,9 @@ import * as ManagementApply from "./ManagementApply.ts";
 import * as ManagementInput from "./ManagementInput.ts";
 import * as ManagementTool from "./ManagementTool.ts";
 
+const decodeVersionMessage = Schema.decodeEffect(Skill.VersionMessage);
+const editSkillArguments = ManagementInput.argumentsOf(ManagementInput.EditSkillParameters);
+
 export const importSkills = (context: ManagementTool.Context): McpServer.Tool<never> =>
   McpServer.tool({
     name: "hub_import_skills",
@@ -138,7 +141,7 @@ const saveFiles = Effect.fn("ManagementSkills.saveFiles")(function* (
     executable: contents.files.find((file) => file.path === path)?.executable ?? false,
     content: Skill.FileContent.cases.Text.make({ text }),
   }));
-  const checkedMessage = yield* Schema.decodeEffect(Skill.VersionMessage)(message);
+  const checkedMessage = yield* decodeVersionMessage(message);
   return yield* context.local.save(context.organizationId, context.author, sourceId, skillName, {
     baseCommit: baseCommit ?? contents.version.commit,
     message: checkedMessage,
@@ -173,7 +176,7 @@ export const editSkill = (context: ManagementTool.Context): McpServer.Tool<never
             yield* sources.access(organizationId, params.source_id, viewer, true);
           }
           if (action === "delete") {
-            const args = yield* ManagementInput.argumentsOf(ManagementInput.EditSkillParameters, params);
+            const args = yield* editSkillArguments(params);
             const asked = yield* context.approve(
               "hub_edit_skill",
               args,

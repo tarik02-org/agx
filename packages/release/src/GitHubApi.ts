@@ -14,13 +14,11 @@ export const repositoryPath = (repository: Repository.Repository): UrlPath.Part 
   UrlPath.raw(UrlPath.make`/repos/${repository.owner}/${repository.name}`);
 
 /** A response's body as `schema`, for a 2xx; any other status is unexpected. */
-export const json =
-  <A, I, RD>(schema: Schema.Codec<A, I, RD>) =>
-  (response: HttpClientResponse.HttpClientResponse) =>
-    HttpClientResponse.matchStatus(response, {
-      "2xx": (success) => HttpClientResponse.schemaBodyJson(schema)(success),
-      orElse: Responses.unexpected,
-    });
+export const json = <A, I, RD>(schema: Schema.Codec<A, I, RD>) => {
+  const decode = HttpClientResponse.schemaBodyJson(schema);
+  return (response: HttpClientResponse.HttpClientResponse) =>
+    HttpClientResponse.matchStatus(response, { "2xx": (success) => decode(success), orElse: Responses.unexpected });
+};
 
 /** Succeeds for a 2xx; any other status is unexpected. */
 export const ok = (response: HttpClientResponse.HttpClientResponse) =>

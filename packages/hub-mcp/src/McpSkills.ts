@@ -146,10 +146,11 @@ const IndexEntry = Schema.Struct({
   url: Schema.String,
 });
 const IndexJson = Schema.fromJsonString(Schema.Struct({ skills: Schema.Array(IndexEntry) }));
+const encodeIndexJson = Schema.encodeEffect(IndexJson);
 
 /** The `skill://index.json` document: the skills' names, descriptions and `SKILL.md` URIs. */
 export const indexOf = Effect.fn("McpSkills.indexOf")(function* (skills: ReadonlyArray<Skill>) {
-  return yield* Schema.encodeEffect(IndexJson)({
+  return yield* encodeIndexJson({
     skills: skills.map((skill) => ({
       name: skill.name,
       type: "skill-md" as const,
