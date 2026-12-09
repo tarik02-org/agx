@@ -5,7 +5,6 @@ import * as Resource from "@agx-hub/domain/Resource";
 import * as Rule from "@agx-hub/domain/Rule";
 import type * as Session from "@agx-hub/domain/Session";
 import type * as Skill from "@agx-hub/domain/Skill";
-import { makeMcpClient } from "@agx-hub/mcp/McpClientLive";
 import { describe, expect, it } from "@effect/vitest";
 import * as Effect from "effect/Effect";
 import * as Base64 from "effect/encoding/Base64";
@@ -390,7 +389,7 @@ describe("/mcp served skill names", () => {
           membership.id,
         );
         const url = yield* baseUrl;
-        const client = yield* makeMcpClient({
+        const client = yield* TestServer.mcpClient({
           url: `${url}/mcp`,
           headers: { authorization: `Bearer ${created.secret}` },
         }).pipe(Effect.provide(FetchHttpClient.layer));

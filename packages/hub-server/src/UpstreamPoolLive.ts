@@ -1,5 +1,6 @@
 import * as McpClient from "@agx-hub/mcp/McpClient";
 import { makeMcpClient } from "@agx-hub/mcp/McpClientLive";
+import { McpHttp } from "@agx-hub/mcp/McpHttp";
 import type * as McpError from "@agx-hub/mcp/McpError";
 import * as Cause from "effect/Cause";
 import * as Clock from "effect/Clock";
@@ -14,7 +15,6 @@ import * as Option from "effect/Option";
 import * as RcMap from "effect/RcMap";
 import * as Schema from "effect/Schema";
 import type * as Scope from "effect/Scope";
-import * as HttpClient from "effect/http/HttpClient";
 import * as EventBus from "./EventBus.ts";
 import * as ServerConfig from "./ServerConfig.ts";
 import * as UpstreamCredentials from "./UpstreamCredentials.ts";
@@ -249,7 +249,7 @@ const makeListCache = <A>(options: {
 
 export const makeUpstreamPool = Effect.fn("makeUpstreamPool")(function* () {
   const credentials = yield* UpstreamCredentials.UpstreamCredentials;
-  const httpClient = yield* HttpClient.HttpClient;
+  const http = yield* McpHttp;
   const serverConfig = yield* ServerConfig.ServerConfig;
   const events = yield* EventBus.EventBus;
   const scope = yield* Effect.scope;
@@ -263,15 +263,14 @@ export const makeUpstreamPool = Effect.fn("makeUpstreamPool")(function* () {
 
   const connect = (key: PoolKey) =>
     Effect.gen(function* () {
-      const transformClient = yield* credentials.transform(key.credentialId);
+      const authorize = yield* credentials.transform(key.credentialId);
       return yield* makeMcpClient({
         url: key.url,
-        transformClient,
         clientInfo: { name: "agx-hub", version: serverConfig.version },
         onNotification: announce(key.url),
       }).pipe(
         Effect.mapError((cause) => new UpstreamFailed({ url: key.url, description: cause.summary, cause })),
-        Effect.provideService(HttpClient.HttpClient, httpClient),
+        Effect.provideService(McpHttp, authorize(http)),
       );
     });
 

@@ -2,6 +2,7 @@ import * as Credential from "@agx-hub/domain/Credential";
 import * as Resource from "@agx-hub/domain/Resource";
 import * as SecretRequest from "@agx-hub/domain/SecretRequest";
 import * as Session from "@agx-hub/domain/Session";
+import * as UrlPath from "@agx-hub/domain/UrlPath";
 import * as Clock from "effect/Clock";
 import * as SecureRandom from "effect/crypto/SecureRandom";
 import * as DateTime from "effect/DateTime";
@@ -17,7 +18,7 @@ import type * as MemberAccess from "./MemberAccess.ts";
 import { SecretRequests, lifetimeMillis } from "./SecretRequests.ts";
 
 /** The web page a request is answered on. */
-export const pagePath = (requestId: string) => `/secrets/${encodeURIComponent(requestId)}`;
+export const pagePath = (requestId: string) => UrlPath.make`/secrets/${requestId}`;
 
 const kindOf = (secret: Credential.PersonalSecretInput): SecretRequest.SecretKind =>
   Credential.PersonalSecretInput.match(secret, {

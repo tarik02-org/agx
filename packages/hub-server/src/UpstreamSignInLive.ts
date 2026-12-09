@@ -1,6 +1,7 @@
 import * as Credential from "@agx-hub/domain/Credential";
 import type * as Session from "@agx-hub/domain/Session";
 import type * as Resource from "@agx-hub/domain/Resource";
+import { McpHttp } from "@agx-hub/mcp/McpHttp";
 import * as McpOAuth from "@agx-hub/mcp/McpOAuth";
 import * as Clock from "effect/Clock";
 import * as SecureRandom from "effect/crypto/SecureRandom";
@@ -10,7 +11,6 @@ import * as Layer from "effect/Layer";
 import * as Option from "effect/Option";
 import * as Schema from "effect/Schema";
 import * as Semaphore from "effect/Semaphore";
-import * as HttpClient from "effect/http/HttpClient";
 import * as AuthConfig from "./AuthConfig.ts";
 import * as CredentialStore from "./CredentialStore.ts";
 import * as Encryption from "./Encryption.ts";
@@ -85,12 +85,12 @@ export const makeUpstreamSignIn = Effect.fn("makeUpstreamSignIn")(function* () {
   const transactions = yield* Transactions.Transactions;
   const encryption = yield* Encryption.Encryption;
   const config = yield* AuthConfig.AuthConfig;
-  const httpClient = (yield* NetworkGuard.NetworkGuard).guard(yield* HttpClient.HttpClient);
+  // Sign-in reaches URLs a member named: discovery, registration and tokens go through the guard.
+  const http = (yield* NetworkGuard.NetworkGuard).guard(yield* McpHttp);
   const random = yield* SecureRandom.SecureRandom;
   const hubRedirectUri = `${config.publicUrl.origin}${callbackPath}`;
 
-  const withPlatform = <A, E>(effect: Effect.Effect<A, E, HttpClient.HttpClient>) =>
-    Effect.provideService(effect, HttpClient.HttpClient, httpClient);
+  const guarded = <A, E>(effect: Effect.Effect<A, E, McpHttp>) => Effect.provideService(effect, McpHttp, http);
 
   const now = Effect.map(Clock.currentTimeMillis, utc);
 
@@ -147,7 +147,7 @@ export const makeUpstreamSignIn = Effect.fn("makeUpstreamSignIn")(function* () {
     redirectUri: string,
     scope: string,
   ) {
-    const register = withPlatform(McpOAuth.register(discovery, { redirectUri, clientName: "agx hub", scope }));
+    const register = guarded(McpOAuth.register(discovery, { redirectUri, clientName: "agx hub", scope }));
     if (row.owner !== "user" || row.user_id === null || row.resource_id === null) {
       return yield* register;
     }
@@ -180,7 +180,7 @@ export const makeUpstreamSignIn = Effect.fn("makeUpstreamSignIn")(function* () {
       clientSecret: string | null,
       returnTo: string | undefined,
     ) {
-      const { discovery } = yield* withPlatform(McpOAuth.discover(serverUrl));
+      const { discovery } = yield* guarded(McpOAuth.discover(serverUrl));
       const redirectUri =
         settings.redirect === "hub" ? hubRedirectUri : `http://localhost:${settings.loopbackPort}/callback`;
       const scope = McpOAuth.scopeFor(settings.scopes, discovery);
@@ -251,7 +251,7 @@ export const makeUpstreamSignIn = Effect.fn("makeUpstreamSignIn")(function* () {
       yield* store.updateOAuth(row.id, (fresh) => fresh, { lastError: reason });
       return yield* fail(`The provider refused the sign-in: ${reason}`);
     }
-    const tokens = yield* withPlatform(
+    const tokens = yield* guarded(
       McpOAuth.exchangeCode({
         discovery: flow.discovery,
         client: flow.client,
@@ -317,7 +317,7 @@ export const makeUpstreamSignIn = Effect.fn("makeUpstreamSignIn")(function* () {
       }
       const { tokens, client, discovery } = secret;
       const revokeOne = (token: string, hint: McpOAuth.TokenTypeHint) =>
-        withPlatform(McpOAuth.revoke(discovery, client, token, hint)).pipe(
+        guarded(McpOAuth.revoke(discovery, client, token, hint)).pipe(
           Effect.timeoutOrElse({
             duration: revocationTimeoutMillis,
             orElse: () => Effect.fail(new McpOAuth.McpOAuthError({ step: "revocation", description: "timed out" })),
@@ -404,7 +404,7 @@ export const makeUpstreamSignIn = Effect.fn("makeUpstreamSignIn")(function* () {
             if (refreshToken === null) {
               return yield* disconnect("the access token expired and there is no refresh token");
             }
-            const refreshed = yield* withPlatform(McpOAuth.refresh(grant.discovery, grant.client, refreshToken)).pipe(
+            const refreshed = yield* guarded(McpOAuth.refresh(grant.discovery, grant.client, refreshToken)).pipe(
               Effect.timeoutOrElse({
                 duration: refreshTimeoutMillis,
                 orElse: () => Effect.fail(unauthorized(credentialId, "The token endpoint did not answer in time")),

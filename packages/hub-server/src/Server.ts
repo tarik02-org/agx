@@ -1,4 +1,5 @@
 import * as HubApi from "@agx-hub/domain/HubApi";
+import { McpHttpLive } from "@agx-hub/mcp/McpHttpLive";
 import { McpServerLive } from "@agx-hub/mcp/McpServerLive";
 import * as Effect from "effect/Effect";
 import * as Layer from "effect/Layer";
@@ -78,7 +79,7 @@ export const layerServices = Layer.mergeAll(McpChangesLive, McpManagementLive).p
   Layer.provideMerge(SkillStoreLive),
   Layer.provideMerge(GitLive),
   Layer.provideMerge(Layer.mergeAll(HarnessAuthLive, ConfigurationLive)),
-  Layer.provideMerge(Layer.mergeAll(ClientsLive, OrganizationsLive, McpContextsLive, NetworkGuardLive)),
+  Layer.provideMerge(Layer.mergeAll(ClientsLive, OrganizationsLive, McpContextsLive, NetworkGuardLive, McpHttpLive)),
   // Repositories: the only modules that query the database.
   Layer.provideMerge(
     Layer.mergeAll(

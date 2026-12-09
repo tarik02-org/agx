@@ -5,6 +5,8 @@ import type * as Resource from "@agx-hub/domain/Resource";
 import type * as Session from "@agx-hub/domain/Session";
 import type * as McpClient from "@agx-hub/mcp/McpClient";
 import { makeMcpClient } from "@agx-hub/mcp/McpClientLive";
+import { McpHttp } from "@agx-hub/mcp/McpHttp";
+import { McpHttpLive } from "@agx-hub/mcp/McpHttpLive";
 import * as NodeDns from "@effect/platform-node/NodeDns";
 import * as NodeHttpServer from "@effect/platform-node/NodeHttpServer";
 import * as NodeServices from "@effect/platform-node/NodeServices";
@@ -16,6 +18,9 @@ import * as Layer from "effect/Layer";
 import * as Redacted from "effect/Redacted";
 import * as SqlClient from "effect/sql/SqlClient";
 import * as FetchHttpClient from "effect/http/FetchHttpClient";
+import type * as Headers from "effect/http/Headers";
+import * as HttpClient from "effect/http/HttpClient";
+import * as HttpClientRequest from "effect/http/HttpClientRequest";
 import * as HttpRouter from "effect/http/HttpRouter";
 import * as HttpServer from "effect/http/HttpServer";
 import { AuthLive } from "../src/AuthLive.ts";
@@ -120,6 +125,16 @@ export const url = HttpServer.addressFormattedWith((address) =>
   Effect.succeed(address.replace("0.0.0.0", "127.0.0.1")),
 );
 
+/**
+ * `makeMcpClient` through `McpHttp` over the context's `HttpClient`, as a harness connects: sending `headers` on every
+ * request.
+ */
+export const mcpClient = ({ headers, ...options }: McpClient.Options & { readonly headers?: Headers.Input }) =>
+  makeMcpClient(options).pipe(
+    Effect.updateService(McpHttp, HttpClient.mapRequest(HttpClientRequest.setHeaders(headers ?? {}))),
+    Effect.provide(McpHttpLive),
+  );
+
 /** A harness connected to agx hub's `/mcp` with an API token, in the launch `launch` names. */
 export const connect = (
   secret: string,
@@ -128,7 +143,7 @@ export const connect = (
   const { launch, ...rest } = options;
   const authorization = `Bearer ${secret}`;
   const headers = launch === undefined ? { authorization } : { authorization, [McpContexts.launchHeader]: launch };
-  return Effect.flatMap(url, (base) => makeMcpClient({ url: `${base}/mcp`, headers, ...rest })).pipe(
+  return Effect.flatMap(url, (base) => mcpClient({ url: `${base}/mcp`, headers, ...rest })).pipe(
     Effect.provide(FetchHttpClient.layer),
   );
 };

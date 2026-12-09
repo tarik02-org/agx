@@ -25,6 +25,8 @@ import * as Skill from "@agx-hub/domain/Skill";
 import type * as Organization from "@agx-hub/domain/Organization";
 import type * as Session from "@agx-hub/domain/Session";
 import { makeMcpClient } from "@agx-hub/mcp/McpClientLive";
+import { McpHttp } from "@agx-hub/mcp/McpHttp";
+import { McpHttpLive } from "@agx-hub/mcp/McpHttpLive";
 import type * as McpSchema from "@agx-hub/mcp/McpSchema";
 import * as NodeRuntime from "@effect/platform-node/NodeRuntime";
 import * as Arr from "effect/Array";
@@ -112,10 +114,16 @@ const signIn = Effect.fn("seed.signIn")(function* (baseUrl: string, provider: st
     HttpClientRequest.post(started.url).pipe(HttpClientRequest.bodyUrlParams({ username: person.email, claims })),
   );
   const callback = yield* locationOf(authorized);
-  const signedIn = yield* client.execute(HttpClientRequest.get(callback));
-  if (signedIn.status !== 302) {
-    return yield* new SeedFailed({ step: `sign in ${person.email}: agx hub answered ${signedIn.status}` });
-  }
+  yield* client.execute(HttpClientRequest.get(callback)).pipe(
+    Effect.flatMap(
+      HttpClientResponse.matchStatus({
+        // The callback sets the session cookie and redirects home.
+        302: () => Effect.void,
+        orElse: (response) =>
+          Effect.fail(new SeedFailed({ step: `sign in ${person.email}: agx hub answered ${response.status}` })),
+      }),
+    ),
+  );
   return yield* HttpApiClient.make(HubApi.HubApi, { baseUrl, transformClient: () => client });
 });
 
@@ -461,9 +469,8 @@ const program = Effect.gen(function* () {
     Effect.gen(function* () {
       const mcp = yield* makeMcpClient({
         url: `${baseUrl}/mcp`,
-        headers: { authorization: `Bearer ${token.secret}` },
         clientInfo: { name: "agx-hub-seed", version: "0.0.0" },
-      });
+      }).pipe(Effect.updateService(McpHttp, HttpClient.mapRequest(HttpClientRequest.bearerToken(token.secret))));
       const call = (name: string, args: McpSchema.ToolArguments) =>
         mcp.callTool(name, args).pipe(
           Effect.asVoid,
@@ -488,8 +495,9 @@ const program = Effect.gen(function* () {
 });
 
 // Redirects stay unfollowed so the sign-in sees each hop (see `signIn`).
-const layer = FetchHttpClient.layer.pipe(
-  Layer.provide(Layer.succeed(FetchHttpClient.RequestInit, { redirect: "manual" })),
+const layer = Layer.provideMerge(
+  McpHttpLive,
+  FetchHttpClient.layer.pipe(Layer.provide(Layer.succeed(FetchHttpClient.RequestInit, { redirect: "manual" }))),
 );
 
 program.pipe(Effect.provide(layer), NodeRuntime.runMain);

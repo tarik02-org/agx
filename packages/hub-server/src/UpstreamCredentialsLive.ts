@@ -2,7 +2,7 @@ import * as Credential from "@agx-hub/domain/Credential";
 import type * as Session from "@agx-hub/domain/Session";
 import * as Effect from "effect/Effect";
 import * as Layer from "effect/Layer";
-import type * as HttpClient from "effect/http/HttpClient";
+import type { McpHttp } from "@agx-hub/mcp/McpHttp";
 import type * as AuthConfig from "./AuthConfig.ts";
 import type * as Configuration from "./Configuration.ts";
 import * as CredentialManagement from "./CredentialManagement.ts";
@@ -92,7 +92,7 @@ export const UpstreamCredentialsLive: Layer.Layer<
   | Configuration.Configuration
   | Organizations.Organizations
   | AuthConfig.AuthConfig
-  | HttpClient.HttpClient
+  | McpHttp
   | EventBus.EventBus
   | NetworkGuard.NetworkGuard
 > = Layer.effect(UpstreamCredentials, makeUpstreamCredentials());

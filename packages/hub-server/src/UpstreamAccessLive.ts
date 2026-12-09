@@ -125,19 +125,7 @@ export const makeUpstreamAccess = Effect.fn("makeUpstreamAccess")(function* () {
       return identity;
     }
     const row = yield* store.getRow(credentialId);
-    const secret = yield* store.unseal(row);
-    return CredentialStore.Secret.match(secret, {
-      None: (): Transform => (client) => client,
-      Bearer:
-        ({ token }): Transform =>
-        (client) =>
-          HttpClient.mapRequest(client, HttpClientRequest.bearerToken(token)),
-      Headers:
-        ({ headers }): Transform =>
-        (client) =>
-          HttpClient.mapRequest(client, HttpClientRequest.setHeaders(headers)),
-      OAuth: (): Transform => oauthTransform(credentialId),
-    });
+    return CredentialStore.authorize(yield* store.unseal(row), oauthTransform(credentialId));
   });
 
   return UpstreamAccess.of({ access, transform });

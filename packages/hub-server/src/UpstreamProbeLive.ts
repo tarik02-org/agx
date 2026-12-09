@@ -1,12 +1,15 @@
 import type * as ServerProbe from "@agx-hub/domain/ServerProbe";
+import { McpHttp } from "@agx-hub/mcp/McpHttp";
 import * as McpOAuth from "@agx-hub/mcp/McpOAuth";
+import * as Data from "effect/Data";
 import * as Effect from "effect/Effect";
 import * as Layer from "effect/Layer";
 import * as Option from "effect/Option";
 import * as Result from "effect/Result";
 import * as Schema from "effect/Schema";
-import * as HttpClient from "effect/http/HttpClient";
+import type * as Headers from "effect/http/Headers";
 import * as HttpClientRequest from "effect/http/HttpClientRequest";
+import * as HttpClientResponse from "effect/http/HttpClientResponse";
 import * as ServerConfig from "./ServerConfig.ts";
 import * as NetworkGuard from "./NetworkGuard.ts";
 import { UpstreamProbe } from "./UpstreamProbe.ts";
@@ -39,6 +42,19 @@ const answerOf = (contentType: string, body: string) => {
   return Option.firstSomeOf(data.map((line) => decodeAnswer(line)));
 };
 
+/** How a server answered the probe's `initialize`. */
+type Reply = Data.TaggedEnum<{
+  /** 401 or 403, with its challenge. */
+  AuthRequired: { readonly challenge: string };
+  /** Another status that is not 2xx. */
+  NotMcp: { readonly status: number };
+  Answered: { readonly headers: Headers.Headers; readonly body: string };
+}>;
+const Reply = Data.taggedEnum<Reply>();
+
+const authRequired = (response: HttpClientResponse.HttpClientResponse) =>
+  Effect.succeed(Reply.AuthRequired({ challenge: response.headers["www-authenticate"] ?? "" }));
+
 /** A readable name from a URL's host: `mcp.linear.app` → `Linear`. */
 export const nameFromUrl = (url: string): string => {
   const host = URL.canParse(url) ? new URL(url).hostname : url;
@@ -61,7 +77,7 @@ const result = (url: string, fields: Partial<ServerProbe.ProbeResult>): ServerPr
 });
 
 export const makeUpstreamProbe = Effect.fn("makeUpstreamProbe")(function* () {
-  const httpClient = (yield* NetworkGuard.NetworkGuard).guard(yield* HttpClient.HttpClient);
+  const httpClient = (yield* NetworkGuard.NetworkGuard).guard(yield* McpHttp);
   const config = yield* ServerConfig.ServerConfig;
 
   /**
@@ -70,7 +86,7 @@ export const makeUpstreamProbe = Effect.fn("makeUpstreamProbe")(function* () {
    */
   const oauthOf = (url: string) =>
     McpOAuth.discover(url).pipe(
-      Effect.provideService(HttpClient.HttpClient, httpClient),
+      Effect.provideService(McpHttp, httpClient),
       Effect.map(({ discovery, published }): ServerProbe.ProbedOAuth | null =>
         published
           ? {
@@ -88,60 +104,8 @@ export const makeUpstreamProbe = Effect.fn("makeUpstreamProbe")(function* () {
       ),
     );
 
-  const probe = Effect.fn("UpstreamProbe.probe")(function* (url: string) {
-    const request = HttpClientRequest.post(url).pipe(
-      HttpClientRequest.setHeaders({ accept: "application/json, text/event-stream" }),
-      HttpClientRequest.bodyJsonUnsafe({
-        jsonrpc: "2.0",
-        id: 1,
-        method: "initialize",
-        params: {
-          protocolVersion: "2025-06-18",
-          capabilities: {},
-          clientInfo: { name: "agx-hub", version: config.version },
-        },
-      }),
-    );
-    const sent = yield* httpClient.execute(request).pipe(
-      Effect.flatMap((response) =>
-        Effect.map(response.text, (body) => ({
-          status: response.status,
-          headers: response.headers,
-          body,
-        })),
-      ),
-      Effect.timeoutOption(probeTimeout),
-      Effect.map(
-        Option.match({
-          onNone: () => Result.fail({ message: `no answer within ${probeTimeout}`, timedOut: true }),
-          onSome: Result.succeed,
-        }),
-      ),
-      // What the HTTP client says went wrong is the probe's answer to the user.
-      Effect.catchTag("HttpClientError", (error) =>
-        Effect.succeed(Result.fail({ message: error.message, timedOut: false })),
-      ),
-    );
-    if (Result.isFailure(sent)) {
-      return result(url, { timedOut: sent.failure.timedOut, error: `Could not reach ${url}: ${sent.failure.message}` });
-    }
-    const { status, headers, body } = sent.success;
-    if (status === 401 || status === 403) {
-      const challenge = headers["www-authenticate"] ?? "";
-      const oauth = yield* oauthOf(url);
-      return result(url, {
-        reachable: true,
-        mcp: /bearer/i.test(challenge) || oauth !== null,
-        requiresAuth: true,
-        oauth,
-      });
-    }
-    if (status < 200 || status >= 300) {
-      return result(url, {
-        reachable: true,
-        error: `It answered HTTP ${status}, not as an MCP server; check the URL (it often ends in /mcp)`,
-      });
-    }
+  /** The probe's result for a 2xx answer: an MCP server's when it is an `initialize` result. */
+  const initialized = Effect.fnUntraced(function* (url: string, headers: Headers.Headers, body: string) {
     const answer = answerOf(headers["content-type"] ?? "", body);
     if (Option.isNone(answer)) {
       return result(url, {
@@ -170,11 +134,68 @@ export const makeUpstreamProbe = Effect.fn("makeUpstreamProbe")(function* () {
     });
   });
 
+  const probe = Effect.fn("UpstreamProbe.probe")(function* (url: string) {
+    const request = HttpClientRequest.post(url).pipe(
+      HttpClientRequest.setHeaders({ accept: "application/json, text/event-stream" }),
+      HttpClientRequest.bodyJsonUnsafe({
+        jsonrpc: "2.0",
+        id: 1,
+        method: "initialize",
+        params: {
+          protocolVersion: "2025-06-18",
+          capabilities: {},
+          clientInfo: { name: "agx-hub", version: config.version },
+        },
+      }),
+    );
+    const replied = yield* httpClient.execute(request).pipe(
+      Effect.flatMap(
+        HttpClientResponse.matchStatus({
+          401: authRequired,
+          403: authRequired,
+          "2xx": (response) => Effect.map(response.text, (body) => Reply.Answered({ headers: response.headers, body })),
+          orElse: (response) => Effect.succeed(Reply.NotMcp({ status: response.status })),
+        }),
+      ),
+      Effect.timeoutOption(probeTimeout),
+      Effect.map(
+        Option.match({
+          onNone: () => Result.fail({ message: `no answer within ${probeTimeout}`, timedOut: true }),
+          onSome: Result.succeed,
+        }),
+      ),
+      // What the HTTP client says went wrong is the probe's answer to the user.
+      Effect.catchTag("HttpClientError", (error) =>
+        Effect.succeed(Result.fail({ message: error.message, timedOut: false })),
+      ),
+    );
+    if (Result.isFailure(replied)) {
+      return result(url, {
+        timedOut: replied.failure.timedOut,
+        error: `Could not reach ${url}: ${replied.failure.message}`,
+      });
+    }
+    return yield* Reply.$match(replied.success, {
+      AuthRequired: ({ challenge }) =>
+        Effect.map(oauthOf(url), (oauth) =>
+          result(url, { reachable: true, mcp: /bearer/i.test(challenge) || oauth !== null, requiresAuth: true, oauth }),
+        ),
+      NotMcp: ({ status }) =>
+        Effect.succeed(
+          result(url, {
+            reachable: true,
+            error: `It answered HTTP ${status}, not as an MCP server; check the URL (it often ends in /mcp)`,
+          }),
+        ),
+      Answered: ({ headers, body }) => initialized(url, headers, body),
+    });
+  });
+
   return UpstreamProbe.of({ probe });
 });
 
 export const UpstreamProbeLive: Layer.Layer<
   UpstreamProbe,
   never,
-  HttpClient.HttpClient | ServerConfig.ServerConfig | NetworkGuard.NetworkGuard
+  McpHttp | ServerConfig.ServerConfig | NetworkGuard.NetworkGuard
 > = Layer.effect(UpstreamProbe, makeUpstreamProbe());

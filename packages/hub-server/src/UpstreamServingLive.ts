@@ -9,6 +9,7 @@ import * as Layer from "effect/Layer";
 import * as Option from "effect/Option";
 import * as Predicate from "effect/Predicate";
 import * as Schema from "effect/Schema";
+import * as UrlParams from "effect/http/UrlParams";
 import * as AccessGrants from "./AccessGrants.ts";
 import * as AuthConfig from "./AuthConfig.ts";
 import type * as HarnessAuth from "./HarnessAuth.ts";
@@ -196,8 +197,9 @@ export const makeUpstreamServing = Effect.fn("makeUpstreamServing")(function* ()
   const origin = authConfig.publicUrl.origin;
 
   const connectUrl = (resourceId: string, connection: Resource.ConnectionName) =>
-    `${origin}/connections?connect=${encodeURIComponent(resourceId)}` +
-    (connection === Resource.defaultConnection ? "" : `&connection=${encodeURIComponent(connection)}`);
+    `${origin}/connections?${UrlParams.toString(
+      connection === Resource.defaultConnection ? { connect: resourceId } : { connect: resourceId, connection },
+    )}`;
 
   /** The servers of a selection, with agx hub's access to each for the target. */
   const resolveServers = Effect.fn("UpstreamTools.resolveServers")(function* (

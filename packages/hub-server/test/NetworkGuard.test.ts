@@ -1,5 +1,6 @@
 // @effect-diagnostics unstableApiUsage:off experimentalApiUsage:off
 // A static resolver and literal addresses, as `NetworkGuard` itself uses them.
+import { McpHttpLive } from "@agx-hub/mcp/McpHttpLive";
 import * as McpOAuth from "@agx-hub/mcp/McpOAuth";
 import { describe, expect, it } from "@effect/vitest";
 import * as Effect from "effect/Effect";
@@ -56,59 +57,61 @@ describe("NetworkGuard", () => {
     );
   });
 
-  it.layer(Layer.mergeAll(FakeUpstreams.layer, FetchHttpClient.layer, layerDns))((it) => {
-    it.effect("refuses internal addresses and names resolving to them, unless they are allowed", () =>
-      Effect.gen(function* () {
-        const origin = yield* FakeUpstreams.Origin;
-        const closed = yield* guarded([]);
-        const literal = yield* closed.get(`${origin}/up/alpha/mcp`).pipe(Effect.flip);
-        expect(literal.message).toContain("127.0.0.1 is not a public address");
-        const local = yield* closed.get("http://api.localhost/").pipe(Effect.flip);
-        expect(local.message).toContain("api.localhost is not a public address");
-        const resolved = yield* closed.get("http://metadata.test/latest").pipe(Effect.flip);
-        expect(resolved.message).toContain("metadata.test resolves to 169.254.169.254");
+  it.layer(Layer.mergeAll(FakeUpstreams.layer, McpHttpLive.pipe(Layer.provideMerge(FetchHttpClient.layer)), layerDns))(
+    (it) => {
+      it.effect("refuses internal addresses and names resolving to them, unless they are allowed", () =>
+        Effect.gen(function* () {
+          const origin = yield* FakeUpstreams.Origin;
+          const closed = yield* guarded([]);
+          const literal = yield* closed.get(`${origin}/up/alpha/mcp`).pipe(Effect.flip);
+          expect(literal.message).toContain("127.0.0.1 is not a public address");
+          const local = yield* closed.get("http://api.localhost/").pipe(Effect.flip);
+          expect(local.message).toContain("api.localhost is not a public address");
+          const resolved = yield* closed.get("http://metadata.test/latest").pipe(Effect.flip);
+          expect(resolved.message).toContain("metadata.test resolves to 169.254.169.254");
 
-        const open = yield* guarded(["127.0.0.0/8"]);
-        const answered = yield* open.get(`${origin}/.well-known/oauth-authorization-server/as`);
-        expect(answered.status).toBe(200);
-      }),
-    );
+          const open = yield* guarded(["127.0.0.0/8"]);
+          const answered = yield* open.get(`${origin}/.well-known/oauth-authorization-server/as`);
+          expect(answered.status).toBe(200);
+        }),
+      );
 
-    it.effect("lets through allowed networks and host names, and nothing else", () =>
-      Effect.gen(function* () {
-        const origin = yield* FakeUpstreams.Origin;
-        const port = new URL(origin).port;
-        const byNetwork = yield* guarded(["198.18.0.0/15", "127.0.0.1"]);
-        const fakeIp = yield* byNetwork.get("http://fake-ip.test/").pipe(Effect.flip);
-        expect(fakeIp.message).not.toContain("not a public address");
-        const answered = yield* byNetwork.get(`${origin}/.well-known/oauth-authorization-server/as`);
-        expect(answered.status).toBe(200);
-        const metadata = yield* byNetwork.get("http://metadata.test/latest").pipe(Effect.flip);
-        expect(metadata.message).toContain("metadata.test resolves to 169.254.169.254");
+      it.effect("lets through allowed networks and host names, and nothing else", () =>
+        Effect.gen(function* () {
+          const origin = yield* FakeUpstreams.Origin;
+          const port = new URL(origin).port;
+          const byNetwork = yield* guarded(["198.18.0.0/15", "127.0.0.1"]);
+          const fakeIp = yield* byNetwork.get("http://fake-ip.test/").pipe(Effect.flip);
+          expect(fakeIp.message).not.toContain("not a public address");
+          const answered = yield* byNetwork.get(`${origin}/.well-known/oauth-authorization-server/as`);
+          expect(answered.status).toBe(200);
+          const metadata = yield* byNetwork.get("http://metadata.test/latest").pipe(Effect.flip);
+          expect(metadata.message).toContain("metadata.test resolves to 169.254.169.254");
 
-        const byHost = yield* guarded(["LocalHost."]);
-        const named = yield* byHost.get(`http://localhost:${port}/.well-known/oauth-authorization-server/as`);
-        expect(named.status).toBe(200);
-        const literal = yield* byHost.get(`${origin}/up/alpha/mcp`).pipe(Effect.flip);
-        expect(literal.message).toContain("127.0.0.1 is not a public address");
-        const subdomain = yield* byHost.get("http://api.localhost/").pipe(Effect.flip);
-        expect(subdomain.message).toContain("api.localhost is not a public address");
-        const other = yield* byHost.get("http://fake-ip.test/").pipe(Effect.flip);
-        expect(other.message).toContain("fake-ip.test resolves to 198.18.0.7");
-      }),
-    );
+          const byHost = yield* guarded(["LocalHost."]);
+          const named = yield* byHost.get(`http://localhost:${port}/.well-known/oauth-authorization-server/as`);
+          expect(named.status).toBe(200);
+          const literal = yield* byHost.get(`${origin}/up/alpha/mcp`).pipe(Effect.flip);
+          expect(literal.message).toContain("127.0.0.1 is not a public address");
+          const subdomain = yield* byHost.get("http://api.localhost/").pipe(Effect.flip);
+          expect(subdomain.message).toContain("api.localhost is not a public address");
+          const other = yield* byHost.get("http://fake-ip.test/").pipe(Effect.flip);
+          expect(other.message).toContain("fake-ip.test resolves to 198.18.0.7");
+        }),
+      );
 
-    it.effect("discovery refuses protected resource metadata for another resource", () =>
-      Effect.gen(function* () {
-        const origin = yield* FakeUpstreams.Origin;
-        const failure = yield* McpOAuth.discover(`${origin}/up/misnamed/mcp`).pipe(Effect.flip);
-        expect(failure.step).toBe("discovery");
-        expect(failure.description).toContain("https://elsewhere.example/mcp");
+      it.effect("discovery refuses protected resource metadata for another resource", () =>
+        Effect.gen(function* () {
+          const origin = yield* FakeUpstreams.Origin;
+          const failure = yield* McpOAuth.discover(`${origin}/up/misnamed/mcp`).pipe(Effect.flip);
+          expect(failure.step).toBe("discovery");
+          expect(failure.description).toContain("https://elsewhere.example/mcp");
 
-        const { discovery, published } = yield* McpOAuth.discover(`${origin}/up/secure/mcp`);
-        expect(published).toBe(true);
-        expect(discovery.resource).toBe(`${origin}/up/secure/mcp`);
-      }),
-    );
-  });
+          const { discovery, published } = yield* McpOAuth.discover(`${origin}/up/secure/mcp`);
+          expect(published).toBe(true);
+          expect(discovery.resource).toBe(`${origin}/up/secure/mcp`);
+        }),
+      );
+    },
+  );
 });

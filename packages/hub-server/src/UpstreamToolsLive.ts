@@ -3,7 +3,7 @@ import type * as Credential from "@agx-hub/domain/Credential";
 import type * as Team from "@agx-hub/domain/Team";
 import * as Effect from "effect/Effect";
 import * as Layer from "effect/Layer";
-import type * as HttpClient from "effect/http/HttpClient";
+import type { McpHttp } from "@agx-hub/mcp/McpHttp";
 import type * as AccessGrants from "./AccessGrants.ts";
 import type * as AuthConfig from "./AuthConfig.ts";
 import * as Configuration from "./Configuration.ts";
@@ -113,7 +113,7 @@ export const UpstreamToolsLive: Layer.Layer<
   | Organizations.Organizations
   | Approvals.Approvals
   | AuditLog.AuditLog
-  | HttpClient.HttpClient
+  | McpHttp
   | AuthConfig.AuthConfig
   | ServerConfig.ServerConfig
   | EventBus.EventBus

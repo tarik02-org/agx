@@ -11,6 +11,8 @@ import * as Context from "effect/Context";
 import * as Effect from "effect/Effect";
 import type * as Option from "effect/Option";
 import * as Schema from "effect/Schema";
+import * as HttpClient from "effect/http/HttpClient";
+import * as HttpClientRequest from "effect/http/HttpClientRequest";
 import type * as Database from "./Database.ts";
 import type * as Encryption from "./Encryption.ts";
 
@@ -30,6 +32,21 @@ export const Secret = Schema.TaggedUnion({
 });
 export type Secret = typeof Secret.Type;
 export const SecretJson = Schema.fromJsonString(Secret);
+
+/**
+ * The middleware that authenticates agx hub's requests to an upstream server with `secret`. An OAuth grant's token is
+ * read, and refreshed, per request: that middleware is `oauth`, which needs the sign-in service.
+ */
+export const authorize = (
+  secret: Secret,
+  oauth: (client: HttpClient.HttpClient) => HttpClient.HttpClient,
+): ((client: HttpClient.HttpClient) => HttpClient.HttpClient) =>
+  Secret.match(secret, {
+    None: () => (client: HttpClient.HttpClient) => client,
+    Bearer: ({ token }) => HttpClient.mapRequest(HttpClientRequest.bearerToken(token)),
+    Headers: ({ headers }) => HttpClient.mapRequest(HttpClientRequest.setHeaders(headers)),
+    OAuth: () => oauth,
+  });
 
 export const credentialRecord = (id: string) => `credential:${id}`;
 
