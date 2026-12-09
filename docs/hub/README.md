@@ -34,7 +34,6 @@ Open http://localhost:4380, choose **Continue with Mock OIDC** and sign in with 
 ## Docs
 
 - [deploying.md](deploying.md): run the image in production, TLS, the first owner, keeping the secret safe.
-- [upgrading-0.3.md](upgrading-0.3.md): upgrading a database of before 0.3, once, with a script.
 - [configuration.md](configuration.md): every environment variable, blob storage, the cleanup worker.
 - [users.md](users.md): sign-in, invitations, passwords, two-factor authentication, rate limits.
 - [harnesses.md](harnesses.md): connecting a harness, clients, tool loading, context and context tags.

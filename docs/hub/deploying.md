@@ -18,7 +18,7 @@ docker run -d -p 4380:4380 \
   ghcr.io/tarik02-org/agx-hub:0.3.0
 ```
 
-- The server migrates the database on start and listens on `0.0.0.0:4380`. A database of before 0.3 is upgraded once by a script first: [upgrading-0.3.md](upgrading-0.3.md).
+- The server migrates the database on start and listens on `0.0.0.0:4380`.
 - Health is at `/api/health`; the image's healthcheck uses it, and it reports `AGX_HUB_VERSION`.
 - The image includes `git` for skill imports and runs as the unprivileged `node` user.
 - The OpenAPI document is at `/api/openapi.json`.

@@ -29,7 +29,7 @@ agx hub reads its configuration from the environment. For development, [`.env.ex
 | `AGX_HUB_APPROVAL_WAIT`         | `5 minutes`             | How long a call needing approval in the web app waits for it; `0 seconds`: never |
 | `AGX_HUB_VERSION`               | `dev`                   | Reported by `/api/health`                                                        |
 
-`AGX_HUB_SECRET` is the one secret of a deployment. agx hub derives each key it needs from it with HKDF-SHA-256 (salt `agx-hub`, info `agx-hub:<purpose>`): `encryption`, the master key that seals credentials, OAuth tokens and approval previews at rest (AES-256-GCM), and `better-auth`, Better Auth's secret, which signs sessions and OAuth state and encrypts second factors. Changing it ends every session and makes everything sealed before unreadable; [upgrading-0.3.md](upgrading-0.3.md) moves a deployment from the two secrets of before 0.3 to it.
+`AGX_HUB_SECRET` is the one secret of a deployment. agx hub derives each key it needs from it with HKDF-SHA-256 (salt `agx-hub`, info `agx-hub:<purpose>`): `encryption`, the master key that seals credentials, OAuth tokens and approval previews at rest (AES-256-GCM), and `better-auth`, Better Auth's secret, which signs sessions and OAuth state and encrypts second factors. Changing it ends every session and makes everything sealed before unreadable.
 
 `AGX_HUB_PUBLIC_URL` is the OAuth issuer, the passkey relying party and the origin the server accepts browser requests from. `AGX_HUB_ALLOWED_NETWORKS` and its caveat are explained in [deploying.md](deploying.md#network-guard). What does not fit `AGX_HUB_INSTRUCTIONS_BUDGET` is served as the `instructions` skill ([harnesses.md](harnesses.md#server-instructions)).
 

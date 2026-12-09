@@ -179,8 +179,6 @@ const databaseModules = [
   "packages/hub-server/src/EventBusPg.ts",
   // Better Auth's adapter runs its migrations on a connection reserved from the pool.
   "packages/hub-server/src/AuthLive.ts",
-  // The upgrade script migrates a database in place.
-  "packages/hub-server/scripts/Upgrade.ts",
   // Tests seed and inspect the database the code under test reads.
   "packages/hub-server/test/**",
 ];
