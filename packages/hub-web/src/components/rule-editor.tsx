@@ -16,7 +16,7 @@ import * as Api from "#/api/Api.ts";
 import * as Rules from "#/api/Rules.ts";
 import { runtime } from "#/api/runtime.ts";
 import { SelectControl } from "#/components/choice.tsx";
-import { modeDetails, cascades, tagGroupsHint, targetKey } from "#/components/config.tsx";
+import { modeDetails, cascades, targetKey } from "#/components/config.tsx";
 import type { Names } from "#/components/config.tsx";
 import { ItemsField, targetKindOf } from "#/components/items-field.tsx";
 import type { TargetKind } from "#/components/items-field.tsx";
@@ -71,24 +71,24 @@ type RuleValues = typeof RuleValues.Type;
 
 /** What each verb does, as its select names it. */
 const verbLabels: Readonly<Record<Rule.List, string>> = {
-  on: "Turn on",
-  offer: "Offer on request",
-  off: "Turn off",
+  on: "On",
+  offer: "Offer",
+  off: "Off",
 };
 
 const RuleForm = formSchema(RuleValues.fields, (value) => [
   [["teamId"], value.level !== "Team" || value.teamId !== "", "Choose a team"],
   [["userId"], !value.pickOwner || value.level !== "User" || value.userId !== "", "Choose a person"],
-  [["rows"], Rule.targetCount(listsOfRows(value.rows)) > 0, "Add what the rule turns on, offers or turns off"],
+  [["rows"], Rule.targetCount(listsOfRows(value.rows)) > 0, "Add at least one target"],
   ...value.rows.map((row, index) => {
     const verbs = value.rows
       .filter((other, at) => at !== index && other.verb !== row.verb)
       .filter((other) => other.targets.some((target) => row.targets.some((ours) => Rule.sameTarget(ours, target))))
-      .map((other) => verbLabels[other.verb].toLowerCase());
+      .map((other) => verbLabels[other.verb]);
     return [
       ["rows", index, "targets"],
       conflictIn(value.rows, index) === undefined,
-      `Also in a row to ${verbs[0] ?? "do otherwise"}: a rule does one thing to a target`,
+      `Already in an ${verbs[0] ?? "other"} row`,
     ] as const;
   }),
 ]);
@@ -128,12 +128,12 @@ const kindChoices: Readonly<
   Record<TargetKind, { readonly label: string; readonly search: string; readonly empty: string }>
 > = {
   skill: { label: "Skills", search: "Search skills", empty: "No skill matches." },
-  mcp_server: { label: "MCP servers", search: "Search MCP servers", empty: "No MCP server matches." },
+  mcp_server: { label: "MCP", search: "Search MCP servers", empty: "No MCP server matches." },
   instructions: { label: "Instructions", search: "Search instructions", empty: "No instructions match." },
   prompt: { label: "Prompts", search: "Search prompts", empty: "No prompt matches." },
   bundle: { label: "Bundles", search: "Search bundles", empty: "No bundle matches." },
   tag: { label: "Tags", search: "Search resource tags", empty: "No tag matches." },
-  missing: { label: "Missing", search: "Search", empty: "Resources that are gone or not yours to see." },
+  missing: { label: "Missing", search: "Search", empty: "Gone, or not yours to see." },
 };
 
 const toVerb = (value: string): Rule.List => Rule.lists.find((verb) => verb === value) ?? "on";
@@ -233,9 +233,8 @@ function RuleEditorForm({
       <DialogHeader>
         <DialogTitle>{rule === undefined ? "Add a rule" : "Edit the rule"}</DialogTitle>
         <DialogDescription>
-          Where every condition holds (no condition means everywhere), turns resources, bundles and tags on, offers them
-          on request (the harness sees them and asks you first), or turns them off.
-          {rule === undefined ? " A rule with the same owner, conditions and mode gets these added instead." : null}
+          Turns things on, offers them, or turns them off where its conditions hold.
+          {rule === undefined ? " Merged into a rule with the same owner, conditions and mode." : null}
         </DialogDescription>
       </DialogHeader>
       <DialogBody>
@@ -288,13 +287,13 @@ function RuleEditorForm({
             </form.Subscribe>
           </div>
         )}
-        <Section title="When" description="Every condition given must hold; none means everywhere.">
+        <Section title="When" description="All must hold; none means everywhere.">
           <form.AppField name="tags">
             {(field) => (
               <field.TagsField
                 label="With context tags"
                 suggestions={names.contextTags}
-                description={`Harnesses (harness:codex), clients (client:laptop, work) and credentials' tags. ${tagGroupsHint}`}
+                description="harness:codex, client:laptop, work… Same key: any; different keys: all."
               />
             )}
           </form.AppField>
@@ -307,7 +306,7 @@ function RuleEditorForm({
                   addLabel="Add path"
                   placeholder="/work/acme/*"
                   maxLength={4000}
-                  description="Globs over the context's path; each also covers everything below a matching directory."
+                  description="Globs; a match covers its subtree."
                 />
               )}
             </form.AppField>
@@ -319,7 +318,7 @@ function RuleEditorForm({
                   addLabel="Add repository"
                   placeholder="github.com/acme/*"
                   maxLength={4000}
-                  description="Remote globs over host/owner/repo."
+                  description="Globs over host/owner/repo."
                 />
               )}
             </form.AppField>
@@ -341,7 +340,7 @@ function RuleEditorForm({
               <>
                 <Section
                   title="Then"
-                  description="Each action turns on, offers on request (the harness asks you first) or turns off targets of one kind."
+                  description="Offer: the harness asks you before using it."
                   aside={
                     members !== undefined && level !== "User" ? (
                       <form.AppField name="mode">
@@ -465,7 +464,7 @@ function ActionRow({
       <SelectControl
         aria-label="What the action does"
         size="sm"
-        className="w-40"
+        className="w-24"
         value={verb}
         onValueChange={(next) => onVerb(toVerb(next))}
         options={Rule.lists.map((value) => ({ value, label: verbLabels[value] }))}
@@ -473,7 +472,7 @@ function ActionRow({
       <SelectControl
         aria-label="Kind of target"
         size="sm"
-        className="w-36"
+        className="w-32"
         value={kind}
         onValueChange={(next) => onKind(toKind(next))}
         options={kinds.map((value) => ({ value, label: kindChoices[value].label }))}
@@ -554,7 +553,7 @@ function TighteningsField({ names, targets }: { readonly names: Names; readonly 
   return (
     <FieldFrame
       label="Tighten tool policy"
-      description="Where this rule applies, ask first or block more than the server's own policy does, by tool or by a pattern such as delete_* (a tool's own name wins over patterns, then the longest pattern). A rule never loosens the policy: change the server for that."
+      description="Stricter than the server, by tool or pattern (delete_*). An exact name wins, then the longest pattern."
     >
       <div className="grid gap-2">
         {servers.map((resource) => (
@@ -644,7 +643,7 @@ function ServerTightening({
             tools={known}
             allTools={tools}
             pending={listed.isPending}
-            empty={listed.data?.error ?? "Type a tool name or a pattern such as delete_*."}
+            empty={listed.data?.error ?? "A tool name or pattern, e.g. delete_*."}
           />
         </div>
         <SelectControl
@@ -764,7 +763,7 @@ function ToolPatternPicker({
           </InputGroupAddon>
         </ComboboxInput>
         <ComboboxEmpty>
-          {draft !== "" && !usable ? "Only * is a wildcard; no spaces, ?, [ ] or { }." : empty}
+          {draft !== "" && !usable ? "Only * is a wildcard." : empty}
         </ComboboxEmpty>
         <ComboboxList>
           {(item: string) => (
