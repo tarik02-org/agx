@@ -46,12 +46,15 @@ import { CSS } from "@dnd-kit/utilities";
 import { useEffect, useEffectEvent, useState } from "react";
 import type { ComponentProps, ReactNode } from "react";
 import * as Api from "#/api/Api.ts";
+import * as Connections from "#/api/Connections.ts";
+import { runtime } from "#/api/runtime.ts";
 import { ConfirmDialog } from "#/components/confirm.tsx";
 import { StatusBadge } from "#/components/connection-state.tsx";
 import { LoadAlert } from "#/components/errors.tsx";
 import { filled, formSchema, submitHandler, useAppForm } from "#/components/form.tsx";
 import { blankHeaders, HeaderRows, headersOf, headersProblem, HeadersField } from "#/components/headers-field.tsx";
-import { connectionChanges, SignInButton, SignInStatus, SignInTarget, useSignIn } from "#/components/oauth-connect.tsx";
+import { connectionChanges, SignInButton, SignInStatus, useSignIn } from "#/components/oauth-connect.tsx";
+import { SignInTarget } from "#/api/SignIns.ts";
 import type { SignIn } from "#/components/oauth-connect.tsx";
 import { Button } from "#/components/ui/button.tsx";
 import { Card, CardAction, CardContent, CardDescription, CardHeader, CardTitle } from "#/components/ui/card.tsx";
@@ -106,9 +109,7 @@ export function SecretForm({
       invalidates: [...connectionChanges, ...invalidates],
     },
     mutationFn: (payload: Credential.PersonalSecretInput) =>
-      submit === undefined
-        ? Api.run((api) => api.connections.connect({ params: { resourceId, connection }, payload }))
-        : submit(payload),
+      submit === undefined ? runtime.runPromise(Connections.connect(resourceId, connection, payload)) : submit(payload),
   });
   const tokenForm = useAppForm({
     defaultValues: { token: "" },
@@ -220,12 +221,7 @@ const startSignIn = (
     method: method.key,
     redirect: method.redirect ?? "hub",
     authorize: () =>
-      Api.run((api) =>
-        api.connections.authorize({
-          params: { resourceId, connection },
-          payload: { method: method.key, returnTo },
-        }),
-      ),
+      runtime.runPromise(Connections.authorize(resourceId, connection, { method: method.key, returnTo })),
   });
 
 /** Whether `signIn` is about the user's connection of this name, with this method when one is given. */
@@ -388,12 +384,7 @@ function ConnectionRow({
   const rename = useMutation({
     meta: { error: { title: "Could not rename the connection" }, invalidates: connectionChanges },
     mutationFn: (name: Resource.ConnectionName) =>
-      Api.run((api) =>
-        api.connections.rename({
-          params: { resourceId: server.resourceId, connection: connection.name },
-          payload: { name },
-        }),
-      ),
+      runtime.runPromise(Connections.rename(server.resourceId, connection.name, name)),
   });
   const renameForm = useAppForm({
     defaultValues: { name: connection.name },
@@ -532,11 +523,7 @@ function ConnectionRow({
         confirmLabel="Delete"
         pendingLabel="Deleting…"
         errorTitle={() => "Could not delete the connection"}
-        onConfirm={(current) =>
-          Api.run((api) =>
-            api.connections.disconnect({ params: { resourceId: server.resourceId, connection: current.name } }),
-          )
-        }
+        onConfirm={(current) => runtime.runPromise(Connections.disconnect(server.resourceId, current.name))}
         invalidates={connectionChanges}
       />
     </Row>
@@ -740,7 +727,7 @@ const useReorder = (resourceId: Resource.ResourceId) => {
       );
     },
     mutationFn: (names: ReadonlyArray<Resource.ConnectionName>) =>
-      Api.run((api) => api.connections.reorder({ params: { resourceId }, payload: { names } })),
+      runtime.runPromise(Connections.reorder(resourceId, names)),
   });
 };
 

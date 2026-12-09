@@ -7,6 +7,8 @@ import { createFileRoute, Link } from "@tanstack/react-router";
 import * as Schema from "effect/Schema";
 import { Pencil, Plus, Trash2, UsersRound, X } from "lucide-react";
 import * as Api from "#/api/Api.ts";
+import { runtime } from "#/api/runtime.ts";
+import * as Teams from "#/api/Teams.ts";
 import { useManages } from "#/components/config.tsx";
 import { ConfirmDialog } from "#/components/confirm.tsx";
 import { LoadAlert } from "#/components/errors.tsx";
@@ -30,7 +32,7 @@ const TeamsSearch = Schema.Struct({
 export const Route = createFileRoute("/teams")({
   head: () => ({ meta: [{ title: pageTitle("Teams") }] }),
   validateSearch: Schema.toStandardSchemaV1(TeamsSearch),
-  component: Teams,
+  component: TeamsPage,
 });
 
 const isTeamName = Schema.is(Team.CreateTeam.fields.name);
@@ -39,7 +41,7 @@ const TeamForm = formSchema({ name: Schema.String }, (value) => [
   [["name"], isTeamName(value.name.trim()), "Name the team, in up to 100 characters"],
 ]);
 
-function Teams() {
+function TeamsPage() {
   const teams = useQuery(Api.teams);
   const manages = useManages();
   const dialogs = useSearchDialogs(TeamsSearch);
@@ -109,7 +111,7 @@ function Teams() {
         confirmLabel="Delete team"
         pendingLabel="Deleting…"
         errorTitle={(team) => `Could not delete ${team.name}`}
-        onConfirm={(team) => Api.run((api) => api.teams.delete({ params: { teamId: team.id } }))}
+        onConfirm={(team) => runtime.runPromise(Teams.remove(team.id))}
         // Its rules and shared credentials go with it.
         invalidates={[Api.keys.teams, Api.keys.rules, Api.keys.selection, Api.keys.credentials]}
       />
@@ -121,7 +123,7 @@ function Teams() {
 function NewTeam({ onCreated }: { readonly onCreated: () => void }) {
   const create = useMutation({
     meta: { error: { title: "Could not create the team" }, invalidates: [Api.keys.teams] },
-    mutationFn: (name: string) => Api.run((api) => api.teams.create({ payload: { name } })),
+    mutationFn: (name: string) => runtime.runPromise(Teams.create(name)),
   });
   const form = useAppForm({
     defaultValues: { name: "" },
@@ -152,8 +154,7 @@ function NewTeam({ onCreated }: { readonly onCreated: () => void }) {
 function RenameTeam({ team, onRenamed }: { readonly team: Team.Team; readonly onRenamed: () => void }) {
   const rename = useMutation({
     meta: { error: { title: "Could not rename the team" }, invalidates: [Api.keys.teams] },
-    mutationFn: (name: string) =>
-      Api.run((api) => api.teams.update({ params: { teamId: team.id }, payload: { name } })),
+    mutationFn: (name: string) => runtime.runPromise(Teams.rename(team.id, name)),
   });
   const form = useAppForm({
     defaultValues: { name: team.name },
@@ -209,13 +210,11 @@ function TeamCard({
     .map((member) => member.user);
 
   const addMember = useMutation({
-    mutationFn: (userId: Session.UserId) =>
-      Api.run((api) => api.teams.addMember({ params: { teamId: team.id }, payload: { userId } })),
+    mutationFn: (userId: Session.UserId) => runtime.runPromise(Teams.addMember(team.id, userId)),
     meta: { error: { title: "Could not add the member" }, invalidates: [Api.keys.teams, Api.keys.selection] },
   });
   const removeMember = useMutation({
-    mutationFn: (userId: Session.UserId) =>
-      Api.run((api) => api.teams.removeMember({ params: { teamId: team.id, userId } })),
+    mutationFn: (userId: Session.UserId) => runtime.runPromise(Teams.removeMember(team.id, userId)),
     meta: { error: { title: "Could not remove the member" }, invalidates: [Api.keys.teams, Api.keys.selection] },
   });
   const form = useAppForm({

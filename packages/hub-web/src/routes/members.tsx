@@ -6,6 +6,8 @@ import * as DateTime from "effect/DateTime";
 import * as Schema from "effect/Schema";
 import { Mail, RefreshCw, SearchCheck, UserMinus, X } from "lucide-react";
 import * as Api from "#/api/Api.ts";
+import * as Members from "#/api/Members.ts";
+import { runtime } from "#/api/runtime.ts";
 import { ConfirmDialog } from "#/components/confirm.tsx";
 import { CopyButton } from "#/components/copy-button.tsx";
 import { LoadAlert } from "#/components/errors.tsx";
@@ -32,7 +34,7 @@ const MembersSearch = Schema.Struct({
 export const Route = createFileRoute("/members")({
   head: () => ({ meta: [{ title: pageTitle("Members") }] }),
   validateSearch: Schema.toStandardSchemaV1(MembersSearch),
-  component: Members,
+  component: MembersPage,
 });
 
 const roles: ReadonlyArray<Session.Role> = ["member", "admin", "owner"];
@@ -45,7 +47,7 @@ const InviteForm = formSchema({ email: Schema.String, role: Session.Role }, (val
 
 const inviteDefaults: typeof InviteForm.Type = { email: "", role: "member" };
 
-function Members() {
+function MembersPage() {
   const me = useQuery(Api.me);
   const members = useQuery(Api.members);
   const invitations = useQuery({ ...Api.invitations, enabled: me.data?.organization?.role !== "member" });
@@ -118,7 +120,7 @@ function Members() {
         confirmLabel="Remove member"
         pendingLabel="Removing…"
         errorTitle={(member) => `Could not remove ${member.user.name}`}
-        onConfirm={(member) => Api.run((api) => api.organization.removeMember({ params: { memberId: member.id } }))}
+        onConfirm={(member) => runtime.runPromise(Members.remove(member.id))}
         invalidates={[Api.keys.members, Api.keys.teams, Api.keys.rules, Api.keys.selection, Api.keys.resources]}
       />
       <ConfirmDialog
@@ -129,9 +131,7 @@ function Members() {
         confirmLabel="Revoke invitation"
         pendingLabel="Revoking…"
         errorTitle={() => "Could not revoke the invitation"}
-        onConfirm={(invitation) =>
-          Api.run((api) => api.invitations.cancel({ params: { invitationId: invitation.id } }))
-        }
+        onConfirm={(invitation) => runtime.runPromise(Members.cancelInvitation(invitation.id))}
         invalidates={[Api.keys.invitations]}
       />
     </>
@@ -160,8 +160,7 @@ function MemberRow({
   readonly onRemove: () => void;
 }) {
   const changeRole = useMutation({
-    mutationFn: (role: Session.Role) =>
-      Api.run((api) => api.organization.updateMember({ params: { memberId: member.id }, payload: { role } })),
+    mutationFn: (role: Session.Role) => runtime.runPromise(Members.changeRole(member.id, role)),
     meta: {
       error: { title: `Could not change the role of ${member.user.name}` },
       invalidates: [Api.keys.members, Api.keys.selection],
@@ -238,7 +237,7 @@ function MemberRow({
 function Invite({ myRole, onInvited }: { readonly myRole: Session.Role; readonly onInvited: () => void }) {
   const invite = useMutation({
     meta: { error: { title: "Could not invite" }, invalidates: [Api.keys.invitations] },
-    mutationFn: (payload: Organization.CreateInvitation) => Api.run((api) => api.invitations.create({ payload })),
+    mutationFn: (payload: Organization.CreateInvitation) => runtime.runPromise(Members.invite(payload)),
   });
   const form = useAppForm({
     defaultValues: inviteDefaults,
@@ -322,7 +321,7 @@ function InvitationRow({
 }) {
   const link = `${window.location.origin}/invite/${invitation.id}`;
   const renew = useMutation({
-    mutationFn: () => Api.run((api) => api.invitations.resend({ params: { invitationId: invitation.id } })),
+    mutationFn: () => runtime.runPromise(Members.resendInvitation(invitation.id)),
     meta: { error: { title: "Could not renew the invitation" }, invalidates: [Api.keys.invitations] },
   });
   const expired = DateTime.isPastUnsafe(invitation.expiresAt);

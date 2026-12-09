@@ -25,6 +25,8 @@ import type { LucideIcon } from "lucide-react";
 import { useEffect, useState } from "react";
 import type { ReactNode } from "react";
 import * as Api from "#/api/Api.ts";
+import * as Auth from "#/api/Auth.ts";
+import { runtime } from "#/api/runtime.ts";
 import { LoadAlert } from "#/components/errors.tsx";
 import { LogoMark, Wordmark } from "#/components/logo.tsx";
 import { ThemeToggle } from "#/components/theme-toggle.tsx";
@@ -199,7 +201,7 @@ export function AppShell({ children }: { readonly children: ReactNode }) {
   }, [unauthorized, navigate, pathname]);
 
   const signOut = () =>
-    void Api.runAuth((auth) => auth.signOut).then(() => {
+    void runtime.runPromise(Auth.signOut()).then(() => {
       queryClient.clear();
       return navigate({ to: "/sign-in", search: {} });
     });

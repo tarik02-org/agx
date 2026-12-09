@@ -4,6 +4,8 @@ import { createFileRoute, Link } from "@tanstack/react-router";
 import * as Schema from "effect/Schema";
 import { Package, Plus, SearchX, Trash2, Users } from "lucide-react";
 import * as Api from "#/api/Api.ts";
+import * as Bundles from "#/api/Bundles.ts";
+import { runtime } from "#/api/runtime.ts";
 import { BundleForm, bundleDeleted } from "#/components/bundle-form.tsx";
 import { ItemLabel, itemKey, useManages, useNames } from "#/components/config.tsx";
 import type { Names } from "#/components/config.tsx";
@@ -34,10 +36,10 @@ const BundlesSearch = Schema.Struct({
 export const Route = createFileRoute("/bundles/")({
   head: () => ({ meta: [{ title: pageTitle("Bundles") }] }),
   validateSearch: Schema.toStandardSchemaV1(BundlesSearch),
-  component: Bundles,
+  component: BundlesPage,
 });
 
-function Bundles() {
+function BundlesPage() {
   const bundles = useQuery(Api.bundles);
   const names = useNames();
   const manages = useManages();
@@ -154,7 +156,7 @@ function Bundles() {
         confirmLabel="Delete bundle"
         pendingLabel="Deleting…"
         errorTitle={(bundle) => `Could not delete ${bundle.name}`}
-        onConfirm={(bundle) => Api.run((api) => api.bundles.delete({ params: { bundleId: bundle.id } }))}
+        onConfirm={(bundle) => runtime.runPromise(Bundles.remove(bundle.id))}
         invalidates={bundleDeleted}
       />
     </>

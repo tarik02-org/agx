@@ -11,6 +11,8 @@ import * as Schema from "effect/Schema";
 import { Plus } from "lucide-react";
 import { useState } from "react";
 import * as Api from "#/api/Api.ts";
+import * as Rules from "#/api/Rules.ts";
+import { runtime } from "#/api/runtime.ts";
 import { ComboboxControl, SelectControl } from "#/components/choice.tsx";
 import { modeDetails, cascades, tagGroupsHint } from "#/components/config.tsx";
 import type { Names } from "#/components/config.tsx";
@@ -84,9 +86,9 @@ export function RuleEditor({
   const me = useQuery(Api.me);
   const save = useMutation({
     mutationFn: (payload: Rule.CreateRule) =>
-      Api.run((api) =>
-        rule === undefined ? api.rules.create({ payload }) : api.rules.update({ params: { ruleId: rule.id }, payload }),
-      ),
+      rule === undefined
+        ? runtime.runPromise(Rules.create(payload))
+        : runtime.runPromise(Rules.update(rule.id, payload)),
     meta: {
       error: { title: rule === undefined ? "Could not add the rule" : "Could not save the rule" },
       invalidates: Api.ruleChanges,

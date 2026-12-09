@@ -12,6 +12,8 @@ import * as Schema from "effect/Schema";
 import { Save } from "lucide-react";
 import { useId, useMemo, useRef, useState } from "react";
 import * as Api from "#/api/Api.ts";
+import { runtime } from "#/api/runtime.ts";
+import * as Skills from "#/api/Skills.ts";
 import { ComboboxControl } from "#/components/choice.tsx";
 import { useManages } from "#/components/config.tsx";
 import { filled } from "#/components/form.tsx";
@@ -106,25 +108,24 @@ function NewSkill() {
 
   const saved = useRef(false);
   const create = useMutation({
-    mutationFn: () =>
-      Api.run((api) => {
-        const taken = new Set((sources.data ?? []).map((source) => source.id));
-        return api.skills.createSkill({
-          payload: {
-            target:
-              target === newSource
-                ? Skill.LocalTarget.cases.New.make({
-                    id: Skill.SkillSourceId.make(Resource.uniqueSlug(Resource.slugify(name) || "skills", taken)),
-                    name,
-                  })
-                : Skill.LocalTarget.cases.Existing.make({ sourceId: Skill.SkillSourceId.make(target) }),
-            name,
-            message: `Create ${name}`,
-            files: draftFilesOf(draft),
-            turnOnWhen: search.setup?.when ?? {},
-          },
-        });
-      }),
+    mutationFn: () => {
+      const taken = new Set((sources.data ?? []).map((source) => source.id));
+      return runtime.runPromise(
+        Skills.createSkill({
+          target:
+            target === newSource
+              ? Skill.LocalTarget.cases.New.make({
+                  id: Skill.SkillSourceId.make(Resource.uniqueSlug(Resource.slugify(name) || "skills", taken)),
+                  name,
+                })
+              : Skill.LocalTarget.cases.Existing.make({ sourceId: Skill.SkillSourceId.make(target) }),
+          name,
+          message: `Create ${name}`,
+          files: draftFilesOf(draft),
+          turnOnWhen: search.setup?.when ?? {},
+        }),
+      );
+    },
     meta: {
       error: { title: "Could not save the skill", fields: { SkillExists: "name" } },
       invalidates: [Api.keys.skillSources, Api.keys.resources, Api.keys.rules, Api.keys.selection],

@@ -5,6 +5,8 @@ import * as Schema from "effect/Schema";
 import { Pencil, Plus, RefreshCw, Trash2, Undo2 } from "lucide-react";
 import { useState } from "react";
 import * as Api from "#/api/Api.ts";
+import { runtime } from "#/api/runtime.ts";
+import * as Skills from "#/api/Skills.ts";
 import { useChangesSource } from "#/components/config.tsx";
 import { ConfirmDialog } from "#/components/confirm.tsx";
 import { LoadAlert } from "#/components/errors.tsx";
@@ -60,7 +62,7 @@ function SkillSourceDetail() {
   const credentials = useQuery(Api.credentials);
   const credentialName = (id: string) => credentials.data?.find((credential) => credential.id === id)?.name ?? id;
   const check = useMutation({
-    mutationFn: () => Api.run((api) => api.skills.check({ params: { sourceId } })),
+    mutationFn: () => runtime.runPromise(Skills.check(sourceId)),
     meta: { error: { title: "Could not check for updates" }, invalidates: [Api.keys.skillSources] },
   });
   const closeDialog = dialogs.close;
@@ -299,7 +301,7 @@ function SkillSourceDetail() {
         confirmLabel="Delete source"
         pendingLabel="Deleting…"
         errorTitle={(shown) => `Could not delete ${shown.name}`}
-        onConfirm={() => Api.run((api) => api.skills.delete({ params: { sourceId } }))}
+        onConfirm={() => runtime.runPromise(Skills.remove(sourceId))}
       />
       <ConfirmDialog
         value={manages && !local ? detail.data.imports.find((entry) => entry.commit === search.rollback) : undefined}
@@ -316,9 +318,7 @@ function SkillSourceDetail() {
         confirmLabel={source?.latestCommit === search.rollback ? "Use latest" : "Roll back"}
         pendingLabel="Changing…"
         errorTitle={() => "Could not change the locked version"}
-        onConfirm={(entry) =>
-          Api.run((api) => api.skills.rollback({ params: { sourceId }, payload: { commit: entry.commit } }))
-        }
+        onConfirm={(entry) => runtime.runPromise(Skills.rollback(sourceId, entry.commit))}
         invalidates={[Api.keys.skillSources]}
       />
     </>
@@ -363,7 +363,7 @@ function EditSource({ source, onSaved }: { readonly source: Skill.SkillSource; r
               ref: value.ref.trim(),
               credentialId: value.credential === "" ? null : value.credential,
             };
-      return Api.run((api) => api.skills.update({ params: { sourceId: source.id }, payload }));
+      return runtime.runPromise(Skills.update(source.id, payload));
     },
   });
   const [defaultValues] = useState<typeof EditSourceForm.Type>(() => ({

@@ -7,6 +7,8 @@ import * as Schema from "effect/Schema";
 import { Code, Eye, GitCompare, Trash2, Undo2 } from "lucide-react";
 import { useState } from "react";
 import * as Api from "#/api/Api.ts";
+import * as Resources from "#/api/Resources.ts";
+import { runtime } from "#/api/runtime.ts";
 import { SelectControl } from "#/components/choice.tsx";
 import { kindLabels, useManages } from "#/components/config.tsx";
 import { ConfirmDialog } from "#/components/confirm.tsx";
@@ -234,7 +236,7 @@ function CatalogResource({
         confirmLabel="Delete"
         pendingLabel="Deleting…"
         errorTitle={(shown) => `Could not delete ${shown.name}`}
-        onConfirm={(shown) => Api.run((api) => api.resources.delete({ params: { resourceId: shown.id } }))}
+        onConfirm={(shown) => runtime.runPromise(Resources.remove(shown.id))}
         // Away first: refreshing the resources while its page is open would show it missing.
         onDone={() =>
           void goTo({ to: list.to }).then(() =>
@@ -258,11 +260,7 @@ function CatalogResource({
         confirmLabel="Roll back"
         pendingLabel="Rolling back…"
         errorTitle={() => "Could not roll back"}
-        onConfirm={(entry) =>
-          Api.run((api) =>
-            api.resources.rollback({ params: { resourceId: resource.id }, payload: { version: entry.version } }),
-          )
-        }
+        onConfirm={(entry) => runtime.runPromise(Resources.rollback(resource.id, entry.version))}
         invalidates={[Api.keys.resources, Api.keys.selection]}
         onDone={
           search.version === undefined

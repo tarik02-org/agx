@@ -1,6 +1,4 @@
-import * as Bundle from "@agx-hub/domain/Bundle";
 import * as Resource from "@agx-hub/domain/Resource";
-import * as Rule from "@agx-hub/domain/Rule";
 import * as Skill from "@agx-hub/domain/Skill";
 import { useMutation, useQuery } from "@tanstack/react-query";
 import { createFileRoute, Link, useNavigate } from "@tanstack/react-router";
@@ -8,6 +6,8 @@ import * as Schema from "effect/Schema";
 import { useMemo, useState } from "react";
 import { ChevronRight, PenLine, Plus, SearchX, Sparkles } from "lucide-react";
 import * as Api from "#/api/Api.ts";
+import { runtime } from "#/api/runtime.ts";
+import * as Skills from "#/api/Skills.ts";
 import { SelectControl } from "#/components/choice.tsx";
 import { useManages } from "#/components/config.tsx";
 import { requestOf } from "#/components/context-picker.tsx";
@@ -386,28 +386,6 @@ const sourceDefaults: typeof SourceForm.Type = {
 
 const serverFields = { SkillSourceIdTaken: "id" } as const;
 
-/** Turns on, for the signed-in user, every skill resource with the source's automatic tag. */
-const turnOnTag = (source: Skill.SkillSource) => {
-  const [tag] = Resource.autoTags(
-    Resource.ResourceSpec.cases.Skill.make({ sourceId: source.id, skillName: null, servedName: null }),
-    {
-      id: source.id,
-      repositoryUrl: source.git?.repositoryUrl ?? null,
-    },
-  );
-  return tag === undefined
-    ? Promise.resolve()
-    : Api.run((api) =>
-        api.rules.setState({
-          payload: {
-            owner: Rule.Owner.cases.User.make({}),
-            action: "add",
-            targets: [Bundle.Item.cases.Tag.make({ tag })],
-          },
-        }),
-      ).then(() => undefined);
-};
-
 /** The IDs skill sources already have: a new source's ID is made unique against them. */
 function useTakenSourceIds(): ReadonlySet<string> {
   const sources = useQuery(Api.skillSources);
@@ -429,7 +407,7 @@ function AddSource() {
   });
   const preview = useMutation({
     meta: { error: { title: "Could not read the repository" } },
-    mutationFn: (spec: Skill.SourceSpec) => Api.run((api) => api.skills.preview({ payload: spec })),
+    mutationFn: (spec: Skill.SourceSpec) => runtime.runPromise(Skills.preview(spec)),
   });
   const create = useMutation({
     meta: {
@@ -437,26 +415,20 @@ function AddSource() {
       invalidates: [Api.keys.skillSources, Api.keys.resources, ...Api.ruleChanges],
     },
     mutationFn: (value: typeof SourceForm.Type) =>
-      Api.run((api) =>
-        api.skills.create({
-          payload: {
-            repositoryUrl: value.url.trim(),
-            subpath: subpathOf(value.subpath),
-            policy: value.policy,
-            ref: value.ref.trim(),
-            credentialId: value.credential === "" ? null : value.credential,
-            id: Skill.SkillSourceId.make(value.id.trim()),
-            name: value.name.trim(),
-            createResources: value.createResources,
-            // Members import for themselves; an owner's or admin's import is the organization's unless their own
-            // credential makes it theirs.
-            personal: !manages,
-          },
+      runtime.runPromise(
+        Skills.importSource({
+          repositoryUrl: value.url.trim(),
+          subpath: subpathOf(value.subpath),
+          policy: value.policy,
+          ref: value.ref.trim(),
+          credentialId: value.credential === "" ? null : value.credential,
+          id: Skill.SkillSourceId.make(value.id.trim()),
+          name: value.name.trim(),
+          createResources: value.createResources,
+          // Members import for themselves; an owner's or admin's import is the organization's unless their own
+          // credential makes it theirs.
+          personal: !manages,
         }),
-      ).then((source) =>
-        // What an import adds is on for whoever imported it: one rule over the source's tag, which also picks up the
-        // skills a later import of the same source adds.
-        value.createResources ? turnOnTag(source).then(() => source) : source,
       ),
     onSuccess: (source) => navigate({ to: "/skills/$sourceId", params: { sourceId: source.id } }),
   });

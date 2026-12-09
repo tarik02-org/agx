@@ -8,6 +8,8 @@ import { CircleAlert, RefreshCw, Wrench } from "lucide-react";
 import * as Match from "effect/Match";
 import { useState } from "react";
 import * as Api from "#/api/Api.ts";
+import * as Resources from "#/api/Resources.ts";
+import { runtime } from "#/api/runtime.ts";
 import { SelectControl } from "#/components/choice.tsx";
 import { LoadAlert } from "#/components/errors.tsx";
 import { Alert, AlertDescription, AlertTitle } from "#/components/ui/alert.tsx";
@@ -67,14 +69,11 @@ export function ServerTools({
   const dirty = !samePolicy(policy, spec.policy);
   const save = useMutation({
     mutationFn: () =>
-      Api.run((api) =>
-        api.resources.update({
-          params: { resourceId: resource.id },
-          payload: {
-            name: resource.name,
-            description: resource.description,
-            spec: changeSpec(spec, { policy }),
-          },
+      runtime.runPromise(
+        Resources.update(resource.id, {
+          name: resource.name,
+          description: resource.description,
+          spec: changeSpec(spec, { policy }),
         }),
       ),
     meta: { error: { title: "Could not save the policy" }, invalidates: [Api.keys.resources] },

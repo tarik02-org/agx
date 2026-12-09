@@ -1,6 +1,8 @@
 import { useMutation, useQuery } from "@tanstack/react-query";
 import { createFileRoute } from "@tanstack/react-router";
 import * as Api from "#/api/Api.ts";
+import * as Consent from "#/api/Consent.ts";
+import { runtime } from "#/api/runtime.ts";
 import { pageTitle } from "#/components/page.tsx";
 import { ErrorAlert } from "#/components/errors.tsx";
 import { formSchema, useAppForm, submitHandler } from "#/components/form.tsx";
@@ -17,7 +19,7 @@ import { Card, CardContent, CardDescription, CardFooter, CardHeader, CardTitle }
 
 export const Route = createFileRoute("/consent")({
   head: () => ({ meta: [{ title: pageTitle("Connect a harness") }] }),
-  component: Consent,
+  component: ConsentPage,
 });
 
 const scopeLabels = new Map([
@@ -38,7 +40,7 @@ const consentDefaults: typeof ConsentForm.Type = { client: emptySelection };
  * runs on, whose settings it then gets. The whole query string is the server's signed authorization request, passed
  * back as is.
  */
-function Consent() {
+function ConsentPage() {
   const oauthQuery = window.location.search.replace(/^\?/, "");
   const params = new URLSearchParams(oauthQuery);
   const oauthClientId = params.get("client_id") ?? "";
@@ -55,13 +57,12 @@ function Consent() {
       decision: { readonly accept: true; readonly selection: ClientSelection } | { readonly accept: false },
     ) => {
       const client = decision.accept ? toChoice(decision.selection) : undefined;
-      return Api.run((api) =>
-        api.oauth.consent({
-          payload:
-            decision.accept && client !== undefined
-              ? { oauthQuery, accept: true, client }
-              : { oauthQuery, accept: false },
-        }),
+      return runtime.runPromise(
+        Consent.decide(
+          decision.accept && client !== undefined
+            ? { oauthQuery, accept: true, client }
+            : { oauthQuery, accept: false },
+        ),
       );
     },
     onSuccess: ({ redirectUrl }) => window.location.assign(redirectUrl),

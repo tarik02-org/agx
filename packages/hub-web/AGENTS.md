@@ -2,7 +2,7 @@
 
 Conventions for `packages/hub-web`, on top of the repository's [AGENTS.md](../../AGENTS.md).
 
-The app calls the API through `HttpApiClient` on one `ManagedRuntime` (`src/api`). shadcn components (Base UI) live in `src/components/ui`.
+The app calls the API through `HttpApiClient` on one `ManagedRuntime` (`src/api/runtime.ts`). Components never touch the client: they read through the query options of `src/api/Api.ts` and act through the typed operations of `src/api`, one module per area (`Teams`, `Skills`, `Connections`, `Auth`, …), run with `runtime.runPromise`; a workflow of several calls is one operation there. shadcn components (Base UI) live in `src/components/ui`.
 
 ## Web conventions
 

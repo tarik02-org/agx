@@ -6,6 +6,8 @@ import * as Schema from "effect/Schema";
 import { KeyRound, ShieldCheck, Trash2 } from "lucide-react";
 import { useState } from "react";
 import * as Api from "#/api/Api.ts";
+import * as Auth from "#/api/Auth.ts";
+import { runtime } from "#/api/runtime.ts";
 import type { TotpSetup } from "#/api/AuthClient.ts";
 import { ConfirmDialog } from "#/components/confirm.tsx";
 import { LoadAlert } from "#/components/errors.tsx";
@@ -162,7 +164,7 @@ function Account() {
         confirmLabel="Delete passkey"
         pendingLabel="Deleting…"
         errorTitle={() => "Could not delete the passkey"}
-        onConfirm={(passkey) => Api.runAuth((auth) => auth.deletePasskey(passkey.id))}
+        onConfirm={(passkey) => runtime.runPromise(Auth.deletePasskey(passkey.id))}
         invalidates={[Api.keys.passkeys]}
       />
     </>
@@ -202,7 +204,7 @@ const PasskeyForm = formSchema({ name: Schema.String }, (value) => [
 /** Names a new passkey, then makes it: the browser's prompt follows. */
 function AddPasskey({ onDone }: { readonly onDone: () => void }) {
   const add = useMutation({
-    mutationFn: (name: string) => Api.runAuth((auth) => auth.addPasskey(name)),
+    mutationFn: (name: string) => runtime.runPromise(Auth.addPasskey(name)),
     meta: { error: { title: "Could not add the passkey" }, invalidates: [Api.keys.passkeys] },
     onSuccess: onDone,
   });
@@ -250,7 +252,7 @@ function ChangePassword({ onDone }: { readonly onDone: () => void }) {
   const change = useMutation({
     meta: { error: { title: "Could not change your password" } },
     mutationFn: (values: typeof ChangePasswordForm.Type) =>
-      Api.runAuth((auth) => auth.changePassword(values.current, values.password)),
+      runtime.runPromise(Auth.changePassword(values.current, values.password)),
     onSuccess: onDone,
   });
   const form = useAppForm({
@@ -353,11 +355,11 @@ function SetUpTotp({ onDone }: { readonly onDone: () => void }) {
   const [confirmed, setConfirmed] = useState(false);
   const start = useMutation({
     meta: { error: { title: "Could not go on" } },
-    mutationFn: (password: string) => Api.runAuth((auth) => auth.enableTotp(password)),
+    mutationFn: (password: string) => runtime.runPromise(Auth.enableTotp(password)),
     onSuccess: setSetup,
   });
   const confirm = useMutation({
-    mutationFn: (code: string) => Api.runAuth((auth) => auth.confirmTotp(code.trim())),
+    mutationFn: (code: string) => runtime.runPromise(Auth.confirmTotp(code.trim())),
     meta: { error: { title: "Could not turn two-factor authentication on" }, invalidates: [Api.keys.security] },
     onSuccess: () => setConfirmed(true),
   });
@@ -433,7 +435,7 @@ function SetUpTotp({ onDone }: { readonly onDone: () => void }) {
 function NewBackupCodes({ onDone }: { readonly onDone: () => void }) {
   const generate = useMutation({
     meta: { error: { title: "Could not go on" } },
-    mutationFn: (password: string) => Api.runAuth((auth) => auth.regenerateBackupCodes(password)),
+    mutationFn: (password: string) => runtime.runPromise(Auth.regenerateBackupCodes(password)),
   });
   return (
     <div className="contents">
@@ -467,8 +469,7 @@ const DisableForm = formSchema({ password: Schema.String, code: Schema.String },
 
 function DisableTotp({ onDone }: { readonly onDone: () => void }) {
   const disable = useMutation({
-    mutationFn: (values: typeof DisableForm.Type) =>
-      Api.runAuth((auth) => auth.disableTotp(values.password, values.code)),
+    mutationFn: (values: typeof DisableForm.Type) => runtime.runPromise(Auth.disableTotp(values.password, values.code)),
     meta: { error: { title: "Could not turn two-factor authentication off" }, invalidates: [Api.keys.security] },
     onSuccess: onDone,
   });

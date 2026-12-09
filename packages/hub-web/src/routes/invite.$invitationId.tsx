@@ -2,6 +2,8 @@ import type * as Organization from "@agx-hub/domain/Organization";
 import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
 import { createFileRoute, Link, useNavigate } from "@tanstack/react-router";
 import * as Api from "#/api/Api.ts";
+import * as Members from "#/api/Members.ts";
+import { runtime } from "#/api/runtime.ts";
 import { CircleAlert } from "lucide-react";
 import { LoadAlert } from "#/components/errors.tsx";
 import { Alert, AlertDescription, AlertTitle } from "#/components/ui/alert.tsx";
@@ -28,7 +30,7 @@ function Invite() {
 
   const accept = useMutation({
     meta: { error: { title: "Could not accept the invitation" } },
-    mutationFn: () => Api.run((api) => api.invitations.accept({ params: { invitationId: id } })),
+    mutationFn: () => runtime.runPromise(Members.acceptInvitation(id)),
     onSuccess: () => navigate({ to: "/" }),
   });
 

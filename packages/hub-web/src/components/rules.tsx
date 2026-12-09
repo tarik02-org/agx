@@ -10,6 +10,8 @@ import type * as Rule from "@agx-hub/domain/Rule";
 import * as Schema from "effect/Schema";
 import { Lock, Pencil, Trash2 } from "lucide-react";
 import * as Api from "#/api/Api.ts";
+import * as Rules from "#/api/Rules.ts";
+import { runtime } from "#/api/runtime.ts";
 import {
   ActionBadge,
   cascades,
@@ -153,7 +155,7 @@ export function RuleDialog({
         confirmLabel="Delete rule"
         pendingLabel="Deleting…"
         errorTitle={() => "Could not delete the rule"}
-        onConfirm={(rule) => Api.run((api) => api.rules.delete({ params: { ruleId: rule.id } }))}
+        onConfirm={(rule) => runtime.runPromise(Rules.remove(rule.id))}
         invalidates={Api.ruleChanges}
       />
     </>

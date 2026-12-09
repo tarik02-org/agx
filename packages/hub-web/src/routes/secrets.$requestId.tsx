@@ -6,6 +6,8 @@ import * as Match from "effect/Match";
 import * as Schema from "effect/Schema";
 import { CircleCheck, Clock, ShieldCheck } from "lucide-react";
 import * as Api from "#/api/Api.ts";
+import * as Connections from "#/api/Connections.ts";
+import { runtime } from "#/api/runtime.ts";
 import { ErrorAlert, LoadAlert } from "#/components/errors.tsx";
 import { formatDate, Loading, PageHeader, pageTitle } from "#/components/page.tsx";
 import { SecretForm } from "#/components/server-connect.tsx";
@@ -89,9 +91,7 @@ function RequestBody({ request }: { readonly request: SecretRequest.SecretReques
           connection={request.connection}
           kind={request.kind}
           invalidates={[Api.keys.secretRequest(request.id)]}
-          submit={(payload) =>
-            Api.run((api) => api.secretRequests.submit({ params: { requestId: request.id }, payload }))
-          }
+          submit={(payload) => runtime.runPromise(Connections.submitSecret(request.id, payload))}
         />
       </>
     )),

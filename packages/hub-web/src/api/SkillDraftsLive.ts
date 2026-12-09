@@ -2,9 +2,7 @@ import * as BrowserKeyValueStore from "@effect/platform-browser/BrowserKeyValueS
 import * as IndexedDb from "@effect/platform-browser/IndexedDb";
 import * as DateTime from "effect/DateTime";
 import * as Effect from "effect/Effect";
-import * as Fiber from "effect/Fiber";
 import * as Layer from "effect/Layer";
-import * as ManagedRuntime from "effect/ManagedRuntime";
 import * as Option from "effect/Option";
 import * as KeyValueStore from "effect/persistence/KeyValueStore";
 import { SkillDraftError, SkillDrafts, StoredDraft } from "./SkillDrafts.ts";
@@ -50,15 +48,3 @@ export const SkillDraftsLive = Layer.effect(SkillDrafts, makeSkillDrafts()).pipe
     ),
   ),
 );
-
-/** Its own runtime, apart from the API's: storage that cannot open must not take the API client down with it. */
-const runtime = ManagedRuntime.make(SkillDraftsLive);
-
-export const run = <A, E>(use: (drafts: SkillDrafts["Service"]) => Effect.Effect<A, E>): Promise<A> =>
-  runtime.runPromise(SkillDrafts.use(use));
-
-/** Runs `use` in the background; the returned function interrupts it (a debounced write superseded by a newer one). */
-export const fork = (use: (drafts: SkillDrafts["Service"]) => Effect.Effect<unknown, unknown>): (() => void) => {
-  const fiber = runtime.runFork(SkillDrafts.use(use));
-  return () => void runtime.runFork(Fiber.interrupt(fiber));
-};

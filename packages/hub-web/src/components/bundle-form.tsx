@@ -9,6 +9,8 @@ import * as Schema from "effect/Schema";
 import { useMemo, useState } from "react";
 import type { ReactNode } from "react";
 import * as Api from "#/api/Api.ts";
+import * as Bundles from "#/api/Bundles.ts";
+import { runtime } from "#/api/runtime.ts";
 import type { Names } from "#/components/config.tsx";
 import { filled, formSchema, showOnField, submitHandler, useAppForm } from "#/components/form.tsx";
 import { ItemsField } from "#/components/items-field.tsx";
@@ -57,8 +59,8 @@ export function BundleForm({
     mutationFn: (values: BundleValues) => {
       const update = { name: values.name.trim(), description: values.description.trim(), items: values.items };
       return bundle === undefined
-        ? Api.run((api) => api.bundles.create({ payload: { ...update, id: Bundle.BundleId.make(values.id) } }))
-        : Api.run((api) => api.bundles.update({ params: { bundleId: bundle.id }, payload: update }));
+        ? runtime.runPromise(Bundles.create({ ...update, id: Bundle.BundleId.make(values.id) }))
+        : runtime.runPromise(Bundles.update(bundle.id, update));
     },
   });
   const [defaultValues] = useState<BundleValues>(() =>

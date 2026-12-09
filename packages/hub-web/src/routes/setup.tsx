@@ -9,6 +9,8 @@ import * as Schema from "effect/Schema";
 import { BookText, ChevronDown, Lock, MessageSquareText, PenLine, Plus, Server } from "lucide-react";
 import { useEffect } from "react";
 import * as Api from "#/api/Api.ts";
+import * as Rules from "#/api/Rules.ts";
+import { runtime } from "#/api/runtime.ts";
 import { SelectControl } from "#/components/choice.tsx";
 import { specificity, useNames } from "#/components/config.tsx";
 import type { Names } from "#/components/config.tsx";
@@ -162,15 +164,13 @@ function Setup() {
 
   const toggle = useMutation({
     mutationFn: ({ entry, state }: Toggle) =>
-      Api.run((api) =>
-        api.rules.setState({
-          payload: {
-            owner: Rule.Owner.cases.User.make({}),
-            when,
-            action: actionOf[state],
-            targets: [Bundle.Item.cases.Resource.make({ resourceId: entry.resource.id })],
-            at: requestOf(context, clients.data ?? []),
-          },
+      runtime.runPromise(
+        Rules.setState({
+          owner: Rule.Owner.cases.User.make({}),
+          when,
+          action: actionOf[state],
+          targets: [Bundle.Item.cases.Resource.make({ resourceId: entry.resource.id })],
+          at: requestOf(context, clients.data ?? []),
         }),
       ),
     meta: {

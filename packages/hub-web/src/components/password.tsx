@@ -7,7 +7,8 @@ import { useMutation } from "@tanstack/react-query";
 import * as Schema from "effect/Schema";
 import { useState } from "react";
 import * as QRCode from "qrcode";
-import * as Api from "#/api/Api.ts";
+import * as Auth from "#/api/Auth.ts";
+import { runtime } from "#/api/runtime.ts";
 import type { AuthClient } from "#/api/AuthClient.ts";
 import { filled, formSchema, submitHandler, useAppForm } from "#/components/form.tsx";
 import type { Rule } from "#/components/form.tsx";
@@ -47,7 +48,7 @@ export function PasswordSignIn({ onSignedIn }: { readonly onSignedIn: () => void
   const signIn = useMutation({
     meta: { error: { title: "Could not sign you in" } },
     mutationFn: (values: typeof SignInForm.Type) =>
-      Api.runAuth((auth) => auth.signInWithPassword(values.email.trim(), values.password)),
+      runtime.runPromise(Auth.signInWithPassword(values.email.trim(), values.password)),
     onSuccess: (outcome) => (outcome === "secondFactor" ? setStep("code") : onSignedIn()),
   });
   const form = useAppForm({
@@ -82,7 +83,7 @@ export function PasswordSignIn({ onSignedIn }: { readonly onSignedIn: () => void
 function SecondFactor({ onSignedIn, onRestart }: { readonly onSignedIn: () => void; readonly onRestart: () => void }) {
   const verify = useMutation({
     meta: { error: { title: "Could not verify the code" } },
-    mutationFn: (code: string) => Api.runAuth((auth) => auth.verifySecondFactor(code.trim())),
+    mutationFn: (code: string) => runtime.runPromise(Auth.verifySecondFactor(code.trim())),
     onSuccess: onSignedIn,
   });
   const form = useAppForm({
@@ -146,12 +147,14 @@ export function PasswordSignUp({
   const signUp = useMutation({
     meta: { error: { title: "Could not create your account" } },
     mutationFn: (values: typeof SignUpForm.Type) =>
-      Api.runAuth((auth) =>
-        auth.signUpWithPassword(
-          { email: values.email.trim(), name: values.name.trim(), password: values.password },
-          proof,
-        ),
-      ).then(onCreated),
+      runtime
+        .runPromise(
+          Auth.signUpWithPassword(
+            { email: values.email.trim(), name: values.name.trim(), password: values.password },
+            proof,
+          ),
+        )
+        .then(onCreated),
   });
   const form = useAppForm({
     defaultValues: { email: email ?? "", name: "", password: "", confirm: "" },

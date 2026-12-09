@@ -7,6 +7,8 @@ import * as Schema from "effect/Schema";
 import type { ReactNode } from "react";
 import { Code, Eye, GitCompare, GitFork, Pencil, Trash2, Undo2 } from "lucide-react";
 import * as Api from "#/api/Api.ts";
+import { runtime } from "#/api/runtime.ts";
+import * as Skills from "#/api/Skills.ts";
 import { CodeEditor, SkillDiff } from "#/components/lazy-code.tsx";
 import { useChangesSource } from "#/components/config.tsx";
 import { ConfirmDialog } from "#/components/confirm.tsx";
@@ -144,7 +146,7 @@ function SkillViewer() {
         confirmLabel="Delete skill"
         pendingLabel="Deleting…"
         errorTitle={(name) => `Could not delete ${skillLabel(name)}`}
-        onConfirm={(name) => Api.run((api) => api.skills.deleteSkill({ params: { sourceId, skillName: name } }))}
+        onConfirm={(name) => runtime.runPromise(Skills.removeSkill(sourceId, name))}
         // Away first: refreshing the skill while its page is open would show it missing.
         onDone={() =>
           void navigate({ to: "/skills/$sourceId", params: { sourceId }, replace: true }).then(() =>
@@ -396,11 +398,7 @@ function HistoryView({
   const manages = source.data !== undefined && changes(source.data.source.ownerId);
   const history = useQuery(Api.skillHistory(sourceId, skillName));
   const rollback = (commit: Skill.CommitSha) =>
-    local
-      ? Api.run((api) => api.skills.restore({ params: { sourceId, skillName }, payload: { commit } })).then(
-          () => undefined,
-        )
-      : Api.run((api) => api.skills.rollback({ params: { sourceId }, payload: { commit } })).then(() => undefined);
+    runtime.runPromise(Skills.rollbackSkill({ sourceId, skillName, commit, local }));
   const entries = history.data?.entries ?? [];
   return (
     <div className="grid gap-3">
@@ -633,21 +631,18 @@ function ForkFields({
       invalidates: [Api.keys.skillSources, Api.keys.resources],
     },
     mutationFn: (value: typeof ForkForm.Type) =>
-      Api.run((api) =>
-        api.skills.fork({
-          params: { sourceId, skillName },
-          payload: {
-            commit,
-            name: value.name.trim(),
-            createResource: value.createResource,
-            target:
-              value.target === NEW_SOURCE
-                ? Skill.LocalTarget.cases.New.make({
-                    id: Skill.SkillSourceId.make(value.newId.trim()),
-                    name: value.newName.trim(),
-                  })
-                : Skill.LocalTarget.cases.Existing.make({ sourceId: Skill.SkillSourceId.make(value.target) }),
-          },
+      runtime.runPromise(
+        Skills.fork(sourceId, skillName, {
+          commit,
+          name: value.name.trim(),
+          createResource: value.createResource,
+          target:
+            value.target === NEW_SOURCE
+              ? Skill.LocalTarget.cases.New.make({
+                  id: Skill.SkillSourceId.make(value.newId.trim()),
+                  name: value.newName.trim(),
+                })
+              : Skill.LocalTarget.cases.Existing.make({ sourceId: Skill.SkillSourceId.make(value.target) }),
         }),
       ),
     onSuccess: (forked) =>

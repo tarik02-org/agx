@@ -1,16 +1,15 @@
-import * as Credential from "@agx-hub/domain/Credential";
+import type * as Credential from "@agx-hub/domain/Credential";
 import type * as Resource from "@agx-hub/domain/Resource";
 import { useMutation, useQueryClient } from "@tanstack/react-query";
 import * as Data from "effect/Data";
-import * as DateTime from "effect/DateTime";
-import * as Duration from "effect/Duration";
 import * as Effect from "effect/Effect";
-import * as Fiber from "effect/Fiber";
-import * as Option from "effect/Option";
 import * as Schema from "effect/Schema";
 import { CircleAlert, ExternalLink, Loader2, LogIn, RotateCw, X } from "lucide-react";
 import { useEffect, useEffectEvent, useRef, useState } from "react";
 import * as Api from "#/api/Api.ts";
+import * as Connections from "#/api/Connections.ts";
+import { runtime } from "#/api/runtime.ts";
+import * as SignIns from "#/api/SignIns.ts";
 import { filled, formSchema, useAppForm, submitHandler } from "#/components/form.tsx";
 import { RouteDialog } from "#/components/route-dialog.tsx";
 import { Alert, AlertAction, AlertDescription, AlertTitle } from "#/components/ui/alert.tsx";
@@ -22,36 +21,16 @@ import { cn } from "#/lib/utils.ts";
 /** What a connection change affects: the connections, their credentials, and every server's tools. */
 export const connectionChanges = [Api.keys.connections, Api.keys.credentials, Api.keys.serverTools];
 
-/** Whose credential a sign-in signs in: one of the user's connections to a server, or a shared credential. */
-export type SignInTarget = Data.TaggedEnum<{
-  Connection: { readonly resourceId: Resource.ResourceId; readonly connection: string };
-  Credential: { readonly credentialId: Credential.CredentialId };
-}>;
-export const SignInTarget = Data.taggedEnum<SignInTarget>();
-
 /** A sign-in to start: whose credential, with which OAuth method (`Resource.methodKey`), and how agx hub starts it. */
 export interface SignInRequest {
-  readonly target: SignInTarget;
+  readonly target: SignIns.SignInTarget;
   readonly method?: string | undefined;
   /** Where the provider sends the browser back: a `loopback` sign-in goes through the paste dialog, with no popup. */
   readonly redirect: Resource.OAuthRedirect;
   readonly authorize: () => Promise<Credential.Authorization>;
 }
 
-/** How long a page waits for a sign-in it opened in another window. */
-const waitFor = Duration.minutes(10);
-/** How often, while it waits, it looks whether the credential changed, in case the callback's message never comes. */
-const pollEvery = 3000;
 const popupSize = { width: 520, height: 720 };
-
-const decodeEnded = Schema.decodeUnknownOption(Credential.SignInEnded);
-
-/** How it ended. */
-type Outcome = Data.TaggedEnum<{
-  SignedIn: { readonly name: string };
-  Failed: { readonly message: string };
-}>;
-const Outcome = Data.taggedEnum<Outcome>();
 
 type Phase = Data.TaggedEnum<{
   Idle: Record<never, never>;
@@ -65,26 +44,10 @@ type Phase = Data.TaggedEnum<{
     /** The credential's `updatedAt` once the sign-in started; a change means it ended. */
     readonly baseline: number | undefined;
   };
-  Ended: { readonly request: SignInRequest; readonly outcome: Outcome };
+  Ended: { readonly request: SignInRequest; readonly outcome: SignIns.Outcome };
 }>;
 const Phase = Data.taggedEnum<Phase>();
 const idle = Phase.Idle();
-
-const updatedAt = (credential: Credential.Credential | undefined) =>
-  credential === undefined ? undefined : DateTime.toEpochMillis(credential.updatedAt);
-
-const credentialOf = (
-  target: SignInTarget,
-  servers: ReadonlyArray<Credential.ServerConnections> | undefined,
-  credentials: ReadonlyArray<Credential.Credential> | undefined,
-) =>
-  SignInTarget.$match(target, {
-    Connection: ({ resourceId, connection }) =>
-      servers
-        ?.find((server) => server.resourceId === resourceId)
-        ?.connections.find((candidate) => candidate.name === connection)?.credential,
-    Credential: ({ credentialId }) => credentials?.find((candidate) => candidate.id === credentialId),
-  });
 
 /**
  * Opens an empty popup centred on this window, synchronously in the click, so the browser lets it open; it is pointed
@@ -108,9 +71,8 @@ const openPopup = (): Window | null => {
 
 /**
  * OAuth sign-ins started from one place, one at a time, each in a window of its own. A `hub` redirect opens the
- * provider in a popup (or, when the browser blocks it, from a link the status shows) and waits: for agx hub's callback
- * page to announce how it ended (`Credential.signInChannel`, matched by the OAuth `state`), else for the credential to
- * change (looked at every few seconds and when this window gets focus), for at most ten minutes or until cancelled.
+ * provider in a popup (or, when the browser blocks it, from a link the status shows) and waits for it to end
+ * (`SignIns.awaitSignIn`), or until cancelled.
  * A `loopback` redirect is kept as `loopback` for the paste dialog (`LoopbackDialog`) until `closeLoopback`. Show its
  * state with `SignInStatus`. Keep it where it outlives the button that started it: a first sign-in makes the
  * connection, which then shows in its own row. `onDone` runs once one signed in, after what it changed is refreshed.
@@ -121,18 +83,6 @@ export function useSignIn({ onDone = () => undefined }: { readonly onDone?: (() 
   const [phase, setPhase] = useState<Phase>(idle);
   const waiting = Phase.$is("Waiting")(phase) ? phase : undefined;
 
-  const fresh = (target: SignInTarget): Promise<Credential.Credential | undefined> =>
-    SignInTarget.$match(target, {
-      Connection: () =>
-        queryClient
-          .fetchQuery({ ...Api.connections, staleTime: 0 })
-          .then((servers) => credentialOf(target, servers, undefined)),
-      Credential: () =>
-        queryClient
-          .fetchQuery({ ...Api.credentials, staleTime: 0 })
-          .then((all) => credentialOf(target, undefined, all)),
-    });
-
   const closePopup = () => {
     popup.current?.close();
     popup.current = null;
@@ -141,11 +91,12 @@ export function useSignIn({ onDone = () => undefined }: { readonly onDone?: (() 
   const mutation = useMutation({
     meta: { error: { title: "Could not start signing in" } },
     mutationFn: (request: SignInRequest) =>
-      request
-        .authorize()
-        .then((authorization) =>
-          fresh(request.target).then((current) => ({ authorization, baseline: updatedAt(current) })),
-        ),
+      request.authorize().then((authorization) =>
+        SignIns.fetchCredential(queryClient, request.target).then((current) => ({
+          authorization,
+          baseline: SignIns.updatedAt(current),
+        })),
+      ),
     onSuccess: ({ authorization, baseline }, request) => {
       if (authorization.redirect !== "hub") {
         closePopup();
@@ -169,10 +120,10 @@ export function useSignIn({ onDone = () => undefined }: { readonly onDone?: (() 
     onError: closePopup,
   });
 
-  const end = (request: SignInRequest, outcome: Outcome) => {
+  const end = (request: SignInRequest, outcome: SignIns.Outcome) => {
     closePopup();
     // Signing in is told in a toast, which outlives the row; a failure stays in the row, with Try again.
-    if (Outcome.$is("SignedIn")(outcome)) {
+    if (SignIns.Outcome.$is("SignedIn")(outcome)) {
       setPhase(idle);
       mutation.reset();
       toasts.add({
@@ -184,77 +135,26 @@ export function useSignIn({ onDone = () => undefined }: { readonly onDone?: (() 
       setPhase(Phase.Ended({ request, outcome }));
     }
     void Promise.all(connectionChanges.map((queryKey) => queryClient.invalidateQueries({ queryKey }))).then(() => {
-      if (Outcome.$is("SignedIn")(outcome)) {
+      if (SignIns.Outcome.$is("SignedIn")(outcome)) {
         onDone();
       }
     });
   };
-  // The listeners below outlive renders; they use the latest `end` (and `onDone`) and `fresh`.
+  // The wait outlives renders; it ends with the latest `end` (and `onDone`).
   const ending = useEffectEvent(end);
-  const latest = useEffectEvent(fresh);
 
+  // Leaving the page, or another sign-in starting, interrupts the wait.
   useEffect(() => {
     if (waiting === undefined) {
       return undefined;
     }
     const { request, state, baseline } = waiting;
-    let over = false;
-    const finish = (outcome: Outcome) => {
-      if (!over) {
-        over = true;
-        ending(request, outcome);
-      }
-    };
-    const channel = new BroadcastChannel(Credential.signInChannel);
-    channel.addEventListener("message", (event) => {
-      const ended = decodeEnded(event.data);
-      if (Option.isSome(ended) && ended.value.state !== null && ended.value.state === state) {
-        finish(
-          Credential.SignInEnded.match(ended.value, {
-            SignedIn: ({ name }) => Outcome.SignedIn({ name }),
-            SignInFailed: ({ message }) => Outcome.Failed({ message }),
-          }),
-        );
-      }
-    });
-    // The fallback: the credential changed since the sign-in started, so it ended, whether or not the message came.
-    const look = () =>
-      latest(request.target).then(
-        (credential) => {
-          const oauth = credential?.oauth ?? null;
-          if (credential === undefined || oauth === null || updatedAt(credential) === baseline) {
-            return;
-          }
-          if (oauth.lastError !== null) {
-            finish(Outcome.Failed({ message: oauth.lastError }));
-          } else if (oauth.connected) {
-            finish(Outcome.SignedIn({ name: credential.name }));
-          }
-        },
-        () => undefined,
-      );
-    const onFocus = () => void look();
-    window.addEventListener("focus", onFocus);
-    const fiber = Api.runtime.runFork(
-      Effect.promise(look).pipe(
-        Effect.delay(pollEvery),
-        Effect.forever,
-        Effect.timeoutOrElse({
-          duration: waitFor,
-          orElse: () =>
-            Effect.sync(() =>
-              finish(Outcome.Failed({ message: "No answer from the sign-in window after 10 minutes." })),
-            ),
-        }),
+    return runtime.runCallback(
+      SignIns.awaitSignIn({ queryClient, target: request.target, state, baseline }).pipe(
+        Effect.flatMap((outcome) => Effect.sync(() => ending(request, outcome))),
       ),
     );
-    return () => {
-      over = true;
-      channel.close();
-      window.removeEventListener("focus", onFocus);
-      void Api.runtime.runFork(Fiber.interrupt(fiber));
-    };
-  }, [waiting]);
+  }, [waiting, queryClient]);
 
   const start = (next: SignInRequest) => {
     closePopup();
@@ -292,7 +192,7 @@ export function useSignIn({ onDone = () => undefined }: { readonly onDone?: (() 
     closeLoopback: () => mutation.reset(),
     loopbackDone: (signedIn: Credential.Credential) => {
       if (mutation.variables !== undefined) {
-        end(mutation.variables, Outcome.SignedIn({ name: signedIn.name }));
+        end(mutation.variables, SignIns.Outcome.SignedIn({ name: signedIn.name }));
       }
     },
   };
@@ -360,7 +260,7 @@ export function SignInStatus({ signIn, className }: { readonly signIn: SignIn; r
       </div>
     ),
     Ended: ({ outcome }) =>
-      Outcome.$match(outcome, {
+      SignIns.Outcome.$match(outcome, {
         SignedIn: () => null,
         Failed: ({ message }) => (
           <Alert variant="destructive" className={className}>
@@ -429,7 +329,7 @@ function LoopbackSteps({
 }) {
   const complete = useMutation({
     meta: { error: { title: "Could not finish signing in" } },
-    mutationFn: (url: string) => Api.run((api) => api.upstreamSignIns.complete({ payload: { url } })),
+    mutationFn: (url: string) => runtime.runPromise(Connections.completeSignIn(url)),
   });
   const form = useAppForm({
     defaultValues: { url: "" },

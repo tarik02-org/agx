@@ -11,11 +11,14 @@ import * as Schema from "effect/Schema";
 import { CircleAlert } from "lucide-react";
 import { useState } from "react";
 import * as Api from "#/api/Api.ts";
+import * as Credentials from "#/api/Credentials.ts";
+import { runtime } from "#/api/runtime.ts";
 import { useManages } from "#/components/config.tsx";
 import { StatusBadge } from "#/components/connection-state.tsx";
 import { filled, formSchema, submitHandler, useAppForm, useFieldContext } from "#/components/form.tsx";
 import { blankHeaders, HeaderRows, headersOf, headersProblem, HeadersField } from "#/components/headers-field.tsx";
-import { SignInButton, SignInStatus, SignInTarget, useSignIn } from "#/components/oauth-connect.tsx";
+import { SignInButton, SignInStatus, useSignIn } from "#/components/oauth-connect.tsx";
+import { SignInTarget } from "#/api/SignIns.ts";
 import {
   blankOAuth,
   OAuthFields,
@@ -128,8 +131,7 @@ function OAuthSignIn({
     signIn.start({
       target: SignInTarget.Credential({ credentialId: credential.id }),
       redirect: oauth.settings.redirect,
-      authorize: () =>
-        Api.run((api) => api.credentials.authorize({ params: { credentialId: credential.id }, payload: {} })),
+      authorize: () => runtime.runPromise(Credentials.authorize(credential.id)),
     });
   return (
     <div className="grid gap-2 rounded-lg border px-3 py-2.5">
@@ -178,26 +180,24 @@ export function SharedCredentialForm({
     },
     mutationFn: (values: SharedCredentialValues) => {
       if (credential !== undefined) {
-        return Api.run((api) =>
-          api.credentials.update({
-            params: { credentialId: credential.id },
-            payload: { name: values.name.trim(), secret: values.replace ? secretOf(values) : null },
+        return runtime.runPromise(
+          Credentials.update(credential.id, {
+            name: values.name.trim(),
+            secret: values.replace ? secretOf(values) : null,
           }),
         );
       }
       const team = (teams.data ?? []).find((candidate) => candidate.id === values.owner);
-      return Api.run((api) =>
-        api.credentials.create({
-          payload: {
-            name: values.name.trim(),
-            owner:
-              values.owner === "me"
-                ? Credential.NewOwner.cases.Me.make({})
-                : team === undefined
-                  ? Credential.NewOwner.cases.Org.make({})
-                  : Credential.NewOwner.cases.Team.make({ teamId: team.id }),
-            secret: secretOf(values),
-          },
+      return runtime.runPromise(
+        Credentials.create({
+          name: values.name.trim(),
+          owner:
+            values.owner === "me"
+              ? Credential.NewOwner.cases.Me.make({})
+              : team === undefined
+                ? Credential.NewOwner.cases.Org.make({})
+                : Credential.NewOwner.cases.Team.make({ teamId: team.id }),
+          secret: secretOf(values),
         }),
       );
     },

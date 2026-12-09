@@ -8,11 +8,14 @@ import * as Schema from "effect/Schema";
 import { ArrowUpRight, Pencil, Plus, Trash2 } from "lucide-react";
 import { useMemo } from "react";
 import * as Api from "#/api/Api.ts";
+import * as Credentials from "#/api/Credentials.ts";
+import { runtime } from "#/api/runtime.ts";
 import { useManages } from "#/components/config.tsx";
 import { ConfirmDialog } from "#/components/confirm.tsx";
 import { StatusBadge } from "#/components/connection-state.tsx";
 import { ErrorAlert, LoadAlert } from "#/components/errors.tsx";
-import { SignInButton, SignInStatus, SignInTarget, useSignIn } from "#/components/oauth-connect.tsx";
+import { SignInButton, SignInStatus, useSignIn } from "#/components/oauth-connect.tsx";
+import { SignInTarget } from "#/api/SignIns.ts";
 import { ServerConnectionsCard } from "#/components/server-connect.tsx";
 import { isPersonalGit, SharedCredentialForm } from "#/components/shared-credential-form.tsx";
 import { formatDate, Loading, PageHeader, pageTitle } from "#/components/page.tsx";
@@ -43,10 +46,10 @@ const CredentialsSearch = Schema.Struct({
 export const Route = createFileRoute("/connections")({
   head: () => ({ meta: [{ title: pageTitle("Connections") }] }),
   validateSearch: Schema.toStandardSchemaV1(CredentialsSearch),
-  component: Credentials,
+  component: CredentialsPage,
 });
 
-function Credentials() {
+function CredentialsPage() {
   const search = Route.useSearch();
   const dialogs = useSearchDialogs(CredentialsDialogs);
   const manages = useManages();
@@ -120,9 +123,7 @@ function Credentials() {
         confirmLabel="Delete credential"
         pendingLabel="Deleting…"
         errorTitle={(credential) => `Could not delete ${credential.name}`}
-        onConfirm={(credential) =>
-          Api.run((api) => api.credentials.delete({ params: { credentialId: credential.id } }))
-        }
+        onConfirm={(credential) => runtime.runPromise(Credentials.remove(credential.id))}
         invalidates={[Api.keys.credentials, Api.keys.connections]}
       />
     </>
@@ -314,8 +315,7 @@ function SharedRow({
     signIn.start({
       target: SignInTarget.Credential({ credentialId: credential.id }),
       redirect: credential.oauth?.settings.redirect ?? "hub",
-      authorize: () =>
-        Api.run((api) => api.credentials.authorize({ params: { credentialId: credential.id }, payload: {} })),
+      authorize: () => runtime.runPromise(Credentials.authorize(credential.id)),
     });
   const oauth = credential.oauth;
   const details = [

@@ -6,13 +6,14 @@
 import * as Resource from "@agx-hub/domain/Resource";
 import type * as Rule from "@agx-hub/domain/Rule";
 import { useMutation, useQuery } from "@tanstack/react-query";
-import * as Effect from "effect/Effect";
 import * as Match from "effect/Match";
 import * as Schema from "effect/Schema";
 import { ArrowDown, ArrowUp, Plus, Save, Trash2 } from "lucide-react";
 import { useId, useMemo } from "react";
 import { createPortal } from "react-dom";
 import * as Api from "#/api/Api.ts";
+import * as Resources from "#/api/Resources.ts";
+import { runtime } from "#/api/runtime.ts";
 import { keepForMe } from "#/components/turn-on.ts";
 import { LoadAlert } from "#/components/errors.tsx";
 import {
@@ -192,29 +193,24 @@ export function ResourceEditor({
     [resources.data, resource?.id],
   );
   const save = useMutation({
-    mutationFn: (values: EditorValues) =>
-      Api.run((api) =>
-        Effect.gen(function* () {
-          const note = values.message.trim();
-          const baseFields = {
-            name: values.name.trim(),
-            description: values.description.trim(),
-            spec: specOf(kind, values),
-            tags: values.tags,
-          };
-          const fields = kind === "Instructions" && note !== "" ? { ...baseFields, message: note } : baseFields;
-          if (resource !== undefined) {
-            return yield* api.resources.update({ params: { resourceId: resource.id }, payload: fields });
-          }
-          const created = yield* api.resources.create({
-            payload: { ...fields, id: Resource.ResourceId.make(values.id), personal: true },
-          });
-          return yield* api.resources.share({
-            params: { resourceId: created.id },
-            payload: keepForMe(turnOnWhen),
-          });
-        }),
-      ),
+    mutationFn: (values: EditorValues) => {
+      const note = values.message.trim();
+      const baseFields = {
+        name: values.name.trim(),
+        description: values.description.trim(),
+        spec: specOf(kind, values),
+        tags: values.tags,
+      };
+      const fields = kind === "Instructions" && note !== "" ? { ...baseFields, message: note } : baseFields;
+      return resource !== undefined
+        ? runtime.runPromise(Resources.update(resource.id, fields))
+        : runtime.runPromise(
+            Resources.createShared(
+              { ...fields, id: Resource.ResourceId.make(values.id), personal: true },
+              keepForMe(turnOnWhen),
+            ),
+          );
+    },
     // A new one is shared with its creator, which writes a rule.
     meta: {
       error: { title: `Could not save ${nouns[kind]}`, fields: serverFields },
