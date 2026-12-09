@@ -1,5 +1,4 @@
-import { Resource } from "@agx-hub/domain";
-import { ServerProbe } from "@agx-hub/domain";
+import { Resource, ServerProbe } from "@agx-hub/domain";
 import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
 import { createFileRoute, Link, useNavigate, useRouter } from "@tanstack/react-router";
 import * as Effect from "effect/Effect";

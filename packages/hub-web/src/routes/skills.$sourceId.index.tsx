@@ -302,7 +302,7 @@ function SkillSourceDetail() {
         onConfirm={() => Api.run((api) => api.skills.delete({ params: { sourceId } }))}
       />
       <ConfirmDialog
-        value={manages && !local ? detail.data?.imports.find((entry) => entry.commit === search.rollback) : undefined}
+        value={manages && !local ? detail.data.imports.find((entry) => entry.commit === search.rollback) : undefined}
         onClose={closeDialog}
         destructive={false}
         title={(entry) =>

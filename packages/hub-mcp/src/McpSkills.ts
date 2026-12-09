@@ -4,8 +4,7 @@
  *
  * Also the SDK's `SKILL.md` frontmatter parser and entry rules, so an import checks a skill exactly as serving it will.
  */
-import type { Resource as SdkResource, ServerContext } from "@modelcontextprotocol/server";
-import type { McpServer as SdkMcpServer } from "@modelcontextprotocol/server";
+import type { McpServer as SdkMcpServer, Resource as SdkResource, ServerContext } from "@modelcontextprotocol/server";
 import type { Skill as SdkSkill, SkillReadResult, SkillSource } from "@modelcontextprotocol/server/ext/skills";
 import {
   SKILLS_EXTENSION_ID,

@@ -196,12 +196,14 @@ export const make = <E>(transport: Transport<E>): Effect.Effect<EventBus["Servic
       Effect.gen(function* () {
         const replay = transport.replay;
         if (replay === undefined || Option.isNone(since)) {
-          return yield* PubSub.publish(hub, Event.cases.Resync.make({}));
+          yield* PubSub.publish(hub, Event.cases.Resync.make({}));
+          return;
         }
         const missed = yield* replay(since.value, yield* Ref.get(floor));
         if (Option.isNone(missed)) {
           yield* Effect.logWarning("The event listener was away longer than the event log reaches; resyncing");
-          return yield* PubSub.publish(hub, Event.cases.Resync.make({}));
+          yield* PubSub.publish(hub, Event.cases.Resync.make({}));
+          return;
         }
         yield* Effect.forEach(missed.value, hear, { discard: true });
       });

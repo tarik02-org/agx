@@ -136,8 +136,7 @@ export interface UrlElicitation {
 
 export type Elicitation = FormElicitation | UrlElicitation;
 
-const isUrlElicitation = (elicitation: Elicitation): elicitation is UrlElicitation =>
-  "mode" in elicitation && elicitation.mode === "url";
+const isUrlElicitation = (elicitation: Elicitation): elicitation is UrlElicitation => "mode" in elicitation;
 
 /**
  * A handler's answer that it needs the user's input first: the client asks the user each elicitation and retries the

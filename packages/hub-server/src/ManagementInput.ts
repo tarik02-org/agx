@@ -264,7 +264,16 @@ export const describeChange = (change: Change): string => {
       return `update client ${change.client}`;
     case "disconnect":
       return `disconnect ${change.id} (connection ${change.connection ?? Resource.defaultConnection})`;
-    default:
+    case "create_resource":
+    case "update_resource":
+    case "delete_resource":
+    case "tag":
+    case "delete_rule":
+    case "update_rule":
+    case "share":
+    case "create_bundle":
+    case "update_bundle":
+    case "delete_bundle":
       return `${change.op.replaceAll("_", " ")} ${change.id}`;
   }
 };

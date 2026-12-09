@@ -118,5 +118,5 @@ export const asToolError =
 
 const toolErrorText = (error: McpError.McpToolError): string =>
   error.content
-    .flatMap((block) => (block.type === "text" && Predicate.isString(block.text) ? [block.text] : []))
+    .flatMap((block) => (block.type === "text" && Predicate.isString(block["text"]) ? [block["text"]] : []))
     .join(" ");

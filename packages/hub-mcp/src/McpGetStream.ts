@@ -69,9 +69,7 @@ export const respond = (
         });
         if (resumed) {
           for (const method of Object.values(methods)) {
-            if (method !== undefined) {
-              Queue.offerUnsafe(queue, method);
-            }
+            Queue.offerUnsafe(queue, method);
           }
         }
         const release = options.hold(filter);
