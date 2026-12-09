@@ -1,4 +1,4 @@
-import { Resource } from "@agx-hub/domain";
+import * as Resource from "@agx-hub/domain/Resource";
 import { useQuery, useQueryClient } from "@tanstack/react-query";
 import { createFileRoute, Navigate, useNavigate } from "@tanstack/react-router";
 import * as Match from "effect/Match";
@@ -7,6 +7,8 @@ import * as Schema from "effect/Schema";
 import { Code, Eye, GitCompare, Trash2, Undo2 } from "lucide-react";
 import { useState } from "react";
 import * as Api from "#/api/Api.ts";
+import * as Resources from "#/api/Resources.ts";
+import { runtime } from "#/api/runtime.ts";
 import { SelectControl } from "#/components/choice.tsx";
 import { kindLabels, useManages } from "#/components/config.tsx";
 import { ConfirmDialog } from "#/components/confirm.tsx";
@@ -27,7 +29,7 @@ import { Card, CardContent } from "#/components/ui/card.tsx";
 import { Table, TableBody, TableCell, TableHead, TableHeader, TableRow } from "#/components/ui/table.tsx";
 import { Tabs, TabsContent, TabsList, TabsTrigger } from "#/components/ui/tabs.tsx";
 import { ToggleGroup, ToggleGroupItem } from "#/components/ui/toggle-group.tsx";
-import { useStoredChoice } from "#/lib/stored-choice.ts";
+import { isMarkdownMode, markdownModeSetting, useStored } from "#/lib/local-storage.ts";
 
 const ItemTab = Schema.Literals(["details", "history", "compare", "sharing"]);
 type ItemTab = typeof ItemTab.Type;
@@ -234,7 +236,7 @@ function CatalogResource({
         confirmLabel="Delete"
         pendingLabel="Deleting…"
         errorTitle={(shown) => `Could not delete ${shown.name}`}
-        onConfirm={(shown) => Api.run((api) => api.resources.delete({ params: { resourceId: shown.id } }))}
+        onConfirm={(shown) => runtime.runPromise(Resources.remove(shown.id))}
         // Away first: refreshing the resources while its page is open would show it missing.
         onDone={() =>
           void goTo({ to: list.to }).then(() =>
@@ -258,11 +260,7 @@ function CatalogResource({
         confirmLabel="Roll back"
         pendingLabel="Rolling back…"
         errorTitle={() => "Could not roll back"}
-        onConfirm={(entry) =>
-          Api.run((api) =>
-            api.resources.rollback({ params: { resourceId: resource.id }, payload: { version: entry.version } }),
-          )
-        }
+        onConfirm={(entry) => runtime.runPromise(Resources.rollback(resource.id, entry.version))}
         invalidates={[Api.keys.resources, Api.keys.selection]}
         onDone={
           search.version === undefined
@@ -277,8 +275,6 @@ function CatalogResource({
     </>
   );
 }
-
-const markdownModes = ["rendered", "source"] as const;
 
 function InstructionNote({ entry }: { readonly entry: Resource.InstructionVersion }) {
   return (
@@ -312,7 +308,7 @@ function InstructionVersionView({
 }) {
   const navigate = Route.useNavigate();
   const dialogs = useSearchDialogs(CatalogDialogs);
-  const [markdownMode, setMarkdownMode] = useStoredChoice("agx-hub:markdown-mode", markdownModes, "rendered");
+  const [markdownMode, setMarkdownMode] = useStored(markdownModeSetting, "rendered");
   const entry = entries.find((candidate) => candidate.version === version);
   const current = entries.find((candidate) => candidate.current);
 
@@ -391,8 +387,8 @@ function InstructionVersionView({
               aria-label="Show Markdown"
               value={[markdownMode]}
               onValueChange={(next: Array<string>) => {
-                const picked = markdownModes.find((candidate) => candidate === next[0]);
-                if (picked !== undefined) {
+                const picked = next[0];
+                if (isMarkdownMode(picked)) {
                   setMarkdownMode(picked);
                 }
               }}

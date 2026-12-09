@@ -9,7 +9,7 @@
  * changed and left, or the form was submitted. A failed submit's server error goes on the field it is about
  * (`showOnField`); every other one is a toast, from the mutation's `meta: { error: { title, fields } }`.
  */
-import { Resource } from "@agx-hub/domain";
+import * as Resource from "@agx-hub/domain/Resource";
 import { createFormHook, createFormHookContexts, useStore } from "@tanstack/react-form";
 import type { AnyFieldApi, AnyFormApi } from "@tanstack/react-form";
 import * as Option from "effect/Option";
@@ -30,7 +30,7 @@ import { InputGroup, InputGroupAddon, InputGroupButton, InputGroupInput } from "
 import { Switch } from "#/components/ui/switch.tsx";
 import { TagInput } from "#/components/tag-input.tsx";
 import { Textarea } from "#/components/ui/textarea.tsx";
-import { cn } from "#/lib/utils.ts";
+import { cn } from "cn";
 
 /** A form schema as TanStack Form's validator; it validates the values as edited (the schema's encoded side). */
 const standard = Schema.toStandardSchemaV1;
@@ -67,15 +67,17 @@ const FieldErrorValue = Schema.Union([
   Schema.Array(Schema.Struct({ message: Schema.String })),
 ]);
 const decodeFieldError = Schema.decodeUnknownOption(FieldErrorValue);
+const isString = Schema.is(Schema.String);
+const isIssues = Schema.is(Schema.Array(Schema.Struct({ message: Schema.String })));
 
 const messagesOf = (errors: ReadonlyArray<unknown>): ReadonlyArray<string> =>
   errors.flatMap((error) =>
     Option.match(decodeFieldError(error), {
       onNone: () => [],
       onSome: (value) =>
-        Schema.is(Schema.String)(value)
+        isString(value)
           ? [value]
-          : Schema.is(Schema.Array(Schema.Struct({ message: Schema.String })))(value)
+          : isIssues(value)
             ? value.map((issue) => issue.message)
             : "message" in value
               ? [value.message]

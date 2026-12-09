@@ -1,7 +1,12 @@
 // @effect-diagnostics experimentalApiUsage:off
 // `NodeDns` is marked experimental; it is the resolver Effect has.
-import type { Client, Resource, Session } from "@agx-hub/domain";
-import { McpClient } from "@agx-hub/mcp";
+import type * as Client from "@agx-hub/domain/Client";
+import type * as Resource from "@agx-hub/domain/Resource";
+import type * as Session from "@agx-hub/domain/Session";
+import type * as McpClient from "@agx-hub/mcp/McpClient";
+import { makeMcpClient } from "@agx-hub/mcp/McpClientLive";
+import { McpHttp } from "@agx-hub/mcp/McpHttp";
+import { McpHttpLive } from "@agx-hub/mcp/McpHttpLive";
 import * as NodeDns from "@effect/platform-node/NodeDns";
 import * as NodeHttpServer from "@effect/platform-node/NodeHttpServer";
 import * as NodeServices from "@effect/platform-node/NodeServices";
@@ -13,30 +18,36 @@ import * as Layer from "effect/Layer";
 import * as Redacted from "effect/Redacted";
 import * as SqlClient from "effect/sql/SqlClient";
 import * as FetchHttpClient from "effect/http/FetchHttpClient";
+import type * as Headers from "effect/http/Headers";
+import * as HttpClient from "effect/http/HttpClient";
+import * as HttpClientRequest from "effect/http/HttpClientRequest";
 import * as HttpRouter from "effect/http/HttpRouter";
 import * as HttpServer from "effect/http/HttpServer";
-import * as Auth from "../src/Auth.ts";
+import { AuthLive } from "../src/AuthLive.ts";
 import * as AuthConfig from "../src/AuthConfig.ts";
-import * as BlobStore from "../src/BlobStore.ts";
+import { AuthConfigTest } from "../src/AuthConfigTest.ts";
+import { BlobStoreLive } from "../src/BlobStoreLive.ts";
 import * as Configuration from "../src/Configuration.ts";
-import * as Encryption from "../src/Encryption.ts";
-import * as EventBus from "../src/EventBus.ts";
-import * as MasterKey from "../src/MasterKey.ts";
+import { EncryptionLive } from "../src/EncryptionLive.ts";
+import { EventBusTest } from "../src/EventBusTest.ts";
+import { MasterKeyTest } from "../src/MasterKeyTest.ts";
 import * as McpContexts from "../src/McpContexts.ts";
 import * as Clients from "../src/Clients.ts";
 import * as Organizations from "../src/Organizations.ts";
 import * as Server from "../src/Server.ts";
-import * as ServerConfig from "../src/ServerConfig.ts";
+import type * as ServerConfig from "../src/ServerConfig.ts";
+import { ServerConfigTest } from "../src/ServerConfigTest.ts";
+import type * as MemberAccess from "../src/MemberAccess.ts";
 import * as TestDatabase from "./TestDatabase.ts";
 
 /** Encryption under a fixed test master key. */
-export const layerEncryption = Encryption.layer.pipe(Layer.provide(MasterKey.layerTest()));
+export const layerEncryption = EncryptionLive.pipe(Layer.provide(MasterKeyTest()));
 
 /** The services over a fresh migrated PGlite database, without an HTTP server; upstream requests use `fetch`. */
 export const layerServices = Server.layerServices.pipe(
-  Layer.provideMerge(BlobStore.layer),
-  Layer.provideMerge(Layer.mergeAll(TestDatabase.layer, layerEncryption, NodeServices.layer, EventBus.layerMemory)),
-  Layer.provide(Layer.mergeAll(AuthConfig.layerTest(), ServerConfig.layerTest(), FetchHttpClient.layer, NodeDns.layer)),
+  Layer.provideMerge(BlobStoreLive),
+  Layer.provideMerge(Layer.mergeAll(TestDatabase.layer, layerEncryption, NodeServices.layer, EventBusTest)),
+  Layer.provide(Layer.mergeAll(AuthConfigTest(), ServerConfigTest(), FetchHttpClient.layer, NodeDns.layer)),
 );
 
 /** The whole server on a random local port, over a fresh PGlite database, with its services for seeding. */
@@ -46,12 +57,12 @@ export const layerWith = (
 ) =>
   HttpRouter.serve(Server.layerRoutes).pipe(
     Layer.provideMerge(Server.layerServices),
-    Layer.provideMerge(BlobStore.layer),
-    Layer.provideMerge(Auth.layer),
+    Layer.provideMerge(BlobStoreLive),
+    Layer.provideMerge(AuthLive),
     Layer.provideMerge(layerEncryption),
-    Layer.provideMerge(Layer.mergeAll(TestDatabase.layer, NodeServices.layer, EventBus.layerMemory)),
-    Layer.provide(AuthConfig.layerTest(authConfig)),
-    Layer.provide(ServerConfig.layerTest({ version: "1.2.3", ...serverConfig })),
+    Layer.provideMerge(Layer.mergeAll(TestDatabase.layer, NodeServices.layer, EventBusTest)),
+    Layer.provide(AuthConfigTest(authConfig)),
+    Layer.provide(ServerConfigTest({ version: "1.2.3", ...serverConfig })),
     Layer.provide(Layer.merge(FetchHttpClient.layer, NodeDns.layer)),
     Layer.provideMerge(NodeHttpServer.layerTest),
   );
@@ -106,15 +117,23 @@ export const signIn = Effect.fn("TestServer.signIn")(
     const signature = Base64.encode(yield* mac.sign(key, encoder.encode(token)));
     return `better-auth.session_token=${encodeURIComponent(`${token}.${signature}`)}`;
   },
-  Effect.provide(
-    Layer.mergeAll(Mac.layerWebCrypto.pipe(Layer.provide(SecureRandom.layerWebCrypto)), AuthConfig.layerTest()),
-  ),
+  Effect.provide(Layer.mergeAll(Mac.layerWebCrypto.pipe(Layer.provide(SecureRandom.layerWebCrypto)), AuthConfigTest())),
 );
 
 /** The test server's own address, e.g. `http://127.0.0.1:41234`. */
 export const url = HttpServer.addressFormattedWith((address) =>
   Effect.succeed(address.replace("0.0.0.0", "127.0.0.1")),
 );
+
+/**
+ * `makeMcpClient` through `McpHttp` over the context's `HttpClient`, as a harness connects: sending `headers` on every
+ * request.
+ */
+export const mcpClient = ({ headers, ...options }: McpClient.Options & { readonly headers?: Headers.Input }) =>
+  makeMcpClient(options).pipe(
+    Effect.updateService(McpHttp, HttpClient.mapRequest(HttpClientRequest.setHeaders(headers ?? {}))),
+    Effect.provide(McpHttpLive),
+  );
 
 /** A harness connected to agx hub's `/mcp` with an API token, in the launch `launch` names. */
 export const connect = (
@@ -124,7 +143,7 @@ export const connect = (
   const { launch, ...rest } = options;
   const authorization = `Bearer ${secret}`;
   const headers = launch === undefined ? { authorization } : { authorization, [McpContexts.launchHeader]: launch };
-  return Effect.flatMap(url, (base) => McpClient.make({ url: `${base}/mcp`, headers, ...rest })).pipe(
+  return Effect.flatMap(url, (base) => mcpClient({ url: `${base}/mcp`, headers, ...rest })).pipe(
     Effect.provide(FetchHttpClient.layer),
   );
 };
@@ -195,7 +214,7 @@ export const createToken = Effect.fn("TestServer.createToken")(function* (
  * An owner of `organizationId`, as `userId`, for tests that set configuration up directly: what they create is the
  * organization's, or `userId`'s own when personal.
  */
-export const ownerOf = (organizationId: string, userId = "test-owner"): Configuration.Member => ({
+export const ownerOf = (organizationId: string, userId = "test-owner"): MemberAccess.Member => ({
   // SAFETY: test fixtures name organizations and users they seeded.
   userId: userId as Session.UserId,
   membership: {
@@ -211,7 +230,6 @@ export const ownerOf = (organizationId: string, userId = "test-owner"): Configur
 export const createResource = (organizationId: string, request: Resource.CreateResource, ownerId: string | null) =>
   Configuration.Configuration.use((configuration) =>
     configuration.createResourceAs(ownerOf(organizationId, ownerId ?? undefined), {
-      // oxlint-disable-next-line typescript/no-misused-spread -- a plain decoded struct, not a class instance
       ...request,
       personal: ownerId !== null,
     }),

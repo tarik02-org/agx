@@ -1,4 +1,5 @@
-import { Skill } from "@agx-hub/domain";
+import * as Resource from "@agx-hub/domain/Resource";
+import * as Skill from "@agx-hub/domain/Skill";
 import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
 import { createFileRoute, Link, useNavigate } from "@tanstack/react-router";
 import * as Option from "effect/Option";
@@ -6,7 +7,10 @@ import * as Schema from "effect/Schema";
 import type { ReactNode } from "react";
 import { Code, Eye, GitCompare, GitFork, Pencil, Trash2, Undo2 } from "lucide-react";
 import * as Api from "#/api/Api.ts";
-import { CodeEditor } from "#/components/lazy-code.tsx";
+import { decodeParams } from "#/lib/route-params.ts";
+import { runtime } from "#/api/runtime.ts";
+import * as Skills from "#/api/Skills.ts";
+import { CodeEditor, SkillDiff } from "#/components/lazy-code.tsx";
 import { useChangesSource } from "#/components/config.tsx";
 import { ConfirmDialog } from "#/components/confirm.tsx";
 import { LoadAlert } from "#/components/errors.tsx";
@@ -15,7 +19,6 @@ import { SkillFilesFrame } from "#/components/skill-files.tsx";
 import { filled, formSchema, showOnField, submitHandler, useAppForm } from "#/components/form.tsx";
 import { formatDate, Loading, PageHeader, pageTitle } from "#/components/page.tsx";
 import { RouteDialog, useSearchDialogs } from "#/components/route-dialog.tsx";
-import { SkillDiff } from "#/components/lazy-code.tsx";
 import { skillLabel } from "#/components/skill-name.tsx";
 import { UpstreamBanner, UpstreamComparison } from "#/components/skill-upstream.tsx";
 import { UseSkillButton } from "#/components/use-skill.tsx";
@@ -35,7 +38,8 @@ import { SelectControl } from "#/components/choice.tsx";
 import { Table, TableBody, TableCell, TableHead, TableHeader, TableRow } from "#/components/ui/table.tsx";
 import { Tabs, TabsList, TabsTrigger } from "#/components/ui/tabs.tsx";
 import { ToggleGroup, ToggleGroupItem } from "#/components/ui/toggle-group.tsx";
-import { useStoredChoice } from "#/lib/stored-choice.ts";
+import { isMarkdownMode, markdownModeSetting, useStored } from "#/lib/local-storage.ts";
+import type { MarkdownMode } from "#/lib/local-storage.ts";
 import { emptyFiles, filesOf } from "#/lib/skill-files.ts";
 import type { FileState } from "#/lib/skill-files.ts";
 
@@ -64,8 +68,14 @@ const SkillSearch = Schema.Struct({
   ...SkillDialogs.fields,
 });
 
+const SkillParams = Schema.Struct({ sourceId: Skill.SkillSourceId, skillName: Schema.String });
+
 export const Route = createFileRoute("/skills/$sourceId/$skillName/")({
-  head: ({ params }) => ({ meta: [{ title: pageTitle(skillLabel(params.skillName)) }] }),
+  params: { parse: decodeParams(SkillParams) },
+  // Annotated: inferring the parsed parameters from `head` too leaves them untyped.
+  head: ({ params }: { readonly params: typeof SkillParams.Type }) => ({
+    meta: [{ title: pageTitle(skillLabel(params.skillName)) }],
+  }),
   validateSearch: Schema.toStandardSchemaV1(SkillSearch),
   component: SkillViewer,
 });
@@ -77,10 +87,7 @@ const encodeJson = Schema.encodeOption(Schema.fromJsonString(Schema.Json));
 const jsonText = (value: Schema.Json): string => Option.getOrElse(encodeJson(value), () => "");
 
 function SkillViewer() {
-  const params = Route.useParams();
-  // SAFETY: the router only matches this route with a source ID in the path; the server checks it.
-  const sourceId = params.sourceId as Skill.SkillSourceId;
-  const skillName = params.skillName;
+  const { sourceId, skillName } = Route.useParams();
   const search = Route.useSearch();
   const navigate = Route.useNavigate();
   const dialogs = useSearchDialogs(SkillDialogs);
@@ -94,7 +101,7 @@ function SkillViewer() {
   const history = useQuery(Api.skillHistory(sourceId, skillName));
   const upstream = useQuery(Api.skillUpstream(sourceId, skillName));
 
-  const local = source.data?.source.kind === "local";
+  const local = source.data !== undefined && Skill.isLocal(source.data.source);
   const version = contents.data?.version;
   const served = history.data?.entries.find((entry) => entry.locked);
   const setTab = (next: Tab) =>
@@ -144,7 +151,7 @@ function SkillViewer() {
         confirmLabel="Delete skill"
         pendingLabel="Deleting…"
         errorTitle={(name) => `Could not delete ${skillLabel(name)}`}
-        onConfirm={(name) => Api.run((api) => api.skills.deleteSkill({ params: { sourceId, skillName: name } }))}
+        onConfirm={(name) => runtime.runPromise(Skills.removeSkill(sourceId, name))}
         // Away first: refreshing the skill while its page is open would show it missing.
         onDone={() =>
           void navigate({ to: "/skills/$sourceId", params: { sourceId }, replace: true }).then(() =>
@@ -215,7 +222,7 @@ function FilesView({
   const navigate = Route.useNavigate();
   const files = filesOf(contents);
   const selected = search.file !== undefined && files.has(search.file) ? search.file : "SKILL.md";
-  const [markdownMode, setMarkdownMode] = useStoredChoice("agx-hub:markdown-mode", markdownModes, "rendered");
+  const [markdownMode, setMarkdownMode] = useStored(markdownModeSetting, "rendered");
   const setSelected = (path: string) =>
     void navigate({ search: (prev) => ({ ...prev, file: path === "SKILL.md" ? undefined : path }) });
   const file = files.get(selected);
@@ -272,10 +279,6 @@ function FilesView({
   );
 }
 
-/** How Markdown files show, for the whole app: rendered or as their source. */
-const markdownModes = ["rendered", "source"] as const;
-type MarkdownMode = (typeof markdownModes)[number];
-
 function MarkdownModeToggle({
   mode,
   onChange,
@@ -291,8 +294,8 @@ function MarkdownModeToggle({
       aria-label="Show Markdown"
       value={[mode]}
       onValueChange={(next: Array<string>) => {
-        const picked = markdownModes.find((candidate) => candidate === next[0]);
-        if (picked !== undefined) {
+        const picked = next[0];
+        if (isMarkdownMode(picked)) {
           onChange(picked);
         }
       }}
@@ -396,11 +399,7 @@ function HistoryView({
   const manages = source.data !== undefined && changes(source.data.source.ownerId);
   const history = useQuery(Api.skillHistory(sourceId, skillName));
   const rollback = (commit: Skill.CommitSha) =>
-    local
-      ? Api.run((api) => api.skills.restore({ params: { sourceId, skillName }, payload: { commit } })).then(
-          () => undefined,
-        )
-      : Api.run((api) => api.skills.rollback({ params: { sourceId }, payload: { commit } })).then(() => undefined);
+    runtime.runPromise(Skills.rollbackSkill({ sourceId, skillName, commit, local }));
   const entries = history.data?.entries ?? [];
   return (
     <div className="grid gap-3">
@@ -562,7 +561,7 @@ function CompareView({ sourceId, skillName }: { readonly sourceId: Skill.SkillSo
 const NEW_SOURCE = "+new";
 
 const isSlug = Schema.is(Skill.SkillSourceId);
-const isSkillName = Schema.is(Skill.SkillName);
+const isSkillName = Schema.is(Resource.SkillName);
 
 const ForkForm = formSchema(
   {
@@ -625,7 +624,7 @@ function ForkFields({
 }) {
   const navigate = useNavigate();
   const changes = useChangesSource();
-  const locals = sources.filter((source) => source.kind === "local" && changes(source.ownerId));
+  const locals = sources.filter((source) => Skill.isLocal(source) && changes(source.ownerId));
   const takenSources = new Set(sources.map((source) => source.id));
   const fork = useMutation({
     meta: {
@@ -633,21 +632,18 @@ function ForkFields({
       invalidates: [Api.keys.skillSources, Api.keys.resources],
     },
     mutationFn: (value: typeof ForkForm.Type) =>
-      Api.run((api) =>
-        api.skills.fork({
-          params: { sourceId, skillName },
-          payload: {
-            commit,
-            name: value.name.trim(),
-            createResource: value.createResource,
-            target:
-              value.target === NEW_SOURCE
-                ? Skill.LocalTarget.cases.New.make({
-                    id: Skill.SkillSourceId.make(value.newId.trim()),
-                    name: value.newName.trim(),
-                  })
-                : Skill.LocalTarget.cases.Existing.make({ sourceId: Skill.SkillSourceId.make(value.target) }),
-          },
+      runtime.runPromise(
+        Skills.fork(sourceId, skillName, {
+          commit,
+          name: value.name.trim(),
+          createResource: value.createResource,
+          target:
+            value.target === NEW_SOURCE
+              ? Skill.LocalTarget.cases.New.make({
+                  id: Skill.SkillSourceId.make(value.newId.trim()),
+                  name: value.newName.trim(),
+                })
+              : Skill.LocalTarget.cases.Existing.make({ sourceId: Skill.SkillSourceId.make(value.target) }),
         }),
       ),
     onSuccess: (forked) =>

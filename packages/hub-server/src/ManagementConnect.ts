@@ -1,7 +1,8 @@
 /** `hub_connect`: the member's own connections to MCP servers, started without secrets passing the model. */
-import { Resource } from "@agx-hub/domain";
-import type { Credential } from "@agx-hub/domain";
-import { McpError, McpServer } from "@agx-hub/mcp";
+import * as Resource from "@agx-hub/domain/Resource";
+import type * as Credential from "@agx-hub/domain/Credential";
+import * as McpError from "@agx-hub/mcp/McpError";
+import * as McpServer from "@agx-hub/mcp/McpServer";
 import * as Effect from "effect/Effect";
 import * as Option from "effect/Option";
 import * as ManagementInput from "./ManagementInput.ts";
@@ -9,7 +10,7 @@ import * as ManagementTool from "./ManagementTool.ts";
 import * as SecretRequests from "./SecretRequests.ts";
 
 /** The member's connection to a server they see that takes a personal method. */
-export const connectionOf = Effect.fn("McpManagement.connectionOf")(function* (
+export const connectionOf = Effect.fn("ManagementConnect.connectionOf")(function* (
   context: ManagementTool.Context,
   resourceId: Resource.ResourceId,
 ) {
@@ -22,7 +23,7 @@ export const connectionOf = Effect.fn("McpManagement.connectionOf")(function* (
  * Starts the member's connection to a server with one of its personal methods: an OAuth sign-in link, or a link to
  * paste a token or headers (`SecretRequests`).
  */
-export const startConnection = Effect.fn("McpManagement.startConnection")(function* (
+export const startConnection = Effect.fn("ManagementConnect.startConnection")(function* (
   context: ManagementTool.Context,
   server: Credential.ServerConnections,
   name: Resource.ConnectionName,

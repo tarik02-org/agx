@@ -82,7 +82,7 @@ const execute = (connection: DatabaseConnection, statement: string): Promise<voi
  * The dialect; with `connection`, every Kysely connection is that one (held by the caller), so whatever Kysely runs
  * stays on one PostgreSQL session, the one holding the caller's session-level advisory lock.
  */
-export const make = Effect.fn("SqlKysely.make")(function* (
+export const makeDialect = Effect.fn("SqlKysely.makeDialect")(function* (
   options: { readonly connection?: SqlConnection.Connection } = {},
 ) {
   const sql = yield* SqlClient.SqlClient;
@@ -126,5 +126,3 @@ export const make = Effect.fn("SqlKysely.make")(function* (
   };
   return dialect;
 });
-
-export type { Dialect } from "kysely";

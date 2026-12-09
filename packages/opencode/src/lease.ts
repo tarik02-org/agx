@@ -1,12 +1,12 @@
 import { Code } from "@connectrpc/connect";
 import type { Skill } from "@opencode/schema/skill";
-import { AgxClient } from "agx-client/AgxClient";
-import { AgxConnection } from "agx-client/AgxConnection";
+import * as AgxClient from "agx-client/AgxClient";
+import * as AgxConnection from "agx-client/AgxConnection";
 import type { DaemonError } from "agx-client/error";
 import type { Discovery } from "agx-client/schema";
 import * as Clock from "effect/Clock";
 import * as Config from "effect/Config";
-import { Digest } from "effect/crypto";
+import * as Digest from "effect/crypto/Digest";
 import * as Effect from "effect/Effect";
 import * as Option from "effect/Option";
 import * as Schedule from "effect/Schedule";
@@ -24,6 +24,11 @@ import {
   Snapshot,
 } from "./schema.ts";
 import { SkillDeployer } from "./SkillDeployer.ts";
+
+const decodeSnapshot = Schema.decodeUnknownEffect(Snapshot);
+const decodeLeaseEnvelope = Schema.decodeUnknownEffect(LeaseEnvelope);
+const decodePrepared = Schema.decodeUnknownEffect(Prepared);
+const decodeResourceWatchEvent = Schema.decodeUnknownEffect(ResourceWatchEvent);
 
 export interface ResourceChanges {
   readonly skills: boolean;
@@ -56,8 +61,8 @@ const urlsOf = (applied: Applied) =>
 export const acquireLease = Effect.fn("acquireLease")(function* (
   onChange: (changes: ResourceChanges) => Effect.Effect<void>,
 ) {
-  const client = yield* AgxClient;
-  const connection = yield* AgxConnection;
+  const client = yield* AgxClient.AgxClient;
+  const connection = yield* AgxConnection.AgxConnection;
   const configuration = yield* Configuration;
   const deployer = yield* SkillDeployer;
   const digest = yield* Digest.Digest;
@@ -114,7 +119,7 @@ export const acquireLease = Effect.fn("acquireLease")(function* (
     directory: configuration.scopeDirectory,
     harness: configuration.harness,
   });
-  const snapshot = yield* Schema.decodeUnknownEffect(Snapshot)(resolve.snapshot).pipe(
+  const snapshot = yield* decodeSnapshot(resolve.snapshot).pipe(
     Effect.catchTag("SchemaError", (cause) =>
       Effect.fail(
         new IntegrationError({ operation: "resolved snapshot", reason: "content", cause }),
@@ -128,7 +133,7 @@ export const acquireLease = Effect.fn("acquireLease")(function* (
     environmentInputs,
     mcpDirectory: configuration.mcpDirectory,
   });
-  const envelope = yield* Schema.decodeUnknownEffect(LeaseEnvelope)(raw).pipe(
+  const envelope = yield* decodeLeaseEnvelope(raw).pipe(
     Effect.catchTag("SchemaError", (cause) =>
       Effect.fail(
         new IntegrationError({ operation: "resource lease credentials", reason: "content", cause }),
@@ -146,7 +151,7 @@ export const acquireLease = Effect.fn("acquireLease")(function* (
       }),
     ),
   );
-  const prepared = yield* Schema.decodeUnknownEffect(Prepared)(raw).pipe(
+  const prepared = yield* decodePrepared(raw).pipe(
     Effect.catchTag("SchemaError", (cause) =>
       Effect.fail(
         new IntegrationError({ operation: "prepared resources", reason: "content", cause }),
@@ -246,7 +251,7 @@ export const acquireLease = Effect.fn("acquireLease")(function* (
   // but has not sent ends and opens again with it.
   let invalid = false;
   const consume = Effect.fn("lease.consume")(function* (target: Discovery, message: unknown) {
-    const event = yield* Schema.decodeUnknownEffect(ResourceWatchEvent)(message).pipe(
+    const event = yield* decodeResourceWatchEvent(message).pipe(
       Effect.catchTag("SchemaError", (cause) =>
         Effect.fail(
           new IntegrationError({ operation: "resource watch event", reason: "content", cause }),

@@ -3,7 +3,8 @@
  * selected there as the `setup` search parameter: its rule conditions, so what it adds joins the same rule the page's
  * switch would, and the page's own search, to go back to. Opened from anywhere else, what it adds is on everywhere.
  */
-import { Resource, Rule } from "@agx-hub/domain";
+import * as Resource from "@agx-hub/domain/Resource";
+import * as Rule from "@agx-hub/domain/Rule";
 import * as Schema from "effect/Schema";
 import { ContextSearch } from "#/components/context-picker.tsx";
 

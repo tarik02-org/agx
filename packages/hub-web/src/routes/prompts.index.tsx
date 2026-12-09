@@ -1,11 +1,11 @@
-import { Resource } from "@agx-hub/domain";
+import * as Resource from "@agx-hub/domain/Resource";
 import { createFileRoute, Link } from "@tanstack/react-router";
 import * as Schema from "effect/Schema";
 import { MessageSquareText, Plus } from "lucide-react";
 import { CatalogList } from "#/components/catalog-list.tsx";
 import { PageHeader, pageTitle } from "#/components/page.tsx";
 import { buttonVariants } from "#/components/ui/button.tsx";
-import { cn } from "#/lib/utils.ts";
+import { cn } from "cn";
 
 const ListSearch = Schema.Struct({
   q: Schema.optional(Schema.String),

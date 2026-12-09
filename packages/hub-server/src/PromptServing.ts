@@ -2,10 +2,11 @@
  * agx hub's own prompt resources of a selection, served as MCP prompts: named by resource ID, filled in by
  * replacing each `{{argument}}` of the template with the argument's value.
  */
-import { Resource } from "@agx-hub/domain";
-import type { Selection } from "@agx-hub/domain";
-import { McpError, McpSchema } from "@agx-hub/mcp";
-import type { McpServer } from "@agx-hub/mcp";
+import * as Resource from "@agx-hub/domain/Resource";
+import type * as Selection from "@agx-hub/domain/Selection";
+import * as McpError from "@agx-hub/mcp/McpError";
+import * as McpSchema from "@agx-hub/mcp/McpSchema";
+import type * as McpServer from "@agx-hub/mcp/McpServer";
 import * as Effect from "effect/Effect";
 import * as Option from "effect/Option";
 

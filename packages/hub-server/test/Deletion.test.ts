@@ -1,12 +1,16 @@
-import type { Team } from "@agx-hub/domain";
-import { Bundle, Client, Resource, Rule, Selection } from "@agx-hub/domain";
+import type * as Team from "@agx-hub/domain/Team";
+import * as Bundle from "@agx-hub/domain/Bundle";
+import * as Client from "@agx-hub/domain/Client";
+import * as Resource from "@agx-hub/domain/Resource";
+import * as Rule from "@agx-hub/domain/Rule";
+import * as Selection from "@agx-hub/domain/Selection";
 import { describe, expect, it } from "@effect/vitest";
 import * as SecureRandom from "effect/crypto/SecureRandom";
 import * as Effect from "effect/Effect";
 import * as Option from "effect/Option";
 import * as SqlClient from "effect/sql/SqlClient";
 import * as Configuration from "../src/Configuration.ts";
-import * as CredentialStore from "../src/CredentialStore.ts";
+import { makeCredentialStore } from "../src/CredentialStoreLive.ts";
 import * as Clients from "../src/Clients.ts";
 import * as Organizations from "../src/Organizations.ts";
 import * as TestServer from "./TestServer.ts";
@@ -164,7 +168,7 @@ describe("deletion", () => {
         const sql = yield* SqlClient.SqlClient;
         const configuration = yield* Configuration.Configuration;
         const organizations = yield* Organizations.Organizations;
-        const store = yield* CredentialStore.make().pipe(Effect.provide(SecureRandom.layerWebCrypto));
+        const store = yield* makeCredentialStore().pipe(Effect.provide(SecureRandom.layerWebCrypto));
         const owner = yield* seedOwner("sd-team");
         const organizationId = owner.membership.id;
         yield* sql`

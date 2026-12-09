@@ -8,9 +8,6 @@ import * as Session from "./Session.ts";
 export const SkillSourceId = Resource.Slug.pipe(Schema.brand("SkillSourceId"));
 export type SkillSourceId = typeof SkillSourceId.Type;
 
-export const SkillName = Resource.SkillName;
-export type SkillName = Resource.SkillName;
-
 /** A full Git object name: SHA-1 (40 hex digits) or SHA-256 (64). */
 export const CommitSha = Schema.String.check(
   Schema.isPattern(/^(?:[0-9a-f]{40}|[0-9a-f]{64})$/, { message: "Use a full commit hash" }),
@@ -53,6 +50,9 @@ export type UpdatePolicy = typeof UpdatePolicy.Type;
 export const SourceKind = Schema.Literals(["git", "local"]);
 export type SourceKind = typeof SourceKind.Type;
 
+/** Whether the source keeps its skills in agx hub, where they are edited, rather than importing them. */
+export const isLocal = (source: { readonly kind: SourceKind }): boolean => source.kind === "local";
+
 export const Ref = Schema.Trimmed.check(Schema.isMinLength(1), Schema.isMaxLength(200));
 
 /** What a source imports: the repository, the directory in it, and the update policy with its ref. */
@@ -68,7 +68,7 @@ export const SourceSpec = Schema.Struct({
    */
   credentialId: Schema.NullOr(Schema.String),
 });
-export interface SourceSpec extends Schema.Schema.Type<typeof SourceSpec> {}
+export type SourceSpec = typeof SourceSpec.Type;
 
 export const CreateSkillSource = Schema.Struct({
   id: SkillSourceId,
@@ -82,7 +82,7 @@ export const CreateSkillSource = Schema.Struct({
    */
   personal: Schema.optionalKey(Schema.Boolean),
 });
-export interface CreateSkillSource extends Schema.Schema.Type<typeof CreateSkillSource> {}
+export type CreateSkillSource = typeof CreateSkillSource.Type;
 
 /**
  * Changes to a source; what is left out stays. A local source takes only `name`. A Git source's repository stays: a
@@ -96,25 +96,25 @@ export const UpdateSkillSource = Schema.Struct({
   ref: Schema.optionalKey(Ref),
   credentialId: Schema.optionalKey(Schema.NullOr(Schema.String)),
 });
-export interface UpdateSkillSource extends Schema.Schema.Type<typeof UpdateSkillSource> {}
+export type UpdateSkillSource = typeof UpdateSkillSource.Type;
 
 /** Something wrong with one file or skill of an import; the skill it names is left out. */
 export const ImportProblem = Schema.Struct({
   path: Schema.String,
   message: Schema.String,
 });
-export interface ImportProblem extends Schema.Schema.Type<typeof ImportProblem> {}
+export type ImportProblem = typeof ImportProblem.Type;
 
 /** A skill as an import found it, before or after storing. */
 export const SkillSummary = Schema.Struct({
-  name: SkillName,
+  name: Resource.SkillName,
   description: Schema.String,
   /** The skill's directory in the repository. */
   path: Schema.String,
   files: Schema.Finite,
   bytes: Schema.Finite,
 });
-export interface SkillSummary extends Schema.Schema.Type<typeof SkillSummary> {}
+export type SkillSummary = typeof SkillSummary.Type;
 
 /** What importing a source would store, without storing it. */
 export const SkillSourcePreview = Schema.Struct({
@@ -124,15 +124,15 @@ export const SkillSourcePreview = Schema.Struct({
   skills: Schema.Array(SkillSummary),
   problems: Schema.Array(ImportProblem),
 });
-export interface SkillSourcePreview extends Schema.Schema.Type<typeof SkillSourcePreview> {}
+export type SkillSourcePreview = typeof SkillSourcePreview.Type;
 
 /** The skill version a fork was copied from: a skill of a source at one of its commits. */
 export const SkillOrigin = Schema.Struct({
   sourceId: SkillSourceId,
-  skillName: SkillName,
+  skillName: Resource.SkillName,
   commit: CommitSha,
 });
-export interface SkillOrigin extends Schema.Schema.Type<typeof SkillOrigin> {}
+export type SkillOrigin = typeof SkillOrigin.Type;
 
 /** One imported, immutable tree of a skill's files, addressed by the hash of its manifest. */
 export const SkillVersion = Schema.Struct({
@@ -142,11 +142,11 @@ export const SkillVersion = Schema.Struct({
   /** What a forked skill was copied from, or last took upstream changes from; `null` for skills that are no fork. */
   origin: Schema.NullOr(SkillOrigin),
 });
-export interface SkillVersion extends Schema.Schema.Type<typeof SkillVersion> {}
+export type SkillVersion = typeof SkillVersion.Type;
 
 /** Who saved a version of a local source. */
 export const VersionAuthor = Schema.Struct({ id: Schema.String, name: Schema.String });
-export interface VersionAuthor extends Schema.Schema.Type<typeof VersionAuthor> {}
+export type VersionAuthor = typeof VersionAuthor.Type;
 
 /**
  * Every skill version one commit of a source produced. A local source's commits are its saves: agx hub names them by a
@@ -164,7 +164,7 @@ export const SkillImport = Schema.Struct({
   skills: Schema.Array(SkillVersion),
   problems: Schema.Array(ImportProblem),
 });
-export interface SkillImport extends Schema.Schema.Type<typeof SkillImport> {}
+export type SkillImport = typeof SkillImport.Type;
 
 /**
  * A skill source. `ownerId` is set on a personal source: one member added it for themselves (a local source of their
@@ -195,17 +195,17 @@ export const SkillSource = Schema.Struct({
   createdAt: Schema.DateTimeUtcFromString,
   updatedAt: Schema.DateTimeUtcFromString,
 });
-export interface SkillSource extends Schema.Schema.Type<typeof SkillSource> {}
+export type SkillSource = typeof SkillSource.Type;
 
 /** A source with its history: every import, newest first. */
 export const SkillSourceDetail = Schema.Struct({
   source: SkillSource,
   imports: Schema.Array(SkillImport),
 });
-export interface SkillSourceDetail extends Schema.Schema.Type<typeof SkillSourceDetail> {}
+export type SkillSourceDetail = typeof SkillSourceDetail.Type;
 
 export const Rollback = Schema.Struct({ commit: CommitSha });
-export interface Rollback extends Schema.Schema.Type<typeof Rollback> {}
+export type Rollback = typeof Rollback.Type;
 
 /** One file of a skill version's manifest; `path` is relative to the skill's directory. */
 export const ManifestFile = Schema.Struct({
@@ -215,7 +215,7 @@ export const ManifestFile = Schema.Struct({
   size: Schema.Finite,
   executable: Schema.Boolean,
 });
-export interface ManifestFile extends Schema.Schema.Type<typeof ManifestFile> {}
+export type ManifestFile = typeof ManifestFile.Type;
 
 /** A skill version with its `SKILL.md` and file list. */
 export const SkillDetail = Schema.Struct({
@@ -226,7 +226,7 @@ export const SkillDetail = Schema.Struct({
   skillMd: Schema.String,
   files: Schema.Array(ManifestFile),
 });
-export interface SkillDetail extends Schema.Schema.Type<typeof SkillDetail> {}
+export type SkillDetail = typeof SkillDetail.Type;
 
 /** Which skill version to read: the locked one, or the one of `commit`. */
 export const SkillQuery = Schema.Struct({ commit: Schema.optionalKey(CommitSha) });
@@ -236,7 +236,7 @@ export const SkillFile = Schema.Struct({
   /** The content when it is UTF-8 text; `null` for binary files. */
   text: Schema.NullOr(Schema.String),
 });
-export interface SkillFile extends Schema.Schema.Type<typeof SkillFile> {}
+export type SkillFile = typeof SkillFile.Type;
 
 export class SkillSourceNotFound extends Schema.TaggedError<SkillSourceNotFound>()(
   "SkillSourceNotFound",
@@ -369,7 +369,7 @@ export const DraftFile = Schema.Struct({
   executable: Schema.Boolean,
   content: FileContent,
 });
-export interface DraftFile extends Schema.Schema.Type<typeof DraftFile> {}
+export type DraftFile = typeof DraftFile.Type;
 
 /** A new version of a local skill: every file it holds, and the version the edit started from. */
 export const SaveSkill = Schema.Struct({
@@ -383,7 +383,7 @@ export const SaveSkill = Schema.Struct({
    */
   originCommit: Schema.optional(CommitSha),
 });
-export interface SaveSkill extends Schema.Schema.Type<typeof SaveSkill> {}
+export type SaveSkill = typeof SaveSkill.Type;
 
 export const CreateLocalSource = Schema.Struct({
   id: SkillSourceId,
@@ -391,7 +391,7 @@ export const CreateLocalSource = Schema.Struct({
   /** A source for the creator only (see `SkillSource.ownerId`); members only create these. */
   personal: Schema.optionalKey(Schema.Boolean),
 });
-export interface CreateLocalSource extends Schema.Schema.Type<typeof CreateLocalSource> {}
+export type CreateLocalSource = typeof CreateLocalSource.Type;
 
 export const SkillDescription = Schema.Trimmed.check(
   Schema.isMinLength(1, { message: "Say what the skill is for and when to use it" }),
@@ -412,52 +412,52 @@ export type LocalTarget = typeof LocalTarget.Type;
  */
 export const CreateLocalSkill = Schema.Struct({
   target: LocalTarget,
-  name: SkillName,
+  name: Resource.SkillName,
   message: VersionMessage,
   /** Every file it holds; with no earlier version, none is `Stored`. */
   files: Schema.Array(DraftFile),
   turnOnWhen: Schema.optionalKey(Rule.Conditions),
 });
-export interface CreateLocalSkill extends Schema.Schema.Type<typeof CreateLocalSkill> {}
+export type CreateLocalSkill = typeof CreateLocalSkill.Type;
 
 export const ForkSkill = Schema.Struct({
   /** The version to copy; the locked one when left out. */
   commit: Schema.optionalKey(CommitSha),
   target: LocalTarget,
   /** The fork's name; its `SKILL.md` `name` is rewritten to match when it differs. */
-  name: SkillName,
+  name: Resource.SkillName,
   /** Also create a skill resource for the fork, with the ID `Resource.skillResourceId` gives it. */
   createResource: Schema.Boolean,
 });
-export interface ForkSkill extends Schema.Schema.Type<typeof ForkSkill> {}
+export type ForkSkill = typeof ForkSkill.Type;
 
 export const CreatedSkill = Schema.Struct({
   sourceId: SkillSourceId,
-  skillName: SkillName,
+  skillName: Resource.SkillName,
   commit: CommitSha,
   /** The skill resource created for it. */
   resourceId: Resource.ResourceId,
 });
-export interface CreatedSkill extends Schema.Schema.Type<typeof CreatedSkill> {}
+export type CreatedSkill = typeof CreatedSkill.Type;
 
 export const Forked = Schema.Struct({
   sourceId: SkillSourceId,
-  skillName: SkillName,
+  skillName: Resource.SkillName,
   commit: CommitSha,
   /** The skill resource created for the fork, if one was. */
   resourceId: Schema.NullOr(Schema.String),
 });
-export interface Forked extends Schema.Schema.Type<typeof Forked> {}
+export type Forked = typeof Forked.Type;
 
 export const RestoreSkill = Schema.Struct({ commit: CommitSha, message: Schema.optionalKey(VersionMessage) });
-export interface RestoreSkill extends Schema.Schema.Type<typeof RestoreSkill> {}
+export type RestoreSkill = typeof RestoreSkill.Type;
 
 /** A `SKILL.md` to check as a save would, for the skill in directory `name`. */
-export const ValidateSkill = Schema.Struct({ name: SkillName, skillMd: Schema.String });
-export interface ValidateSkill extends Schema.Schema.Type<typeof ValidateSkill> {}
+export const ValidateSkill = Schema.Struct({ name: Resource.SkillName, skillMd: Schema.String });
+export type ValidateSkill = typeof ValidateSkill.Type;
 
 export const SkillValidation = Schema.Struct({ problems: Schema.Array(Schema.String) });
-export interface SkillValidation extends Schema.Schema.Type<typeof SkillValidation> {}
+export type SkillValidation = typeof SkillValidation.Type;
 
 /** A version of one skill: a commit where it changed (its files or its fork point). */
 export const SkillHistoryEntry = Schema.Struct({
@@ -471,16 +471,16 @@ export const SkillHistoryEntry = Schema.Struct({
   /** Whether this is the version served. */
   locked: Schema.Boolean,
 });
-export interface SkillHistoryEntry extends Schema.Schema.Type<typeof SkillHistoryEntry> {}
+export type SkillHistoryEntry = typeof SkillHistoryEntry.Type;
 
 export const SkillHistory = Schema.Struct({
   sourceId: SkillSourceId,
   kind: SourceKind,
-  skillName: SkillName,
+  skillName: Resource.SkillName,
   /** Newest first. */
   entries: Schema.Array(SkillHistoryEntry),
 });
-export interface SkillHistory extends Schema.Schema.Type<typeof SkillHistory> {}
+export type SkillHistory = typeof SkillHistory.Type;
 
 /** Every file of a skill version, with the text of the text files. */
 export const SkillContents = Schema.Struct({
@@ -489,7 +489,7 @@ export const SkillContents = Schema.Struct({
   frontmatter: Schema.Record(Schema.String, Schema.Json),
   files: Schema.Array(SkillFile),
 });
-export interface SkillContents extends Schema.Schema.Type<typeof SkillContents> {}
+export type SkillContents = typeof SkillContents.Type;
 
 /** A version of the skill a fork was copied from. */
 export const UpstreamVersion = Schema.Struct({ commit: CommitSha, manifestHash: Schema.String });
@@ -506,7 +506,7 @@ export const UpstreamStatus = Schema.Struct({
   /** Why the comparison is incomplete: the origin source was deleted, or no longer has the skill. */
   problem: Schema.NullOr(Schema.String),
 });
-export interface UpstreamStatus extends Schema.Schema.Type<typeof UpstreamStatus> {}
+export type UpstreamStatus = typeof UpstreamStatus.Type;
 
 /** The frontmatter block: an opening `---` line, the YAML, a closing `---` line. */
 const frontmatterBlock = /^---[ \t]*\r?\n([\s\S]*?)^---[ \t]*(?:\r?\n|$)/m;

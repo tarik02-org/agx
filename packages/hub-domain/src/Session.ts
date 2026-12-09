@@ -18,7 +18,7 @@ export const User = Schema.Struct({
   email: Schema.String,
   image: Schema.NullOr(Schema.String),
 });
-export interface User extends Schema.Schema.Type<typeof User> {}
+export type User = typeof User.Type;
 
 /** The organization a user belongs to, with their role in it. */
 export const Membership = Schema.Struct({
@@ -27,14 +27,14 @@ export const Membership = Schema.Struct({
   slug: Schema.String,
   role: Role,
 });
-export interface Membership extends Schema.Schema.Type<typeof Membership> {}
+export type Membership = typeof Membership.Type;
 
 /** The signed-in user; `organization` is `null` until they accept an invitation. */
 export const Me = Schema.Struct({
   user: User,
   organization: Schema.NullOr(Membership),
 });
-export interface Me extends Schema.Schema.Type<typeof Me> {}
+export type Me = typeof Me.Type;
 
 /** An external OpenID Connect provider users sign in with. */
 const SignInProvider = Schema.Struct({
@@ -48,7 +48,7 @@ export const SignInOptions = Schema.Struct({
   /** Whether users sign in (and invitees sign up) with an email address and a password. */
   password: Schema.Boolean,
 });
-export interface SignInOptions extends Schema.Schema.Type<typeof SignInOptions> {}
+export type SignInOptions = typeof SignInOptions.Type;
 
 export class Unauthorized extends Schema.TaggedError<Unauthorized>()(
   "Unauthorized",

@@ -12,7 +12,12 @@ import * as Headers from "effect/http/Headers";
 import * as HttpRouter from "effect/http/HttpRouter";
 import * as HttpServer from "effect/http/HttpServer";
 import * as HttpServerRequest from "effect/http/HttpServerRequest";
-import { McpClient, McpError, McpSchema, McpServer } from "../src/index.ts";
+import type { McpClient } from "../src/index.ts";
+import { McpError, McpSchema, McpServer } from "../src/index.ts";
+import { makeMcpClient } from "../src/McpClientLive.ts";
+import { McpHttp } from "../src/McpHttp.ts";
+import { McpHttpLive } from "../src/McpHttpLive.ts";
+import { McpServerLive } from "../src/McpServerLive.ts";
 import * as TestRoute from "./TestRoute.ts";
 
 const echo = McpServer.tool({
@@ -72,14 +77,19 @@ const definition = Effect.gen(function* () {
 });
 
 const layerServer = HttpRouter.serve(TestRoute.route("/mcp", definition)).pipe(
-  Layer.provideMerge(McpServer.layer({ name: "test-server", version: "1.0.0" })),
+  Layer.provideMerge(McpServerLive({ name: "test-server", version: "1.0.0" })),
   Layer.provideMerge(NodeHttpServer.layerTest),
 );
 
-const connect = (options: Omit<McpClient.Options, "url">) =>
+const layerHttp = McpHttpLive.pipe(Layer.provide(FetchHttpClient.layer));
+
+const connect = ({ headers, ...options }: Omit<McpClient.Options, "url"> & { readonly headers?: Headers.Input }) =>
   HttpServer.addressFormattedWith((address) =>
-    McpClient.make({ url: `${address.replace("0.0.0.0", "127.0.0.1")}/mcp`, ...options }),
-  ).pipe(Effect.provide(FetchHttpClient.layer));
+    makeMcpClient({ url: `${address.replace("0.0.0.0", "127.0.0.1")}/mcp`, ...options }),
+  ).pipe(
+    Effect.updateService(McpHttp, HttpClient.mapRequest(HttpClientRequest.setHeaders(headers ?? {}))),
+    Effect.provide(layerHttp),
+  );
 
 describe("McpClient against McpServer", () => {
   it.layer(layerServer)((it) => {
@@ -187,8 +197,8 @@ describe("McpClient against McpServer", () => {
     it.effect("fails to connect with McpConnectError", () =>
       Effect.gen(function* () {
         const error = yield* HttpServer.addressFormattedWith((address) =>
-          McpClient.make({ url: `${address.replace("0.0.0.0", "127.0.0.1")}/missing` }),
-        ).pipe(Effect.provide(FetchHttpClient.layer), Effect.scoped, Effect.flip);
+          makeMcpClient({ url: `${address.replace("0.0.0.0", "127.0.0.1")}/missing` }),
+        ).pipe(Effect.provide(layerHttp), Effect.scoped, Effect.flip);
         expect(error._tag).toBe("McpConnectError");
       }),
     );

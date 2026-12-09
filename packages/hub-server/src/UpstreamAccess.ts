@@ -2,17 +2,17 @@
  * Which credential agx hub reaches an upstream server with for a user, and the `HttpClient` middleware that
  * authenticates its requests with it.
  */
-import { Credential, Resource } from "@agx-hub/domain";
-import type { Session, Team } from "@agx-hub/domain";
-import * as DateTime from "effect/DateTime";
-import * as Effect from "effect/Effect";
-import * as Option from "effect/Option";
+import * as Credential from "@agx-hub/domain/Credential";
+import * as Resource from "@agx-hub/domain/Resource";
+import type * as Session from "@agx-hub/domain/Session";
+import type * as Team from "@agx-hub/domain/Team";
+import * as Context from "effect/Context";
+import type * as Effect from "effect/Effect";
 import * as Schema from "effect/Schema";
-import * as HttpClient from "effect/http/HttpClient";
-import * as HttpClientError from "effect/http/HttpClientError";
-import * as HttpClientRequest from "effect/http/HttpClientRequest";
-import * as CredentialStore from "./CredentialStore.ts";
-import type * as UpstreamSignIn from "./UpstreamSignIn.ts";
+import type * as HttpClient from "effect/http/HttpClient";
+import type * as CredentialStore from "./CredentialStore.ts";
+import type * as Database from "./Database.ts";
+import type * as Encryption from "./Encryption.ts";
 
 /** Who agx hub reaches an upstream server for: a user in an organization, with the teams they are in. */
 export interface Target {
@@ -44,7 +44,7 @@ export const Access = Schema.TaggedUnion({
 export type Access = typeof Access.Type;
 
 /** The shared credential a server uses for a target, if one applies, and why each one before it did not. */
-interface SharedPick {
+export interface SharedPick {
   readonly row: CredentialStore.Row | null;
   readonly reasons: ReadonlyArray<string>;
 }
@@ -101,126 +101,20 @@ export const sharedFor = (
   return { row: null, reasons };
 };
 
-/** What decides whether pooled connections can be reused: for OAuth the grant is read per request. */
-const keyOf = (row: CredentialStore.Row) =>
-  row.kind === "oauth" ? row.id : `${row.id}@${DateTime.toEpochMillis(row.updated_at)}`;
-
-/** The middleware fails inside the SDK's fetch, whose errors are `HttpClientError`s; the cause keeps the reason. */
-const asTransportError =
-  (request: HttpClientRequest.HttpClientRequest) =>
-  (error: UpstreamSignIn.UpstreamUnauthorized): HttpClientError.HttpClientError =>
-    new HttpClientError.HttpClientError({
-      reason: new HttpClientError.TransportError({ request, cause: error, description: error.description }),
-    });
-
-const bearerOf = (request: HttpClientRequest.HttpClientRequest): string =>
-  (request.headers["authorization"] ?? "").replace(/^Bearer\s+/i, "");
-
-const identity: Transform = (client) => client;
-
-export const make = (store: CredentialStore.Store, signIn: UpstreamSignIn.SignIn) => {
-  const access = Effect.fn("UpstreamCredentials.access")(function* (
-    target: Target,
-    server: McpServerSpec,
-    resource: Pick<Resource.Resource, "id" | "ownerId">,
-    connection: Resource.ConnectionName,
-  ) {
-    const methods = Resource.personalMethods(server.auth);
-    if (methods.length > 0) {
-      const personal = yield* store.findPersonal({
-        organizationId: target.organizationId,
-        userId: target.userId,
-        resourceId: resource.id,
-        connection,
-      });
-      if (Option.isSome(personal) && statusOf(personal.value, methods) === "connected") {
-        return Access.cases.Ready.make({
-          credentialId: personal.value.id,
-          key: keyOf(personal.value),
-          via: "personal",
-          credentialName: null,
-        });
-      }
-      // A connection other than `default` is the user's own: nothing shared or anonymous stands in for it.
-      if (connection !== Resource.defaultConnection) {
-        return Access.cases.NeedsConnection.make({ kinds: [...new Set(methods.map((method) => method.kind))] });
-      }
-    }
-    // A personal server goes wherever its owner points it, so a shared credential on one is never sent (creating and
-    // updating refuse one too).
-    const ids = Resource.sharedCredentialIds(server.auth);
-    const personalServer = resource.ownerId !== null;
-    const sharedRows =
-      ids.length === 0 || personalServer ? [] : yield* store.findShared({ organizationId: target.organizationId, ids });
-    const shared: SharedPick = personalServer
-      ? { row: null, reasons: ids.length === 0 ? [] : ["a personal server uses no shared credential"] }
-      : sharedFor(target, server.auth, sharedRows);
-    if (shared.row !== null) {
-      return Access.cases.Ready.make({
-        credentialId: shared.row.id,
-        key: keyOf(shared.row),
-        via: "shared",
-        credentialName: shared.row.name,
-      });
-    }
-    if (Resource.allowsAnonymous(server.auth)) {
-      return Access.cases.Ready.make({ credentialId: null, key: "none", via: "anonymous", credentialName: null });
-    }
-    if (methods.length > 0) {
-      return Access.cases.NeedsConnection.make({ kinds: [...new Set(methods.map((method) => method.kind))] });
-    }
-    const reason = shared.reasons.join("; ");
-    return Access.cases.Unavailable.make({
-      reason:
-        reason === "" ? "No credential of it applies to you" : `${reason.charAt(0).toUpperCase()}${reason.slice(1)}`,
-    });
-  });
-
-  /** Sends the grant's access token, refreshing it when it expired or the server answers 401, and retries once. */
-  const oauthTransform =
-    (credentialId: string): Transform =>
-    (client) => {
-      const withToken = HttpClient.mapRequestEffect(client, (request) =>
-        Effect.map(signIn.token(credentialId), (token) => HttpClientRequest.bearerToken(request, token)).pipe(
-          Effect.catchTags({ SqlError: Effect.die, SchemaError: Effect.die }),
-          Effect.mapError(asTransportError(request)),
-        ),
-      );
-      return HttpClient.transform(withToken, (response, request) =>
-        Effect.filterOrElse(
-          response,
-          (answered) => answered.status !== 401,
-          () =>
-            signIn.refresh(credentialId, bearerOf(request)).pipe(
-              Effect.catchTags({ SqlError: Effect.die, SchemaError: Effect.die }),
-              Effect.mapError(asTransportError(request)),
-              Effect.flatMap((token) => client.execute(HttpClientRequest.bearerToken(request, token))),
-            ),
-        ),
-      );
-    };
-
-  const transform = Effect.fn("UpstreamCredentials.transform")(function* (
-    credentialId: Credential.CredentialId | null,
-  ) {
-    if (credentialId === null) {
-      return identity;
-    }
-    const row = yield* store.getRow(credentialId);
-    const secret = yield* store.unseal(row);
-    return CredentialStore.Secret.match(secret, {
-      None: (): Transform => (client) => client,
-      Bearer:
-        ({ token }): Transform =>
-        (client) =>
-          HttpClient.mapRequest(client, HttpClientRequest.bearerToken(token)),
-      Headers:
-        ({ headers }): Transform =>
-        (client) =>
-          HttpClient.mapRequest(client, HttpClientRequest.setHeaders(headers)),
-      OAuth: (): Transform => oauthTransform(credentialId),
-    });
-  });
-
-  return { access, transform };
-};
+/** Which credential agx hub reaches an upstream server with, and the middleware that authenticates with it. */
+export class UpstreamAccess extends Context.Service<
+  UpstreamAccess,
+  {
+    /** Whether, and with what, agx hub reaches a server for a target, with one of the target's connections to it. */
+    readonly access: (
+      target: Target,
+      server: McpServerSpec,
+      resource: Pick<Resource.Resource, "id" | "ownerId">,
+      connection: Resource.ConnectionName,
+    ) => Effect.Effect<Access, Database.DatabaseError>;
+    /** The middleware that authenticates requests with a credential (`Ready.credentialId`). */
+    readonly transform: (
+      credentialId: Credential.CredentialId | null,
+    ) => Effect.Effect<Transform, Database.DatabaseError | Encryption.OpenFailure>;
+  }
+>()("@agx-hub/server/UpstreamAccess") {}

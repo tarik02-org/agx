@@ -1,4 +1,4 @@
-import { Resource } from "@agx-hub/domain";
+import * as Resource from "@agx-hub/domain/Resource";
 
 /** How people get into a server, in a few words. */
 export const authSummary = (auth: Resource.McpAuth): string =>

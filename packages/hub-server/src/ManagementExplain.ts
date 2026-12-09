@@ -1,11 +1,15 @@
 /** `hub_explain`: what agx hub serves the caller in a context, and the rules that decided it. */
-import { Resource, Selection } from "@agx-hub/domain";
-import { McpServer } from "@agx-hub/mcp";
+import * as Resource from "@agx-hub/domain/Resource";
+import * as Selection from "@agx-hub/domain/Selection";
+import * as McpServer from "@agx-hub/mcp/McpServer";
 import * as Effect from "effect/Effect";
 import * as Schema from "effect/Schema";
 import * as ManagementInput from "./ManagementInput.ts";
 import * as ManagementTool from "./ManagementTool.ts";
 import * as SelectionEngine from "./SelectionEngine.ts";
+
+const contextToJson = ManagementInput.toSnakeJson(Selection.Context);
+const issuesToJson = ManagementInput.toSnakeJson(Schema.Array(Selection.Issue));
 
 export const explain = (context: ManagementTool.Context): McpServer.Tool<never> =>
   McpServer.tool({
@@ -55,7 +59,7 @@ export const explain = (context: ManagementTool.Context): McpServer.Tool<never> 
             Prompt: (): Schema.JsonObject => base,
           });
         };
-        const contextJson = yield* ManagementInput.toSnakeJson(Selection.Context, selectionContext);
+        const contextJson = yield* contextToJson(selectionContext);
         if (params.resource_id !== undefined) {
           const id = params.resource_id;
           const selected = selection.selected.find((entry) => entry.resource.id === id);
@@ -82,7 +86,7 @@ export const explain = (context: ManagementTool.Context): McpServer.Tool<never> 
           selected: selection.selected.map((entry) => entryJson(entry, true)),
           on_request: selection.requestable.map((entry) => entryJson(entry, false)),
           excluded: selection.excluded.map((entry) => entryJson(entry, false)),
-          issues: yield* ManagementInput.toSnakeJson(Schema.Array(Selection.Issue), selection.issues),
+          issues: yield* issuesToJson(selection.issues),
         });
       }).pipe(ManagementTool.asToolError("hub_explain")),
   });

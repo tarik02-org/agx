@@ -1,5 +1,11 @@
-import type { Session, Team } from "@agx-hub/domain";
-import { HubApi, Bundle, Client, Organization, Resource, Rule } from "@agx-hub/domain";
+import type * as Session from "@agx-hub/domain/Session";
+import type * as Team from "@agx-hub/domain/Team";
+import * as HubApi from "@agx-hub/domain/HubApi";
+import * as Bundle from "@agx-hub/domain/Bundle";
+import * as Client from "@agx-hub/domain/Client";
+import * as Organization from "@agx-hub/domain/Organization";
+import * as Resource from "@agx-hub/domain/Resource";
+import * as Rule from "@agx-hub/domain/Rule";
 import { describe, expect, it } from "@effect/vitest";
 import * as DateTime from "effect/DateTime";
 import * as Effect from "effect/Effect";
@@ -24,7 +30,7 @@ const clientWith = (cookie: string) =>
 /** The API as `userId`, signed in with a browser session. */
 const clientAs = (userId: Session.UserId) => Effect.flatMap(TestServer.signIn(userId), clientWith);
 
-/** The origin `AuthConfig.layerTest` trusts; Better Auth refuses state-changing requests from any other. */
+/** The origin `AuthConfigTest` trusts; Better Auth refuses state-changing requests from any other. */
 const origin = "http://localhost:4380";
 
 /** Posts `body` to `path` of the server, as a browser with the session `cookie` would; answers the status. */

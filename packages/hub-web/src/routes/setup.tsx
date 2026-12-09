@@ -1,5 +1,7 @@
-import { Bundle, ContextTag, Rule } from "@agx-hub/domain";
-import type { Selection } from "@agx-hub/domain";
+import * as Bundle from "@agx-hub/domain/Bundle";
+import * as ContextTag from "@agx-hub/domain/ContextTag";
+import * as Rule from "@agx-hub/domain/Rule";
+import type * as Selection from "@agx-hub/domain/Selection";
 import { useMutation, useQuery } from "@tanstack/react-query";
 import { createFileRoute } from "@tanstack/react-router";
 import * as Glob from "effect/Glob";
@@ -7,6 +9,8 @@ import * as Schema from "effect/Schema";
 import { BookText, ChevronDown, Lock, MessageSquareText, PenLine, Plus, Server } from "lucide-react";
 import { useEffect } from "react";
 import * as Api from "#/api/Api.ts";
+import * as Rules from "#/api/Rules.ts";
+import { runtime } from "#/api/runtime.ts";
 import { SelectControl } from "#/components/choice.tsx";
 import { specificity, useNames } from "#/components/config.tsx";
 import type { Names } from "#/components/config.tsx";
@@ -28,7 +32,7 @@ import {
 } from "#/components/ui/dropdown-menu.tsx";
 import { Card, CardAction, CardContent, CardDescription, CardHeader, CardTitle } from "#/components/ui/card.tsx";
 import { ToggleGroup, ToggleGroupItem } from "#/components/ui/toggle-group.tsx";
-import { seenSetupKey } from "#/lib/onboarding.ts";
+import { seenSetup, writeStored } from "#/lib/local-storage.ts";
 
 const SetupSearch = Schema.Struct({
   ...ContextSearch.fields,
@@ -155,20 +159,18 @@ function Setup() {
   const choice = choices.find((candidate) => candidate.value === search.at) ?? choices[0];
   const when = choice?.when ?? {};
   useEffect(() => {
-    window.localStorage.setItem(seenSetupKey, "yes");
+    writeStored(seenSetup, "yes");
   }, []);
 
   const toggle = useMutation({
     mutationFn: ({ entry, state }: Toggle) =>
-      Api.run((api) =>
-        api.rules.setState({
-          payload: {
-            owner: Rule.Owner.cases.User.make({}),
-            when,
-            action: actionOf[state],
-            targets: [Bundle.Item.cases.Resource.make({ resourceId: entry.resource.id })],
-            at: requestOf(context, clients.data ?? []),
-          },
+      runtime.runPromise(
+        Rules.setState({
+          owner: Rule.Owner.cases.User.make({}),
+          when,
+          action: actionOf[state],
+          targets: [Bundle.Item.cases.Resource.make({ resourceId: entry.resource.id })],
+          at: requestOf(context, clients.data ?? []),
         }),
       ),
     meta: {

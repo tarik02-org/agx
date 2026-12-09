@@ -1,6 +1,7 @@
-import { Resource } from "@agx-hub/domain";
+import * as Resource from "@agx-hub/domain/Resource";
 import { useQuery } from "@tanstack/react-query";
 import { createFileRoute, Link } from "@tanstack/react-router";
+import * as Option from "effect/Option";
 import { ArrowRight, Check, Circle, KeyRound, Monitor, Plug, ShieldCheck } from "lucide-react";
 import type { LucideIcon } from "lucide-react";
 import type { ReactNode } from "react";
@@ -12,8 +13,8 @@ import { Loading, PageHeader, pageTitle } from "#/components/page.tsx";
 import { buttonVariants } from "#/components/ui/button.tsx";
 import { Card, CardContent, CardDescription, CardHeader, CardTitle } from "#/components/ui/card.tsx";
 import { Progress } from "#/components/ui/progress.tsx";
-import { seenSetupKey } from "#/lib/onboarding.ts";
-import { cn } from "#/lib/utils.ts";
+import { readStored, seenSetup } from "#/lib/local-storage.ts";
+import { cn } from "cn";
 
 export const Route = createFileRoute("/")({
   head: () => ({ meta: [{ title: pageTitle("Home") }] }),
@@ -137,7 +138,7 @@ function Home() {
     servers.length > 0,
     servers.length > 0 && unconnected.length === 0,
     selected.some((entry) => Resource.ResourceSpec.guards.Skill(entry.resource.spec)),
-    typeof window !== "undefined" && window.localStorage.getItem(seenSetupKey) !== null,
+    Option.isSome(readStored(seenSetup)),
   ];
   const done = steps.filter(Boolean).length;
 

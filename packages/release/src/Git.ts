@@ -1,12 +1,14 @@
 import * as Effect from "effect/Effect";
 import * as Option from "effect/Option";
+import * as ChildProcess from "effect/process/ChildProcess";
 import * as Process from "./Process.ts";
 import * as Version from "./Version.ts";
 
 /** What a release run asks the checkout's Git about the history of the commit it builds; `directory` is the checkout. */
 
 const git = (directory: string, args: ReadonlyArray<string>) =>
-  Process.Process.use((process) => process.output("git", ["-C", directory, ...args])).pipe(
+  ChildProcess.make("git", ["-C", directory, ...args], { stdin: "ignore" }).pipe(
+    Process.outputOk,
     Effect.map((output) => output.trim()),
   );
 
@@ -30,7 +32,7 @@ export const lastRelease = Effect.fn("Git.lastRelease")(function* (directory: st
   ]).pipe(
     Effect.asSome,
     // `git describe` fails when no tag matches.
-    Effect.catchTag("ProcessError", () => Effect.succeedNone),
+    Effect.catchTag("ProcessExitError", () => Effect.succeedNone),
   );
   return Option.flatMap(tag, (each) => Option.map(Version.fromTag(each), (version) => ({ tag: each, version })));
 });

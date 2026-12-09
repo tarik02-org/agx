@@ -22,6 +22,7 @@ export const ConnectionName = Schema.String.check(
   }),
 );
 export type ConnectionName = typeof ConnectionName.Type;
+export const isConnectionName = Schema.is(ConnectionName);
 
 /** The connection a server is used with when nothing names one, and the name a user's first connection gets. */
 export const defaultConnection: ConnectionName = "default";
@@ -65,7 +66,7 @@ export const OAuthSettings = Schema.Struct({
   redirect: OAuthRedirect,
   loopbackPort: Schema.Int.check(Schema.isBetween({ minimum: 1, maximum: 65_535 })),
 });
-export interface OAuthSettings extends Schema.Schema.Type<typeof OAuthSettings> {}
+export type OAuthSettings = typeof OAuthSettings.Type;
 
 /** What a personal connection to a server holds: a token, headers, or an OAuth grant. */
 export const PersonalKind = Schema.Literals(["bearer", "headers", "oauth"]);
@@ -161,7 +162,7 @@ export const McpServerPolicy = Schema.Struct({
   default: ToolPolicy,
   tools: Schema.Record(Schema.String, ToolPolicy),
 });
-export interface McpServerPolicy extends Schema.Schema.Type<typeof McpServerPolicy> {}
+export type McpServerPolicy = typeof McpServerPolicy.Type;
 
 export const defaultPolicy: McpServerPolicy = { default: "allow", tools: {} };
 
@@ -196,7 +197,7 @@ export const PromptArgument = Schema.Struct({
   description: Description,
   required: Schema.Boolean,
 });
-export interface PromptArgument extends Schema.Schema.Type<typeof PromptArgument> {}
+export type PromptArgument = typeof PromptArgument.Type;
 
 /** How long agx hub waits for an upstream tool call when a server sets no timeout of its own. */
 export const defaultCallTimeoutSeconds = 120;
@@ -303,6 +304,53 @@ export const ResourceSpec = Schema.TaggedUnion({
   },
 });
 export type ResourceSpec = typeof ResourceSpec.Type;
+export type McpServerSpec = typeof ResourceSpec.cases.McpServer.Type;
+export type SkillSpec = typeof ResourceSpec.cases.Skill.Type;
+
+/** The spec of an MCP server; other kinds have none. */
+export const mcpServerSpecOf = (spec: ResourceSpec): McpServerSpec | undefined =>
+  ResourceSpec.match(spec, {
+    McpServer: (server) => server,
+    Skill: () => undefined,
+    Instructions: () => undefined,
+    Prompt: () => undefined,
+  });
+
+/** The spec of a skill resource; other kinds have none. */
+export const skillSpecOf = (spec: ResourceSpec): SkillSpec | undefined =>
+  ResourceSpec.match(spec, {
+    McpServer: () => undefined,
+    Skill: (skill) => skill,
+    Instructions: () => undefined,
+    Prompt: () => undefined,
+  });
+
+/** The tool policy a resource's own spec sets: an MCP server's; other kinds call no tools and have the default. */
+export const toolPolicyOf = (spec: ResourceSpec): McpServerPolicy =>
+  ResourceSpec.match(spec, {
+    McpServer: (server) => server.policy,
+    Skill: () => defaultPolicy,
+    Instructions: () => defaultPolicy,
+    Prompt: () => defaultPolicy,
+  });
+
+/** Where instructions go among the others they are joined with; other kinds sort as the default. */
+export const instructionsOrderOf = (spec: ResourceSpec): number =>
+  ResourceSpec.match(spec, {
+    McpServer: () => defaultInstructionsOrder,
+    Skill: () => defaultInstructionsOrder,
+    Instructions: (instructions) => instructions.order,
+    Prompt: () => defaultInstructionsOrder,
+  });
+
+/** The Markdown instructions give harnesses; other kinds give none. */
+export const instructionsContentOf = (spec: ResourceSpec): string =>
+  ResourceSpec.match(spec, {
+    McpServer: () => "",
+    Skill: () => "",
+    Instructions: (instructions) => instructions.content,
+    Prompt: () => "",
+  });
 
 /**
  * A label on resources that lists filter by and rules select by: lowercase letters, digits and `:/._-`, e.g. `work`
@@ -314,6 +362,7 @@ export const Tag = Schema.Trimmed.check(
   }),
 );
 export type Tag = typeof Tag.Type;
+export const isTag = Schema.is(Tag);
 
 export const Tags = Schema.Array(Tag).check(Schema.isMaxLength(50, { message: "Use at most 50 tags" }));
 
@@ -362,7 +411,7 @@ export const autoTags = (spec: ResourceSpec, source: SourceRef | null): Readonly
     Instructions: () => [],
     Prompt: () => [],
   });
-  return own.filter((tag) => Schema.is(Tag)(tag));
+  return own.filter(isTag);
 };
 
 /**
@@ -401,7 +450,7 @@ export const Resource = Schema.Struct({
   createdAt: Schema.DateTimeUtcFromString,
   updatedAt: Schema.DateTimeUtcFromString,
 });
-export interface Resource extends Schema.Schema.Type<typeof Resource> {}
+export type Resource = typeof Resource.Type;
 
 /** A short note on why an instruction version was saved, optional on create, update and rollback. */
 export const VersionMessage = Schema.Trimmed.check(
@@ -413,7 +462,7 @@ export const InstructionAuthor = Schema.Struct({
   id: Schema.String,
   name: Schema.String,
 });
-export interface InstructionAuthor extends Schema.Schema.Type<typeof InstructionAuthor> {}
+export type InstructionAuthor = typeof InstructionAuthor.Type;
 
 /** A 1-based revision number of an instructions resource. */
 export const InstructionVersionNumber = Schema.Int.check(
@@ -433,21 +482,21 @@ export const InstructionVersion = Schema.Struct({
   /** Whether this is the version currently served. */
   current: Schema.Boolean,
 });
-export interface InstructionVersion extends Schema.Schema.Type<typeof InstructionVersion> {}
+export type InstructionVersion = typeof InstructionVersion.Type;
 
 /** Every saved version of an instructions resource, newest first. */
 export const InstructionHistory = Schema.Struct({
   resourceId: ResourceId,
   entries: Schema.Array(InstructionVersion),
 });
-export interface InstructionHistory extends Schema.Schema.Type<typeof InstructionHistory> {}
+export type InstructionHistory = typeof InstructionHistory.Type;
 
 /** Roll an instructions resource back to an earlier version (saving a new version equal to it). */
 export const RollbackInstruction = Schema.Struct({
   version: InstructionVersionNumber,
   message: Schema.optionalKey(VersionMessage),
 });
-export interface RollbackInstruction extends Schema.Schema.Type<typeof RollbackInstruction> {}
+export type RollbackInstruction = typeof RollbackInstruction.Type;
 
 export const CreateResource = Schema.Struct({
   id: ResourceId,
@@ -462,7 +511,7 @@ export const CreateResource = Schema.Struct({
   /** A personal resource still being set up; `share` finishes it. */
   draft: Schema.optionalKey(Schema.Boolean),
 });
-export interface CreateResource extends Schema.Schema.Type<typeof CreateResource> {}
+export type CreateResource = typeof CreateResource.Type;
 
 /** Everything but the ID, which is stable; the kind cannot change either. */
 export const UpdateResource = Schema.Struct({
@@ -474,7 +523,7 @@ export const UpdateResource = Schema.Struct({
   /** Optional change note recorded when updating an instructions resource. */
   message: Schema.optionalKey(VersionMessage),
 });
-export interface UpdateResource extends Schema.Schema.Type<typeof UpdateResource> {}
+export type UpdateResource = typeof UpdateResource.Type;
 
 export class ResourceNotFound extends Schema.TaggedError<ResourceNotFound>()(
   "ResourceNotFound",

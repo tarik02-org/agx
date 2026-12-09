@@ -1,6 +1,10 @@
-import { Bundle, Credential, Client, Resource, Rule } from "@agx-hub/domain";
-import type { Session, Skill } from "@agx-hub/domain";
-import { McpClient } from "@agx-hub/mcp";
+import * as Bundle from "@agx-hub/domain/Bundle";
+import * as Credential from "@agx-hub/domain/Credential";
+import * as Client from "@agx-hub/domain/Client";
+import * as Resource from "@agx-hub/domain/Resource";
+import * as Rule from "@agx-hub/domain/Rule";
+import type * as Session from "@agx-hub/domain/Session";
+import type * as Skill from "@agx-hub/domain/Skill";
 import { describe, expect, it } from "@effect/vitest";
 import * as Effect from "effect/Effect";
 import * as Base64 from "effect/encoding/Base64";
@@ -13,6 +17,7 @@ import * as ChildProcess from "effect/process/ChildProcess";
 import * as ChildProcessSpawner from "effect/process/ChildProcessSpawner";
 import * as Configuration from "../src/Configuration.ts";
 import * as Git from "../src/Git.ts";
+import { makeGit } from "../src/GitLive.ts";
 import * as GitCredentials from "../src/GitCredentials.ts";
 import * as Organizations from "../src/Organizations.ts";
 import * as SkillNames from "../src/SkillNames.ts";
@@ -218,7 +223,7 @@ describe("private skill repositories", () => {
         const auth = GitCredentials.bearerHeaders("args-token");
         yield* Ref.set(http.expected, auth.headers[0]?.[1] ?? "");
         const { spawner, commands } = yield* recording;
-        const git = yield* Git.make({ timeout: "30 seconds", protocols: ["http"] }).pipe(
+        const git = yield* makeGit({ timeout: "30 seconds", protocols: ["http"] }).pipe(
           Effect.provideService(ChildProcessSpawner.ChildProcessSpawner, spawner),
         );
         const url = `${http.base}/skills.git`;
@@ -247,7 +252,7 @@ describe("private skill repositories", () => {
         const repo = yield* TestGit.make();
         const commit = yield* repo.commit(tree);
         const { spawner, commands } = yield* recording;
-        const git = yield* Git.make({ timeout: "30 seconds" }).pipe(
+        const git = yield* makeGit({ timeout: "30 seconds" }).pipe(
           Effect.provideService(ChildProcessSpawner.ChildProcessSpawner, spawner),
         );
         for (const url of [repo.url, "ssh://example.com/org/skills.git", "git@example.com:org/skills.git"]) {
@@ -257,7 +262,7 @@ describe("private skill repositories", () => {
         }
         expect(yield* Ref.get(commands)).toEqual([]);
 
-        const local = yield* Git.make({ timeout: "30 seconds", protocols: ["file"] }).pipe(
+        const local = yield* makeGit({ timeout: "30 seconds", protocols: ["file"] }).pipe(
           Effect.provideService(ChildProcessSpawner.ChildProcessSpawner, spawner),
         );
         yield* local.checkout(repo.url, commit);
@@ -384,7 +389,7 @@ describe("/mcp served skill names", () => {
           membership.id,
         );
         const url = yield* baseUrl;
-        const client = yield* McpClient.make({
+        const client = yield* TestServer.mcpClient({
           url: `${url}/mcp`,
           headers: { authorization: `Bearer ${created.secret}` },
         }).pipe(Effect.provide(FetchHttpClient.layer));

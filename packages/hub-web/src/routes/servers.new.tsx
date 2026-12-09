@@ -1,8 +1,7 @@
-import { Resource } from "@agx-hub/domain";
-import { ServerProbe } from "@agx-hub/domain";
+import * as Resource from "@agx-hub/domain/Resource";
+import type * as ServerProbe from "@agx-hub/domain/ServerProbe";
 import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
 import { createFileRoute, Link, useNavigate, useRouter } from "@tanstack/react-router";
-import * as Effect from "effect/Effect";
 import * as Schema from "effect/Schema";
 import {
   ArrowLeft,
@@ -22,6 +21,9 @@ import {
 import { useId, useMemo, useState } from "react";
 import type { ReactNode } from "react";
 import * as Api from "#/api/Api.ts";
+import * as Resources from "#/api/Resources.ts";
+import { runtime } from "#/api/runtime.ts";
+import * as Servers from "#/api/Servers.ts";
 import { useManages } from "#/components/config.tsx";
 import { LoadAlert } from "#/components/errors.tsx";
 import {
@@ -35,7 +37,14 @@ import {
 } from "#/components/form.tsx";
 import { HarnessSetup } from "#/components/harness-setup.tsx";
 import { Loading, PageHeader, pageTitle } from "#/components/page.tsx";
-import { AuthMethodsEditor, authProblem, AuthValues, authValuesOf, saveAuth } from "#/components/server-auth.tsx";
+import {
+  AuthMethodsEditor,
+  authProblem,
+  authSpecOf,
+  AuthValues,
+  authValuesOf,
+  clientSecretsOf,
+} from "#/components/server-auth.tsx";
 import { connectionChanges } from "#/components/oauth-connect.tsx";
 import { AddConnectionButton, ServerConnect } from "#/components/server-connect.tsx";
 
@@ -49,7 +58,7 @@ import { Card, CardContent, CardDescription, CardHeader, CardTitle } from "#/com
 import { Input } from "#/components/ui/input.tsx";
 import { Collapsible, CollapsibleContent, CollapsibleTrigger } from "#/components/ui/collapsible.tsx";
 import { keepForMe, TurnOnSearch } from "#/components/turn-on.ts";
-import { cn } from "#/lib/utils.ts";
+import { cn } from "cn";
 
 const Step = Schema.Literals(["server", "auth", "connect", "finish", "done"]);
 type Step = typeof Step.Type;
@@ -107,7 +116,7 @@ function NewServer() {
   const step = search.step ?? (search.id === undefined ? "server" : "auth");
   const resources = useQuery(Api.resources);
   const draft = resources.data?.find((resource) => resource.id === search.id);
-  const spec = draft !== undefined && Resource.ResourceSpec.guards.McpServer(draft.spec) ? draft.spec : undefined;
+  const spec = draft === undefined ? undefined : Resource.mcpServerSpecOf(draft.spec);
 
   return (
     <>
@@ -302,40 +311,13 @@ function ServerStep({
     [resources.data, draft?.id],
   );
   const save = useMutation({
-    mutationFn: (value: typeof ServerForm.Type) => {
-      const base = { url: value.url.trim(), policy: Resource.defaultPolicy };
-      return Api.run((api) =>
-        Effect.gen(function* () {
-          if (draft === undefined || spec === undefined) {
-            const created = yield* api.resources.create({
-              payload: {
-                id: Resource.ResourceId.make(value.id),
-                name: value.name.trim(),
-                description: probe.data?.server?.instructions?.slice(0, 2000).split("\n")[0] ?? "",
-                spec: Resource.ResourceSpec.cases.McpServer.make({
-                  ...base,
-                  auth: ServerProbe.suggestedAuth(probe.data ?? null),
-                }),
-                tags: value.tags,
-                personal: true,
-                draft: true,
-              },
-            });
-            return created.id;
-          }
-          const updated = yield* api.resources.update({
-            params: { resourceId: draft.id },
-            payload: {
-              name: value.name.trim(),
-              description: draft.description,
-              spec: Resource.ResourceSpec.cases.McpServer.make({ ...base, auth: spec.auth, policy: spec.policy }),
-              tags: value.tags,
-            },
-          });
-          return updated.id;
+    mutationFn: (value: typeof ServerForm.Type) =>
+      runtime.runPromise(
+        Servers.saveServerStep(draft === undefined || spec === undefined ? undefined : { resource: draft, spec }, {
+          ...value,
+          probe: probe.data ?? null,
         }),
-      );
-    },
+      ),
     // Going back to change the URL may list other tools.
     meta: {
       error: { title: "Could not save the server", fields: { ResourceIdTaken: "id" } },
@@ -458,7 +440,8 @@ function AuthStep({ resource, spec }: { readonly resource: Resource.Resource; re
   const manages = useManages();
   const probe = useQuery(Api.probe(spec.url));
   const save = useMutation({
-    mutationFn: (values: AuthValues) => saveAuth(resource, spec, values),
+    mutationFn: (values: AuthValues) =>
+      runtime.runPromise(Servers.saveAuth(resource, authSpecOf(spec, values), clientSecretsOf(values))),
     // Other ways in reach the server differently: other connections, other tools.
     meta: {
       error: { title: "Could not save how people get in" },
@@ -563,8 +546,7 @@ function FinishStep({ resource }: { readonly resource: Resource.Resource }) {
   const [open, setOpen] = useState(false);
   const done = () => navigate({ to: "/servers/new", search: { step: "done", id: resource.id, setup } });
   const keep = useMutation({
-    mutationFn: () =>
-      Api.run((api) => api.resources.share({ params: { resourceId: resource.id }, payload: keepForMe(setup?.when) })),
+    mutationFn: () => runtime.runPromise(Resources.share(resource.id, keepForMe(setup?.when))),
     meta: { error: { title: "Could not finish" }, invalidates: sharingChanges },
     onSuccess: done,
   });

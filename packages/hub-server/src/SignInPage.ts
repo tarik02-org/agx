@@ -4,7 +4,7 @@
  * there and announces it on `Credential.signInChannel` for the agx hub pages open in the same browser; the page that
  * started it stops waiting. A successful sign-in's window closes itself where the browser lets it.
  */
-import { Credential } from "@agx-hub/domain";
+import * as Credential from "@agx-hub/domain/Credential";
 import * as Effect from "effect/Effect";
 import * as Schema from "effect/Schema";
 import * as HttpServerResponse from "effect/http/HttpServerResponse";
@@ -38,7 +38,7 @@ const style = `
  */
 export const render = Effect.fn("SignInPage.render")(function* (ended: Credential.SignInEnded, back: string) {
   // `<` escaped keeps the JSON from ending the script element whatever the strings hold.
-  const json = (yield* encodeEnded(ended).pipe(Effect.orDie)).replaceAll("<", String.raw`\u003c`);
+  const json = (yield* encodeEnded(ended)).replaceAll("<", String.raw`\u003c`);
   const signedIn = Credential.SignInEnded.guards.SignedIn(ended);
   const { title, body } = Credential.SignInEnded.match(ended, {
     SignedIn: ({ name }) => ({ title: `Signed in to ${name}`, body: "<p>You can close this window.</p>" }),

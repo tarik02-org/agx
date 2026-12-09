@@ -47,7 +47,7 @@ export const ExplainRequest = Schema.Struct({
   context: Context,
   tags: Schema.optionalKey(ContextTag.ContextTags),
 });
-export interface ExplainRequest extends Schema.Schema.Type<typeof ExplainRequest> {}
+export type ExplainRequest = typeof ExplainRequest.Type;
 
 /**
  * Turns targets on (`add`), on request (`request`) or off (`remove`) for an owner under conditions: the one way the
@@ -73,14 +73,14 @@ export const SetState = Schema.Struct({
    */
   at: Schema.optional(ExplainRequest.mapFields(({ userId: _userId, ...fields }) => fields)),
 });
-export interface SetState extends Schema.Schema.Type<typeof SetState> {}
+export type SetState = typeof SetState.Type;
 
 /** What `SetState` did: the rule the targets joined (`null` when none was needed) and the rules they left. */
 export const StateSet = Schema.Struct({
   rule: Schema.NullOr(Rule.RuleId),
   changed: Schema.Array(Rule.RuleId),
 });
-export interface StateSet extends Schema.Schema.Type<typeof StateSet> {}
+export type StateSet = typeof StateSet.Type;
 
 /**
  * What one rule did to one resource:
@@ -116,7 +116,7 @@ export const Step = Schema.Struct({
   connection: Schema.NullOr(Resource.ConnectionName),
   outcome: Outcome,
 });
-export interface Step extends Schema.Schema.Type<typeof Step> {}
+export type Step = typeof Step.Type;
 
 /** A rule that tightened an MCP server's tool policy where it applied. */
 export const Tightening = Schema.Struct({
@@ -125,7 +125,7 @@ export const Tightening = Schema.Struct({
   matched: Rule.Conditions,
   policy: Resource.McpServerPolicy,
 });
-export interface Tightening extends Schema.Schema.Type<typeof Tightening> {}
+export type Tightening = typeof Tightening.Type;
 
 /**
  * A resource with every step that touched it, in the order they applied. A selected MCP server lists the user's
@@ -147,7 +147,7 @@ export const Entry = Schema.Struct({
   policy: Schema.NullOr(Resource.McpServerPolicy),
   tightenings: Schema.Array(Tightening),
 });
-export interface Entry extends Schema.Schema.Type<typeof Entry> {}
+export type Entry = typeof Entry.Type;
 
 /**
  * Something the selection cannot serve as it stands:
@@ -170,7 +170,7 @@ export const Issue = Schema.TaggedUnion({
 export type Issue = typeof Issue.Type;
 
 export const TeamRef = Schema.Struct({ id: Team.TeamId, name: Schema.String });
-export interface TeamRef extends Schema.Schema.Type<typeof TeamRef> {}
+export type TeamRef = typeof TeamRef.Type;
 
 /** The resources a session gets for its context, with the provenance of each. */
 export const Selection = Schema.Struct({
@@ -188,4 +188,4 @@ export const Selection = Schema.Struct({
   excluded: Schema.Array(Entry),
   issues: Schema.Array(Issue),
 });
-export interface Selection extends Schema.Schema.Type<typeof Selection> {}
+export type Selection = typeof Selection.Type;

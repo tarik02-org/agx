@@ -1,6 +1,11 @@
-import { Bundle, Credential, Client, Resource, Rule } from "@agx-hub/domain";
-import type { Session } from "@agx-hub/domain";
-import type { McpClient, McpSchema } from "@agx-hub/mcp";
+import * as Bundle from "@agx-hub/domain/Bundle";
+import * as Credential from "@agx-hub/domain/Credential";
+import * as Client from "@agx-hub/domain/Client";
+import * as Resource from "@agx-hub/domain/Resource";
+import * as Rule from "@agx-hub/domain/Rule";
+import type * as Session from "@agx-hub/domain/Session";
+import type * as McpClient from "@agx-hub/mcp/McpClient";
+import type * as McpSchema from "@agx-hub/mcp/McpSchema";
 import { describe, expect, it } from "@effect/vitest";
 import * as Digest from "effect/crypto/Digest";
 import * as Effect from "effect/Effect";
@@ -20,7 +25,8 @@ import * as Organizations from "../src/Organizations.ts";
 import * as Approvals from "../src/Approvals.ts";
 import * as AuditLog from "../src/AuditLog.ts";
 import * as UpstreamCredentials from "../src/UpstreamCredentials.ts";
-import * as UpstreamTools from "../src/UpstreamTools.ts";
+import type * as MemberAccess from "../src/MemberAccess.ts";
+import * as UpstreamServing from "../src/UpstreamServing.ts";
 import * as FakeUpstreams from "./FakeUpstreams.ts";
 import * as TestServer from "./TestServer.ts";
 
@@ -31,7 +37,7 @@ const rid = (id: string) => id as Resource.ResourceId;
 const textOf = (result: McpSchema.CallToolResult) =>
   result.content.map((block) => (block.type === "text" ? String(block["text"]) : "")).join("\n");
 
-const ServersOf = Schema.Struct({ servers: Schema.Array(UpstreamTools.ServerReport) });
+const ServersOf = Schema.Struct({ servers: Schema.Array(UpstreamServing.ServerReport) });
 const serversOf = (result: { readonly structuredContent?: unknown }) =>
   Schema.decodeUnknownEffect(ServersOf)(result.structuredContent).pipe(Effect.map((decoded) => decoded.servers));
 
@@ -99,12 +105,12 @@ const signIn = (authorizationUrl: string) =>
 
 describe("namespacedName", () => {
   it("prefixes the server ID and keeps names MCP allows", () => {
-    expect(UpstreamTools.namespacedName("github", "create_issue")).toBe("github__create_issue");
-    const odd = UpstreamTools.namespacedName("github", "odd name!");
+    expect(UpstreamServing.namespacedName("github", "create_issue")).toBe("github__create_issue");
+    const odd = UpstreamServing.namespacedName("github", "odd name!");
     expect(odd).toMatch(/^github__odd_name__[a-z0-9]+$/);
-    expect(odd).not.toBe(UpstreamTools.namespacedName("github", "odd_name_"));
-    const long = UpstreamTools.namespacedName("a-long-server-id", "x".repeat(200));
-    expect(long.length).toBeLessThanOrEqual(UpstreamTools.maxToolName);
+    expect(odd).not.toBe(UpstreamServing.namespacedName("github", "odd_name_"));
+    const long = UpstreamServing.namespacedName("a-long-server-id", "x".repeat(200));
+    expect(long.length).toBeLessThanOrEqual(UpstreamServing.maxToolName);
     expect(long).toMatch(/^[A-Za-z0-9_.-]+$/);
   });
 });
@@ -166,7 +172,7 @@ describe("upstream servers through /mcp", () => {
           "hub_get_context",
           "hub_set_context",
           "alpha__echo",
-          UpstreamTools.namespacedName("alpha", "odd name!"),
+          UpstreamServing.namespacedName("alpha", "odd name!"),
           "beta__search_issues",
           "beta__create_issue",
         ]);
@@ -755,7 +761,7 @@ describe("upstream servers through /mcp", () => {
         const memberId = yield* TestServer.seedUser("seal-member", {
           organization: { id: "org-seal", name: "seal", role: "member" },
         });
-        const plain: UpstreamCredentials.Member = {
+        const plain: MemberAccess.Member = {
           userId: memberId,
           membership: yield* organizations.membership(memberId).pipe(Effect.flatMap(Effect.fromOption), Effect.orDie),
         };

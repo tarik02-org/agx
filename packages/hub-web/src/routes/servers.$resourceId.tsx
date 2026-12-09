@@ -1,17 +1,27 @@
-import { Resource } from "@agx-hub/domain";
+import * as Resource from "@agx-hub/domain/Resource";
 import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
 import { createFileRoute, useNavigate, useRouter } from "@tanstack/react-router";
 import * as Schema from "effect/Schema";
 import { Trash2 } from "lucide-react";
 import { useMemo } from "react";
 import * as Api from "#/api/Api.ts";
+import * as Resources from "#/api/Resources.ts";
+import { runtime } from "#/api/runtime.ts";
+import * as Servers from "#/api/Servers.ts";
 import { useManages } from "#/components/config.tsx";
 import { ConfirmDialog } from "#/components/confirm.tsx";
 import { ErrorAlert, LoadAlert } from "#/components/errors.tsx";
 import { formSchema, submitHandler, useAppForm, useFieldContext, useFieldError } from "#/components/form.tsx";
 import { Loading, PageHeader, pageTitle } from "#/components/page.tsx";
 import { useSearchDialogs } from "#/components/route-dialog.tsx";
-import { AuthMethodsEditor, authProblem, AuthValues, authValuesOf, saveAuth } from "#/components/server-auth.tsx";
+import {
+  AuthMethodsEditor,
+  authProblem,
+  authSpecOf,
+  AuthValues,
+  authValuesOf,
+  clientSecretsOf,
+} from "#/components/server-auth.tsx";
 import { connectionChanges } from "#/components/oauth-connect.tsx";
 import { ServerConnectionsCard } from "#/components/server-connect.tsx";
 import { changeSpec, ServerTools } from "#/components/server-tools.tsx";
@@ -57,8 +67,7 @@ function ServerPage() {
   const me = useQuery(Api.me);
   const manages = useManages();
   const resource = resources.data?.find((candidate) => candidate.id === resourceId);
-  const spec =
-    resource !== undefined && Resource.ResourceSpec.guards.McpServer(resource.spec) ? resource.spec : undefined;
+  const spec = resource === undefined ? undefined : Resource.mcpServerSpecOf(resource.spec);
 
   if (resource === undefined || spec === undefined) {
     return (
@@ -167,7 +176,7 @@ function ServerPage() {
         confirmLabel="Delete server"
         pendingLabel="Deleting…"
         errorTitle={(shown) => `Could not delete ${shown.name}`}
-        onConfirm={(shown) => Api.run((api) => api.resources.delete({ params: { resourceId: shown.id } }))}
+        onConfirm={(shown) => runtime.runPromise(Resources.remove(shown.id))}
         // Away first: refreshing the resources while its page is open would show it missing.
         onDone={() =>
           void goTo({ to: "/servers", search: {} }).then(() =>
@@ -230,17 +239,14 @@ function OverviewTab({
       const changedSpec = changeSpec(spec, { url: value.url.trim() });
       const timeout = value.timeout.trim();
       const { callTimeoutSeconds: _old, ...rest } = changedSpec;
-      return Api.run((api) =>
-        api.resources.update({
-          params: { resourceId: resource.id },
-          payload: {
-            name: value.name.trim(),
-            description: value.description.trim(),
-            spec: Resource.ResourceSpec.cases.McpServer.make(
-              timeout === "" ? rest : { ...rest, callTimeoutSeconds: Number(timeout) },
-            ),
-            tags: value.tags,
-          },
+      return runtime.runPromise(
+        Resources.update(resource.id, {
+          name: value.name.trim(),
+          description: value.description.trim(),
+          spec: Resource.ResourceSpec.cases.McpServer.make(
+            timeout === "" ? rest : { ...rest, callTimeoutSeconds: Number(timeout) },
+          ),
+          tags: value.tags,
         }),
       );
     },
@@ -341,7 +347,8 @@ function AuthTab({
 }) {
   const initial = useMemo(() => authValuesOf(spec.auth), [spec.auth]);
   const save = useMutation({
-    mutationFn: (values: AuthValues) => saveAuth(resource, spec, values),
+    mutationFn: (values: AuthValues) =>
+      runtime.runPromise(Servers.saveAuth(resource, authSpecOf(spec, values), clientSecretsOf(values))),
     // Other ways in reach the server differently: other connections, other tools.
     meta: {
       error: { title: "Could not save how people get in" },

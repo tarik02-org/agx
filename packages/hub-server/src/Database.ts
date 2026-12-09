@@ -20,23 +20,40 @@ export const migrateWith = (
   SqlClient.SqlClient
 > => Migrator.make({})({ loader });
 
-/** Every pending Effect migration; `Auth.migrate` runs it after Better Auth's own migrations. */
+/** Every pending Effect migration; `AuthLive.migrate` runs it after Better Auth's own migrations. */
 export const migrate = migrateWith(Migrations.loader);
 
 /** The PostgreSQL pool from `AGX_HUB_DATABASE_URL`, without migrations. */
 export const layerClient: Layer.Layer<PgClient.PgClient | SqlClient.SqlClient, Config.ConfigError | SqlError.SqlError> =
   PgClient.layerConfig({ url: Config.Redacted("AGX_HUB_DATABASE_URL") });
 
-/** Something went wrong in the database; handlers treat it as a defect. */
-export type Failure = SqlError.SqlError | Schema.SchemaError;
+/**
+ * A query failed or answered rows that do not decode. Repositories fail with it; nothing in a request can avoid it, so
+ * the edges answer it as an internal error.
+ */
+export class DatabaseError extends Schema.TaggedError<DatabaseError>()("DatabaseError", {
+  /** The repository operation, e.g. `ResourceStore.list`. */
+  operation: Schema.String,
+  cause: Schema.Union([SqlError.SqlError, Schema.instanceOf(Schema.SchemaError)]),
+}) {
+  override get message(): string {
+    return `Database operation ${this.operation} failed`;
+  }
+}
 
-const isFailure = (error: unknown): error is Failure => SqlError.isSqlError(error) || Schema.isSchemaError(error);
+/** A repository operation's policy: its query and decoding failures become a `DatabaseError` naming `operation`. */
+export const failsAs =
+  (operation: string) =>
+  <A, E, R>(effect: Effect.Effect<A, E, R>): Effect.Effect<A, Exclude<E, QueryFailure> | DatabaseError, R> =>
+    Effect.catch(effect, (error): Effect.Effect<never, Exclude<E, QueryFailure> | DatabaseError> =>
+      isQueryFailure(error)
+        ? Effect.fail(new DatabaseError({ operation, cause: error }))
+        : // SAFETY: every error that is not a `QueryFailure` is one of `Exclude<E, QueryFailure>`.
+          Effect.fail(error as Exclude<E, QueryFailure>),
+    );
 
-/** Turns database failures into defects, which the API answers with 500 and logs. */
-export const orDie = <A, E, R>(effect: Effect.Effect<A, E, R>): Effect.Effect<A, Exclude<E, Failure>, R> =>
-  Effect.catch(effect, (error) =>
-    isFailure(error)
-      ? Effect.die(error)
-      : // SAFETY: every error that is not a `Failure` is one of `Exclude<E, Failure>`.
-        Effect.fail(error as Exclude<E, Failure>),
-  );
+/** What a query fails with: the driver's error, or rows that do not decode. */
+type QueryFailure = SqlError.SqlError | Schema.SchemaError;
+
+const isQueryFailure = (error: unknown): error is QueryFailure =>
+  SqlError.isSqlError(error) || Schema.isSchemaError(error);

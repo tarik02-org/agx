@@ -9,6 +9,9 @@ import * as SubscriptionRef from "effect/SubscriptionRef";
 import * as SqlClient from "effect/sql/SqlClient";
 import * as TestClock from "effect/testing/TestClock";
 import * as EventBus from "../src/EventBus.ts";
+import { makeEventBus } from "../src/EventBusLive.ts";
+import { pgTransport } from "../src/EventBusPg.ts";
+import { makeMemory } from "../src/EventBusTest.ts";
 
 /** The log table of migration `0001`, on a bare PGlite database (the bus needs nothing else). */
 const createLog = Effect.gen(function* () {
@@ -27,7 +30,7 @@ const pgliteTransport = Effect.gen(function* () {
   const client = yield* PgliteClient.PgliteClient;
   const sql = yield* SqlClient.SqlClient;
   yield* createLog;
-  return EventBus.pgTransport(Effect.map(client.listen(EventBus.channel), Stream.fromQueue), sql);
+  return pgTransport(Effect.map(client.listen(EventBus.channel), Stream.fromQueue), sql);
 });
 
 /**
@@ -70,8 +73,8 @@ describe("EventBus", () => {
     it.effect("carries an event from one instance to every instance on the same database, itself included", () =>
       Effect.gen(function* () {
         const transport = yield* pgliteTransport;
-        const first = yield* EventBus.make(transport);
-        const second = yield* EventBus.make(transport);
+        const first = yield* makeEventBus(transport);
+        const second = yield* makeEventBus(transport);
         const heardByFirst = yield* first.subscribe;
         const heardBySecond = yield* second.subscribe;
 
@@ -88,7 +91,7 @@ describe("EventBus", () => {
     it.effect("ignores a payload that is not an event", () =>
       Effect.gen(function* () {
         const client = yield* PgliteClient.PgliteClient;
-        const bus = yield* EventBus.make(yield* pgliteTransport);
+        const bus = yield* makeEventBus(yield* pgliteTransport);
         const heard = yield* bus.subscribe;
         yield* client.notify(EventBus.channel, "not an event");
         yield* client.notify(EventBus.channel, "12 34 not an event either");
@@ -101,8 +104,8 @@ describe("EventBus", () => {
       Effect.gen(function* () {
         const base = yield* pgliteTransport;
         const cut = yield* droppable(base);
-        const away = yield* EventBus.make(cut.transport);
-        const other = yield* EventBus.make(base);
+        const away = yield* makeEventBus(cut.transport);
+        const other = yield* makeEventBus(base);
         const heard = yield* away.subscribe;
 
         yield* other.publish(contextChanged("before"));
@@ -128,8 +131,8 @@ describe("EventBus", () => {
         const sql = yield* SqlClient.SqlClient;
         const base = yield* pgliteTransport;
         const cut = yield* droppable(base);
-        const away = yield* EventBus.make(cut.transport);
-        const other = yield* EventBus.make(base);
+        const away = yield* makeEventBus(cut.transport);
+        const other = yield* makeEventBus(base);
         const heard = yield* away.subscribe;
 
         yield* other.publish(contextChanged("seen"));
@@ -163,7 +166,7 @@ describe("EventBus", () => {
           return count === 1 ? Stream.take(payloads, 1) : payloads;
         }),
       };
-      const bus = yield* EventBus.make(transport);
+      const bus = yield* makeEventBus(transport);
       const heard = yield* bus.subscribe;
       yield* bus.publish(configChanged);
       expect(yield* PubSub.take(heard)).toEqual(configChanged);
@@ -176,7 +179,7 @@ describe("EventBus", () => {
 
   it.effect("delivers within the process in memory", () =>
     Effect.gen(function* () {
-      const bus = yield* EventBus.makeMemory();
+      const bus = yield* makeMemory();
       const heard = yield* bus.subscribe;
       yield* bus.publish(configChanged);
       expect(yield* PubSub.take(heard)).toEqual(configChanged);

@@ -5,10 +5,12 @@ import * as FileSystem from "effect/FileSystem";
 import * as Option from "effect/Option";
 import * as Changesets from "./Changesets.ts";
 import * as Git from "./Git.ts";
-import * as GitHub from "./GitHub.ts";
+import * as GitHubGit from "./GitHubGit.ts";
+import * as GitHubPulls from "./GitHubPulls.ts";
 import * as Plan from "./Plan.ts";
 import * as Repository from "./Repository.ts";
 import * as Version from "./Version.ts";
+import { CurrentRepository } from "./CurrentRepository.ts";
 
 /**
  * The version pull request: one open pull request from `release/next` that turns the pending changesets into the next
@@ -32,6 +34,33 @@ export const pending = Effect.gen(function* () {
   return changesets;
 });
 
+/**
+ * Commits `changes` on top of `base` and points `branch` at the commit, created or forced: one commit, whatever the
+ * branch held before. Made through the API, the commit is the token's (a GitHub App's commits are verified).
+ */
+export const commitToBranch = Effect.fn("VersionPr.commitToBranch")(function* (
+  repository: Repository.Repository,
+  input: {
+    readonly branch: string;
+    readonly base: string;
+    readonly message: string;
+    readonly changes: ReadonlyArray<GitHubGit.FileChange>;
+  },
+) {
+  const base = yield* GitHubGit.getCommit(repository, input.base);
+  const tree = yield* GitHubGit.createTree(repository, base.tree.sha, input.changes);
+  const commit = yield* GitHubGit.createCommit(repository, { message: input.message, tree, parents: [base.sha] });
+  const ref = `heads/${input.branch}`;
+  // A branch that is not there yet is made.
+  yield* GitHubGit.updateRef(repository, ref, commit).pipe(
+    Effect.catchTags({
+      NotFound: () => GitHubGit.createRef(repository, ref, commit),
+      Unprocessable: () => GitHubGit.createRef(repository, ref, commit),
+    }),
+  );
+  return commit;
+});
+
 export interface Options {
   /** Show the pull request it would open or update, and change nothing. */
   readonly dryRun: boolean;
@@ -39,19 +68,22 @@ export interface Options {
 
 /** Opens, updates or closes the version pull request for the checkout of the default branch at `base`. */
 export const sync = Effect.fn("VersionPr.sync")(function* (options: Options) {
-  const github = yield* GitHub.GitHub;
+  const repository = yield* CurrentRepository;
   const fs = yield* FileSystem.FileSystem;
   const base = yield* Git.resolve(".", "HEAD");
   const defaultBranch = "master";
-  const open = yield* github.openPullRequestFrom(branchName);
+  const open = yield* GitHubPulls.openFrom(repository, branchName);
   const changesets = yield* pending;
   const bump = Changesets.releaseBump(changesets);
 
   if (Option.isNone(bump)) {
     yield* Console.log("no pending changeset");
     if (Option.isSome(open) && !options.dryRun) {
-      yield* github.updatePullRequest(open.value.number, { state: "closed" });
-      yield* github.deleteBranch(branchName);
+      yield* GitHubPulls.update(repository, open.value.number, { state: "closed" });
+      // A branch already gone is fine.
+      yield* GitHubGit.deleteRef(repository, `heads/${branchName}`).pipe(
+        Effect.catchTag("NotFound", () => Effect.void),
+      );
       yield* Console.log(`closed #${open.value.number}`);
     }
     return;
@@ -62,11 +94,13 @@ export const sync = Effect.fn("VersionPr.sync")(function* (options: Options) {
   // The pull request that added each changeset, for the changelog's links; a changeset committed straight to the
   // branch has none.
   const linked = yield* Effect.forEach(changesets, (changeset) =>
-    github.commitAdding(`${Changesets.directory}/${changeset.name}.md`, defaultBranch).pipe(
+    GitHubGit.commitsTouching(repository, `${Changesets.directory}/${changeset.name}.md`, defaultBranch).pipe(
+      // The oldest commit that touched it added it.
+      Effect.map((shas) => Option.fromNullishOr(shas.at(-1))),
       Effect.flatMap(
         Option.match({
           onNone: () => Effect.succeed(Option.none<number>()),
-          onSome: (sha) => github.pullRequestOfCommit(sha),
+          onSome: (sha) => GitHubPulls.ofCommit(repository, sha),
         }),
       ),
       Effect.map((pullRequest) => ({ ...changeset, pullRequest: Option.getOrUndefined(pullRequest) })),
@@ -77,13 +111,13 @@ export const sync = Effect.fn("VersionPr.sync")(function* (options: Options) {
     version: next,
     previous: current,
     date,
-    repository: Repository.fullName(github.repository),
+    repository: Repository.fullName(repository),
     changesets: linked,
   });
   const changelog = Changesets.insertEntry(yield* fs.readFileString("CHANGELOG.md"), entry);
   const packageJson = yield* Effect.fromOption(
     Changesets.setPackageVersion(yield* fs.readFileString("package.json"), next),
-    () => new Plan.PlanError({ description: "package.json has no top-level version" }),
+    () => new Plan.ProjectVersionError({ path: "package.json", reason: Plan.NoVersion.make({}) }),
   );
 
   const version = Version.format(next);
@@ -102,7 +136,7 @@ export const sync = Effect.fn("VersionPr.sync")(function* (options: Options) {
     yield* Console.log(`would ${Option.isSome(open) ? `update #${open.value.number}` : "open"}: ${title}\n\n${body}`);
     return;
   }
-  yield* github.commitToBranch({
+  yield* commitToBranch(repository, {
     branch: branchName,
     base,
     message: title,
@@ -113,7 +147,7 @@ export const sync = Effect.fn("VersionPr.sync")(function* (options: Options) {
     ],
   });
   const pull = Option.isSome(open)
-    ? yield* github.updatePullRequest(open.value.number, { title, body })
-    : yield* github.createPullRequest({ head: branchName, base: defaultBranch, title, body });
+    ? yield* GitHubPulls.update(repository, open.value.number, { title, body })
+    : yield* GitHubPulls.create(repository, { head: branchName, base: defaultBranch, title, body });
   yield* Console.log(`${Option.isSome(open) ? "updated" : "opened"} #${pull.number}: ${title}`);
 });

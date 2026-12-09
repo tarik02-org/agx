@@ -1,5 +1,10 @@
-import { HubApi, Bundle, Credential, Resource, Rule, Skill } from "@agx-hub/domain";
-import type { Session } from "@agx-hub/domain";
+import * as HubApi from "@agx-hub/domain/HubApi";
+import * as Bundle from "@agx-hub/domain/Bundle";
+import * as Credential from "@agx-hub/domain/Credential";
+import * as Resource from "@agx-hub/domain/Resource";
+import * as Rule from "@agx-hub/domain/Rule";
+import * as Skill from "@agx-hub/domain/Skill";
+import type * as Session from "@agx-hub/domain/Session";
 import { describe, expect, it } from "@effect/vitest";
 import * as Effect from "effect/Effect";
 import * as Layer from "effect/Layer";
@@ -15,6 +20,7 @@ import * as LocalSkills from "../src/LocalSkills.ts";
 import * as Organizations from "../src/Organizations.ts";
 import * as SkillSources from "../src/SkillSources.ts";
 import * as UpstreamCredentials from "../src/UpstreamCredentials.ts";
+import type * as MemberAccess from "../src/MemberAccess.ts";
 import * as TestGit from "./TestGit.ts";
 import * as TestGitHttp from "./TestGitHttp.ts";
 import * as TestServer from "./TestServer.ts";
@@ -55,7 +61,7 @@ const memberOf = (userId: Session.UserId) =>
     organizations.membership(userId).pipe(
       Effect.flatMap(Effect.fromOption),
       Effect.orDie,
-      Effect.map((membership): Configuration.Member => ({ userId, membership })),
+      Effect.map((membership): MemberAccess.Member => ({ userId, membership })),
     ),
   );
 

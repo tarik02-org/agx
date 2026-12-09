@@ -1,22 +1,29 @@
 /** The management tools' parameters, as agents send them, and the pure parsing and describing of them. */
-import { Bundle, ContextTag, Resource, Rule, Selection, Skill, Team } from "@agx-hub/domain";
-import type { Credential, Session } from "@agx-hub/domain";
-import { McpError } from "@agx-hub/mcp";
+import * as Bundle from "@agx-hub/domain/Bundle";
+import * as ContextTag from "@agx-hub/domain/ContextTag";
+import * as Resource from "@agx-hub/domain/Resource";
+import * as Rule from "@agx-hub/domain/Rule";
+import * as Selection from "@agx-hub/domain/Selection";
+import * as Skill from "@agx-hub/domain/Skill";
+import * as Team from "@agx-hub/domain/Team";
+import type * as Credential from "@agx-hub/domain/Credential";
+import type * as Session from "@agx-hub/domain/Session";
+import * as McpError from "@agx-hub/mcp/McpError";
 import * as Effect from "effect/Effect";
 import * as Glob from "effect/Glob";
 import * as Predicate from "effect/Predicate";
 import * as Schema from "effect/Schema";
 import * as SelectionEngine from "./SelectionEngine.ts";
 
+const decodeJson = Schema.decodeUnknownEffect(Schema.fromJsonString(Schema.Json));
+const decodeResourceSpec = Schema.decodeUnknownEffect(Resource.ResourceSpec);
+
 /** A domain value as JSON, through its schema (dates become ISO strings). */
-export const toJson = <S extends Schema.Codec<unknown, unknown>>(
-  schema: S,
-  value: S["Type"],
-): Effect.Effect<Schema.Json> =>
-  Schema.encodeUnknownEffect(Schema.fromJsonString(schema))(value).pipe(
-    Effect.flatMap(Schema.decodeUnknownEffect(Schema.fromJsonString(Schema.Json))),
-    Effect.orDie,
-  );
+export const toJson = <S extends Schema.Codec<unknown, unknown>>(schema: S) => {
+  const encode = Schema.encodeUnknownEffect(Schema.fromJsonString(schema));
+  return (value: S["Type"]): Effect.Effect<Schema.Json, Schema.SchemaError> =>
+    encode(value).pipe(Effect.flatMap(decodeJson));
+};
 
 /** A key in snake_case: `servedName` is `served_name`. */
 const snakeKey = (key: string): string => key.replaceAll(/[A-Z]/g, (letter) => `_${letter.toLowerCase()}`);
@@ -47,8 +54,10 @@ const renameKeys =
 export const snakeCase = renameKeys(snakeKey);
 
 /** A domain value as the management tools answer it: `toJson`, keys in snake_case. */
-export const toSnakeJson = <S extends Schema.Codec<unknown, unknown>>(schema: S, value: S["Type"]) =>
-  Effect.map(toJson(schema, value), snakeCase);
+export const toSnakeJson = <S extends Schema.Codec<unknown, unknown>>(schema: S) => {
+  const json = toJson(schema);
+  return (value: S["Type"]) => Effect.map(json(value), snakeCase);
+};
 
 export const Limit = Schema.Int.check(Schema.isBetween({ minimum: 1, maximum: 200 }));
 export const Offset = Schema.Int.check(Schema.isGreaterThanOrEqualTo(0));
@@ -264,7 +273,16 @@ export const describeChange = (change: Change): string => {
       return `update client ${change.client}`;
     case "disconnect":
       return `disconnect ${change.id} (connection ${change.connection ?? Resource.defaultConnection})`;
-    default:
+    case "create_resource":
+    case "update_resource":
+    case "delete_resource":
+    case "tag":
+    case "delete_rule":
+    case "update_rule":
+    case "share":
+    case "create_bundle":
+    case "update_bundle":
+    case "delete_bundle":
       return `${change.op.replaceAll("_", " ")} ${change.id}`;
   }
 };
@@ -320,7 +338,7 @@ export const FileEdit = Schema.Struct({
 
 export const EditSkillParameters = Schema.Struct({
   source_id: Skill.SkillSourceId,
-  skill: Skill.SkillName,
+  skill: Resource.SkillName,
   action: Schema.optionalKey(Schema.Literals(["create", "save", "delete"])),
   description: Schema.optionalKey(Skill.SkillDescription),
   files: Schema.optionalKey(Schema.Array(FileEdit)),
@@ -362,7 +380,10 @@ export const itemOf = (target: TargetInput): Effect.Effect<Bundle.Item, McpError
   if (target.bundle !== undefined) {
     return Effect.succeed(Bundle.Item.cases.Bundle.make({ bundleId: target.bundle }));
   }
-  return Effect.succeed(Bundle.Item.cases.Tag.make({ tag: target.tag ?? "" }));
+  if (target.tag === undefined) {
+    return Effect.fail(McpError.toolError("hub_apply", "Name exactly one of resource, bundle and tag in a target"));
+  }
+  return Effect.succeed(Bundle.Item.cases.Tag.make({ tag: target.tag }));
 };
 
 export const sameItem = Rule.sameTarget;
@@ -430,7 +451,10 @@ export const statusOf = (
   server.connections.find((connection) => connection.name === name)?.status ?? "not_connected";
 
 export const matchesQuery = (query: string | undefined, texts: ReadonlyArray<string>): boolean => {
-  const words = (query ?? "")
+  if (query === undefined) {
+    return true;
+  }
+  const words = query
     .toLowerCase()
     .split(/\s+/)
     .filter((word) => word.length > 0);
@@ -439,14 +463,15 @@ export const matchesQuery = (query: string | undefined, texts: ReadonlyArray<str
 };
 
 /** The parameters of a call as the arguments an approval is for: the same JSON the harness sent. */
-export const argumentsOf = <S extends Schema.Codec<unknown, unknown>>(schema: S, params: S["Type"]) =>
-  toJson(schema, params).pipe(
-    Effect.filterOrElse(isJsonObject, () => Effect.die("Tool parameters encode to a JSON object")),
-  );
+export const argumentsOf = <S extends Schema.Codec<unknown, unknown>>(schema: S) => {
+  const json = toJson(schema);
+  return (params: S["Type"]) =>
+    json(params).pipe(Effect.filterOrElse(isJsonObject, () => Effect.die("Tool parameters encode to a JSON object")));
+};
 
 /** A resource spec from JSON a model wrote (keys in snake_case), or why it does not fit its kind. */
 export const decodeSpec = (json: Readonly<Record<string, Schema.Json>>) =>
-  Schema.decodeUnknownEffect(Resource.ResourceSpec)(renameKeys(camelKey)(json)).pipe(
+  decodeResourceSpec(renameKeys(camelKey)(json)).pipe(
     Effect.mapError((error) => McpError.toolError("hub_apply", `The spec does not fit its kind: ${error.message}`)),
   );
 

@@ -2,8 +2,8 @@
  * How the app names a skill: `$name`, the way a person invokes it in a harness. A source's skill shows its own name;
  * a skill resource, what harnesses get, shows the name it is served under.
  */
-import { Resource } from "@agx-hub/domain";
-import { cn } from "#/lib/utils.ts";
+import * as Resource from "@agx-hub/domain/Resource";
+import { cn } from "cn";
 
 export const skillLabel = (name: string): string => `$${name}`;
 
@@ -12,8 +12,10 @@ export function SkillName({ name, className }: { readonly name: string; readonly
 }
 
 /** The name harnesses get a skill resource's skill under; `undefined` for other kinds and unlinked skills. */
-export const servedSkillName = (resource: Resource.Resource): string | undefined =>
-  Resource.ResourceSpec.guards.Skill(resource.spec) ? (Resource.servedNameOf(resource.spec) ?? undefined) : undefined;
+export const servedSkillName = (resource: Resource.Resource): string | undefined => {
+  const skill = Resource.skillSpecOf(resource.spec);
+  return skill === undefined ? undefined : (Resource.servedNameOf(skill) ?? undefined);
+};
 
 /** A resource's label as text: a skill resource as `$served`, anything else by its name. */
 export const resourceLabel = (resource: Resource.Resource): string => {

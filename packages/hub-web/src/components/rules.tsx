@@ -4,10 +4,14 @@
  * on request or turns off under its owner, conditions, action and mode. The dialogs are route state: `?rule=new`,
  * `?rule=<ruleId>` or `?deleteRule=<ruleId>` on every page that lists rules.
  */
-import type { Bundle, Organization, Rule } from "@agx-hub/domain";
+import type * as Bundle from "@agx-hub/domain/Bundle";
+import type * as Organization from "@agx-hub/domain/Organization";
+import type * as Rule from "@agx-hub/domain/Rule";
 import * as Schema from "effect/Schema";
 import { Lock, Pencil, Trash2 } from "lucide-react";
 import * as Api from "#/api/Api.ts";
+import * as Rules from "#/api/Rules.ts";
+import { runtime } from "#/api/runtime.ts";
 import {
   ActionBadge,
   cascades,
@@ -151,7 +155,7 @@ export function RuleDialog({
         confirmLabel="Delete rule"
         pendingLabel="Deleting…"
         errorTitle={() => "Could not delete the rule"}
-        onConfirm={(rule) => Api.run((api) => api.rules.delete({ params: { ruleId: rule.id } }))}
+        onConfirm={(rule) => runtime.runPromise(Rules.remove(rule.id))}
         invalidates={Api.ruleChanges}
       />
     </>

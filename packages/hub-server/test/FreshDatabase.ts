@@ -3,8 +3,9 @@ import * as Layer from "effect/Layer";
 import type * as Migrator from "effect/sql/Migrator";
 import type * as SqlClient from "effect/sql/SqlClient";
 import type * as SqlError from "effect/sql/SqlError";
-import * as Auth from "../src/Auth.ts";
-import * as AuthConfig from "../src/AuthConfig.ts";
+import type * as Auth from "../src/Auth.ts";
+import { layerMigrations } from "../src/AuthLive.ts";
+import { AuthConfigTest } from "../src/AuthConfigTest.ts";
 
 /**
  * A new in-memory PostgreSQL (PGlite, compiled to wasm) migrated from empty: Better Auth's tables first, then the
@@ -14,7 +15,7 @@ import * as AuthConfig from "../src/AuthConfig.ts";
 export const layer: Layer.Layer<
   PgliteClient.PgliteClient | SqlClient.SqlClient,
   Migrator.MigrationError | SqlError.SqlError | Auth.AuthError
-> = Auth.layerMigrations.pipe(Layer.provide(AuthConfig.layerTest()), Layer.provideMerge(PgliteClient.layer()));
+> = layerMigrations.pipe(Layer.provide(AuthConfigTest()), Layer.provideMerge(PgliteClient.layer()));
 
 /**
  * The key the global setup provides the migrated data directory's file under (`project.provide`, `inject`). Vitest

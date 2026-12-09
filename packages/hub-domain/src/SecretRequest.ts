@@ -28,7 +28,7 @@ export const SecretRequest = Schema.Struct({
   /** `open` until the secret is entered or the link expires. */
   status: Schema.Literals(["open", "used", "expired"]),
 });
-export interface SecretRequest extends Schema.Schema.Type<typeof SecretRequest> {}
+export type SecretRequest = typeof SecretRequest.Type;
 
 export class SecretRequestNotFound extends Schema.TaggedError<SecretRequestNotFound>()(
   "SecretRequestNotFound",

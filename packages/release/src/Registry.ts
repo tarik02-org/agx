@@ -1,36 +1,14 @@
-import * as Context from "effect/Context";
 import * as Effect from "effect/Effect";
-import * as Layer from "effect/Layer";
+import * as Redacted from "effect/Redacted";
 import * as Schema from "effect/Schema";
 import * as HttpClient from "effect/http/HttpClient";
-import * as HttpClientRequest from "effect/http/HttpClientRequest";
 import * as HttpClientResponse from "effect/http/HttpClientResponse";
-import * as Repository from "./Repository.ts";
+import * as Credential from "./Credential.ts";
+import * as Responses from "./Responses.ts";
+import * as UrlPath from "./UrlPath.ts";
+import { RegistryClient } from "./RegistryClient.ts";
 
-/** Reading a manifest from the registry failed: no pull token, or a manifest that cannot be read. */
-export class RegistryError extends Schema.TaggedError<RegistryError>()("RegistryError", {
-  reference: Schema.String,
-  description: Schema.String,
-  cause: Schema.Defect(),
-}) {
-  override get message(): string {
-    return `Cannot read ${this.reference}: ${this.description}`;
-  }
-}
-
-/** The hub's image on ghcr.io, through the registry's (OCI distribution) API. */
-export class Registry extends Context.Service<
-  Registry,
-  {
-    /**
-     * The digests of the manifests an index lists (its platform images and attestations), none for a single
-     * image's manifest.
-     */
-    readonly childDigests: (digest: string) => Effect.Effect<ReadonlyArray<string>, RegistryError>;
-  }
->()("agx-release/Registry") {}
-
-export const host = Repository.registry;
+/** The container registry's (OCI distribution) API, for an image path such as `acme/agx-hub`. */
 
 // What a multi-platform push writes (an index), and what a single image is, in either format.
 const manifestTypes = [
@@ -45,47 +23,38 @@ const Manifest = Schema.Struct({
   manifests: Schema.optional(Schema.Array(Schema.Struct({ digest: Schema.String }))),
 });
 
-export const make = Effect.fn("Registry.make")(function* () {
-  const repository = yield* Repository.config;
-  const githubToken = yield* Repository.token;
-  const http = (yield* HttpClient.HttpClient).pipe(
-    HttpClient.mapRequest(HttpClientRequest.setHeader("user-agent", "agx-release")),
-    HttpClient.filterStatusOk,
-  );
-  const image = Repository.imagePath(repository);
+const ok = <A, I, RD>(schema: Schema.Codec<A, I, RD>) => {
+  const decode = HttpClientResponse.schemaBodyJson(schema);
+  return (response: HttpClientResponse.HttpClientResponse) =>
+    HttpClientResponse.matchStatus(response, { "2xx": (success) => decode(success), orElse: Responses.unexpected });
+};
 
-  // ghcr.io trades the GitHub token (as a password, under any user name) for a pull token of the image's scope.
-  const pullToken = yield* Effect.cached(
-    HttpClientRequest.get(`https://${host}/token`).pipe(
-      HttpClientRequest.setUrlParams({ service: host, scope: `repository:${image}:pull` }),
-      HttpClientRequest.basicAuth("agx-release", githubToken),
-      http.execute,
-      Effect.flatMap(HttpClientResponse.schemaBodyJson(Token)),
-      Effect.map((body) => body.token),
-      Effect.mapError(
-        (cause) => new RegistryError({ reference: `${host}/${image}`, description: cause.message, cause }),
-      ),
-    ),
-  );
+const decodeToken = ok(Token);
+const decodeManifest = ok(Manifest);
 
-  const childDigests = (digest: string) =>
-    pullToken.pipe(
-      Effect.flatMap((token) =>
-        HttpClientRequest.get(`https://${host}/v2/${image}/manifests/${digest}`).pipe(
-          HttpClientRequest.bearerToken(token),
-          HttpClientRequest.accept(manifestTypes),
-          http.execute,
-          Effect.flatMap(HttpClientResponse.schemaBodyJson(Manifest)),
-          Effect.mapError(
-            (cause) =>
-              new RegistryError({ reference: `${host}/${image}@${digest}`, description: cause.message, cause }),
-          ),
-        ),
-      ),
-      Effect.map((manifest) => (manifest.manifests ?? []).map((child) => child.digest)),
-    );
-
-  return Registry.of({ childDigests });
+/** A token to pull `image` with, which the registry's token service trades for the client's credential. */
+export const pullToken = Effect.fn("Registry.pullToken")(function* (service: string, image: string) {
+  const http = yield* RegistryClient;
+  const body = yield* http
+    .get("/token", { urlParams: { service, scope: `repository:${image}:pull` } })
+    .pipe(Effect.flatMap(decodeToken));
+  return Redacted.make(body.token);
 });
 
-export const layer = Layer.effect(Registry, make());
+/**
+ * The digests of the manifests an index lists (its platform images and attestations), none for a single image's
+ * manifest.
+ */
+export const childDigests = Effect.fn("Registry.childDigests")(function* (
+  image: string,
+  digest: string,
+  token: Redacted.Redacted,
+) {
+  const http = (yield* RegistryClient).pipe(
+    HttpClient.mapRequest(Credential.authorize(Credential.Credential.Bearer({ token }))),
+  );
+  const manifest = yield* http
+    .get(UrlPath.make`/v2/${UrlPath.segments(image)}/manifests/${digest}`, { accept: manifestTypes })
+    .pipe(Effect.flatMap(decodeManifest));
+  return (manifest.manifests ?? []).map((child) => child.digest);
+});

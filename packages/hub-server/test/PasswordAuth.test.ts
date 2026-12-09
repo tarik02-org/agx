@@ -1,5 +1,5 @@
-import type { Session } from "@agx-hub/domain";
-import { HubApi } from "@agx-hub/domain";
+import type * as Session from "@agx-hub/domain/Session";
+import * as HubApi from "@agx-hub/domain/HubApi";
 import { describe, expect, it } from "@effect/vitest";
 import * as Clock from "effect/Clock";
 import * as Mac from "effect/crypto/Mac";
@@ -23,7 +23,7 @@ import * as TestServer from "./TestServer.ts";
 
 const baseUrl = HttpServer.addressFormattedWith((address) => Effect.succeed(address.replace("0.0.0.0", "127.0.0.1")));
 
-/** The origin `AuthConfig.layerTest` trusts; Better Auth refuses state-changing requests from any other. */
+/** The origin `AuthConfigTest` trusts; Better Auth refuses state-changing requests from any other. */
 const origin = "http://localhost:4380";
 
 const password = "correct horse battery staple";

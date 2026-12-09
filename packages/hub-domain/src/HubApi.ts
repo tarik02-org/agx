@@ -24,7 +24,7 @@ export const Health = Schema.Struct({
   version: Schema.String,
 });
 
-export interface Health extends Schema.Schema.Type<typeof Health> {}
+export type Health = typeof Health.Type;
 
 export const SystemGroup = HttpApiGroup.make("system")
   .add(HttpApiEndpoint.get("health", "/health", { success: Health }))
@@ -682,7 +682,7 @@ export const SkillsGroup = HttpApiGroup.make("skills")
   )
   .add(
     HttpApiEndpoint.get("contents", "/skill-sources/:sourceId/skills/:skillName/contents", {
-      params: { sourceId: Skill.SkillSourceId, skillName: Skill.SkillName },
+      params: { sourceId: Skill.SkillSourceId, skillName: Resource.SkillName },
       query: Skill.SkillQuery,
       success: Skill.SkillContents,
       error: [Organization.NoOrganization, Skill.SkillSourceNotFound, Skill.SkillVersionNotFound],
@@ -690,14 +690,14 @@ export const SkillsGroup = HttpApiGroup.make("skills")
   )
   .add(
     HttpApiEndpoint.get("history", "/skill-sources/:sourceId/skills/:skillName/history", {
-      params: { sourceId: Skill.SkillSourceId, skillName: Skill.SkillName },
+      params: { sourceId: Skill.SkillSourceId, skillName: Resource.SkillName },
       success: Skill.SkillHistory,
       error: [Organization.NoOrganization, Skill.SkillSourceNotFound, Skill.SkillVersionNotFound],
     }),
   )
   .add(
     HttpApiEndpoint.get("upstream", "/skill-sources/:sourceId/skills/:skillName/upstream", {
-      params: { sourceId: Skill.SkillSourceId, skillName: Skill.SkillName },
+      params: { sourceId: Skill.SkillSourceId, skillName: Resource.SkillName },
       success: Schema.NullOr(Skill.UpstreamStatus),
       error: [Organization.NoOrganization, Skill.SkillSourceNotFound, Skill.SkillVersionNotFound],
     }),
@@ -726,7 +726,7 @@ export const SkillsGroup = HttpApiGroup.make("skills")
   )
   .add(
     HttpApiEndpoint.post("save", "/skill-sources/:sourceId/skills/:skillName/versions", {
-      params: { sourceId: Skill.SkillSourceId, skillName: Skill.SkillName },
+      params: { sourceId: Skill.SkillSourceId, skillName: Resource.SkillName },
       payload: Skill.SaveSkill,
       success: Skill.SkillDetail,
       error: [
@@ -741,7 +741,7 @@ export const SkillsGroup = HttpApiGroup.make("skills")
   )
   .add(
     HttpApiEndpoint.post("restore", "/skill-sources/:sourceId/skills/:skillName/restore", {
-      params: { sourceId: Skill.SkillSourceId, skillName: Skill.SkillName },
+      params: { sourceId: Skill.SkillSourceId, skillName: Resource.SkillName },
       payload: Skill.RestoreSkill,
       success: Skill.SkillDetail,
       error: [...configErrors, Skill.SkillSourceNotFound, Skill.SkillSourceNotLocal, Skill.SkillVersionNotFound],
@@ -749,13 +749,13 @@ export const SkillsGroup = HttpApiGroup.make("skills")
   )
   .add(
     HttpApiEndpoint.delete("deleteSkill", "/skill-sources/:sourceId/skills/:skillName", {
-      params: { sourceId: Skill.SkillSourceId, skillName: Skill.SkillName },
+      params: { sourceId: Skill.SkillSourceId, skillName: Resource.SkillName },
       error: [...configErrors, Skill.SkillSourceNotFound, Skill.SkillSourceNotLocal, Skill.SkillVersionNotFound],
     }),
   )
   .add(
     HttpApiEndpoint.post("fork", "/skill-sources/:sourceId/skills/:skillName/fork", {
-      params: { sourceId: Skill.SkillSourceId, skillName: Skill.SkillName },
+      params: { sourceId: Skill.SkillSourceId, skillName: Resource.SkillName },
       payload: Skill.ForkSkill,
       success: Skill.Forked,
       error: [

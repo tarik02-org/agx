@@ -1,14 +1,18 @@
 /**
  * The form of the rule dialog: whose rule it is, its conditions, action and mode, expiry, what it turns on or off, and the tool policies it tightens.
  */
-import { Bundle, Resource, Rule } from "@agx-hub/domain";
-import type { Organization } from "@agx-hub/domain";
+import * as Bundle from "@agx-hub/domain/Bundle";
+import * as Resource from "@agx-hub/domain/Resource";
+import * as Rule from "@agx-hub/domain/Rule";
+import type * as Organization from "@agx-hub/domain/Organization";
 import { useMutation, useQuery } from "@tanstack/react-query";
 import * as Match from "effect/Match";
 import * as Schema from "effect/Schema";
 import { Plus } from "lucide-react";
 import { useState } from "react";
 import * as Api from "#/api/Api.ts";
+import * as Rules from "#/api/Rules.ts";
+import { runtime } from "#/api/runtime.ts";
 import { ComboboxControl, SelectControl } from "#/components/choice.tsx";
 import { modeDetails, cascades, tagGroupsHint } from "#/components/config.tsx";
 import type { Names } from "#/components/config.tsx";
@@ -54,7 +58,7 @@ const valuesOf = (rule: Rule.Rule | undefined, defaults: RuleDefaults, pickOwner
   return {
     pickOwner,
     level: owner._tag,
-    teamId: Rule.Owner.guards.Team(owner) ? owner.teamId : "",
+    teamId: Rule.teamOf(owner) ?? "",
     userId: rule?.userId ?? "",
     action: rule?.action ?? "add",
     mode: rule?.mode ?? "default",
@@ -82,9 +86,9 @@ export function RuleEditor({
   const me = useQuery(Api.me);
   const save = useMutation({
     mutationFn: (payload: Rule.CreateRule) =>
-      Api.run((api) =>
-        rule === undefined ? api.rules.create({ payload }) : api.rules.update({ params: { ruleId: rule.id }, payload }),
-      ),
+      rule === undefined
+        ? runtime.runPromise(Rules.create(payload))
+        : runtime.runPromise(Rules.update(rule.id, payload)),
     meta: {
       error: { title: rule === undefined ? "Could not add the rule" : "Could not save the rule" },
       invalidates: Api.ruleChanges,
@@ -367,7 +371,7 @@ function ServerTightening({
   const [adding, setAdding] = useState("");
   const [level, setLevel] = useState<Resource.ToolPolicy>("ask");
   const listed = useQuery(Api.serverTools(resource.id));
-  const own = Resource.ResourceSpec.guards.McpServer(resource.spec) ? resource.spec.policy : Resource.defaultPolicy;
+  const own = Resource.toolPolicyOf(resource.spec);
   const toolNames = [
     ...new Set([...(listed.data?.tools.map((tool) => tool.name) ?? []), ...Object.keys(own.tools)]),
   ].filter((name) => policy.tools[name] === undefined);

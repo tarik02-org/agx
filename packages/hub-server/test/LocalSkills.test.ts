@@ -1,6 +1,10 @@
-import { Bundle, Client, Rule, Skill } from "@agx-hub/domain";
-import type { Resource, Session } from "@agx-hub/domain";
-import { McpClient } from "@agx-hub/mcp";
+import * as Bundle from "@agx-hub/domain/Bundle";
+import * as Client from "@agx-hub/domain/Client";
+import * as Rule from "@agx-hub/domain/Rule";
+import * as Skill from "@agx-hub/domain/Skill";
+import type * as Resource from "@agx-hub/domain/Resource";
+import type * as Session from "@agx-hub/domain/Session";
+import * as McpClient from "@agx-hub/mcp/McpClient";
 import { describe, expect, it } from "@effect/vitest";
 import * as Clock from "effect/Clock";
 import * as Effect from "effect/Effect";
@@ -386,7 +390,7 @@ describe("/mcp local skills", () => {
           );
           const received = yield* Queue.unbounded<McpClient.Notification>();
           const url = yield* baseUrl;
-          const client = yield* McpClient.make({
+          const client = yield* TestServer.mcpClient({
             url: `${url}/mcp`,
             headers: { authorization: `Bearer ${created.secret}` },
             onNotification: (notification) => Queue.offer(received, notification),
@@ -465,7 +469,7 @@ describe("/mcp local skills", () => {
           );
           const received = yield* Queue.unbounded<McpClient.Notification>();
           const url = yield* baseUrl;
-          const client = yield* McpClient.make({
+          const client = yield* TestServer.mcpClient({
             url: `${url}/mcp`,
             headers: { authorization: `Bearer ${created.secret}` },
             onNotification: (notification) => Queue.offer(received, notification),

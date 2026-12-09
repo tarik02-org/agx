@@ -1,4 +1,6 @@
-import { HubApi, Organization, Session } from "@agx-hub/domain";
+import * as HubApi from "@agx-hub/domain/HubApi";
+import * as Organization from "@agx-hub/domain/Organization";
+import * as Session from "@agx-hub/domain/Session";
 import * as Effect from "effect/Effect";
 import * as Layer from "effect/Layer";
 import * as Option from "effect/Option";
@@ -7,7 +9,7 @@ import * as Configuration from "./Configuration.ts";
 import * as EventBus from "./EventBus.ts";
 import * as Clients from "./Clients.ts";
 import * as Organizations from "./Organizations.ts";
-import * as Database from "./Database.ts";
+import * as Unexpected from "./Unexpected.ts";
 
 /**
  * The signed-in user and the organization they act in on this request (`null` without one): clients created now
@@ -33,7 +35,7 @@ const session = HttpApiBuilder.group(HubApi.HubApi, "session", (handlers) =>
         const { user } = yield* Session.CurrentSession;
         const organization = yield* organizations.membership(user.id);
         return { user, organization: Option.getOrNull(organization) };
-      }).pipe(Database.orDie),
+      }).pipe(Unexpected.orDie),
     );
   }),
 );
@@ -60,32 +62,32 @@ const clients = HttpApiBuilder.group(HubApi.HubApi, "clients", (handlers) =>
           }
           yield* configuration.checkActingFor(membership.value, callerId, query.userId);
           return yield* clients.list(query.userId);
-        }).pipe(Database.orDie),
+        }).pipe(Unexpected.orDie),
       )
       .handle("create", ({ payload }) =>
         Effect.flatMap(current, ({ userId, organizationId }) => clients.create(userId, payload, organizationId)).pipe(
-          Database.orDie,
+          Unexpected.orDie,
         ),
       )
       .handle("update", ({ params, payload }) =>
         Effect.flatMap(userId, (id) =>
           clients.update(id, params.clientId, payload).pipe(Effect.tap(() => selectionChanged(id))),
-        ).pipe(Database.orDie),
+        ).pipe(Unexpected.orDie),
       )
       .handle("delete", ({ params }) =>
-        Effect.flatMap(userId, (id) => clients.remove(id, params.clientId)).pipe(Database.orDie),
+        Effect.flatMap(userId, (id) => clients.remove(id, params.clientId)).pipe(Unexpected.orDie),
       )
       .handle("createApiToken", ({ params, payload }) =>
-        Effect.flatMap(userId, (id) => clients.createApiToken(id, params.clientId, payload)).pipe(Database.orDie),
+        Effect.flatMap(userId, (id) => clients.createApiToken(id, params.clientId, payload)).pipe(Unexpected.orDie),
       )
       .handle("revokeApiToken", ({ params }) =>
         Effect.flatMap(userId, (id) => clients.revokeApiToken(id, params.clientId, params.tokenId)).pipe(
-          Database.orDie,
+          Unexpected.orDie,
         ),
       )
       .handle("revokeOAuthGrant", ({ params }) =>
         Effect.flatMap(userId, (id) => clients.revokeOAuthGrant(id, params.clientId, params.oauthClientId)).pipe(
-          Database.orDie,
+          Unexpected.orDie,
         ),
       );
   }),

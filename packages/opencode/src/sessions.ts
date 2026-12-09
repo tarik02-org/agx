@@ -8,14 +8,11 @@ import {
   UnauthorizedError,
 } from "@opencode/protocol/errors";
 import { Session } from "@opencode/schema/session";
-import { AgxConnection } from "agx-client/AgxConnection";
+import * as AgxConnection from "agx-client/AgxConnection";
 import type { Discovery } from "agx-client/schema";
-import {
-  SessionProviderClient,
-  type ProviderSessionInput,
-  type SessionSourceInput,
-} from "agx-client/SessionProviderClient";
-import { Digest, SecureRandom } from "effect/crypto";
+import * as SessionProviderClient from "agx-client/SessionProviderClient";
+import * as Digest from "effect/crypto/Digest";
+import * as SecureRandom from "effect/crypto/SecureRandom";
 import * as DateTime from "effect/DateTime";
 import * as Deferred from "effect/Deferred";
 import * as Effect from "effect/Effect";
@@ -44,6 +41,9 @@ const sourceIdentityGate = Semaphore.makeUnsafe(1);
 const SessionOptions = Schema.Struct({
   sessionSourceId: Schema.optionalKey(Schema.NonEmptyString.check(Schema.isMaxLength(256))),
 });
+const decodeSessionOptions = Schema.decodeUnknownEffect(SessionOptions);
+const decodeSourceId = Schema.decodeUnknownEffect(Schema.NonEmptyString);
+const decodeSessionInfo = Schema.decodeUnknownEffect(Schema.toType(Session.Info));
 
 const NativeFailure = Schema.Union([
   // In-process plugin calls currently expose this internal tag instead of the protocol error.
@@ -54,13 +54,14 @@ const NativeFailure = Schema.Union([
   UnauthorizedError,
   InvalidRequestError,
 ]);
+const decodeNativeFailure = Schema.decodeUnknownOption(NativeFailure);
 
 // Native methods expose unknown failures; classify their public error schemas at this adapter.
 const failNative = Effect.fn("sessions.failNative")(function* (
   operation: string,
   failure: unknown,
 ): Effect.fn.Return<never, NativeSessionError> {
-  const parsed = Schema.decodeUnknownOption(NativeFailure)(failure);
+  const parsed = decodeNativeFailure(failure);
   if (Option.isNone(parsed)) {
     return yield* Effect.die(failure);
   }
@@ -82,7 +83,7 @@ const failNative = Effect.fn("sessions.failNative")(function* (
   );
 });
 
-const summary = (session: Session.Info): ProviderSessionInput => ({
+const summary = (session: Session.Info): SessionProviderClient.ProviderSessionInput => ({
   id: session.id,
   directory: session.location.directory,
   title: session.title ?? "",
@@ -99,11 +100,11 @@ const summary = (session: Session.Info): ProviderSessionInput => ({
 
 export const registerSessions = Effect.fn("registerSessions")(function* (ctx: Context) {
   const configuration = yield* Configuration;
-  const connection = yield* AgxConnection;
-  const client = yield* SessionProviderClient;
+  const connection = yield* AgxConnection.AgxConnection;
+  const client = yield* SessionProviderClient.SessionProviderClient;
   const digest = yield* Digest.Digest;
   const random = yield* SecureRandom.SecureRandom;
-  const options = yield* Schema.decodeUnknownEffect(SessionOptions)(ctx.options);
+  const options = yield* decodeSessionOptions(ctx.options);
   const sourceId = yield* Effect.gen(function* () {
     if (options.sessionSourceId !== undefined) {
       return options.sessionSourceId;
@@ -111,7 +112,7 @@ export const registerSessions = Effect.fn("registerSessions")(function* (ctx: Co
     // Native plugin storage survives service restarts and belongs to this native profile.
     const storedSource = yield* ctx.storage.get("agx.session-source-id");
     if (storedSource !== undefined) {
-      return yield* Schema.decodeUnknownEffect(Schema.NonEmptyString)(storedSource);
+      return yield* decodeSourceId(storedSource);
     }
     const created = yield* random.uuidV4();
     yield* ctx.storage.set("agx.session-source-id", created);
@@ -143,7 +144,7 @@ export const registerSessions = Effect.fn("registerSessions")(function* (ctx: Co
       }
       const page = response.success;
       for (const value of page.data) {
-        const session = yield* Schema.decodeUnknownEffect(Schema.toType(Session.Info))(value);
+        const session = yield* decodeSessionInfo(value);
         if (
           session.location.directory === ctx.location.directory &&
           session.location.workspaceID === ctx.location.workspaceID &&
@@ -169,14 +170,15 @@ export const registerSessions = Effect.fn("registerSessions")(function* (ctx: Co
   });
   const publish = Effect.fn("sessions.publish")(function* (
     target: Discovery,
-    source: SessionSourceInput,
+    source: SessionProviderClient.SessionSourceInput,
   ) {
     const sessions = yield* list();
     yield* client.publish(target, { source, replace: true, sessions: sessions.map(summary) });
   }, gate.withPermits(1));
 
   const reconcile = Effect.fn("sessions.reconcile")(
-    (target: Discovery, source: SessionSourceInput) => publish(target, source),
+    (target: Discovery, source: SessionProviderClient.SessionSourceInput) =>
+      publish(target, source),
     Effect.catchTags({
       NativeSessionError: (error) => Effect.logWarning(error),
       SchemaError: (cause) =>

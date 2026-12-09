@@ -16,10 +16,18 @@
  * - `AGX_HUB_DEMO_MCP_URL`: where agx hub reaches the demo MCP server, default `http://127.0.0.1:4390`;
  * - `AGX_HUB_DEMO_OPS_TOKEN`: the demo ops server's token, default `demo-ops-token`.
  */
-import { HubApi, Bundle, Credential, Resource, Rule, Skill } from "@agx-hub/domain";
-import type { Organization, Session } from "@agx-hub/domain";
-import { McpClient } from "@agx-hub/mcp";
-import type { McpSchema } from "@agx-hub/mcp";
+import * as HubApi from "@agx-hub/domain/HubApi";
+import * as Bundle from "@agx-hub/domain/Bundle";
+import * as Credential from "@agx-hub/domain/Credential";
+import * as Resource from "@agx-hub/domain/Resource";
+import * as Rule from "@agx-hub/domain/Rule";
+import * as Skill from "@agx-hub/domain/Skill";
+import type * as Organization from "@agx-hub/domain/Organization";
+import type * as Session from "@agx-hub/domain/Session";
+import { makeMcpClient } from "@agx-hub/mcp/McpClientLive";
+import { McpHttp } from "@agx-hub/mcp/McpHttp";
+import { McpHttpLive } from "@agx-hub/mcp/McpHttpLive";
+import type * as McpSchema from "@agx-hub/mcp/McpSchema";
 import * as NodeRuntime from "@effect/platform-node/NodeRuntime";
 import * as Arr from "effect/Array";
 import * as Config from "effect/Config";
@@ -69,6 +77,7 @@ interface Person {
 }
 
 const SocialSignIn = Schema.Struct({ url: Schema.String });
+const decodeSocialSignIn = HttpClientResponse.schemaBodyJson(SocialSignIn);
 
 /** What the mock provider puts in the ID token: its login form takes them as JSON. */
 const encodeClaims = Schema.encodeEffect(
@@ -100,16 +109,22 @@ const signIn = Effect.fn("seed.signIn")(function* (baseUrl: string, provider: st
         HttpClientRequest.bodyJsonUnsafe({ provider, callbackURL: "/" }),
       ),
     )
-    .pipe(Effect.flatMap(HttpClientResponse.schemaBodyJson(SocialSignIn)));
+    .pipe(Effect.flatMap(decodeSocialSignIn));
   const claims = yield* encodeClaims({ email: person.email, email_verified: true, name: person.name });
   const authorized = yield* client.execute(
     HttpClientRequest.post(started.url).pipe(HttpClientRequest.bodyUrlParams({ username: person.email, claims })),
   );
   const callback = yield* locationOf(authorized);
-  const signedIn = yield* client.execute(HttpClientRequest.get(callback));
-  if (signedIn.status !== 302) {
-    return yield* new SeedFailed({ step: `sign in ${person.email}: agx hub answered ${signedIn.status}` });
-  }
+  yield* client.execute(HttpClientRequest.get(callback)).pipe(
+    Effect.flatMap(
+      HttpClientResponse.matchStatus({
+        // The callback sets the session cookie and redirects home.
+        302: () => Effect.void,
+        orElse: (response) =>
+          Effect.fail(new SeedFailed({ step: `sign in ${person.email}: agx hub answered ${response.status}` })),
+      }),
+    ),
+  );
   return yield* HttpApiClient.make(HubApi.HubApi, { baseUrl, transformClient: () => client });
 });
 
@@ -453,17 +468,16 @@ const program = Effect.gen(function* () {
   // approval (this client cannot answer elicitations).
   yield* Effect.scoped(
     Effect.gen(function* () {
-      const mcp = yield* McpClient.make({
+      const mcp = yield* makeMcpClient({
         url: `${baseUrl}/mcp`,
-        headers: { authorization: `Bearer ${token.secret}` },
         clientInfo: { name: "agx-hub-seed", version: "0.0.0" },
-      });
+      }).pipe(Effect.updateService(McpHttp, HttpClient.mapRequest(HttpClientRequest.bearerToken(token.secret))));
       const call = (name: string, args: McpSchema.ToolArguments) =>
         mcp.callTool(name, args).pipe(
           Effect.asVoid,
           Effect.catchTag("McpToolError", (error) => Effect.logInfo(`${name}: ${error.message}`)),
         );
-      yield* call("set_context", { path: "/srv/ci/acme-api" });
+      yield* call("hub_set_context", { path: "/srv/ci/acme-api" });
       yield* call("call_tool", { server: "demo-tools", tool: "get_weather", arguments: { city: "Lisbon" } });
       yield* call("call_tool", { server: "demo-tools", tool: "roll_dice", arguments: { sides: 20, count: 2 } });
       yield* call("call_tool", { server: "demo-tools", tool: "search_docs", arguments: { query: "deploy" } });
@@ -478,12 +492,15 @@ const program = Effect.gen(function* () {
     }),
   ).pipe(step("make tool calls through the MCP endpoint as the build server"));
 
-  yield* Effect.logInfo(`Seeded. Sign in at ${baseUrl} as ${config.ownerEmail}; the API token is ${token.secret}`);
+  yield* Effect.logInfo(
+    `Seeded. Sign in at ${baseUrl} as ${config.ownerEmail}; client ${buildServer.name} has the API token ${token.token.name}`,
+  );
 });
 
 // Redirects stay unfollowed so the sign-in sees each hop (see `signIn`).
-const layer = FetchHttpClient.layer.pipe(
-  Layer.provide(Layer.succeed(FetchHttpClient.RequestInit, { redirect: "manual" })),
+const layer = Layer.provideMerge(
+  McpHttpLive,
+  FetchHttpClient.layer.pipe(Layer.provide(Layer.succeed(FetchHttpClient.RequestInit, { redirect: "manual" }))),
 );
 
 program.pipe(Effect.provide(layer), NodeRuntime.runMain);

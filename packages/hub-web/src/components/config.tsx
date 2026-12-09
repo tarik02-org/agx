@@ -1,12 +1,16 @@
-import { Bundle, ContextTag, Harness, Resource, Rule } from "@agx-hub/domain";
-import type { Selection } from "@agx-hub/domain";
+import * as Bundle from "@agx-hub/domain/Bundle";
+import * as ContextTag from "@agx-hub/domain/ContextTag";
+import * as Harness from "@agx-hub/domain/Harness";
+import * as Resource from "@agx-hub/domain/Resource";
+import * as Rule from "@agx-hub/domain/Rule";
+import type * as Selection from "@agx-hub/domain/Selection";
 import { useQuery } from "@tanstack/react-query";
 import * as DateTime from "effect/DateTime";
 import * as Match from "effect/Match";
 import * as Api from "#/api/Api.ts";
 import { MiddleTruncate } from "#/components/middle-truncate.tsx";
 import { Badge } from "#/components/ui/badge.tsx";
-import { cn } from "#/lib/utils.ts";
+import { cn } from "cn";
 import { ResourceName, resourceLabel } from "#/components/skill-name.tsx";
 
 /** Every tag the resources have, people's and agx hub's, with how many resources have it and whether only agx hub gave it. */

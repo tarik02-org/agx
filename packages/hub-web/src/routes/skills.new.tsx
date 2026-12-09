@@ -3,7 +3,8 @@
  * first save, which makes the skill, its first version, its new source (when it goes into one) and its skill resource,
  * turned on for the writer, in one call. Opened from My setup, it is turned on where the page was showing.
  */
-import { Resource, Skill } from "@agx-hub/domain";
+import * as Resource from "@agx-hub/domain/Resource";
+import * as Skill from "@agx-hub/domain/Skill";
 import { useMutation, useQuery } from "@tanstack/react-query";
 import { createFileRoute, useNavigate } from "@tanstack/react-router";
 import * as Option from "effect/Option";
@@ -11,6 +12,8 @@ import * as Schema from "effect/Schema";
 import { Save } from "lucide-react";
 import { useId, useMemo, useRef, useState } from "react";
 import * as Api from "#/api/Api.ts";
+import { runtime } from "#/api/runtime.ts";
+import * as Skills from "#/api/Skills.ts";
 import { ComboboxControl } from "#/components/choice.tsx";
 import { useManages } from "#/components/config.tsx";
 import { filled } from "#/components/form.tsx";
@@ -47,7 +50,7 @@ const initialDraft: Files = new Map([
 
 const noFiles: Files = new Map();
 
-const isSkillName = Schema.is(Skill.SkillName);
+const isSkillName = Schema.is(Resource.SkillName);
 const isSkillExists = Schema.is(Skill.SkillExists);
 
 /** The choice of the source picker that writes into a new source. */
@@ -82,7 +85,7 @@ function NewSkill() {
     () =>
       (sources.data ?? [])
         .filter(
-          (source) => source.kind === "local" && (source.ownerId === userId || (source.ownerId === null && manages)),
+          (source) => Skill.isLocal(source) && (source.ownerId === userId || (source.ownerId === null && manages)),
         )
         .toSorted((a, b) => Number(a.ownerId === null) - Number(b.ownerId === null)),
     [sources.data, userId, manages],
@@ -105,25 +108,24 @@ function NewSkill() {
 
   const saved = useRef(false);
   const create = useMutation({
-    mutationFn: () =>
-      Api.run((api) => {
-        const taken = new Set((sources.data ?? []).map((source) => source.id));
-        return api.skills.createSkill({
-          payload: {
-            target:
-              target === newSource
-                ? Skill.LocalTarget.cases.New.make({
-                    id: Skill.SkillSourceId.make(Resource.uniqueSlug(Resource.slugify(name) || "skills", taken)),
-                    name,
-                  })
-                : Skill.LocalTarget.cases.Existing.make({ sourceId: Skill.SkillSourceId.make(target) }),
-            name,
-            message: `Create ${name}`,
-            files: draftFilesOf(draft),
-            turnOnWhen: search.setup?.when ?? {},
-          },
-        });
-      }),
+    mutationFn: () => {
+      const taken = new Set((sources.data ?? []).map((source) => source.id));
+      return runtime.runPromise(
+        Skills.createSkill({
+          target:
+            target === newSource
+              ? Skill.LocalTarget.cases.New.make({
+                  id: Skill.SkillSourceId.make(Resource.uniqueSlug(Resource.slugify(name) || "skills", taken)),
+                  name,
+                })
+              : Skill.LocalTarget.cases.Existing.make({ sourceId: Skill.SkillSourceId.make(target) }),
+          name,
+          message: `Create ${name}`,
+          files: draftFilesOf(draft),
+          turnOnWhen: search.setup?.when ?? {},
+        }),
+      );
+    },
     meta: {
       error: { title: "Could not save the skill", fields: { SkillExists: "name" } },
       invalidates: [Api.keys.skillSources, Api.keys.resources, Api.keys.rules, Api.keys.selection],

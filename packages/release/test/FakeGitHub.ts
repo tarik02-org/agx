@@ -4,8 +4,7 @@ import * as Layer from "effect/Layer";
 import * as Match from "effect/Match";
 import * as HttpClient from "effect/http/HttpClient";
 import * as HttpClientResponse from "effect/http/HttpClientResponse";
-import * as GitHub from "../src/GitHub.ts";
-import * as Registry from "../src/Registry.ts";
+import { PublishingLive } from "../src/runtime.ts";
 
 export const api = "https://api.github.test";
 
@@ -35,7 +34,7 @@ export const over = (routes: Record<string, (body: string) => Response>) => {
       );
     }),
   );
-  const layer = Layer.mergeAll(GitHub.layer, Registry.layer).pipe(
+  const layer = PublishingLive.pipe(
     Layer.provide(Layer.succeed(HttpClient.HttpClient, client)),
     Layer.provide(
       ConfigProvider.layer(

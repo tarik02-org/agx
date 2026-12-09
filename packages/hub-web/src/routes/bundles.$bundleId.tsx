@@ -1,9 +1,11 @@
-import { Bundle } from "@agx-hub/domain";
+import * as Bundle from "@agx-hub/domain/Bundle";
 import { useQuery, useQueryClient } from "@tanstack/react-query";
 import { createFileRoute, useNavigate } from "@tanstack/react-router";
 import * as Schema from "effect/Schema";
 import { Trash2 } from "lucide-react";
 import * as Api from "#/api/Api.ts";
+import * as Bundles from "#/api/Bundles.ts";
+import { runtime } from "#/api/runtime.ts";
 import { BundleForm, bundleDeleted } from "#/components/bundle-form.tsx";
 import { useManages, useNames } from "#/components/config.tsx";
 import { ConfirmDialog } from "#/components/confirm.tsx";
@@ -129,7 +131,7 @@ function BundlePage() {
         confirmLabel="Delete bundle"
         pendingLabel="Deleting…"
         errorTitle={(shown) => `Could not delete ${shown.name}`}
-        onConfirm={(shown) => Api.run((api) => api.bundles.delete({ params: { bundleId: shown.id } }))}
+        onConfirm={(shown) => runtime.runPromise(Bundles.remove(shown.id))}
         // Away first: refreshing the bundles while its page is open would show it missing.
         onDone={() =>
           void goTo({ to: "/bundles", replace: true }).then(() =>

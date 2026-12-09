@@ -8,10 +8,25 @@
   "sideEffects": false,
   "exports": {
     ".": "./src/index.ts",
-    "./*": "./src/*.ts",
+    "./McpCancellations": "./src/McpCancellations.ts",
+    "./McpCancellationsLive": "./src/McpCancellationsLive.ts",
+    "./McpClient": "./src/McpClient.ts",
+    "./McpClientLive": "./src/McpClientLive.ts",
+    "./McpError": "./src/McpError.ts",
+    "./McpFetch": "./src/McpFetch.ts",
+    "./McpGetStream": "./src/McpGetStream.ts",
+    "./McpHttp": "./src/McpHttp.ts",
+    "./McpHttpLive": "./src/McpHttpLive.ts",
+    "./McpLogs": "./src/McpLogs.ts",
+    "./McpOAuth": "./src/McpOAuth.ts",
+    "./McpSchema": "./src/McpSchema.ts",
+    "./McpServer": "./src/McpServer.ts",
+    "./McpServerLive": "./src/McpServerLive.ts",
+    "./McpSkills": "./src/McpSkills.ts",
     "./package.json": "./package.json"
   },
   "dependencies": {
+    "@agx-hub/domain": "workspace:^",
     "@modelcontextprotocol/client": "catalog:",
     "@modelcontextprotocol/server": "catalog:",
     "effect": "catalog:"

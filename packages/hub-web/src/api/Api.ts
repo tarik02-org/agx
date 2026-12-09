@@ -1,27 +1,24 @@
-import type { Organization, Resource, SecretRequest, Selection, Session, Skill, Audit } from "@agx-hub/domain";
+import type * as Organization from "@agx-hub/domain/Organization";
+import type * as Resource from "@agx-hub/domain/Resource";
+import type * as SecretRequest from "@agx-hub/domain/SecretRequest";
+import type * as Selection from "@agx-hub/domain/Selection";
+import type * as Session from "@agx-hub/domain/Session";
+import type * as Skill from "@agx-hub/domain/Skill";
+import type * as Audit from "@agx-hub/domain/Audit";
 import { infiniteQueryOptions, matchQuery, MutationCache, queryOptions } from "@tanstack/react-query";
 import type { Mutation, QueryClient, QueryKey } from "@tanstack/react-query";
-import type * as Effect from "effect/Effect";
 import type * as Types from "effect/Types";
-import * as Layer from "effect/Layer";
-import * as ManagedRuntime from "effect/ManagedRuntime";
 import * as Option from "effect/Option";
 import * as Predicate from "effect/Predicate";
 import * as ApiQuery from "./ApiQuery.ts";
-import * as AuthClient from "./AuthClient.ts";
-import * as HubClient from "./HubClient.ts";
+import * as Auth from "./Auth.ts";
+import { HubClient } from "./HubClient.ts";
+import { runtime } from "./runtime.ts";
 import { decodeActionOutcome, failureToast } from "#/components/errors.tsx";
 import type { ActionFailure } from "#/components/errors.tsx";
 import { toasts } from "#/components/ui/toast.tsx";
 
-/** The app's one runtime: built on first use and kept for the page's lifetime. */
-export const runtime = ManagedRuntime.make(Layer.mergeAll(HubClient.layer, AuthClient.layer));
-
-export const { run, options } = ApiQuery.make(runtime);
-
-/** Runs a Better Auth browser call (sign-in, passkeys) on the app's runtime. */
-export const runAuth = <A, E>(call: (client: AuthClient.AuthClient["Service"]) => Effect.Effect<A, E>): Promise<A> =>
-  runtime.runPromise(AuthClient.AuthClient.use(call));
+const { options } = ApiQuery.make(runtime);
 
 /**
  * Every query key of the app. A key that starts with another is refreshed with it: invalidating `keys.rules` refreshes
@@ -166,12 +163,12 @@ export const teams = options(keys.teams, (client) => client.teams.list());
 export const skillSources = options(keys.skillSources, (client) => client.skills.list());
 export const passkeys = queryOptions({
   queryKey: keys.passkeys,
-  queryFn: () => runAuth((auth) => auth.listPasskeys),
+  queryFn: () => runtime.runPromise(Auth.listPasskeys()),
 });
 /** Whether the signed-in user has a password and a second factor. */
 export const security = queryOptions({
   queryKey: keys.security,
-  queryFn: () => runAuth((auth) => auth.security),
+  queryFn: () => runtime.runPromise(Auth.security()),
 });
 export const credentials = options(keys.credentials, (client) => client.credentials.list());
 export const connections = options(keys.connections, (client) => client.connections.list());
@@ -188,12 +185,14 @@ export const auditLog = (filter: Audit.Filter) =>
     queryKey: keys.auditLog(filter),
     initialPageParam: firstPage,
     queryFn: ({ pageParam, signal }) => {
-      // oxlint-disable-next-line typescript/no-misused-spread -- a plain decoded struct, not a class instance
       const query: Types.Mutable<typeof Audit.Query.Type> = { ...filter, limit: auditPageSize };
       if (pageParam !== undefined) {
         query.before = pageParam;
       }
-      return run((client) => client.audit.list({ query }), { signal });
+      return runtime.runPromise(
+        HubClient.use((client) => client.audit.list({ query })),
+        { signal },
+      );
     },
     getNextPageParam: (page: ReadonlyArray<Audit.Entry>) =>
       page.length < auditPageSize ? undefined : page.at(-1)?.cursor,

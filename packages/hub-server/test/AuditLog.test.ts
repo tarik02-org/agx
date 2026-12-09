@@ -1,6 +1,9 @@
-import { Bundle, HubApi, Resource, Rule, Audit } from "@agx-hub/domain";
-import type { Session } from "@agx-hub/domain";
-import { McpClient } from "@agx-hub/mcp";
+import * as Bundle from "@agx-hub/domain/Bundle";
+import * as HubApi from "@agx-hub/domain/HubApi";
+import * as Resource from "@agx-hub/domain/Resource";
+import * as Rule from "@agx-hub/domain/Rule";
+import * as Audit from "@agx-hub/domain/Audit";
+import type * as Session from "@agx-hub/domain/Session";
 import { describe, expect, it } from "@effect/vitest";
 import * as Effect from "effect/Effect";
 import * as Layer from "effect/Layer";
@@ -50,7 +53,7 @@ const connectWith = (
   versionNegotiation: "auto" | "legacy" = "auto",
 ) =>
   Effect.flatMap(TestServer.url, (url) =>
-    McpClient.make({
+    TestServer.mcpClient({
       url: `${url}/mcp`,
       headers: { authorization: `Bearer ${secret}`, ...headers },
       clientInfo,

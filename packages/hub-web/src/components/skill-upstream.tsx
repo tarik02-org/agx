@@ -2,7 +2,7 @@
  * A fork against its upstream: whether the origin's served version moved since the fork point, what changed upstream
  * (fork point → now) and how the fork differs from upstream now, with "take upstream" actions in the editor.
  */
-import { Skill } from "@agx-hub/domain";
+import * as Skill from "@agx-hub/domain/Skill";
 import { useQuery } from "@tanstack/react-query";
 import { GitMerge } from "lucide-react";
 import type { ReactNode } from "react";

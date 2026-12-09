@@ -38,7 +38,7 @@ export const Agent = Schema.Struct({
   version: Schema.NullOr(Schema.String),
   launch: Schema.NullOr(Schema.String),
 });
-export interface Agent extends Schema.Schema.Type<typeof Agent> {}
+export type Agent = typeof Agent.Type;
 
 export const unknownAgent: Agent = { harness: null, harnessDefinition: null, name: null, version: null, launch: null };
 
@@ -67,7 +67,7 @@ export const Entry = Schema.Struct({
   /** The next page starts after this entry (`Filter.before`). */
   cursor: Cursor,
 });
-export interface Entry extends Schema.Schema.Type<typeof Entry> {}
+export type Entry = typeof Entry.Type;
 
 /** Up to 50 values of one filter; a query parameter given once is one value. */
 const values = <S extends Schema.Top>(value: S) =>
@@ -88,7 +88,7 @@ export const Filter = Schema.Struct({
   /** Only the calls after the entry with this cursor: the next page. */
   before: Schema.optionalKey(Cursor),
 });
-export interface Filter extends Schema.Schema.Type<typeof Filter> {}
+export type Filter = typeof Filter.Type;
 
 export const Query = Schema.Struct({
   ...Filter.fields,
@@ -109,4 +109,4 @@ export const Facets = Schema.Struct({
   harnesses: Schema.Array(Schema.Struct({ name: Schema.String, harness: Schema.NullOr(Schema.String) })),
   outcomes: Schema.Array(Outcome),
 });
-export interface Facets extends Schema.Schema.Type<typeof Facets> {}
+export type Facets = typeof Facets.Type;

@@ -37,7 +37,7 @@ import {
 } from "@codemirror/view";
 import { useTheme } from "next-themes";
 import { useEffect, useLayoutEffect, useRef } from "react";
-import { cn } from "#/lib/utils.ts";
+import { cn } from "cn";
 
 const extensionOf = (path: string): string => {
   const name = path.slice(path.lastIndexOf("/") + 1);
@@ -201,7 +201,6 @@ export function CodeEditor({
       view.current = null;
     };
     // The view is made once per mount (the parent keys the editor by file); later props go through the effects below.
-    // oxlint-disable-next-line react-hooks/exhaustive-deps
   }, []);
 
   // A value changed outside the editor (a file taken from upstream) replaces the document.

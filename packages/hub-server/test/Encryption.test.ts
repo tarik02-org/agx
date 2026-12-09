@@ -5,11 +5,14 @@ import * as Context from "effect/Context";
 import * as Redacted from "effect/Redacted";
 import * as Layer from "effect/Layer";
 import * as Encryption from "../src/Encryption.ts";
+import { EncryptionLive } from "../src/EncryptionLive.ts";
 import * as MasterKey from "../src/MasterKey.ts";
+import { MasterKeyTest } from "../src/MasterKeyTest.ts";
+import { makeMasterKey } from "../src/MasterKeyLive.ts";
 import * as RootSecret from "../src/RootSecret.ts";
 
-// fresh: `Encryption.layer` is one value, and the memo map `it.layer` shares would hand back the first key's instance
-const withKey = (fill: number) => Layer.fresh(Encryption.layer).pipe(Layer.provide(MasterKey.layerTest(fill)));
+// fresh: `EncryptionLive` is one value, and the memo map `it.layer` shares would hand back the first key's instance
+const withKey = (fill: number) => Layer.fresh(EncryptionLive).pipe(Layer.provide(MasterKeyTest(fill)));
 
 const encryptWith = (fill: number, plaintext: string, recordId: string) =>
   Effect.gen(function* () {
@@ -94,7 +97,7 @@ describe("Encryption", () => {
 });
 
 const fromEnv = (env: Record<string, string>) =>
-  MasterKey.make().pipe(Effect.provide(ConfigProvider.layer(ConfigProvider.fromUnknown(env))));
+  makeMasterKey().pipe(Effect.provide(ConfigProvider.layer(ConfigProvider.fromUnknown(env))));
 
 const secret = "a-root-secret-of-more-than-thirty-two-characters";
 
@@ -102,13 +105,13 @@ describe("MasterKey", () => {
   it.effect("derives the same key from the same AGX_HUB_SECRET, and another from another", () =>
     Effect.gen(function* () {
       const first = yield* Layer.build(
-        Encryption.layer.pipe(Layer.provide(Layer.effect(MasterKey.MasterKey, fromEnv({ AGX_HUB_SECRET: secret })))),
+        EncryptionLive.pipe(Layer.provide(Layer.effect(MasterKey.MasterKey, fromEnv({ AGX_HUB_SECRET: secret })))),
       );
       const again = yield* Layer.build(
-        Encryption.layer.pipe(Layer.provide(Layer.effect(MasterKey.MasterKey, fromEnv({ AGX_HUB_SECRET: secret })))),
+        EncryptionLive.pipe(Layer.provide(Layer.effect(MasterKey.MasterKey, fromEnv({ AGX_HUB_SECRET: secret })))),
       );
       const other = yield* Layer.build(
-        Encryption.layer.pipe(
+        EncryptionLive.pipe(
           Layer.provide(Layer.effect(MasterKey.MasterKey, fromEnv({ AGX_HUB_SECRET: `${secret}!` }))),
         ),
       );

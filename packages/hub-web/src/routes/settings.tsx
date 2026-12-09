@@ -1,10 +1,12 @@
-import { Organization } from "@agx-hub/domain";
-import type { Session } from "@agx-hub/domain";
+import * as Organization from "@agx-hub/domain/Organization";
+import type * as Session from "@agx-hub/domain/Session";
 import { useMutation, useQuery } from "@tanstack/react-query";
 import { createFileRoute, Link } from "@tanstack/react-router";
 import * as Schema from "effect/Schema";
 import { Check, Minus } from "lucide-react";
 import * as Api from "#/api/Api.ts";
+import * as OrganizationSettings from "#/api/OrganizationSettings.ts";
+import { runtime } from "#/api/runtime.ts";
 import { useManages } from "#/components/config.tsx";
 import { LoadAlert } from "#/components/errors.tsx";
 import { formSchema, submitHandler, useAppForm } from "#/components/form.tsx";
@@ -13,7 +15,7 @@ import { PageHeader, pageTitle } from "#/components/page.tsx";
 import { buttonVariants } from "#/components/ui/button.tsx";
 import { Card, CardAction, CardContent, CardDescription, CardHeader, CardTitle } from "#/components/ui/card.tsx";
 import { Table, TableBody, TableCell, TableHead, TableHeader, TableRow } from "#/components/ui/table.tsx";
-import { cn } from "#/lib/utils.ts";
+import { cn } from "cn";
 
 export const Route = createFileRoute("/settings")({
   head: () => ({ meta: [{ title: pageTitle("Settings") }] }),
@@ -168,7 +170,7 @@ function Settings() {
 function NameForm({ name }: { readonly name: string }) {
   const rename = useMutation({
     meta: { error: { title: "Could not rename the organization" }, invalidates: [Api.keys.settings, Api.keys.me] },
-    mutationFn: (next: string) => Api.run((api) => api.organization.update({ payload: { name: next } })),
+    mutationFn: (next: string) => runtime.runPromise(OrganizationSettings.rename(next)),
   });
   const form = useAppForm({
     defaultValues: { name },

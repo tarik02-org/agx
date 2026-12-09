@@ -2,8 +2,8 @@
  * What adding and editing a Git skill source share: the update policies with their refs, and the credential to fetch a
  * private repository with, which can be created on the spot.
  */
-import { Credential } from "@agx-hub/domain";
-import type { Skill } from "@agx-hub/domain";
+import * as Credential from "@agx-hub/domain/Credential";
+import type * as Skill from "@agx-hub/domain/Skill";
 import { useQuery } from "@tanstack/react-query";
 import * as Schema from "effect/Schema";
 import { useId } from "react";
@@ -54,7 +54,7 @@ function GitCredentialField() {
   const usable = (credentials.data ?? []).filter(
     (credential) =>
       gitKinds.includes(credential.kind) &&
-      (isPersonalGit(credential) || (manages && !Credential.Owner.guards.User(credential.owner))),
+      (isPersonalGit(credential) || (manages && Credential.isShared(credential.owner))),
   );
   return (
     <FieldFrame

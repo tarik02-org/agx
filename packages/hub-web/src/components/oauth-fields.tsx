@@ -1,4 +1,4 @@
-import { Resource } from "@agx-hub/domain";
+import * as Resource from "@agx-hub/domain/Resource";
 import * as Schema from "effect/Schema";
 import { useId } from "react";
 import type { ReactNode } from "react";

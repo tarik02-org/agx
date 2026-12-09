@@ -1,6 +1,10 @@
-import { ContextTag, Harness, Resource, Selection } from "@agx-hub/domain";
-import type { Audit } from "@agx-hub/domain";
-import { McpError, McpServer } from "@agx-hub/mcp";
+import * as ContextTag from "@agx-hub/domain/ContextTag";
+import * as Harness from "@agx-hub/domain/Harness";
+import * as Resource from "@agx-hub/domain/Resource";
+import * as Selection from "@agx-hub/domain/Selection";
+import type * as Audit from "@agx-hub/domain/Audit";
+import * as McpError from "@agx-hub/mcp/McpError";
+import * as McpServer from "@agx-hub/mcp/McpServer";
 import * as Effect from "effect/Effect";
 import * as Option from "effect/Option";
 import * as Order from "effect/Order";
@@ -25,6 +29,8 @@ import * as ServerConfig from "./ServerConfig.ts";
 import * as ServerInstructions from "./ServerInstructions.ts";
 import * as SkillsServing from "./SkillsServing.ts";
 import * as UpstreamTools from "./UpstreamTools.ts";
+import * as UpstreamServing from "./UpstreamServing.ts";
+import * as Unexpected from "./Unexpected.ts";
 
 /** Where MCP clients find the authorization server for `/mcp` (RFC 9728), linked from every 401 challenge. */
 export const protectedResourceMetadataPath = `/.well-known/oauth-protected-resource${Auth.mcpPath}` as const;
@@ -67,6 +73,8 @@ const WhoamiResult = Schema.Struct({
   ]),
 });
 
+const whoamiResult = McpServer.jsonResult(WhoamiResult);
+
 const whoamiOf = (principal: HarnessAuth.Principal): typeof WhoamiResult.Type => ({
   user: principal.user,
   organization: principal.organization,
@@ -97,7 +105,7 @@ export const whoami = McpServer.tool({
   handler: () =>
     Effect.gen(function* () {
       const principal = yield* HarnessAuth.CurrentPrincipal;
-      return yield* McpServer.jsonResult(WhoamiResult, whoamiOf(principal)).pipe(Effect.orDie);
+      return yield* whoamiResult(whoamiOf(principal)).pipe(Unexpected.orDie);
     }),
 });
 
@@ -205,9 +213,10 @@ const ContextSummary = Schema.Struct({
   excluded: Schema.Array(ResourceSummary),
   issues: Schema.Array(IssueJson),
   /** The selected MCP servers: whether their tools are served, and what to do when they are not. */
-  servers: Schema.Array(UpstreamTools.ServerReport),
+  servers: Schema.Array(UpstreamServing.ServerReport),
 });
 type ContextSummary = typeof ContextSummary.Type;
+const contextSummaryResult = McpServer.jsonResult(ContextSummary);
 
 const summarize = (entry: Selection.Entry, selection: Selection.Selection): ResourceSummary => {
   const { resource } = entry;
@@ -254,7 +263,7 @@ const summary = (
   kept: McpContexts.Kept,
   headers: McpContexts.FromHeaders,
   harness: Harness.HarnessName | null,
-  servers: ReadonlyArray<UpstreamTools.ServerReport>,
+  servers: ReadonlyArray<UpstreamServing.ServerReport>,
 ): ContextSummary => ({
   client: { id: principal.client.id, slug: principal.client.slug, name: principal.client.name },
   launch: key.launch,
@@ -277,7 +286,7 @@ const summary = (
   servers,
 });
 
-const summaryResult = (value: ContextSummary) => McpServer.jsonResult(ContextSummary, value).pipe(Effect.orDie);
+const summaryResult = (value: ContextSummary) => contextSummaryResult(value).pipe(Unexpected.orDie);
 
 /** The instructions resources of a selection by order, then ID, each under its name. */
 export const instructionsOf = (selection: Selection.Selection): ReadonlyArray<ServerInstructions.Section> =>
@@ -573,7 +582,7 @@ export const routes = HttpRouter.use((router) =>
               });
               yield* events.publish(EventBus.Event.cases.ContextChanged.make({ context: key }));
               return yield* summaryResult(summary(next, principal, key, now, headers, harness, nextUpstream.servers));
-            }).pipe(Effect.catchTags({ SqlError: Effect.die, SchemaError: Effect.die })),
+            }).pipe(Unexpected.orDie),
         });
 
         const preparedSkills = yield* skillsServing.forSelection(principal.organization?.id ?? null, selection);
@@ -629,10 +638,7 @@ export const routes = HttpRouter.use((router) =>
           .pipe(Effect.provideService(HarnessAuth.CurrentPrincipal, principal));
       }).pipe(
         Effect.catchTag("Unauthenticated", (error) => Effect.succeed(challenge(error))),
-        Effect.catchTags({
-          SqlError: (error) => Effect.die(error),
-          SchemaError: (error) => Effect.die(error),
-        }),
+        Unexpected.orDie,
       ),
     );
   }),

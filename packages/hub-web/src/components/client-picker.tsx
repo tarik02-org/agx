@@ -1,4 +1,4 @@
-import { Client } from "@agx-hub/domain";
+import * as Client from "@agx-hub/domain/Client";
 import { useQuery } from "@tanstack/react-query";
 import * as Schema from "effect/Schema";
 import { useId } from "react";

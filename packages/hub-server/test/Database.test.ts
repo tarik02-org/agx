@@ -1,8 +1,8 @@
 import { describe, expect, it } from "@effect/vitest";
 import * as Effect from "effect/Effect";
 import * as SqlClient from "effect/sql/SqlClient";
-import * as Auth from "../src/Auth.ts";
-import * as AuthConfig from "../src/AuthConfig.ts";
+import { migrateTables } from "../src/AuthLive.ts";
+import { AuthConfigTest } from "../src/AuthConfigTest.ts";
 import * as Database from "../src/Database.ts";
 import * as FreshDatabase from "./FreshDatabase.ts";
 import * as Migrations from "../src/Migrations.ts";
@@ -80,7 +80,7 @@ describe("Database", () => {
           ORDER BY name
         `;
         const before = yield* schemaObjects;
-        yield* Auth.migrateTables().pipe(Effect.provide(AuthConfig.layerTest()));
+        yield* migrateTables().pipe(Effect.provide(AuthConfigTest()));
         expect(yield* schemaObjects).toEqual(before);
       }),
     );

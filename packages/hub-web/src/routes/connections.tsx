@@ -1,5 +1,6 @@
-import { Credential, Resource } from "@agx-hub/domain";
-import type { Team } from "@agx-hub/domain";
+import * as Credential from "@agx-hub/domain/Credential";
+import * as Resource from "@agx-hub/domain/Resource";
+import type * as Team from "@agx-hub/domain/Team";
 import { useQuery } from "@tanstack/react-query";
 import { createFileRoute, Link, useRouter } from "@tanstack/react-router";
 import * as Match from "effect/Match";
@@ -7,11 +8,14 @@ import * as Schema from "effect/Schema";
 import { ArrowUpRight, Pencil, Plus, Trash2 } from "lucide-react";
 import { useMemo } from "react";
 import * as Api from "#/api/Api.ts";
+import * as Credentials from "#/api/Credentials.ts";
+import { runtime } from "#/api/runtime.ts";
 import { useManages } from "#/components/config.tsx";
 import { ConfirmDialog } from "#/components/confirm.tsx";
 import { StatusBadge } from "#/components/connection-state.tsx";
 import { ErrorAlert, LoadAlert } from "#/components/errors.tsx";
-import { SignInButton, SignInStatus, SignInTarget, useSignIn } from "#/components/oauth-connect.tsx";
+import { SignInButton, SignInStatus, useSignIn } from "#/components/oauth-connect.tsx";
+import { SignInTarget } from "#/api/SignIns.ts";
 import { ServerConnectionsCard } from "#/components/server-connect.tsx";
 import { isPersonalGit, SharedCredentialForm } from "#/components/shared-credential-form.tsx";
 import { formatDate, Loading, PageHeader, pageTitle } from "#/components/page.tsx";
@@ -20,7 +24,7 @@ import { Badge } from "#/components/ui/badge.tsx";
 import { Button, buttonVariants } from "#/components/ui/button.tsx";
 import { Card, CardContent, CardDescription, CardHeader, CardTitle } from "#/components/ui/card.tsx";
 import { DialogBody, DialogHeader, DialogTitle } from "#/components/ui/dialog.tsx";
-import { cn } from "#/lib/utils.ts";
+import { cn } from "cn";
 
 const CredentialsDialogs = Schema.Struct({
   /** The new shared credential dialog is open. */
@@ -42,10 +46,10 @@ const CredentialsSearch = Schema.Struct({
 export const Route = createFileRoute("/connections")({
   head: () => ({ meta: [{ title: pageTitle("Connections") }] }),
   validateSearch: Schema.toStandardSchemaV1(CredentialsSearch),
-  component: Credentials,
+  component: CredentialsPage,
 });
 
-function Credentials() {
+function CredentialsPage() {
   const search = Route.useSearch();
   const dialogs = useSearchDialogs(CredentialsDialogs);
   const manages = useManages();
@@ -66,7 +70,7 @@ function Credentials() {
   );
   // Connections show under their servers; personal Git credentials beside the shared ones.
   const shared = (credentials.data ?? []).filter(
-    (credential) => !Credential.Owner.guards.User(credential.owner) || isPersonalGit(credential),
+    (credential) => Credential.isShared(credential.owner) || isPersonalGit(credential),
   );
   const changeable = (credential: Credential.Credential) => manages || isPersonalGit(credential);
 
@@ -81,7 +85,7 @@ function Credentials() {
           connections={connections}
           highlight={search.connect}
           connection={
-            search.connection !== undefined && Schema.is(Resource.ConnectionName)(search.connection)
+            search.connection !== undefined && Resource.isConnectionName(search.connection)
               ? search.connection
               : undefined
           }
@@ -119,9 +123,7 @@ function Credentials() {
         confirmLabel="Delete credential"
         pendingLabel="Deleting…"
         errorTitle={(credential) => `Could not delete ${credential.name}`}
-        onConfirm={(credential) =>
-          Api.run((api) => api.credentials.delete({ params: { credentialId: credential.id } }))
-        }
+        onConfirm={(credential) => runtime.runPromise(Credentials.remove(credential.id))}
         invalidates={[Api.keys.credentials, Api.keys.connections]}
       />
     </>
@@ -139,8 +141,7 @@ function EditSharedCredential({
   readonly onSaved: () => void;
 }) {
   const credential = credentials.data?.find(
-    (candidate) =>
-      candidate.id === credentialId && (!Credential.Owner.guards.User(candidate.owner) || isPersonalGit(candidate)),
+    (candidate) => candidate.id === credentialId && (Credential.isShared(candidate.owner) || isPersonalGit(candidate)),
   );
   if (credential === undefined) {
     return (
@@ -313,8 +314,7 @@ function SharedRow({
     signIn.start({
       target: SignInTarget.Credential({ credentialId: credential.id }),
       redirect: credential.oauth?.settings.redirect ?? "hub",
-      authorize: () =>
-        Api.run((api) => api.credentials.authorize({ params: { credentialId: credential.id }, payload: {} })),
+      authorize: () => runtime.runPromise(Credentials.authorize(credential.id)),
     });
   const oauth = credential.oauth;
   const details = [

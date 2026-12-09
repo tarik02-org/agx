@@ -4,8 +4,8 @@
  *
  * Also the SDK's `SKILL.md` frontmatter parser and entry rules, so an import checks a skill exactly as serving it will.
  */
-import type { Resource as SdkResource, ServerContext } from "@modelcontextprotocol/server";
-import type { McpServer as SdkMcpServer } from "@modelcontextprotocol/server";
+import * as UrlPath from "@agx-hub/domain/UrlPath";
+import type { McpServer as SdkMcpServer, Resource as SdkResource, ServerContext } from "@modelcontextprotocol/server";
 import type { Skill as SdkSkill, SkillReadResult, SkillSource } from "@modelcontextprotocol/server/ext/skills";
 import {
   SKILLS_EXTENSION_ID,
@@ -62,11 +62,9 @@ export const baseUri = "skill://";
 /** The `skill://index.json` discovery index: every served skill's name, description and `SKILL.md` URI. */
 export const indexUri = `${baseUri}index.json`;
 
-const encodePath = (path: string) => path.split("/").map(encodeURIComponent).join("/");
-
 /** `skill://<name>/<path>`, each path segment percent-encoded. */
 export const uriOf = (name: string, path: string): string =>
-  `${baseUri}${encodeURIComponent(name)}/${encodePath(path)}`;
+  UrlPath.make`${UrlPath.raw(baseUri)}${name}/${UrlPath.segments(path)}`;
 
 /** The skill name and file path a `skill://` URI names; `None` for anything else, including `index.json`. */
 export const parseUri = (uri: string): Option.Option<{ readonly name: string; readonly path: string }> => {
@@ -148,21 +146,26 @@ const IndexEntry = Schema.Struct({
   url: Schema.String,
 });
 const IndexJson = Schema.fromJsonString(Schema.Struct({ skills: Schema.Array(IndexEntry) }));
+const encodeIndexJson = Schema.encodeEffect(IndexJson);
 
 /** The `skill://index.json` document: the skills' names, descriptions and `SKILL.md` URIs. */
-export const indexOf = (skills: ReadonlyArray<Skill>): Effect.Effect<string> =>
-  Schema.encodeEffect(IndexJson)({
+export const indexOf = Effect.fn("McpSkills.indexOf")(function* (skills: ReadonlyArray<Skill>) {
+  return yield* encodeIndexJson({
     skills: skills.map((skill) => ({
       name: skill.name,
       type: "skill-md" as const,
       description: descriptionOf(skill.frontmatter),
       url: uriOf(skill.name, "SKILL.md"),
     })),
-  }).pipe(Effect.orDie);
+  });
+});
 
 /** The `resources/list` entries of `skills`: the index, then each skill's `SKILL.md`. */
-export const listResources = <R>(skills: Skills<R>): Effect.Effect<ReadonlyArray<McpSchema.Resource>, never, R> =>
-  Effect.map(skills.list, (all) => [
+export const listResources = Effect.fn("McpSkills.listResources")(function* <R>(
+  skills: Skills<R>,
+): Effect.fn.Return<ReadonlyArray<McpSchema.Resource>, never, R> {
+  const all = yield* skills.list;
+  return [
     { uri: indexUri, name: "index.json", title: "Skill index", mimeType: "application/json" },
     ...all.map((skill): McpSchema.Resource => ({
       uri: uriOf(skill.name, "SKILL.md"),
@@ -170,7 +173,8 @@ export const listResources = <R>(skills: Skills<R>): Effect.Effect<ReadonlyArray
       description: descriptionOf(skill.frontmatter),
       mimeType: "text/markdown",
     })),
-  ]);
+  ];
+});
 
 /** The resource template every skill file is read through, as the extension registers it. */
 export const template: McpSchema.ResourceTemplate = {
@@ -180,49 +184,51 @@ export const template: McpSchema.ResourceTemplate = {
 };
 
 /** A text file's text, or a binary file's bytes, with its MIME type; `undefined` when nothing is served there. */
-const readFile = <R>(skills: Skills<R>, uri: string): Effect.Effect<SkillReadResult | undefined, never, R> =>
-  Effect.gen(function* (): Effect.fn.Return<SkillReadResult | undefined, never, R> {
-    if (uri === indexUri) {
-      return { text: yield* indexOf(yield* skills.list), mimeType: "application/json" };
-    }
-    const parsed = parseUri(uri);
-    if (Option.isNone(parsed)) {
-      return undefined;
-    }
-    const { name, path } = parsed.value;
-    const bytes = yield* skills.read(name, path);
-    if (Option.isNone(bytes)) {
-      return undefined;
-    }
-    const mimeType = mimeTypeOf(path);
-    const text = decodeText(bytes.value);
-    return Option.isSome(text) ? { text: text.value, mimeType } : { bytes: bytes.value, mimeType };
-  });
-
-/** `resources/read` of a `skill://` URI; `None` when it names no served file. */
-export const readResource = <R>(
+const readFile = Effect.fn("McpSkills.readFile")(function* <R>(
   skills: Skills<R>,
   uri: string,
-): Effect.Effect<Option.Option<ReadonlyArray<McpSchema.ResourceContents>>, never, R> =>
-  Effect.map(readFile(skills, uri), (file) => {
-    if (file === undefined) {
-      return Option.none();
-    }
-    const contents: McpSchema.ResourceContents =
-      "text" in file
-        ? { uri, mimeType: file.mimeType, text: file.text }
-        : { uri, mimeType: file.mimeType, blob: Base64.encode(file.bytes) };
-    return Option.some([contents]);
-  });
+): Effect.fn.Return<SkillReadResult | undefined, Schema.SchemaError, R> {
+  if (uri === indexUri) {
+    return { text: yield* indexOf(yield* skills.list), mimeType: "application/json" };
+  }
+  const parsed = parseUri(uri);
+  if (Option.isNone(parsed)) {
+    return undefined;
+  }
+  const { name, path } = parsed.value;
+  const bytes = yield* skills.read(name, path);
+  if (Option.isNone(bytes)) {
+    return undefined;
+  }
+  const mimeType = mimeTypeOf(path);
+  const text = decodeText(bytes.value);
+  return Option.isSome(text) ? { text: text.value, mimeType } : { bytes: bytes.value, mimeType };
+});
+
+/** `resources/read` of a `skill://` URI; `None` when it names no served file. */
+export const readResource = Effect.fn("McpSkills.readResource")(function* <R>(
+  skills: Skills<R>,
+  uri: string,
+): Effect.fn.Return<Option.Option<ReadonlyArray<McpSchema.ResourceContents>>, Schema.SchemaError, R> {
+  const file = yield* readFile(skills, uri);
+  if (file === undefined) {
+    return Option.none();
+  }
+  const contents: McpSchema.ResourceContents =
+    "text" in file
+      ? { uri, mimeType: file.mimeType, text: file.text }
+      : { uri, mimeType: file.mimeType, blob: Base64.encode(file.bytes) };
+  return Option.some([contents]);
+});
 
 /**
  * Serves `skills` on `server`: `skills/list`, `skills/get` and the capability. The extension also registers the
  * `skill://` template with the SDK's resource handlers; `McpServer` replaces those with its own, which serve skill
  * files through `listResources` and `readResource` beside the request's other resources. The source's callbacks run
- * the request's effects with `context`.
+ * the request's effects with `context`; a failure rejects, which the SDK answers as an internal error.
  */
 export const attach = <R>(server: SdkMcpServer, skills: Skills<R>, context: Context.Context<R>): void => {
-  const run = <A>(effect: Effect.Effect<A, never, R>, ctx: ServerContext): Promise<A> =>
+  const run = <A>(effect: Effect.Effect<A, Schema.SchemaError, R>, ctx: ServerContext): Promise<A> =>
     Effect.runPromiseWith(context)(effect, { signal: ctx.mcpReq.signal });
 
   const find = (name: string) => Effect.map(skills.list, (all) => all.find((skill) => skill.name === name));
@@ -275,8 +281,11 @@ const decodeFrontmatter = Schema.decodeUnknownEffect(Frontmatter);
  * The frontmatter of the `SKILL.md` of the skill in directory `name`, parsed and checked by the SDK (the Agent Skills
  * rules: `name` matches the directory, `description` is 1 to 1024 characters).
  */
-export const parseFrontmatter = (name: string, skillMd: Uint8Array): Effect.Effect<Frontmatter, SkillInvalid> =>
-  Effect.tryPromise({
+export const parseFrontmatter = Effect.fn("McpSkills.parseFrontmatter")(function* (
+  name: string,
+  skillMd: Uint8Array,
+): Effect.fn.Return<Frontmatter, SkillInvalid> {
+  const entry = yield* Effect.tryPromise({
     try: () => skillEntry(name, { "SKILL.md": skillMd }),
     catch: (cause) =>
       new SkillInvalid({
@@ -285,10 +294,8 @@ export const parseFrontmatter = (name: string, skillMd: Uint8Array): Effect.Effe
           ? cause.problems.map((problem) => problem.message)
           : [cause instanceof Error ? cause.message : "SKILL.md cannot be parsed"],
       }),
-  }).pipe(
-    Effect.flatMap((entry) =>
-      decodeFrontmatter(entry.frontmatter).pipe(
-        Effect.mapError((error) => new SkillInvalid({ skillName: name, problems: [error.message] })),
-      ),
-    ),
+  });
+  return yield* decodeFrontmatter(entry.frontmatter).pipe(
+    Effect.mapError((error) => new SkillInvalid({ skillName: name, problems: [error.message] })),
   );
+});

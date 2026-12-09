@@ -1,6 +1,10 @@
-import { Bundle, ContextTag, Client, Resource, Rule, Selection } from "@agx-hub/domain";
-import { McpClient } from "@agx-hub/mcp";
-import type { McpSchema } from "@agx-hub/mcp";
+import * as Bundle from "@agx-hub/domain/Bundle";
+import * as ContextTag from "@agx-hub/domain/ContextTag";
+import * as Client from "@agx-hub/domain/Client";
+import * as Resource from "@agx-hub/domain/Resource";
+import * as Rule from "@agx-hub/domain/Rule";
+import * as Selection from "@agx-hub/domain/Selection";
+import type * as McpSchema from "@agx-hub/mcp/McpSchema";
 import { describe, expect, it } from "@effect/vitest";
 import * as DateTime from "effect/DateTime";
 import * as Effect from "effect/Effect";
@@ -214,7 +218,7 @@ describe("rules in batches", () => {
           membership.id,
         );
         const client = yield* Effect.flatMap(baseUrl, (url) =>
-          McpClient.make({
+          TestServer.mcpClient({
             url: `${url}/mcp`,
             headers: { authorization: `Bearer ${created.secret}` },
             clientInfo: { name: "codex-mcp-client", version: "1" },
@@ -292,7 +296,7 @@ describe("rules in batches", () => {
         expect(updated).toMatchObject({ tags: ["ci"], toolLoading: "native" });
 
         const client = yield* Effect.flatMap(baseUrl, (url) =>
-          McpClient.make({ url: `${url}/mcp`, headers: { authorization: `Bearer ${created.secret}` } }),
+          TestServer.mcpClient({ url: `${url}/mcp`, headers: { authorization: `Bearer ${created.secret}` } }),
         ).pipe(Effect.provide(FetchHttpClient.layer));
         const before = yield* summaryOf(yield* client.callTool("hub_get_context"));
         // The test client names itself agx hub.

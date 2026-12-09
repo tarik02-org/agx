@@ -1,10 +1,13 @@
-import { Skill } from "@agx-hub/domain";
+import * as Skill from "@agx-hub/domain/Skill";
 import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
 import { createFileRoute, Link, useNavigate } from "@tanstack/react-router";
 import * as Schema from "effect/Schema";
 import { Pencil, Plus, RefreshCw, Trash2, Undo2 } from "lucide-react";
 import { useState } from "react";
 import * as Api from "#/api/Api.ts";
+import { decodeParams } from "#/lib/route-params.ts";
+import { runtime } from "#/api/runtime.ts";
+import * as Skills from "#/api/Skills.ts";
 import { useChangesSource } from "#/components/config.tsx";
 import { ConfirmDialog } from "#/components/confirm.tsx";
 import { LoadAlert } from "#/components/errors.tsx";
@@ -40,16 +43,20 @@ const SourceDialogs = Schema.Struct({
 /** Over the edit dialog: the new-credential dialog of its Credential field. */
 const SourceSearch = Schema.Struct({ ...SourceDialogs.fields, ...CredentialSearch.fields });
 
+const SourceParams = Schema.Struct({ sourceId: Skill.SkillSourceId });
+
 export const Route = createFileRoute("/skills/$sourceId/")({
-  head: ({ params }) => ({ meta: [{ title: pageTitle(params.sourceId) }] }),
+  params: { parse: decodeParams(SourceParams) },
+  // Annotated: inferring the parsed parameters from `head` too leaves them untyped.
+  head: ({ params }: { readonly params: typeof SourceParams.Type }) => ({
+    meta: [{ title: pageTitle(params.sourceId) }],
+  }),
   validateSearch: Schema.toStandardSchemaV1(SourceSearch),
   component: SkillSourceDetail,
 });
 
 function SkillSourceDetail() {
-  const { sourceId: raw } = Route.useParams();
-  // SAFETY: the router only matches this route with an ID in the path; the server checks it.
-  const sourceId = raw as Skill.SkillSourceId;
+  const { sourceId } = Route.useParams();
   const queryClient = useQueryClient();
   const navigate = useNavigate();
   const dialogs = useSearchDialogs(SourceDialogs);
@@ -60,14 +67,14 @@ function SkillSourceDetail() {
   const credentials = useQuery(Api.credentials);
   const credentialName = (id: string) => credentials.data?.find((credential) => credential.id === id)?.name ?? id;
   const check = useMutation({
-    mutationFn: () => Api.run((api) => api.skills.check({ params: { sourceId } })),
+    mutationFn: () => runtime.runPromise(Skills.check(sourceId)),
     meta: { error: { title: "Could not check for updates" }, invalidates: [Api.keys.skillSources] },
   });
   const closeDialog = dialogs.close;
   const openDialog = dialogs.open;
 
   const source = detail.data?.source;
-  const local = source?.kind === "local";
+  const local = source !== undefined && Skill.isLocal(source);
   return (
     <>
       <PageHeader
@@ -292,17 +299,17 @@ function SkillSourceDetail() {
         }
         title={(shown) => `Delete ${shown.name}?`}
         description={(shown) =>
-          shown.kind === "local"
+          Skill.isLocal(shown)
             ? "Its skills and every saved version go with it; resources that serve them stop working."
             : "Its import history goes with it; resources that serve its skills stop working."
         }
         confirmLabel="Delete source"
         pendingLabel="Deleting…"
         errorTitle={(shown) => `Could not delete ${shown.name}`}
-        onConfirm={() => Api.run((api) => api.skills.delete({ params: { sourceId } }))}
+        onConfirm={() => runtime.runPromise(Skills.remove(sourceId))}
       />
       <ConfirmDialog
-        value={manages && !local ? detail.data?.imports.find((entry) => entry.commit === search.rollback) : undefined}
+        value={manages && !local ? detail.data.imports.find((entry) => entry.commit === search.rollback) : undefined}
         onClose={closeDialog}
         destructive={false}
         title={(entry) =>
@@ -316,9 +323,7 @@ function SkillSourceDetail() {
         confirmLabel={source?.latestCommit === search.rollback ? "Use latest" : "Roll back"}
         pendingLabel="Changing…"
         errorTitle={() => "Could not change the locked version"}
-        onConfirm={(entry) =>
-          Api.run((api) => api.skills.rollback({ params: { sourceId }, payload: { commit: entry.commit } }))
-        }
+        onConfirm={(entry) => runtime.runPromise(Skills.rollback(sourceId, entry.commit))}
         invalidates={[Api.keys.skillSources]}
       />
     </>
@@ -363,7 +368,7 @@ function EditSource({ source, onSaved }: { readonly source: Skill.SkillSource; r
               ref: value.ref.trim(),
               credentialId: value.credential === "" ? null : value.credential,
             };
-      return Api.run((api) => api.skills.update({ params: { sourceId: source.id }, payload }));
+      return runtime.runPromise(Skills.update(source.id, payload));
     },
   });
   const [defaultValues] = useState<typeof EditSourceForm.Type>(() => ({

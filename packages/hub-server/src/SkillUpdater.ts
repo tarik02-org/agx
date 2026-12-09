@@ -11,15 +11,16 @@ import * as SkillSources from "./SkillSources.ts";
  * `SkillSources.check` makes one of them do each source's work while the others skip it. A failed round is logged
  * and the next one runs on schedule.
  */
-export const run = (interval: Duration.Input): Effect.Effect<never, never, SkillSources.SkillSources> =>
-  Effect.gen(function* () {
-    const sources = yield* SkillSources.SkillSources;
-    return yield* sources.checkAll.pipe(
-      Effect.catchCause((cause) => Effect.logError("Skill update round failed", cause)),
-      Effect.repeat(Schedule.spaced(interval)),
-      Effect.andThen(Effect.never),
-    );
-  });
+export const run = Effect.fn("SkillUpdater.run")(function* (
+  interval: Duration.Input,
+): Effect.fn.Return<never, never, SkillSources.SkillSources> {
+  const sources = yield* SkillSources.SkillSources;
+  return yield* sources.checkAll.pipe(
+    Effect.catchCause((cause) => Effect.logError("Skill update round failed", cause)),
+    Effect.repeat(Schedule.spaced(interval)),
+    Effect.andThen(Effect.never),
+  );
+});
 
 /** Runs the worker for the lifetime of the layer, every `AGX_HUB_SKILL_UPDATE_INTERVAL` (default 1 hour; `0 seconds` disables). */
 export const layer: Layer.Layer<never, Config.ConfigError, SkillSources.SkillSources> = Layer.effectDiscard(

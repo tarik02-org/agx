@@ -34,12 +34,17 @@
  *   Each connection is on or off on its own, so one server may be on with several (each served apart, see
  *   `UpstreamTools`); a removal that names none turns every connection of it off. Other kinds ignore connections.
  */
-import type { Bundle, Client } from "@agx-hub/domain";
-import { ContextTag, Resource, Rule, Selection } from "@agx-hub/domain";
+import type * as Bundle from "@agx-hub/domain/Bundle";
+import type * as Client from "@agx-hub/domain/Client";
+import * as ContextTag from "@agx-hub/domain/ContextTag";
+import * as Resource from "@agx-hub/domain/Resource";
+import * as Rule from "@agx-hub/domain/Rule";
+import * as Selection from "@agx-hub/domain/Selection";
 import * as DateTime from "effect/DateTime";
 import * as Glob from "effect/Glob";
 import * as Match from "effect/Match";
 import * as Order from "effect/Order";
+import * as Record from "effect/Record";
 import * as SkillNames from "./SkillNames.ts";
 
 /** A rule as stored: `seq` is its creation order. */
@@ -476,9 +481,7 @@ export const resolve = (input: Input): Selection.Selection => {
   for (const { rule, matched } of placed) {
     const mode = effectiveMode(rule);
     if (rule.action !== "remove") {
-      for (const [resourceId, policy] of Object.entries(rule.tighten)) {
-        // SAFETY: the record's keys decoded as `ResourceId`s.
-        const id = resourceId as Resource.ResourceId;
+      for (const [id, policy] of Record.toEntries(rule.tighten)) {
         tightenings.set(id, [...(tightenings.get(id) ?? []), { ruleId: rule.id, owner: rule.owner, matched, policy }]);
       }
     }

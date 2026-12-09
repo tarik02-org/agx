@@ -1,4 +1,4 @@
-import { Credential } from "@agx-hub/domain";
+import * as Credential from "@agx-hub/domain/Credential";
 import * as Schema from "effect/Schema";
 import { Plus, Trash2 } from "lucide-react";
 import { FieldFrame, useFieldContext, useFieldError } from "#/components/form.tsx";

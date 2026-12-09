@@ -1,4 +1,6 @@
-import { Bundle, Resource, Rule } from "@agx-hub/domain";
+import * as Bundle from "@agx-hub/domain/Bundle";
+import * as Resource from "@agx-hub/domain/Resource";
+import * as Rule from "@agx-hub/domain/Rule";
 import { useQuery } from "@tanstack/react-query";
 import { createFileRoute, Link } from "@tanstack/react-router";
 import * as Schema from "effect/Schema";
@@ -12,7 +14,7 @@ import { PageHeader, pageTitle } from "#/components/page.tsx";
 import { MarkdownExcerpt } from "#/components/skills.tsx";
 import { Badge } from "#/components/ui/badge.tsx";
 import { buttonVariants } from "#/components/ui/button.tsx";
-import { cn } from "#/lib/utils.ts";
+import { cn } from "cn";
 
 const ListSearch = Schema.Struct({
   q: Schema.optional(Schema.String),
@@ -25,8 +27,7 @@ export const Route = createFileRoute("/instructions/")({
   component: List,
 });
 
-const orderOf = (resource: Resource.Resource): number =>
-  Resource.ResourceSpec.guards.Instructions(resource.spec) ? resource.spec.order : Resource.defaultInstructionsOrder;
+const orderOf = (resource: Resource.Resource): number => Resource.instructionsOrderOf(resource.spec);
 
 /** The order harnesses get instructions in: by order, then by ID. */
 const byOrder = (a: Resource.Resource, b: Resource.Resource): number =>
@@ -137,7 +138,7 @@ function List() {
             : null
         }
         aside={(resource) => {
-          const content = Resource.ResourceSpec.guards.Instructions(resource.spec) ? resource.spec.content.trim() : "";
+          const content = Resource.instructionsContentOf(resource.spec).trim();
           return (
             <div className="flex min-w-0 items-center gap-3 max-md:pl-11">
               {content === "" ? (

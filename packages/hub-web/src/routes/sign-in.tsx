@@ -3,6 +3,8 @@ import { createFileRoute } from "@tanstack/react-router";
 import * as Schema from "effect/Schema";
 import { CircleAlert, KeyRound, LogIn } from "lucide-react";
 import * as Api from "#/api/Api.ts";
+import * as Auth from "#/api/Auth.ts";
+import { runtime } from "#/api/runtime.ts";
 import { pageTitle } from "#/components/page.tsx";
 import { PasswordSignIn } from "#/components/password.tsx";
 import { LoadAlert } from "#/components/errors.tsx";
@@ -50,11 +52,11 @@ function SignIn() {
   };
   const provider = useMutation({
     meta: { error: { title: "Could not sign you in" } },
-    mutationFn: (providerId: string) => Api.runAuth((auth) => auth.signInWithProvider(providerId, callbackURL)),
+    mutationFn: (providerId: string) => runtime.runPromise(Auth.signInWithProvider(providerId, callbackURL)),
   });
   const passkey = useMutation({
     meta: { error: { title: "Could not sign you in" } },
-    mutationFn: () => Api.runAuth((auth) => auth.signInWithPasskey),
+    mutationFn: () => runtime.runPromise(Auth.signInWithPasskey()),
     onSuccess: signedIn,
   });
   const providers = options.data?.providers ?? [];

@@ -2,9 +2,18 @@ import * as Console from "effect/Console";
 import * as Effect from "effect/Effect";
 import * as Option from "effect/Option";
 import * as Schema from "effect/Schema";
-import * as GitHub from "./GitHub.ts";
+import type * as HttpClientError from "effect/http/HttpClientError";
+import * as Diagnostics from "./Diagnostics.ts";
+import * as GitHubGit from "./GitHubGit.ts";
+import * as GitHubPackages from "./GitHubPackages.ts";
+import * as GitHubPulls from "./GitHubPulls.ts";
+import * as GitHubReleases from "./GitHubReleases.ts";
+import * as ImagePackage from "./ImagePackage.ts";
 import * as Registry from "./Registry.ts";
+import * as Repository from "./Repository.ts";
+import type * as Responses from "./Responses.ts";
 import * as Retention from "./Retention.ts";
+import { CurrentRepository } from "./CurrentRepository.ts";
 
 /** Some deletions failed; each was reported as it happened, and the rest went on. */
 export class DeletionsFailed extends Schema.TaggedError<DeletionsFailed>()("DeletionsFailed", {
@@ -20,16 +29,23 @@ export interface Options {
   readonly dryRun: boolean;
 }
 
+/** A failure reported on standard error, indented under what it is about, with its details. */
+const report = (error: { readonly message: string }, suffix = "") =>
+  Console.error([`  ${error.message}${suffix}`, ...Diagnostics.of(error)].join("\n"));
+
 /** Whether `remove` went through (or would have); a failure is reported here and counted by the caller. */
-const attempt = <E extends { readonly message: string }>(
+const attempt = <R>(
   options: Options,
-  remove: Effect.Effect<void, E>,
-): Effect.Effect<boolean> =>
+  remove: Effect.Effect<void, Responses.UnexpectedStatus | HttpClientError.HttpClientError, R>,
+): Effect.Effect<boolean, never, R> =>
   options.dryRun
     ? Effect.succeed(true)
     : remove.pipe(
         Effect.as(true),
-        Effect.catch((error) => Console.error(`  ${error.message}`).pipe(Effect.as(false))),
+        Effect.catchTags({
+          UnexpectedStatus: (error) => report(error).pipe(Effect.as(false)),
+          HttpClientError: (error) => report(error).pipe(Effect.as(false)),
+        }),
       );
 
 /**
@@ -37,18 +53,29 @@ const attempt = <E extends { readonly message: string }>(
  * go on; the count of failures is returned.
  */
 export const releases = Effect.fn("Cleanup.releases")(function* <E, R>(
-  select: (releases: ReadonlyArray<GitHub.Release>) => Effect.Effect<ReadonlyArray<GitHub.Release>, E, R>,
+  select: (
+    releases: ReadonlyArray<GitHubReleases.Release>,
+  ) => Effect.Effect<ReadonlyArray<GitHubReleases.Release>, E, R>,
   options: Options,
 ) {
-  const github = yield* GitHub.GitHub;
-  const selected = yield* select(yield* github.releases);
+  const repository = yield* CurrentRepository;
+  const selected = yield* select(yield* GitHubReleases.list(repository));
   const verb = options.dryRun ? "would delete" : "deleting";
   let failed = 0;
   for (const release of selected) {
     yield* Console.log(`${verb} release ${release.tag_name}`);
+    // A release or tag already gone (404) is what the deletion was for.
     const removed =
-      (yield* attempt(options, github.deleteRelease(release.id))) &&
-      (yield* attempt(options, github.deleteTag(release.tag_name)));
+      (yield* attempt(
+        options,
+        GitHubReleases.remove(repository, release.id).pipe(Effect.catchTag("NotFound", () => Effect.void)),
+      )) &&
+      (yield* attempt(
+        options,
+        GitHubGit.deleteRef(repository, `tags/${release.tag_name}`).pipe(
+          Effect.catchTag("NotFound", () => Effect.void),
+        ),
+      ));
     if (!removed) {
       failed += 1;
     }
@@ -58,6 +85,24 @@ export const releases = Effect.fn("Cleanup.releases")(function* <E, R>(
   }
   return failed;
 });
+
+/**
+ * The digests of the manifests an image version's index lists, read before the index goes. Unreadable, they are
+ * reported and none are given: the index still goes, its children left behind.
+ */
+const childDigestsOf = (
+  image: string,
+  token: ReturnType<typeof Registry.pullToken>,
+  version: Retention.PackageVersion,
+) =>
+  token.pipe(
+    Effect.flatMap((pullToken) => Registry.childDigests(image, version.name, pullToken)),
+    Effect.catchTags({
+      HttpClientError: (error) => report(error, "; its manifests stay").pipe(Effect.as([])),
+      SchemaError: (error) => report(error, "; its manifests stay").pipe(Effect.as([])),
+      UnexpectedStatus: (error) => report(error, "; its manifests stay").pipe(Effect.as([])),
+    }),
+  );
 
 /**
  * Deletes the image versions `select` picks from all of the image's, each with the untagged versions of the manifests
@@ -70,40 +115,34 @@ export const images = Effect.fn("Cleanup.images")(function* <E, R>(
   ) => Effect.Effect<ReadonlyArray<Retention.PackageVersion>, E, R>,
   options: Options,
 ) {
-  const github = yield* GitHub.GitHub;
-  const registry = yield* Registry.Registry;
-  const found = yield* github.packageVersions.pipe(
+  const repository = yield* CurrentRepository;
+  const found = yield* ImagePackage.versions(repository).pipe(
     Effect.asSome,
     Effect.catchTag("PackageNotFound", (missing) => Console.log(missing.message).pipe(Effect.as(Option.none()))),
   );
   if (Option.isNone(found)) {
     return 0;
   }
-  const versions = found.value;
+  const { pkg, versions } = found.value;
   const selected = yield* select(versions);
   if (selected.length === 0) {
     yield* Console.log("no image to delete");
     return 0;
   }
+  const image = Repository.imagePath(repository);
+  const token = yield* Effect.cached(Registry.pullToken(Repository.registry, image));
   const verb = options.dryRun ? "would delete" : "deleting";
   let failed = 0;
   for (const version of selected) {
-    // Read before the index goes. Without them the index still goes, its children left behind.
-    const children = yield* registry
-      .childDigests(version.name)
-      .pipe(
-        Effect.catchTag("RegistryError", (error) =>
-          Console.error(`  ${error.message}; its manifests stay`).pipe(Effect.as([])),
-        ),
-      );
+    const children = yield* childDigestsOf(image, token, version);
     yield* Console.log(`${verb} image ${version.name} (${version.metadata.container.tags.join(", ")})`);
-    if (!(yield* attempt(options, github.deletePackageVersion(version.id)))) {
+    if (!(yield* attempt(options, GitHubPackages.deleteVersion(pkg, version.id)))) {
       failed += 1;
       continue;
     }
     for (const child of Retention.childrenOf(versions, children)) {
       yield* Console.log(`  ${verb} ${child.name}`);
-      if (!(yield* attempt(options, github.deletePackageVersion(child.id)))) {
+      if (!(yield* attempt(options, GitHubPackages.deleteVersion(pkg, child.id)))) {
         failed += 1;
       }
     }
@@ -134,8 +173,7 @@ export const previewsOf = Effect.fn("Cleanup.previewsOf")(function* (
 
 /** The previews of every pull request that is no longer open. */
 export const closedPreviews = Effect.fn("Cleanup.closedPreviews")(function* (options: Options) {
-  const github = yield* GitHub.GitHub;
-  const open = yield* github.openPullRequests;
+  const open = yield* GitHubPulls.listOpen(yield* CurrentRepository);
   const failedReleases = yield* releases((all) => Effect.succeed(Retention.closedPreviewReleases(all, open)), options);
   const failedImages = yield* images((all) => Effect.succeed(Retention.closedPreviewImages(all, open)), options);
   return failedReleases + failedImages;

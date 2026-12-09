@@ -1,5 +1,3 @@
-// @effect-diagnostics nodeBuiltinImport:off
-// A process entry point, like `src/main.ts`: the one place the Node listener is created.
 /**
  * Two small upstream MCP servers for demos and manual testing (`pnpm --filter @agx-hub/server demo:mcp`):
  *
@@ -13,7 +11,9 @@
  *
  * Listens on `AGX_HUB_DEMO_MCP_HOST`:`AGX_HUB_DEMO_MCP_PORT` (default `127.0.0.1:4390`). The answers are canned.
  */
-import { McpSchema, McpServer } from "@agx-hub/mcp";
+import * as McpSchema from "@agx-hub/mcp/McpSchema";
+import * as McpServer from "@agx-hub/mcp/McpServer";
+import { makeMcpServer } from "@agx-hub/mcp/McpServerLive";
 import * as NodeHttpServer from "@effect/platform-node/NodeHttpServer";
 import * as NodeRuntime from "@effect/platform-node/NodeRuntime";
 import * as Config from "effect/Config";
@@ -182,7 +182,7 @@ const tailLogs = McpServer.tool({
 
 const demo = HttpRouter.use((router) =>
   Effect.gen(function* () {
-    const server = yield* McpServer.make({ name: "agx-hub-demo", version: "1.0.0" });
+    const server = yield* makeMcpServer({ name: "agx-hub-demo", version: "1.0.0" });
     const frozen = yield* Ref.make(false);
     const tools = [getWeather, rollDice, searchDocs, deleteBranch, buildReport];
     yield* router.add(
@@ -214,7 +214,7 @@ const demo = HttpRouter.use((router) =>
 const ops = HttpRouter.use((router) =>
   Effect.gen(function* () {
     const token = yield* Config.String("AGX_HUB_DEMO_OPS_TOKEN").pipe(Config.withDefault("demo-ops-token"));
-    const server = yield* McpServer.make({ name: "agx-hub-demo-ops", version: "1.0.0" });
+    const server = yield* makeMcpServer({ name: "agx-hub-demo-ops", version: "1.0.0" });
     yield* router.add(
       "*",
       "/ops/mcp",

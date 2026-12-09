@@ -1,5 +1,5 @@
-import { Session } from "@agx-hub/domain";
-import type { Resource } from "@agx-hub/domain";
+import * as Session from "@agx-hub/domain/Session";
+import type * as Resource from "@agx-hub/domain/Resource";
 import * as Effect from "effect/Effect";
 
 /** Who may change org-wide configuration (resources, bundles, teams, org and team rules): owners and admins. */

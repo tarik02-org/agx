@@ -24,7 +24,7 @@ export type ApprovalStatus = typeof ApprovalStatus.Type;
  * `apiKey`, `accessToken`, …) replaced, cut to a few kilobytes; `truncated` when something was cut.
  */
 export const ArgumentsPreview = Schema.Struct({ text: Schema.String, truncated: Schema.Boolean });
-export interface ArgumentsPreview extends Schema.Schema.Type<typeof ArgumentsPreview> {}
+export type ArgumentsPreview = typeof ArgumentsPreview.Type;
 
 /**
  * What a user allows when they approve:
@@ -84,7 +84,7 @@ export const Approval = Schema.Struct({
   /** Until when a pending one may be decided, or an approved call allows its retry. */
   expiresAt: Schema.DateTimeUtcFromString,
 });
-export interface Approval extends Schema.Schema.Type<typeof Approval> {}
+export type Approval = typeof Approval.Type;
 
 /**
  * The user's answer: deny, or approve with a grant (`once` for a call and `session` for an access request when left
@@ -95,7 +95,7 @@ export const Decision = Schema.Struct({
   grant: Schema.optionalKey(GrantKind),
   hours: Schema.optionalKey(GrantHours),
 });
-export interface Decision extends Schema.Schema.Type<typeof Decision> {}
+export type Decision = typeof Decision.Type;
 
 export class ApprovalNotFound extends Schema.TaggedError<ApprovalNotFound>()(
   "ApprovalNotFound",

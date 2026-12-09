@@ -13,6 +13,8 @@ import { runtime } from "./runtime.ts";
 import { Options } from "./schema.ts";
 import { registerSessions } from "./sessions.ts";
 
+const decodeOptions = Schema.decodeUnknownEffect(Options);
+
 const register = Effect.fn("register")(function* (ctx: Context) {
   const configuration = yield* Configuration;
   const path = yield* Path.Path;
@@ -138,7 +140,7 @@ export default define({
   id: "agx",
   effect: Effect.fn("agx.plugin")(
     function* (ctx) {
-      const options = yield* Schema.decodeUnknownEffect(Options)(ctx.options).pipe(
+      const options = yield* decodeOptions(ctx.options).pipe(
         Effect.catchTag("SchemaError", (cause) =>
           Effect.fail(
             new IntegrationError({ operation: "plugin options", reason: "options", cause }),

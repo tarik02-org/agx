@@ -1,4 +1,4 @@
-import type { Skill } from "@agx-hub/domain";
+import * as Skill from "@agx-hub/domain/Skill";
 import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
 import { createFileRoute } from "@tanstack/react-router";
 import * as Duration from "effect/Duration";
@@ -10,7 +10,11 @@ import { useEffect, useMemo, useRef, useState } from "react";
 import type { ReactNode } from "react";
 import type { GitStatus } from "@pierre/trees";
 import * as Api from "#/api/Api.ts";
-import * as SkillDrafts from "#/api/SkillDrafts.ts";
+import { decodeParams } from "#/lib/route-params.ts";
+import * as Drafts from "#/api/Drafts.ts";
+import { draftsRuntime, runtime } from "#/api/runtime.ts";
+import type * as SkillDrafts from "#/api/SkillDrafts.ts";
+import * as Skills from "#/api/Skills.ts";
 import { ConfirmDialog } from "#/components/confirm.tsx";
 import { LoadAlert } from "#/components/errors.tsx";
 import { pathsOf, SkillFiles } from "#/components/skill-files.tsx";
@@ -47,8 +51,14 @@ const EditSearch = Schema.Struct({
   ...EditDialogs.fields,
 });
 
+const SkillParams = Schema.Struct({ sourceId: Skill.SkillSourceId, skillName: Schema.String });
+
 export const Route = createFileRoute("/skills/$sourceId/$skillName/edit")({
-  head: ({ params }) => ({ meta: [{ title: pageTitle(`Editing ${skillLabel(params.skillName)}`) }] }),
+  params: { parse: decodeParams(SkillParams) },
+  // Annotated: inferring the parsed parameters from `head` too leaves them untyped.
+  head: ({ params }: { readonly params: typeof SkillParams.Type }) => ({
+    meta: [{ title: pageTitle(`Editing ${skillLabel(params.skillName)}`) }],
+  }),
   validateSearch: Schema.toStandardSchemaV1(EditSearch),
   component: SkillEditor,
 });
@@ -66,16 +76,13 @@ const draftQueryKey = (sourceId: string, skillName: string) => ["skill-draft", s
 const filesOfDraft = (draft: SkillDrafts.StoredDraft): Files => new Map(draft.files.map((file) => [file.path, file]));
 
 function SkillEditor() {
-  const params = Route.useParams();
-  // SAFETY: the router only matches this route with a source ID in the path; the server checks it.
-  const sourceId = params.sourceId as Skill.SkillSourceId;
-  const skillName = params.skillName;
+  const { sourceId, skillName } = Route.useParams();
   const head = useQuery({ ...Api.skillContents(sourceId, skillName, undefined), staleTime: Number.POSITIVE_INFINITY });
   const upstream = useQuery(Api.skillUpstream(sourceId, skillName));
   // A draft this browser kept from an earlier visit; read once per visit, then the editor owns it.
   const stored = useQuery({
     queryKey: draftQueryKey(sourceId, skillName),
-    queryFn: () => SkillDrafts.run((drafts) => drafts.get(sourceId, skillName)),
+    queryFn: () => draftsRuntime.runPromise(Drafts.find(sourceId, skillName)),
     staleTime: Number.POSITIVE_INFINITY,
     gcTime: 0,
   });
@@ -113,7 +120,7 @@ function SkillEditor() {
             setSession({ base: head.data, draft: files, taken: offered.taken });
           }}
           onDiscard={() =>
-            SkillDrafts.run((drafts) => drafts.remove(sourceId, skillName)).then(() => {
+            draftsRuntime.runPromise(Drafts.discard(sourceId, skillName)).then(() => {
               setDecided(true);
               setSession({ base: head.data, draft: filesOf(head.data), taken: null });
             })
@@ -277,7 +284,7 @@ function useKeptDraft(
   const [failure, setFailure] = useState<SkillDrafts.SkillDraftError | null>(null);
   const pending = useRef<SkillDrafts.DraftInput | null>(null);
   useEffect(() => {
-    const report = (effect: Effect.Effect<void, SkillDrafts.SkillDraftError>) =>
+    const report = (effect: Effect.Effect<void, SkillDrafts.SkillDraftError, SkillDrafts.SkillDrafts>) =>
       effect.pipe(
         Effect.matchEffect({
           onFailure: (error) => Effect.sync(() => setFailure(error)),
@@ -286,12 +293,12 @@ function useKeptDraft(
       );
     if (input === null) {
       pending.current = null;
-      return SkillDrafts.fork((drafts) => report(drafts.remove(sourceId, skillName)));
+      return draftsRuntime.runCallback(report(Drafts.discard(sourceId, skillName)));
     }
     pending.current = input;
-    return SkillDrafts.fork((drafts) =>
+    return draftsRuntime.runCallback(
       Effect.sleep(draftDelay).pipe(
-        Effect.andThen(report(drafts.set(input))),
+        Effect.andThen(report(Drafts.keep(input))),
         Effect.ensuring(
           Effect.sync(() => {
             if (pending.current === input) {
@@ -307,7 +314,7 @@ function useKeptDraft(
     () => () => {
       const last = pending.current;
       if (last !== null && !saved.current) {
-        SkillDrafts.fork((drafts) => drafts.set(last));
+        draftsRuntime.runFork(Drafts.keep(last));
       }
     },
     [saved],
@@ -362,7 +369,7 @@ function Editor({
   const status = new Map(changes.map((change) => [change.path, statusOf(change.kind)]));
 
   const validate = useMutation({
-    mutationFn: (skillMd: string) => Api.run((api) => api.skills.validate({ payload: { name: skillName, skillMd } })),
+    mutationFn: (skillMd: string) => runtime.runPromise(Skills.validate({ name: skillName, skillMd })),
   });
   const checkSkillMd = () => {
     const skillMd = draft.get("SKILL.md")?.text;
@@ -543,7 +550,7 @@ function Editor({
               checking={validate.isPending}
               onSaved={() => {
                 saved.current = true;
-                return SkillDrafts.run((drafts) => drafts.remove(sourceId, skillName)).catch(() => undefined);
+                return draftsRuntime.runPromise(Drafts.discard(sourceId, skillName)).catch(() => undefined);
               }}
             />
           )}
@@ -574,7 +581,8 @@ function Editor({
                 variant={kept.failure === null ? "outline" : "destructive"}
                 onClick={() => {
                   saved.current = true;
-                  void SkillDrafts.run((drafts) => drafts.remove(sourceId, skillName))
+                  void draftsRuntime
+                    .runPromise(Drafts.discard(sourceId, skillName))
                     .catch(() => undefined)
                     .then(leave);
                 }}
@@ -632,15 +640,12 @@ function SaveVersion({
   const save = useMutation({
     meta: { error: { title: "Could not save" } },
     mutationFn: (value: typeof SaveForm.Type) =>
-      Api.run((api) =>
-        api.skills.save({
-          params: { sourceId, skillName },
-          payload: {
-            baseCommit: session.base.version.commit,
-            message: value.message.trim(),
-            files: draftFilesOf(session.draft),
-            originCommit: value.markMerged && session.taken !== null ? session.taken : undefined,
-          },
+      runtime.runPromise(
+        Skills.save(sourceId, skillName, {
+          baseCommit: session.base.version.commit,
+          message: value.message.trim(),
+          files: draftFilesOf(session.draft),
+          originCommit: value.markMerged && session.taken !== null ? session.taken : undefined,
         }),
       ),
     // Not `meta.invalidates`: refreshing first would move the open editor's base under its draft before `onSaved`

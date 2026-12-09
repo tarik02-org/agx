@@ -1,6 +1,8 @@
 /** `hub_import_skills` and `hub_edit_skill`: skill sources from Git, and local skills kept in agx hub. */
-import { Resource, Skill } from "@agx-hub/domain";
-import { McpError, McpServer } from "@agx-hub/mcp";
+import * as Resource from "@agx-hub/domain/Resource";
+import * as Skill from "@agx-hub/domain/Skill";
+import * as McpError from "@agx-hub/mcp/McpError";
+import * as McpServer from "@agx-hub/mcp/McpServer";
 import * as Effect from "effect/Effect";
 import * as Option from "effect/Option";
 import * as Schema from "effect/Schema";
@@ -8,6 +10,9 @@ import * as LocalSkills from "./LocalSkills.ts";
 import * as ManagementApply from "./ManagementApply.ts";
 import * as ManagementInput from "./ManagementInput.ts";
 import * as ManagementTool from "./ManagementTool.ts";
+
+const decodeVersionMessage = Schema.decodeEffect(Skill.VersionMessage);
+const editSkillArguments = ManagementInput.argumentsOf(ManagementInput.EditSkillParameters);
 
 export const importSkills = (context: ManagementTool.Context): McpServer.Tool<never> =>
   McpServer.tool({
@@ -107,10 +112,10 @@ export const importSkills = (context: ManagementTool.Context): McpServer.Tool<ne
       ),
   });
 
-const saveFiles = Effect.fn("McpManagement.saveFiles")(function* (
+const saveFiles = Effect.fn("ManagementSkills.saveFiles")(function* (
   context: ManagementTool.Context,
   sourceId: Skill.SkillSourceId,
-  skillName: Skill.SkillName,
+  skillName: Resource.SkillName,
   edits: ReadonlyArray<typeof ManagementInput.FileEdit.Type>,
   message: string,
   baseCommit: Skill.CommitSha | undefined,
@@ -136,7 +141,7 @@ const saveFiles = Effect.fn("McpManagement.saveFiles")(function* (
     executable: contents.files.find((file) => file.path === path)?.executable ?? false,
     content: Skill.FileContent.cases.Text.make({ text }),
   }));
-  const checkedMessage = yield* Schema.decodeEffect(Skill.VersionMessage)(message);
+  const checkedMessage = yield* decodeVersionMessage(message);
   return yield* context.local.save(context.organizationId, context.author, sourceId, skillName, {
     baseCommit: baseCommit ?? contents.version.commit,
     message: checkedMessage,
@@ -171,7 +176,7 @@ export const editSkill = (context: ManagementTool.Context): McpServer.Tool<never
             yield* sources.access(organizationId, params.source_id, viewer, true);
           }
           if (action === "delete") {
-            const args = yield* ManagementInput.argumentsOf(ManagementInput.EditSkillParameters, params);
+            const args = yield* editSkillArguments(params);
             const asked = yield* context.approve(
               "hub_edit_skill",
               args,
@@ -187,7 +192,7 @@ export const editSkill = (context: ManagementTool.Context): McpServer.Tool<never
             return yield* ManagementTool.answer({ source_id: params.source_id, skill: params.skill, deleted: true });
           }
           // Creating the source, the skill, its resource and its rule, and writing files, commit as one.
-          const resourceId = yield* context.sql.withTransaction(
+          const resourceId = yield* context.transactions.run(
             Effect.gen(function* () {
               let resourceId: string | null = null;
               if (action === "create") {

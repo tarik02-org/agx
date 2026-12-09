@@ -8,34 +8,38 @@ autoInstallPeers: false
 catalogMode: strict
 
 catalog:
-  effect: ^4.1.7
-  "@effect/platform-node": ^4.1.7
-  "@effect/platform-browser": ^4.1.7
-  "@effect/sql-pg": ^4.1.7
-  "@effect/sql-pglite": ^4.1.7
-  "@effect/vitest": ^4.1.7
+  # every @effect/* package stays on effect's release line
+  effect: ^4.2.1
+  "@effect/platform-node": ^4.2.1
+  "@effect/platform-browser": ^4.2.1
+  "@effect/sql-pg": ^4.2.1
+  "@effect/sql-pglite": ^4.2.1
+  "@effect/vitest": ^4.2.1
   "@modelcontextprotocol/client": ^2.4.0
   "@modelcontextprotocol/server": ^2.4.0
-  # exact: better-auth and its plugin packages release in lockstep
-  better-auth: 1.7.28
-  "@better-auth/passkey": 1.7.28
-  "@better-auth/oauth-provider": 1.7.28
+  # better-auth and its plugin packages release in lockstep: bump them together
+  better-auth: ^1.7.28
+  "@better-auth/passkey": ^1.7.28
+  "@better-auth/oauth-provider": ^1.7.28
   kysely: ^0.29.9
   "@noble/hashes": ^2.4.0
   "@bufbuild/protobuf": "^2.16.0"
   "@connectrpc/connect": "^2.1.1"
   "@connectrpc/connect-web": "^2.1.1"
-  "@cloudflare/oxlint-config": 0.2.0
-  "@effect/language-service": "^0.87.5"
-  # exact: each release supports specific TypeScript, Oxlint and tsrs versions
-  "@effect/tsgo": 0.73.7
-  "@spacemansh/anti-slop": 0.3.0
+  "@cloudflare/oxlint-config": ^0.2.0
+  # each release supports specific TypeScript, Oxlint and tsrs versions: 0.74.4 supports TypeScript 7.0.2,
+  # Oxlint 1.93-1.96 and tsrs 7.1.0-beta.tsrs2/4/8; bump it together with vite-plus
+  "@effect/tsgo": ^0.74.4
+  "@spacemansh/anti-slop": ^0.3.0
   # exact: must equal the Oxlint version vite-plus resolves
   "@oxlint/plugins": 1.94.0
   "@types/node": ^24.0.0
+  # a TypeScript version @effect/tsgo supports
   typescript: ^7.0.2
   unplugin-license: "^0.2.0"
-  vite-plus: ^1.8.0
+  # exact until @effect/tsgo supports a later vite-plus: 1.8.0 bundles Oxlint 1.94.0 and tsrs beta.tsrs4, while
+  # 1.9.0 brings tsrs beta.tsrs7 and 1.10.0 Oxlint 1.97.0, neither supported by @effect/tsgo 0.74.4
+  vite-plus: 1.8.0
   # exact: the Vite core vite-plus bundles, so plugins that import `vite` share its instance
   vite: npm:@voidzero-dev/vite-plus-core@8.3.8001
   "@dnd-kit/core": ^6.3.1
@@ -70,14 +74,13 @@ catalog:
   "@types/react-dom": ^19.3.0
   "@vitejs/plugin-react": ^6.3.0
   class-variance-authority: ^0.7.1
-  clsx: ^2.1.1
+  cn: ^0.5.2
   lucide-react: ^1.24.0
   next-themes: ^0.4.6
   react: ^19.3.1
   react-dom: ^19.3.1
   react-markdown: ^10.1.0
   remark-gfm: ^4.0.1
-  tailwind-merge: ^3.7.1
   tailwindcss: ^4.3.5
   tw-animate-css: ^1.4.0
   qrcode: ^1.5.4
@@ -113,13 +116,13 @@ peerDependencyRules:
     vite: "^1.4.0"
 
 minimumReleaseAgeExclude:
-  - "@effect/platform-node-shared@4.1.7"
-  - "@effect/platform-browser@4.1.7"
-  - "@effect/platform-node@4.1.7"
-  - "@effect/vitest@4.1.7"
-  - effect@4.1.7
-  - "@effect/sql-pg@4.1.7"
-  - "@effect/sql-pglite@4.1.7"
+  - "@effect/platform-node-shared@4.2.1"
+  - "@effect/platform-browser@4.2.1"
+  - "@effect/platform-node@4.2.1"
+  - "@effect/vitest@4.2.1"
+  - effect@4.2.1
+  - "@effect/sql-pg@4.2.1"
+  - "@effect/sql-pglite@4.2.1"
   - "@opencode/ai@2.4.4"
   - "@opencode/cli-darwin-arm64@2.4.4"
   - "@opencode/cli-darwin-x64-baseline@2.4.4"

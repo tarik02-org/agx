@@ -3,11 +3,11 @@
  * more configurations), token or headers, and with shared credentials of the organization or a team. A call takes
  * the person's own connection first, then a shared credential that applies to them, then no credential.
  */
-import { Credential, Resource } from "@agx-hub/domain";
-import type { ServerProbe } from "@agx-hub/domain";
+import * as Credential from "@agx-hub/domain/Credential";
+import * as Resource from "@agx-hub/domain/Resource";
+import type * as ServerProbe from "@agx-hub/domain/ServerProbe";
 import { useQuery } from "@tanstack/react-query";
 import { Link } from "@tanstack/react-router";
-import * as Effect from "effect/Effect";
 import * as Match from "effect/Match";
 import * as Schema from "effect/Schema";
 import { Globe, KeyRound, LogIn, Plus, Trash2, UsersRound, X } from "lucide-react";
@@ -116,33 +116,17 @@ export const authProblem = (values: AuthValues): string | undefined => {
         : "Two OAuth sign-ins have the same key";
 };
 
-/** Writes a server's methods, then the static client secrets typed for its OAuth methods (never read back). */
-export const saveAuth = (resource: Resource.Resource, spec: McpSpec, values: AuthValues) =>
-  Api.run((api) =>
-    Effect.gen(function* () {
-      const saved = yield* api.resources.update({
-        params: { resourceId: resource.id },
-        payload: {
-          name: resource.name,
-          description: resource.description,
-          spec: changeSpec(spec, { auth: authOf(values) }),
-        },
-      });
-      yield* Effect.forEach(
-        values.oauth.filter((method) => method.clientSecret.trim() !== "" || method.clearClientSecret),
-        (method) =>
-          api.servers.setClientSecret({
-            params: { resourceId: resource.id },
-            payload: {
-              method: method.key,
-              clientSecret: method.clientSecret.trim() === "" ? null : method.clientSecret.trim(),
-            },
-          }),
-        { discard: true },
-      );
-      return saved;
-    }),
-  );
+/** The server's spec with the methods of `values`. */
+export const authSpecOf = (spec: McpSpec, values: AuthValues): McpSpec => changeSpec(spec, { auth: authOf(values) });
+
+/** The static client secrets typed (or cleared) for the OAuth methods of `values`, saved with them (never read back). */
+export const clientSecretsOf = (values: AuthValues): ReadonlyArray<Credential.ClientSecret> =>
+  values.oauth
+    .filter((method) => method.clientSecret.trim() !== "" || method.clearClientSecret)
+    .map((method) => ({
+      method: method.key,
+      clientSecret: method.clientSecret.trim() === "" ? null : method.clientSecret.trim(),
+    }));
 
 function Section({
   icon,
@@ -300,7 +284,7 @@ export function AuthMethodsEditor({
 }) {
   const credentials = useQuery(Api.credentials);
   const teams = useQuery(Api.teams);
-  const shared = (credentials.data ?? []).filter((credential) => !Credential.Owner.guards.User(credential.owner));
+  const shared = (credentials.data ?? []).filter((credential) => Credential.isShared(credential.owner));
   const set = (patch: Partial<AuthValues>) => onChange({ ...values, ...patch });
   const ownerOf = (credential: Credential.Credential) =>
     Credential.Owner.match(credential.owner, {

@@ -2,7 +2,7 @@
  * Diff view for two versions of an instructions resource: metadata changes (name, order, description) and the Markdown
  * content diff through `@pierre/diffs`.
  */
-import type { Resource } from "@agx-hub/domain";
+import type * as Resource from "@agx-hub/domain/Resource";
 import { MultiFileDiff } from "@pierre/diffs/react";
 import { useTheme } from "next-themes";
 import type { ReactNode } from "react";

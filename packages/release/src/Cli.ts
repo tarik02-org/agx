@@ -2,7 +2,6 @@ import * as Config from "effect/Config";
 import * as Console from "effect/Console";
 import * as Effect from "effect/Effect";
 import * as FileSystem from "effect/FileSystem";
-import * as Layer from "effect/Layer";
 import * as Option from "effect/Option";
 import * as Schema from "effect/Schema";
 import * as Command from "effect/cli/Command";
@@ -10,17 +9,15 @@ import * as Flag from "effect/cli/Flag";
 import * as Build from "./Build.ts";
 import * as Changesets from "./Changesets.ts";
 import * as Cleanup from "./Cleanup.ts";
-import * as GitHub from "./GitHub.ts";
 import * as Plan from "./Plan.ts";
-import * as Process from "./Process.ts";
 import * as Publish from "./Publish.ts";
-import * as Registry from "./Registry.ts";
+import * as Repository from "./Repository.ts";
 import * as Retention from "./Retention.ts";
+import { PublishingLive } from "./runtime.ts";
 import * as Version from "./Version.ts";
 import * as VersionPr from "./VersionPr.ts";
 
-/** Builds the services a subcommand needs when it runs, so `--help` needs no token. */
-const layerGitHub = Layer.mergeAll(GitHub.layer, Registry.layer);
+const encodePlanJson = Schema.encodeEffect(Version.PlanJson);
 
 const dryRun = Flag.Boolean("dry-run").pipe(
   Flag.withDescription("Show what would change, and change nothing"),
@@ -39,7 +36,7 @@ const planFlag = Flag.String("plan").pipe(
  * `GITHUB_OUTPUT` file, and on standard output.
  */
 const emit = Effect.fn("Cli.emit")(function* (plan: Version.Plan) {
-  const json = yield* Schema.encodeEffect(Version.PlanJson)(plan);
+  const json = yield* encodePlanJson(plan);
   yield* Console.log(json);
   const output = yield* Config.option(Config.String("GITHUB_OUTPUT"));
   if (Option.isSome(output)) {
@@ -71,7 +68,7 @@ const planPreview = Command.make(
 
 const plan = Command.make("plan").pipe(
   Command.withDescription("Decide what to publish: version, tag, archive names and image tags"),
-  Command.withSubcommands([planBranch, planPreview.pipe(Command.provide(layerGitHub))]),
+  Command.withSubcommands([planBranch, planPreview.pipe(Command.provide(PublishingLive))]),
 );
 
 const buildBinaries = Command.make("binaries", { plan: planFlag }, ({ plan }) => Build.binaries(plan)).pipe(
@@ -88,7 +85,7 @@ const buildImage = Command.make(
       Flag.withDefault(false),
     ),
   },
-  ({ plan, output, cache }) => Build.image(plan, { output, cache }),
+  ({ plan, output, cache }) => Effect.flatMap(Repository.url, (source) => Build.image(plan, { output, cache, source })),
 ).pipe(Command.withDescription("Build the hub's image for linux/amd64 and linux/arm64 into an OCI archive"));
 
 const build = Command.make("build").pipe(
@@ -102,7 +99,10 @@ const publish = Command.make(
     plan: planFlag,
     image: Flag.String("image").pipe(Flag.withDescription("The OCI archive `build image` wrote")),
   },
-  ({ plan, image }) => Publish.publish(plan, image),
+  ({ plan, image }) =>
+    Effect.flatMap(Config.all({ branch: Repository.releaseBranch, actor: Repository.actor }), (options) =>
+      Publish.publish(plan, image, options),
+    ),
 ).pipe(
   Command.withDescription(
     "Push the image, make the GitHub release with dist/'s archives, then prune nightlies or the pull request's older previews",
@@ -163,10 +163,9 @@ export const command = Command.make("release").pipe(
   Command.withSubcommands([
     plan,
     build,
-    publish.pipe(Command.provide(layerGitHub)),
-    cleanup.pipe(Command.provide(layerGitHub)),
-    versionPr.pipe(Command.provide(layerGitHub)),
+    publish.pipe(Command.provide(PublishingLive)),
+    cleanup.pipe(Command.provide(PublishingLive)),
+    versionPr.pipe(Command.provide(PublishingLive)),
     changeset,
   ]),
-  Command.provide(Process.layer),
 );

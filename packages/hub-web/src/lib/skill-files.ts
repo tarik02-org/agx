@@ -3,7 +3,7 @@
  * sets of them (a version and the one before, a fork and its upstream, a draft and what it was opened from), and the
  * files a save sends.
  */
-import { Skill } from "@agx-hub/domain";
+import * as Skill from "@agx-hub/domain/Skill";
 import type { DiffFileInput } from "@pierre/diffs";
 import * as Option from "effect/Option";
 

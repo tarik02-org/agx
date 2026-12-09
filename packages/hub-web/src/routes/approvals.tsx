@@ -1,4 +1,5 @@
-import type { Rule, Approval } from "@agx-hub/domain";
+import type * as Rule from "@agx-hub/domain/Rule";
+import type * as Approval from "@agx-hub/domain/Approval";
 import { useMutation, useQuery } from "@tanstack/react-query";
 import { createFileRoute } from "@tanstack/react-router";
 import * as Match from "effect/Match";
@@ -6,6 +7,8 @@ import * as Schema from "effect/Schema";
 import { Check, Clock, Infinity as Always, ShieldCheck, X } from "lucide-react";
 import { useState } from "react";
 import * as Api from "#/api/Api.ts";
+import * as Approvals from "#/api/Approvals.ts";
+import { runtime } from "#/api/runtime.ts";
 import { SelectControl } from "#/components/choice.tsx";
 import { LoadAlert } from "#/components/errors.tsx";
 import { EmptyState, ListSkeleton } from "#/components/list.tsx";
@@ -23,7 +26,7 @@ const ApprovalsSearch = Schema.Struct({
 export const Route = createFileRoute("/approvals")({
   head: () => ({ meta: [{ title: pageTitle("Approvals") }] }),
   validateSearch: Schema.toStandardSchemaV1(ApprovalsSearch),
-  component: Approvals,
+  component: ApprovalsPage,
 });
 
 const statusVariant = (status: Approval.ApprovalStatus) =>
@@ -46,7 +49,7 @@ const statusLabel = (approval: Approval.Approval): string =>
     Match.orElse((status) => status),
   );
 
-function Approvals() {
+function ApprovalsPage() {
   const search = Route.useSearch();
   const approvals = useQuery({ ...Api.approvals, refetchInterval: 5000 });
   return (
@@ -121,8 +124,7 @@ function ApprovalRow({
 }) {
   const [hours, setHours] = useState("8");
   const decide = useMutation({
-    mutationFn: (payload: Approval.Decision) =>
-      Api.run((api) => api.approvals.decide({ params: { approvalId: approval.id }, payload })),
+    mutationFn: (payload: Approval.Decision) => runtime.runPromise(Approvals.decide(approval.id, payload)),
     // A grant may turn something on: the rules and selections shown elsewhere change with it.
     // Allowing access for some hours or always writes a rule.
     meta: {

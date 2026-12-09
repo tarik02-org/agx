@@ -19,6 +19,9 @@ import * as HttpClientRequest from "effect/http/HttpClientRequest";
 import * as HttpRouter from "effect/http/HttpRouter";
 import * as HttpServer from "effect/http/HttpServer";
 import { McpClient, McpError, McpSchema, McpServer } from "../src/index.ts";
+import { makeMcpClient } from "../src/McpClientLive.ts";
+import { McpHttpLive } from "../src/McpHttpLive.ts";
+import { McpServerLive } from "../src/McpServerLive.ts";
 import * as TestRoute from "./TestRoute.ts";
 
 /**
@@ -148,7 +151,7 @@ const layerServer = HttpRouter.serve(
     TestRoute.route("/empty", Effect.succeed<McpServer.Definition<never>>({ tools: [], clientKey: "empty" })),
   ),
 ).pipe(
-  Layer.provideMerge(McpServer.layer({ name: "events", version: "1.0.0", keepAliveMillis: 200 })),
+  Layer.provideMerge(McpServerLive({ name: "events", version: "1.0.0", keepAliveMillis: 200 })),
   Layer.provideMerge(layerProbe),
   Layer.provideMerge(NodeHttpServer.layerTest),
 );
@@ -156,8 +159,8 @@ const layerServer = HttpRouter.serve(
 const baseUrl = HttpServer.addressFormattedWith((address) => Effect.succeed(address.replace("0.0.0.0", "127.0.0.1")));
 
 const connect = (options: Omit<McpClient.Options, "url">, path = "/mcp") =>
-  Effect.flatMap(baseUrl, (url) => McpClient.make({ url: `${url}${path}`, ...options })).pipe(
-    Effect.provide(FetchHttpClient.layer),
+  Effect.flatMap(baseUrl, (url) => makeMcpClient({ url: `${url}${path}`, ...options })).pipe(
+    Effect.provide(McpHttpLive.pipe(Layer.provide(FetchHttpClient.layer))),
   );
 
 /** Publishes with `publish` until `received` has something: a listen stream opens a little after connecting. */

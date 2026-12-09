@@ -200,7 +200,7 @@ skill source (org's, or personal: ownerId)
 
 ## 7. Data model
 
-PostgreSQL holds everything (`packages/hub-server/src/migrations`: `0001_Baseline`, migration 1, describes every table; each later change is a file of its own). A database of before 0.3 is upgraded once by a script ([upgrading-0.3.md](upgrading-0.3.md)). Better Auth keeps its own tables (users, sessions, accounts, organizations, members, invitations, teams, passkeys, second factors, the OAuth authorization server's clients, tokens and consents) and migrates them itself before the Effect migrations run (`Auth.migrate`).
+PostgreSQL holds everything (`packages/hub-server/src/migrations`: `0001_Baseline`, migration 1, describes every table; each later change is a file of its own). A database of before 0.3 is upgraded once by a script ([upgrading-0.3.md](upgrading-0.3.md)). Better Auth keeps its own tables (users, sessions, accounts, organizations, members, invitations, teams, passkeys, second factors, the OAuth authorization server's clients, tokens and consents) and migrates them itself before the Effect migrations run (`AuthLive.migrate`).
 
 - **Naming.** Tables are plural snake_case, columns snake_case (`oauth_access_tokens.reference_id`), Better Auth's included: `Auth` maps its models and fields to these names.
 - **Keys.** Most rows have a generated ID: a four-character prefix naming what it is for (`apv_`, `cli_`, `crd_`, `ctx_`, `ofl_`, `rul_`, `sec_`, `tok_`, `upl_`) and 16 random bytes in base64url. Contexts are found by their real columns (user, client, credential kind, API token or OAuth client, launch), not by a key string.

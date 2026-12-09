@@ -1,4 +1,4 @@
-import { Resource } from "@agx-hub/domain";
+import * as Resource from "@agx-hub/domain/Resource";
 import type { LinkOptions } from "@tanstack/react-router";
 import { useQuery } from "@tanstack/react-query";
 import { createFileRoute, Link } from "@tanstack/react-router";
@@ -11,7 +11,7 @@ import { PageHeader, pageTitle } from "#/components/page.tsx";
 import { authSummary, hostOf } from "#/components/server-labels.ts";
 import { Badge } from "#/components/ui/badge.tsx";
 import { buttonVariants } from "#/components/ui/button.tsx";
-import { cn } from "#/lib/utils.ts";
+import { cn } from "cn";
 
 const ServersSearch = Schema.Struct({
   q: Schema.optional(Schema.String),

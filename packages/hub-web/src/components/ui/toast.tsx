@@ -1,7 +1,7 @@
 import { Toast } from "@base-ui/react/toast";
 import { CircleAlert, CircleCheck, X } from "lucide-react";
 import type { ReactNode } from "react";
-import { cn } from "#/lib/utils.ts";
+import { cn } from "cn";
 
 /** What a toast shows besides its title and description. */
 interface ToastData {

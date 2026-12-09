@@ -14,9 +14,9 @@ import * as Redacted from "effect/Redacted";
 import * as Schema from "effect/Schema";
 import * as SqlClient from "effect/sql/SqlClient";
 import * as Upgrade from "../scripts/Upgrade.ts";
-import * as Auth from "../src/Auth.ts";
-import * as AuthConfig from "../src/AuthConfig.ts";
-import * as Encryption from "../src/Encryption.ts";
+import { migrate } from "../src/AuthLive.ts";
+import { AuthConfigTest } from "../src/AuthConfigTest.ts";
+import { makeEncryption } from "../src/EncryptionLive.ts";
 import * as MasterKey from "../src/MasterKey.ts";
 import * as RootSecret from "../src/RootSecret.ts";
 
@@ -92,11 +92,11 @@ const loadSchemaBefore = Effect.gen(function* () {
 }).pipe(Effect.provide(Layer.merge(NodeFileSystem.layer, NodePath.layer)));
 
 /** A new, empty in-memory PostgreSQL each time it is provided: `fresh`, as Effect shares a layer between provides. */
-const layerEmpty = Layer.fresh(Layer.merge(AuthConfig.layerTest(), PgliteClient.layer()));
+const layerEmpty = Layer.fresh(Layer.merge(AuthConfigTest(), PgliteClient.layer()));
 
-/** The schema `Auth.migrate` makes of an empty database. */
+/** The schema `AuthLive.migrate` makes of an empty database. */
 const freshSchema = Effect.gen(function* () {
-  yield* Auth.migrate();
+  yield* migrate();
   return yield* schemaOf;
 }).pipe(Effect.provide(layerEmpty));
 
@@ -110,7 +110,7 @@ const secrets: Upgrade.Secrets = {
 
 const encryptionWith = (bytes: Uint8Array) =>
   Effect.flatMap(MasterKey.fromBytes(bytes), (key) =>
-    Encryption.make().pipe(
+    makeEncryption().pipe(
       Effect.provideService(MasterKey.MasterKey, key),
       Effect.provide(Aead.layerWebCrypto.pipe(Layer.provideMerge(SecureRandom.layerWebCrypto))),
     ),
@@ -360,7 +360,7 @@ describe("the upgrade to 0.3", () => {
         ).toBe("client-secret");
 
         // A server on the upgraded database migrates nothing more.
-        yield* Auth.migrate();
+        yield* migrate();
         expect(yield* sql`SELECT migration_id FROM effect_sql_migrations`).toEqual([{ migration_id: 1 }]);
       }).pipe(Effect.provide(layerEmpty)),
     120_000,

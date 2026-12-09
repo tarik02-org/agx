@@ -1,6 +1,12 @@
-import { HubApi, Credential, Client, Resource, SecretRequest, Skill } from "@agx-hub/domain";
-import { Session } from "@agx-hub/domain";
-import type { McpClient, McpSchema } from "@agx-hub/mcp";
+import * as HubApi from "@agx-hub/domain/HubApi";
+import * as Credential from "@agx-hub/domain/Credential";
+import * as Client from "@agx-hub/domain/Client";
+import * as Resource from "@agx-hub/domain/Resource";
+import * as SecretRequest from "@agx-hub/domain/SecretRequest";
+import * as Skill from "@agx-hub/domain/Skill";
+import * as Session from "@agx-hub/domain/Session";
+import type * as McpClient from "@agx-hub/mcp/McpClient";
+import type * as McpSchema from "@agx-hub/mcp/McpSchema";
 import { describe, expect, it } from "@effect/vitest";
 import * as Digest from "effect/crypto/Digest";
 import * as Deferred from "effect/Deferred";
@@ -20,6 +26,7 @@ import * as HttpApiClient from "effect/http-api/HttpApiClient";
 import * as Configuration from "../src/Configuration.ts";
 import * as Clients from "../src/Clients.ts";
 import * as Organizations from "../src/Organizations.ts";
+import type * as MemberAccess from "../src/MemberAccess.ts";
 import * as FakeUpstreams from "./FakeUpstreams.ts";
 import * as TestServer from "./TestServer.ts";
 
@@ -63,7 +70,7 @@ const memberOf = (userId: Session.UserId) =>
     organizations.membership(userId).pipe(
       Effect.flatMap(Effect.fromOption),
       Effect.orDie,
-      Effect.map((membership): Configuration.Member => ({ userId, membership })),
+      Effect.map((membership): MemberAccess.Member => ({ userId, membership })),
     ),
   );
 

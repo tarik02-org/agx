@@ -5,14 +5,13 @@ import type { ReactNode } from "react";
 import { AppShell, isPublicPath, PublicShell } from "#/components/app-shell.tsx";
 import { buttonVariants } from "#/components/ui/button.tsx";
 import { Toaster } from "#/components/ui/toast.tsx";
-import { cn } from "#/lib/utils.ts";
+import { cn } from "cn";
 import appCss from "#/styles.css?url";
 
 export const Route = createRootRouteWithContext<{ readonly queryClient: QueryClient }>()({
   head: () => ({
     meta: [
-      // HTML requires the exact label `utf-8` here (validators reject `utf8`); the rule targets JS encoding APIs
-      // oxlint-disable-next-line unicorn/text-encoding-identifier-case
+      // HTML requires the exact label `utf-8` here (validators reject `utf8`).
       { charSet: "utf-8" },
       { name: "viewport", content: "width=device-width, initial-scale=1" },
       { title: "agx hub" },

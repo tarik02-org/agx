@@ -1,4 +1,4 @@
-import { Rule } from "@agx-hub/domain";
+import * as Rule from "@agx-hub/domain/Rule";
 import { useQuery } from "@tanstack/react-query";
 import { createFileRoute, Link } from "@tanstack/react-router";
 import * as Schema from "effect/Schema";
@@ -14,7 +14,7 @@ import { SelectionView } from "#/components/selection-view.tsx";
 import { Button, buttonVariants } from "#/components/ui/button.tsx";
 import { Card, CardContent, CardDescription, CardHeader, CardTitle } from "#/components/ui/card.tsx";
 import { Tabs, TabsContent, TabsList, TabsTrigger } from "#/components/ui/tabs.tsx";
-import { cn } from "#/lib/utils.ts";
+import { cn } from "cn";
 
 const AccessSearch = Schema.Struct({
   /** `person`: what one member gets (owners and admins); the organization's assignments when absent. */
@@ -162,7 +162,7 @@ function Assignments() {
       key: team.id,
       title: `Team ${team.name}`,
       description: `What the ${team.members.length} member${team.members.length === 1 ? "" : "s"} of ${team.name} get.`,
-      rules: shared.filter((rule) => Rule.Owner.guards.Team(rule.owner) && rule.owner.teamId === team.id),
+      rules: shared.filter((rule) => Rule.teamOf(rule.owner) === team.id),
     })),
     ...(manages
       ? (members.data ?? []).flatMap((member) => {

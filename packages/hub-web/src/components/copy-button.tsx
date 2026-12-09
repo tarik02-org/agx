@@ -1,9 +1,7 @@
 import { useMutation } from "@tanstack/react-query";
 import * as Effect from "effect/Effect";
-import * as Fiber from "effect/Fiber";
 import { Check, CircleAlert, Copy } from "lucide-react";
 import { useEffect } from "react";
-import * as Api from "#/api/Api.ts";
 import { Button } from "#/components/ui/button.tsx";
 
 /** How long the button says it copied (or could not) before it reads as before. */
@@ -35,8 +33,7 @@ export function CopyButton({
     if (!isSuccess && !isError) {
       return undefined;
     }
-    const fiber = Api.runtime.runFork(Effect.sleep(shownFor).pipe(Effect.andThen(Effect.sync(reset))));
-    return () => void Api.runtime.runFork(Fiber.interrupt(fiber));
+    return Effect.runCallback(Effect.sleep(shownFor).pipe(Effect.andThen(Effect.sync(reset))));
   }, [isSuccess, isError, reset]);
   const status = isError ? "Could not copy" : isSuccess ? "Copied" : undefined;
   const Icon = isError ? CircleAlert : isSuccess ? Check : Copy;

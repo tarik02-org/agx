@@ -4,8 +4,10 @@
  * the user allows it); and, folded, what rules left off. Each resource carries a short "why" (the rule that decided
  * it), which opens the full list of steps and, for a server whose tool policy rules tightened, where it came from.
  */
-import { Resource, Selection } from "@agx-hub/domain";
-import type { Credential, Skill } from "@agx-hub/domain";
+import * as Resource from "@agx-hub/domain/Resource";
+import * as Selection from "@agx-hub/domain/Selection";
+import type * as Credential from "@agx-hub/domain/Credential";
+import * as Skill from "@agx-hub/domain/Skill";
 import { Link } from "@tanstack/react-router";
 import * as Option from "effect/Option";
 import * as Schema from "effect/Schema";
@@ -22,7 +24,7 @@ import { Alert, AlertDescription, AlertTitle } from "#/components/ui/alert.tsx";
 import { Badge } from "#/components/ui/badge.tsx";
 import { Card } from "#/components/ui/card.tsx";
 import { Collapsible, CollapsibleContent, CollapsibleTrigger } from "#/components/ui/collapsible.tsx";
-import { cn } from "#/lib/utils.ts";
+import { cn } from "cn";
 import { issueKey, issueText, Why, whyText } from "#/components/selection-why.tsx";
 import type { State } from "#/components/selection-why.tsx";
 
@@ -193,7 +195,7 @@ export function SelectionView({
         <Section title="MCP servers" count={servers.length}>
           <Card className="gap-0 divide-y py-0">
             {servers.map((entry) => {
-              const spec = entry.resource.spec;
+              const server = Resource.mcpServerSpecOf(entry.resource.spec);
               return (
                 <Row
                   key={entry.resource.id}
@@ -201,7 +203,7 @@ export function SelectionView({
                   state="on"
                   names={names}
                   control={control}
-                  detail={Resource.ResourceSpec.guards.McpServer(spec) ? hostOf(spec.url) : undefined}
+                  detail={server === undefined ? undefined : hostOf(server.url)}
                   extra={
                     <span className="inline-flex flex-wrap items-center gap-2">
                       {entry.connections.map((connection) => (
@@ -288,7 +290,7 @@ function InstructionsBlock({
   readonly names: Names;
   readonly control: Control | undefined;
 }) {
-  const content = Resource.ResourceSpec.guards.Instructions(entry.resource.spec) ? entry.resource.spec.content : "";
+  const content = Resource.instructionsContentOf(entry.resource.spec);
   return (
     <div className="grid gap-1 px-3 py-2">
       <div className="flex min-w-0 flex-wrap items-center gap-x-2 gap-y-1">
@@ -311,7 +313,7 @@ function InstructionsBlock({
 
 interface SkillGroup {
   readonly key: string;
-  readonly sourceId: string | null;
+  readonly sourceId: Skill.SkillSourceId | null;
   readonly name: string;
   readonly entries: ReadonlyArray<Selection.Entry>;
 }
@@ -322,7 +324,9 @@ const groupSkills = (
 ): ReadonlyArray<SkillGroup> => {
   const groups = new Map<string, SkillGroup>();
   for (const entry of entries) {
-    const sourceId = Resource.ResourceSpec.guards.Skill(entry.resource.spec) ? entry.resource.spec.sourceId : null;
+    const linked = Resource.skillSpecOf(entry.resource.spec)?.sourceId ?? null;
+    // A skill resource links its source by the source's ID, the same slug.
+    const sourceId = linked === null ? null : Skill.SkillSourceId.make(linked);
     const key = sourceId ?? "";
     const group = groups.get(key) ?? {
       key,
@@ -393,7 +397,7 @@ function SkillGroups({
                 {group.entries
                   .map((entry) => {
                     const spec = entry.resource.spec;
-                    const skill = Resource.ResourceSpec.guards.Skill(spec) ? spec : null;
+                    const skill = Resource.skillSpecOf(spec) ?? null;
                     return {
                       entry,
                       skill,

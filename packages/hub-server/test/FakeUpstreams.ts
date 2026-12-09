@@ -13,7 +13,10 @@
  *   straight back with a code, or refusing a client it does not know), checks PKCE, refreshes tokens (rotating the
  *   refresh token) and revokes them.
  */
-import { McpError, McpSchema, McpServer } from "@agx-hub/mcp";
+import * as McpError from "@agx-hub/mcp/McpError";
+import * as McpSchema from "@agx-hub/mcp/McpSchema";
+import * as McpServer from "@agx-hub/mcp/McpServer";
+import { makeMcpServer } from "@agx-hub/mcp/McpServerLive";
 import * as NodeHttpServer from "@effect/platform-node/NodeHttpServer";
 import * as Context from "effect/Context";
 import * as Digest from "effect/crypto/Digest";
@@ -159,7 +162,7 @@ const mcpServer = (
 ) =>
   HttpRouter.use((router) =>
     Effect.gen(function* () {
-      const server = yield* McpServer.make({ name: path, version: "1.0.0" });
+      const server = yield* makeMcpServer({ name: path, version: "1.0.0" });
       yield* router.add("*", path, server.serve({ tools, clientKey: "fake" }));
     }),
   );
@@ -171,7 +174,7 @@ const refuse = (error: string) => HttpServerResponse.jsonUnsafe({ error }, { sta
 const secure = HttpRouter.use((router) =>
   Effect.gen(function* () {
     const state = yield* FakeAs;
-    const server = yield* McpServer.make({ name: "secure", version: "1.0.0" });
+    const server = yield* makeMcpServer({ name: "secure", version: "1.0.0" });
     yield* router.add(
       "*",
       securePath,

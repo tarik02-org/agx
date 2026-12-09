@@ -1,5 +1,10 @@
-import type { Team } from "@agx-hub/domain";
-import { Bundle, Organization, Resource, Rule, Selection, Session } from "@agx-hub/domain";
+import type * as Team from "@agx-hub/domain/Team";
+import * as Bundle from "@agx-hub/domain/Bundle";
+import * as Organization from "@agx-hub/domain/Organization";
+import * as Resource from "@agx-hub/domain/Resource";
+import * as Rule from "@agx-hub/domain/Rule";
+import * as Selection from "@agx-hub/domain/Selection";
+import * as Session from "@agx-hub/domain/Session";
 import { describe, expect, it } from "@effect/vitest";
 import * as Effect from "effect/Effect";
 import * as Schema from "effect/Schema";
@@ -8,6 +13,7 @@ import * as Configuration from "../src/Configuration.ts";
 import * as Clients from "../src/Clients.ts";
 import * as Organizations from "../src/Organizations.ts";
 import * as SelectionEngine from "../src/SelectionEngine.ts";
+import * as MemberAccess from "../src/MemberAccess.ts";
 import * as TestServer from "./TestServer.ts";
 
 // SAFETY: test fixtures; the IDs are valid slugs.
@@ -148,12 +154,12 @@ describe("Configuration", () => {
           );
           expect(draft.draft).toBe(true);
 
-          expect(Configuration.visibleTo(mine, mia.userId, false)).toBe(true);
-          expect(Configuration.visibleTo(mine, noah.userId, false)).toBe(false);
-          expect(Configuration.visibleTo(mine, owner.userId, true)).toBe(true);
-          expect(Configuration.visibleTo(draft, owner.userId, true)).toBe(false);
-          expect(Configuration.mayChange(mine, mia.userId, false)).toBe(true);
-          expect(Configuration.mayChange(mine, noah.userId, false)).toBe(false);
+          expect(MemberAccess.visibleTo(mine, mia.userId, false)).toBe(true);
+          expect(MemberAccess.visibleTo(mine, noah.userId, false)).toBe(false);
+          expect(MemberAccess.visibleTo(mine, owner.userId, true)).toBe(true);
+          expect(MemberAccess.visibleTo(draft, owner.userId, true)).toBe(false);
+          expect(MemberAccess.mayChange(mine, mia.userId, false)).toBe(true);
+          expect(MemberAccess.mayChange(mine, noah.userId, false)).toBe(false);
 
           const forMia = (target: string) =>
             configuration.createRule(mia.membership, mia.userId, ruleOf(scope.user, "add", R(target)));

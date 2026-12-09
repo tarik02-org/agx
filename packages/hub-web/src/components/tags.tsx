@@ -2,12 +2,12 @@
  * Tags in the web app: badges that show a resource's tags (agx hub's own marked, not removable), the suggestions a
  * tag field (`field.TagsField`) offers, and a filter over a list by one tag.
  */
-import { Resource } from "@agx-hub/domain";
+import * as Resource from "@agx-hub/domain/Resource";
 import { Sparkles } from "lucide-react";
 import { ComboboxControl } from "#/components/choice.tsx";
 import { tagsOf } from "#/components/config.tsx";
 import { Badge } from "#/components/ui/badge.tsx";
-import { cn } from "#/lib/utils.ts";
+import { cn } from "cn";
 
 /** A resource's tags: people's, then agx hub's own (marked with a spark, explained on hover). */
 export function TagBadges({

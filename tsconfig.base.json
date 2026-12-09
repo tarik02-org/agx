@@ -1,4 +1,5 @@
 {
+  "$schema": "./node_modules/@effect/tsgo/schema.json",
   "compilerOptions": {
     "target": "ES2023",
     "module": "NodeNext",
@@ -8,6 +9,7 @@
     "exactOptionalPropertyTypes": true,
     "noImplicitOverride": true,
     "verbatimModuleSyntax": true,
+    "erasableSyntaxOnly": true,
     "allowImportingTsExtensions": true,
     "skipLibCheck": true,
     "noEmit": true,
@@ -15,25 +17,8 @@
       {
         "name": "@effect/language-service",
         "namespaceImportPackages": ["effect", "@effect/platform-node"],
-        "diagnosticSeverity": {
-          "anyUnknownInErrorContext": "error",
-          "floatingEffect": "error",
-          "missingEffectContext": "error",
-          "missingEffectError": "error",
-          "missingLayerContext": "error",
-          "leakingRequirements": "error",
-          "globalErrorInEffectCatch": "error",
-          "globalErrorInEffectFailure": "error",
-          "unsafeEffectTypeAssertion": "error",
-          "importFromBarrel": "error",
-          "deterministicKeys": "error",
-          "globalFetchInEffect": "error",
-          "processEnvInEffect": "error",
-          "globalRandomInEffect": "error",
-          "globalDateInEffect": "error",
-          "globalTimersInEffect": "error",
-          "catchAllToMapError": "off"
-        }
+        // Diagnostics come from the lint pass (`effect-tsgo vp check`), not the editor plugin.
+        "diagnostics": false
       }
     ],
     "noUnusedLocals": true,

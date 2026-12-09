@@ -1,18 +1,18 @@
-import * as Config from "effect/Config";
 import * as Effect from "effect/Effect";
 import * as FileSystem from "effect/FileSystem";
 import * as Path from "effect/Path";
 import * as Schema from "effect/Schema";
+import * as ChildProcess from "effect/process/ChildProcess";
 import * as Process from "./Process.ts";
-import * as Repository from "./Repository.ts";
 import * as Version from "./Version.ts";
 
 /** A build finished without what it should have made. */
 export class BuildError extends Schema.TaggedError<BuildError>()("BuildError", {
-  description: Schema.String,
+  /** The release assets GoReleaser did not write into `dist/`. */
+  missing: Schema.Array(Schema.String),
 }) {
   override get message(): string {
-    return this.description;
+    return `GoReleaser made no ${this.missing.join(", ")}`;
   }
 }
 
@@ -35,11 +35,16 @@ export const goreleaserCommand = (plan: Version.Plan) => ({
 
 /** Builds the agx binaries' archives into `dist/` and checks every asset the release attaches is there. */
 export const binaries = Effect.fn("Build.binaries")(function* (plan: Version.Plan) {
-  const process = yield* Process.Process;
   const fs = yield* FileSystem.FileSystem;
   const path = yield* Path.Path;
   const command = goreleaserCommand(plan);
-  yield* process.run("goreleaser", command.args, { env: command.env });
+  yield* ChildProcess.make("goreleaser", command.args, {
+    env: command.env,
+    extendEnv: true,
+    stdin: "ignore",
+    stdout: "inherit",
+    stderr: "inherit",
+  }).pipe(Process.exitOk);
   const missing = yield* Effect.filter(Version.assetNames(plan.archiveVersion), (name) =>
     fs.exists(path.join(distDirectory, name)).pipe(
       Effect.map((exists) => !exists),
@@ -47,7 +52,7 @@ export const binaries = Effect.fn("Build.binaries")(function* (plan: Version.Pla
     ),
   );
   if (missing.length > 0) {
-    return yield* new BuildError({ description: `GoReleaser made no ${missing.join(", ")}` });
+    return yield* new BuildError({ missing });
   }
 });
 
@@ -56,6 +61,8 @@ export interface ImageOptions {
   readonly output: string;
   /** Read and write the build cache through GitHub Actions' cache service. */
   readonly cache: boolean;
+  /** The repository's page, the image's `org.opencontainers.image.source` (`Repository.url`). */
+  readonly source: string;
 }
 
 /**
@@ -63,10 +70,7 @@ export interface ImageOptions {
  * step pushes. Releases and nightlies carry a build provenance attestation and an SBOM; previews, which are not kept,
  * none.
  */
-export const imageCommand = (
-  plan: Version.Plan,
-  options: ImageOptions & { readonly source: string },
-): ReadonlyArray<string> => {
+export const imageCommand = (plan: Version.Plan, options: ImageOptions): ReadonlyArray<string> => {
   const attest = plan.kind !== "preview";
   const metadata = [
     ["org.opencontainers.image.source", options.source],
@@ -102,11 +106,8 @@ export const imageCommand = (
 
 /** Builds the hub's image for both platforms into an OCI archive. */
 export const image = Effect.fn("Build.image")(function* (plan: Version.Plan, options: ImageOptions) {
-  const process = yield* Process.Process;
-  const repository = yield* Repository.config;
-  const server = yield* Config.String("GITHUB_SERVER_URL").pipe(Config.withDefault("https://github.com"));
-  yield* process.run(
-    "docker",
-    imageCommand(plan, { ...options, source: `${server}/${Repository.fullName(repository)}` }),
+  const args = imageCommand(plan, options);
+  yield* ChildProcess.make("docker", args, { stdin: "ignore", stdout: "inherit", stderr: "inherit" }).pipe(
+    Process.exitOk,
   );
 });

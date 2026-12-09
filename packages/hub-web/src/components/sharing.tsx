@@ -3,14 +3,18 @@
  * share it with a team or everyone later; then it becomes the organization's, and its assignments (with cascade modes)
  * are edited here too.
  */
-import { Bundle, Resource, Rule, Team } from "@agx-hub/domain";
+import * as Bundle from "@agx-hub/domain/Bundle";
+import * as Resource from "@agx-hub/domain/Resource";
+import * as Rule from "@agx-hub/domain/Rule";
+import * as Team from "@agx-hub/domain/Team";
 import { useMutation, useQuery } from "@tanstack/react-query";
-import * as Effect from "effect/Effect";
 import * as Schema from "effect/Schema";
 import { Link } from "@tanstack/react-router";
 import { ChevronDown, Lock, Share2, UserRound } from "lucide-react";
 import { useState } from "react";
 import * as Api from "#/api/Api.ts";
+import * as Resources from "#/api/Resources.ts";
+import { runtime } from "#/api/runtime.ts";
 import { modeDetails, useManages, useNames } from "#/components/config.tsx";
 import { requestOf } from "#/components/context-picker.tsx";
 import { formSchema, submitHandler, useAppForm } from "#/components/form.tsx";
@@ -49,8 +53,7 @@ export function ShareForm({
 }) {
   const names = useNames();
   const share = useMutation({
-    mutationFn: (payload: Resource.ShareResource) =>
-      Api.run((api) => api.resources.share({ params: { resourceId: resource.id }, payload })),
+    mutationFn: (payload: Resource.ShareResource) => runtime.runPromise(Resources.share(resource.id, payload)),
     meta: { error: { title: "Could not share it" }, invalidates: sharingChanges },
     onSuccess: () => onShared?.(),
   });
@@ -144,25 +147,7 @@ export function useMine(resource: Resource.Resource) {
 /** Turns a resource on for the signed-in user, everywhere (a user rule). */
 export function useTurnOnForMe(resource: Resource.Resource) {
   return useMutation({
-    mutationFn: () =>
-      Api.run((api) =>
-        resource.ownerId === null
-          ? Effect.asVoid(
-              api.rules.setState({
-                payload: {
-                  owner: Rule.Owner.cases.User.make({}),
-                  action: "add",
-                  targets: [Bundle.Item.cases.Resource.make({ resourceId: resource.id })],
-                },
-              }),
-            )
-          : Effect.asVoid(
-              api.resources.share({
-                params: { resourceId: resource.id },
-                payload: Resource.ShareResource.cases.Me.make({}),
-              }),
-            ),
-      ),
+    mutationFn: () => runtime.runPromise(Resources.turnOnForMe(resource)),
     meta: { error: { title: "Could not turn it on" }, invalidates: sharingChanges },
   });
 }

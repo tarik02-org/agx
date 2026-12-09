@@ -2,28 +2,34 @@
  * What every management tool shares: the connection it serves (`Context`, built per caller by `McpManagement`), and
  * how a tool answers and fails.
  */
-import type { Selection, Session, Skill, Audit } from "@agx-hub/domain";
-import { McpError, McpServer } from "@agx-hub/mcp";
-import type { McpSchema } from "@agx-hub/mcp";
+import type * as Selection from "@agx-hub/domain/Selection";
+import type * as Session from "@agx-hub/domain/Session";
+import type * as Skill from "@agx-hub/domain/Skill";
+import type * as Audit from "@agx-hub/domain/Audit";
+import * as McpError from "@agx-hub/mcp/McpError";
+import * as McpServer from "@agx-hub/mcp/McpServer";
+import type * as McpSchema from "@agx-hub/mcp/McpSchema";
 import * as Effect from "effect/Effect";
 import type * as Option from "effect/Option";
 import * as Predicate from "effect/Predicate";
 import * as Schema from "effect/Schema";
-import type * as SqlClient from "effect/sql/SqlClient";
-import type * as SqlError from "effect/sql/SqlError";
 import type * as Configuration from "./Configuration.ts";
+import type * as Database from "./Database.ts";
 import type * as HarnessAuth from "./HarnessAuth.ts";
 import type * as LocalSkills from "./LocalSkills.ts";
 import type * as Clients from "./Clients.ts";
 import type * as Organizations from "./Organizations.ts";
 import type * as SecretRequests from "./SecretRequests.ts";
 import type * as SkillSources from "./SkillSources.ts";
+import type * as Transactions from "./Transactions.ts";
 import type * as UpstreamCredentials from "./UpstreamCredentials.ts";
 import type * as UpstreamProbe from "./UpstreamProbe.ts";
+import type * as MemberAccess from "./MemberAccess.ts";
+import * as Unexpected from "./Unexpected.ts";
 
 /** The connection a management tool serves: the services it changes configuration through, as the caller. */
 export interface Context {
-  readonly sql: SqlClient.SqlClient;
+  readonly transactions: Transactions.Transactions["Service"];
   readonly configuration: Configuration.Configuration["Service"];
   readonly credentials: UpstreamCredentials.UpstreamCredentials["Service"];
   readonly probe: UpstreamProbe.UpstreamProbe["Service"];
@@ -34,7 +40,7 @@ export interface Context {
   readonly organizations: Organizations.Organizations["Service"];
 
   readonly principal: HarnessAuth.Principal;
-  readonly member: Configuration.Member;
+  readonly member: MemberAccess.Member;
   readonly organizationId: Session.OrganizationId;
   readonly author: Skill.VersionAuthor;
   readonly viewer: SkillSources.Viewer;
@@ -44,7 +50,12 @@ export interface Context {
   readonly onHere: (resourceId: string) => boolean;
 
   /** The organization's configuration revision, which `hub_apply` checks `expected_revision` against. */
-  readonly revision: Effect.Effect<number, SqlError.SqlError>;
+  readonly revision: Effect.Effect<number, Database.DatabaseError>;
+  /**
+   * The revision, locked until the surrounding transaction ends, so a batch applies to the configuration it was
+   * checked against.
+   */
+  readonly lockRevision: Effect.Effect<number, Database.DatabaseError>;
   /**
    * Tells every connection of the organization to list again, once a batch has committed. The services announce each
    * change themselves, but an in-process bus hears those before the transaction commits.
@@ -67,15 +78,17 @@ export interface Context {
     call: McpServer.ToolCall,
     what: ReadonlyArray<string>,
     finish: (outcome: Audit.Outcome) => Effect.Effect<void>,
-  ) => Effect.Effect<Option.Option<McpServer.InputRequired>, McpError.McpToolError>;
+  ) => Effect.Effect<Option.Option<McpServer.InputRequired>, McpError.McpToolError | Unexpected.Unexpected>;
 }
 
+const jsonAnswer = McpServer.jsonResult(Schema.Json);
+
 export const answer = (value: Schema.JsonObject): Effect.Effect<McpSchema.CallToolResult> =>
-  McpServer.jsonResult(Schema.Json, value).pipe(Effect.orDie);
+  jsonAnswer(value).pipe(Unexpected.orDie);
 
 /**
- * A failure of the services the tools call: every one is tagged (domain errors, `SqlError`, `SchemaError`,
- * `McpToolError`) and has a message, possibly empty.
+ * A failure of the services the tools call: every one is tagged (domain errors, `Unexpected` ones, `McpToolError`)
+ * and has a message, possibly empty.
  */
 export interface Failure {
   readonly _tag: string;
@@ -96,27 +109,22 @@ const describe = (error: Failure): string => {
   return fields.length === 0 ? error._tag : `${error._tag} (${fields.join("; ")})`;
 };
 
-const isInfrastructure = (error: Failure): boolean =>
-  Predicate.isTagged(error, "SqlError") || Predicate.isTagged(error, "SchemaError");
-
 const isToolError = Schema.is(McpError.McpToolError);
 
 /**
- * Answers a tool's domain failures as tool errors, with `prefix` before the description; database and schema failures
- * stay defects, as in the HTTP handlers.
+ * The tool edge's policy: answers a tool's domain failures as tool errors, with `prefix` before the description;
+ * `Unexpected` failures become defects, as in the HTTP handlers.
  */
 export const asToolError =
   (tool: string, prefix = "") =>
   <A, E extends Failure, R>(effect: Effect.Effect<A, E, R>): Effect.Effect<A, McpError.McpToolError, R> =>
-    Effect.catch(effect, (error) =>
+    Effect.catch(Unexpected.orDie(effect), (error) =>
       isToolError(error)
         ? Effect.fail(prefix === "" ? error : McpError.toolError(tool, `${prefix}${toolErrorText(error)}`))
-        : isInfrastructure(error)
-          ? Effect.die(error)
-          : Effect.fail(McpError.toolError(tool, `${prefix}${describe(error)}`)),
+        : Effect.fail(McpError.toolError(tool, `${prefix}${describe(error)}`)),
     );
 
 const toolErrorText = (error: McpError.McpToolError): string =>
   error.content
-    .flatMap((block) => (block.type === "text" && Predicate.isString(block.text) ? [block.text] : []))
+    .flatMap((block) => (block.type === "text" && Predicate.isString(block["text"]) ? [block["text"]] : []))
     .join(" ");

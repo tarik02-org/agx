@@ -4,6 +4,8 @@ import * as Result from "effect/Result";
 import * as Schema from "effect/Schema";
 import * as Version from "./Version.ts";
 
+const isBump = Schema.is(Version.Bump);
+
 /**
  * Changesets: a pull request adds `.changeset/<name>.md` for each change users notice, in the changesets format with
  * one package, `agx`, the whole project's version:
@@ -64,7 +66,7 @@ export const parse = (file: string, text: string): Result.Result<Changeset, Chan
     return fail(`names ${name === undefined ? "no package" : `"${name}"`}; name "${packageName}"`);
   }
   const bump = entry[4] ?? "";
-  if (!Schema.is(Version.Bump)(bump)) {
+  if (!isBump(bump)) {
     return fail(`gives "${bump}"; give patch, minor or major`);
   }
   const summary = (match[2] ?? "").trim();

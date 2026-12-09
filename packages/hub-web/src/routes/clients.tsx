@@ -1,10 +1,13 @@
-import { Client, ContextTag } from "@agx-hub/domain";
+import * as Client from "@agx-hub/domain/Client";
+import * as ContextTag from "@agx-hub/domain/ContextTag";
 import { useMutation, useQuery } from "@tanstack/react-query";
 import type { UseQueryResult } from "@tanstack/react-query";
 import { createFileRoute } from "@tanstack/react-router";
 import * as Schema from "effect/Schema";
 import { Bot, KeyRound, Monitor, Pencil, Plus, Trash2 } from "lucide-react";
 import * as Api from "#/api/Api.ts";
+import * as Clients from "#/api/Clients.ts";
+import { runtime } from "#/api/runtime.ts";
 import { tagGroupsHint, useContextTags } from "#/components/config.tsx";
 import { ConfirmDialog } from "#/components/confirm.tsx";
 import { CopyButton } from "#/components/copy-button.tsx";
@@ -37,7 +40,7 @@ const ClientsSearch = Schema.Struct({
 export const Route = createFileRoute("/clients")({
   head: () => ({ meta: [{ title: pageTitle("Clients") }] }),
   validateSearch: Schema.toStandardSchemaV1(ClientsSearch),
-  component: Clients,
+  component: ClientsPage,
 });
 
 const toolLoadingOptions = [
@@ -73,7 +76,7 @@ const serverFields = { ClientNameTaken: "name" } as const;
 /** A grant's place in the `signOut` search parameter. */
 const grantKey = (clientId: string, oauthClientId: string) => `${clientId} ${oauthClientId}`;
 
-function Clients() {
+function ClientsPage() {
   const clients = useQuery(Api.clients);
   const dialogs = useSearchDialogs(ClientsSearch);
   const search = dialogs.value;
@@ -165,7 +168,7 @@ function Clients() {
         confirmLabel="Delete client"
         pendingLabel="Deleting…"
         errorTitle={(client) => `Could not delete ${client.name}`}
-        onConfirm={(client) => Api.run((api) => api.clients.delete({ params: { clientId: client.id } }))}
+        onConfirm={(client) => runtime.runPromise(Clients.remove(client.id))}
         invalidates={[Api.keys.clients, Api.keys.contextTags, Api.keys.selection, Api.keys.rules]}
       />
       <ConfirmDialog
@@ -176,9 +179,7 @@ function Clients() {
         confirmLabel="Revoke token"
         pendingLabel="Revoking…"
         errorTitle={({ token }) => `Could not revoke ${token.name}`}
-        onConfirm={({ client, token }) =>
-          Api.run((api) => api.clients.revokeApiToken({ params: { clientId: client.id, tokenId: token.id } }))
-        }
+        onConfirm={({ client, token }) => runtime.runPromise(Clients.revokeApiToken(client.id, token.id))}
         invalidates={[Api.keys.clients]}
       />
       <ConfirmDialog
@@ -189,11 +190,7 @@ function Clients() {
         confirmLabel="Sign out"
         pendingLabel="Signing out…"
         errorTitle={({ grant }) => `Could not sign ${grant.oauthClientName} out`}
-        onConfirm={({ client, grant }) =>
-          Api.run((api) =>
-            api.clients.revokeOAuthGrant({ params: { clientId: client.id, oauthClientId: grant.oauthClientId } }),
-          )
-        }
+        onConfirm={({ client, grant }) => runtime.runPromise(Clients.revokeOAuthGrant(client.id, grant.oauthClientId))}
         invalidates={[Api.keys.clients]}
       />
     </>
@@ -339,8 +336,8 @@ function ClientSettings({ client, onSaved }: { readonly client: Client.Client | 
     },
     mutationFn: (payload: Client.CreateClient) =>
       client === null
-        ? Api.run((api) => api.clients.create({ payload }))
-        : Api.run((api) => api.clients.update({ params: { clientId: client.id }, payload })),
+        ? runtime.runPromise(Clients.create(payload))
+        : runtime.runPromise(Clients.update(client.id, payload)),
   });
   const defaults: typeof ClientForm.Type = {
     name: client?.name ?? "",
@@ -410,8 +407,7 @@ const TokenForm = formSchema({ name: Schema.String }, (value) => [[["name"], fil
 /** Create an API token of a client, then show its secret once. */
 function NewToken({ client, onDone }: { readonly client: Client.Client; readonly onDone: () => void }) {
   const create = useMutation({
-    mutationFn: (payload: Client.CreateApiToken) =>
-      Api.run((api) => api.clients.createApiToken({ params: { clientId: client.id }, payload })),
+    mutationFn: (payload: Client.CreateApiToken) => runtime.runPromise(Clients.createApiToken(client.id, payload)),
     meta: { error: { title: "Could not create the token" }, invalidates: [Api.keys.clients] },
   });
   const form = useAppForm({

@@ -39,7 +39,7 @@ export const ApiToken = Schema.Struct({
   createdAt: Schema.DateTimeUtcFromString,
   lastUsedAt: Schema.NullOr(Schema.DateTimeUtcFromString),
 });
-export interface ApiToken extends Schema.Schema.Type<typeof ApiToken> {}
+export type ApiToken = typeof ApiToken.Type;
 
 /** A client credential an MCP OAuth client got when the user signed it in for the client, on the consent page. */
 export const OAuthGrant = Schema.Struct({
@@ -47,7 +47,7 @@ export const OAuthGrant = Schema.Struct({
   /** The name the OAuth client registered with, else its ID. */
   oauthClientName: Schema.String,
 });
-export interface OAuthGrant extends Schema.Schema.Type<typeof OAuthGrant> {}
+export type OAuthGrant = typeof OAuthGrant.Type;
 
 /**
  * Where a user runs harnesses: a machine, a CI job, an agent host. Every client credential (an API token or an OAuth
@@ -68,11 +68,11 @@ export const Client = Schema.Struct({
   oauthGrants: Schema.Array(OAuthGrant),
   createdAt: Schema.DateTimeUtcFromString,
 });
-export interface Client extends Schema.Schema.Type<typeof Client> {}
+export type Client = typeof Client.Type;
 
 /** A client as a session or an audit entry names it. */
 export const ClientRef = Schema.Struct({ id: ClientId, slug: ClientSlug, name: Schema.String });
-export interface ClientRef extends Schema.Schema.Type<typeof ClientRef> {}
+export type ClientRef = typeof ClientRef.Type;
 
 /** Which client a new credential belongs to: one the user has, or a new one by name. */
 export const ClientChoice = Schema.TaggedUnion({
@@ -83,7 +83,7 @@ export type ClientChoice = typeof ClientChoice.Type;
 
 /** Whose clients to list: the signed-in user's, or for owners and admins another member's. */
 export const ClientsQuery = Schema.Struct({ userId: Schema.optional(Session.UserId) });
-export interface ClientsQuery extends Schema.Schema.Type<typeof ClientsQuery> {}
+export type ClientsQuery = typeof ClientsQuery.Type;
 
 export const CreateClient = Schema.Struct({
   name: ClientName,
@@ -94,7 +94,7 @@ export const CreateClient = Schema.Struct({
   /** Absent means `false`. */
   manage: Schema.optionalKey(Schema.Boolean),
 });
-export interface CreateClient extends Schema.Schema.Type<typeof CreateClient> {}
+export type CreateClient = typeof CreateClient.Type;
 
 /** A client as changed: what is given is replaced. Its slug stays. */
 export const UpdateClient = Schema.Struct({
@@ -103,19 +103,19 @@ export const UpdateClient = Schema.Struct({
   toolLoading: Schema.optionalKey(ToolLoading),
   manage: Schema.optionalKey(Schema.Boolean),
 });
-export interface UpdateClient extends Schema.Schema.Type<typeof UpdateClient> {}
+export type UpdateClient = typeof UpdateClient.Type;
 
 export const CreateApiToken = Schema.Struct({
   name: Schema.Trimmed.check(Schema.isMinLength(1), Schema.isMaxLength(100)),
 });
-export interface CreateApiToken extends Schema.Schema.Type<typeof CreateApiToken> {}
+export type CreateApiToken = typeof CreateApiToken.Type;
 
 /** A token just created, with its secret: the only time the secret leaves the server. */
 export const CreatedApiToken = Schema.Struct({
   token: ApiToken,
   secret: Schema.String,
 });
-export interface CreatedApiToken extends Schema.Schema.Type<typeof CreatedApiToken> {}
+export type CreatedApiToken = typeof CreatedApiToken.Type;
 
 export class ClientNotFound extends Schema.TaggedError<ClientNotFound>()(
   "ClientNotFound",
