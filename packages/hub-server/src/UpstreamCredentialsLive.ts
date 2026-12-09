@@ -2,21 +2,23 @@ import * as Credential from "@agx-hub/domain/Credential";
 import type * as Session from "@agx-hub/domain/Session";
 import * as Effect from "effect/Effect";
 import * as Layer from "effect/Layer";
-import type * as SqlClient from "effect/sql/SqlClient";
 import type * as HttpClient from "effect/http/HttpClient";
 import type * as AuthConfig from "./AuthConfig.ts";
 import type * as Configuration from "./Configuration.ts";
 import * as CredentialManagement from "./CredentialManagement.ts";
 import { CredentialManagementLive } from "./CredentialManagementLive.ts";
-import { CredentialStoreLive } from "./CredentialStoreLive.ts";
+import type * as CredentialStore from "./CredentialStore.ts";
 import type * as Encryption from "./Encryption.ts";
 import * as EventBus from "./EventBus.ts";
+import type * as ServerSecretStore from "./ServerSecretStore.ts";
+import type * as Transactions from "./Transactions.ts";
 import type * as NetworkGuard from "./NetworkGuard.ts";
 import type * as Organizations from "./Organizations.ts";
 import * as UpstreamAccess from "./UpstreamAccess.ts";
 import { UpstreamAccessLive } from "./UpstreamAccessLive.ts";
 import * as UpstreamConnections from "./UpstreamConnections.ts";
 import { UpstreamConnectionsLive } from "./UpstreamConnectionsLive.ts";
+import type * as UpstreamOAuthStore from "./UpstreamOAuthStore.ts";
 import * as UpstreamSignIn from "./UpstreamSignIn.ts";
 import { UpstreamSignInLive } from "./UpstreamSignInLive.ts";
 import type * as MemberAccess from "./MemberAccess.ts";
@@ -29,7 +31,6 @@ import type { Completed } from "./UpstreamCredentials.ts";
  */
 const layerParts = Layer.mergeAll(CredentialManagementLive, UpstreamConnectionsLive, UpstreamAccessLive).pipe(
   Layer.provideMerge(UpstreamSignInLive),
-  Layer.provideMerge(CredentialStoreLive),
 );
 
 export const makeUpstreamCredentials = Effect.fn("makeUpstreamCredentials")(function* () {
@@ -83,7 +84,10 @@ export const makeUpstreamCredentials = Effect.fn("makeUpstreamCredentials")(func
 export const UpstreamCredentialsLive: Layer.Layer<
   UpstreamCredentials,
   never,
-  | SqlClient.SqlClient
+  | CredentialStore.CredentialStore
+  | UpstreamOAuthStore.UpstreamOAuthStore
+  | ServerSecretStore.ServerSecretStore
+  | Transactions.Transactions
   | Encryption.Encryption
   | Configuration.Configuration
   | Organizations.Organizations

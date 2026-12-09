@@ -325,7 +325,6 @@ export const apply = (context: ManagementTool.Context): McpServer.Tool<never> =>
     handler: (params, call) =>
       context.audited("hub_apply", (finish) =>
         Effect.gen(function* () {
-          const { organizationId, sql } = context;
           const destructive = params.changes.filter(ManagementInput.isDestructive);
           if (destructive.length > 0) {
             const args = yield* ManagementInput.argumentsOf(ManagementInput.ApplyParameters, params);
@@ -340,17 +339,9 @@ export const apply = (context: ManagementTool.Context): McpServer.Tool<never> =>
               return asked.value;
             }
           }
-          const applied = yield* sql.withTransaction(
+          const applied = yield* context.transactions.run(
             Effect.gen(function* () {
-              yield* sql`
-                INSERT INTO config_revisions (organization_id, revision) VALUES (${organizationId}, 0)
-                ON CONFLICT (organization_id) DO NOTHING
-              `;
-              const locked = yield* sql<{ revision: string }>`
-                SELECT revision::text AS revision FROM config_revisions
-                WHERE organization_id = ${organizationId} FOR UPDATE
-              `;
-              const current = Number(locked[0]?.revision ?? "0");
+              const current = yield* context.lockRevision;
               if (params.expected_revision !== undefined && params.expected_revision !== current) {
                 return yield* McpError.toolError(
                   "hub_apply",

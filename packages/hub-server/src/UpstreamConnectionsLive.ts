@@ -4,13 +4,11 @@ import * as Session from "@agx-hub/domain/Session";
 import * as Effect from "effect/Effect";
 import * as Layer from "effect/Layer";
 import * as Option from "effect/Option";
-import * as Schema from "effect/Schema";
-import * as SqlClient from "effect/sql/SqlClient";
-import * as SqlSchema from "effect/sql/SqlSchema";
 import * as Configuration from "./Configuration.ts";
 import * as CredentialStore from "./CredentialStore.ts";
 import * as Encryption from "./Encryption.ts";
 import * as Organizations from "./Organizations.ts";
+import * as ServerSecretStore from "./ServerSecretStore.ts";
 import * as UpstreamAccess from "./UpstreamAccess.ts";
 import * as UpstreamSignIn from "./UpstreamSignIn.ts";
 import * as MemberAccess from "./MemberAccess.ts";
@@ -53,7 +51,7 @@ interface ServerEntry {
 export const makeUpstreamConnections = Effect.fn("makeUpstreamConnections")(function* () {
   const store = yield* CredentialStore.CredentialStore;
   const signIn = yield* UpstreamSignIn.UpstreamSignIn;
-  const sql = yield* SqlClient.SqlClient;
+  const serverSecrets = yield* ServerSecretStore.ServerSecretStore;
   const encryption = yield* Encryption.Encryption;
   const configuration = yield* Configuration.Configuration;
   const organizations = yield* Organizations.Organizations;
@@ -226,31 +224,18 @@ export const makeUpstreamConnections = Effect.fn("makeUpstreamConnections")(func
     yield* Effect.forEach(deleted, signIn.revoke, { discard: true });
   });
 
-  const findServerSecret = SqlSchema.findOneOption({
-    Request: Schema.Struct({
-      organizationId: Session.OrganizationId,
-      resourceId: Resource.ResourceId,
-      method: Schema.String,
-    }),
-    Result: Schema.Struct({ sealed: Schema.Uint8Array }),
-    execute: ({ organizationId, resourceId, method }) => sql`
-      SELECT sealed FROM upstream_server_secrets s
-      WHERE organization_id = ${organizationId} AND resource_id = ${resourceId} AND method_key = ${method}
-    `,
-  });
-
   // Every method's secret is sealed under the server's record: the methods of one server trust the same admins.
   const serverSecret = Effect.fn("UpstreamCredentials.serverSecret")(function* (
     organizationId: Session.OrganizationId,
     resourceId: Resource.ResourceId,
     method: string,
   ) {
-    const found = yield* findServerSecret({ organizationId, resourceId, method });
+    const found = yield* serverSecrets.find({ organizationId, resourceId, method });
     if (Option.isNone(found)) {
       return null;
     }
     const secret: string | null = yield* encryption
-      .decryptString(found.value.sealed, serverSecretRecord(organizationId, resourceId))
+      .decryptString(found.value, serverSecretRecord(organizationId, resourceId))
       .pipe(Effect.orDie);
     return secret;
   });
@@ -301,21 +286,14 @@ export const makeUpstreamConnections = Effect.fn("makeUpstreamConnections")(func
     ) {
       return yield* new Resource.ResourceNotFound({ resourceId });
     }
+    const key = { organizationId, resourceId, method };
     if (clientSecret === null) {
-      yield* sql`
-        DELETE FROM upstream_server_secrets
-        WHERE organization_id = ${organizationId} AND resource_id = ${resourceId} AND method_key = ${method}
-      `;
-      return;
+      return yield* serverSecrets.remove(key);
     }
     const sealed = yield* encryption
       .encryptString(clientSecret, serverSecretRecord(organizationId, resourceId))
       .pipe(Effect.orDie);
-    yield* sql`
-      INSERT INTO upstream_server_secrets (organization_id, resource_id, method_key, sealed)
-      VALUES (${organizationId}, ${resourceId}, ${method}, ${sealed})
-      ON CONFLICT (organization_id, resource_id, method_key) DO UPDATE SET sealed = excluded.sealed
-    `;
+    yield* serverSecrets.put(key, sealed);
   });
 
   return UpstreamConnections.of({ connections, connect, rename, reorder, disconnect, authorize, setClientSecret });

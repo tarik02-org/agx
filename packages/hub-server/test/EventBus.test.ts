@@ -9,7 +9,8 @@ import * as SubscriptionRef from "effect/SubscriptionRef";
 import * as SqlClient from "effect/sql/SqlClient";
 import * as TestClock from "effect/testing/TestClock";
 import * as EventBus from "../src/EventBus.ts";
-import { makeEventBus, pgTransport } from "../src/EventBusLive.ts";
+import { makeEventBus } from "../src/EventBusLive.ts";
+import { pgTransport } from "../src/EventBusPg.ts";
 import { makeMemory } from "../src/EventBusTest.ts";
 
 /** The log table of migration `0001`, on a bare PGlite database (the bus needs nothing else). */

@@ -12,13 +12,13 @@ import * as Layer from "effect/Layer";
 import * as Option from "effect/Option";
 import * as Order from "effect/Order";
 import * as Result from "effect/Result";
-import * as Schema from "effect/Schema";
-import * as SqlClient from "effect/sql/SqlClient";
-import * as SqlSchema from "effect/sql/SqlSchema";
 import * as EventBus from "./EventBus.ts";
 import * as SkillSources from "./SkillSources.ts";
+import * as SkillSourceStore from "./SkillSourceStore.ts";
 import * as SkillStore from "./SkillStore.ts";
 import * as SkillTree from "./SkillTree.ts";
+import * as SkillVersionStore from "./SkillVersionStore.ts";
+import * as Transactions from "./Transactions.ts";
 import { LocalSkills } from "./LocalSkills.ts";
 import type { NewSkill, NewSkillCreated } from "./LocalSkills.ts";
 
@@ -40,7 +40,7 @@ interface Entry {
   readonly origin: Skill.SkillOrigin | null;
 }
 
-const entryOf = (row: SkillSources.VersionRow): Entry => ({
+const entryOf = (row: SkillVersionStore.VersionRow): Entry => ({
   name: row.skill_name,
   manifestHash: row.manifest_hash,
   description: row.description,
@@ -51,11 +51,11 @@ const entryOf = (row: SkillSources.VersionRow): Entry => ({
 });
 
 /** The entries of every skill of a commit but `name`. */
-const without = (current: ReadonlyArray<SkillSources.VersionRow>, name: string) =>
+const without = (current: ReadonlyArray<SkillVersionStore.VersionRow>, name: string) =>
   current.flatMap((row) => (row.skill_name === name ? [] : [entryOf(row)]));
 
 /** A version of an upstream skill as a fork's status names it. */
-const versionOf = (found: Option.Option<SkillSources.VersionRow>) =>
+const versionOf = (found: Option.Option<SkillVersionStore.VersionRow>) =>
   Option.match(found, {
     onNone: () => null,
     onSome: (version) => ({ commit: version.commit_sha, manifestHash: version.manifest_hash }),
@@ -67,51 +67,20 @@ const invalid = (skillName: string, ...problems: ReadonlyArray<string>) =>
 const encoder = new TextEncoder();
 
 export const makeLocalSkills = Effect.fn("makeLocalSkills")(function* () {
-  const sql = yield* SqlClient.SqlClient;
+  const sourceStore = yield* SkillSourceStore.SkillSourceStore;
+  const versionStore = yield* SkillVersionStore.SkillVersionStore;
+  const transactions = yield* Transactions.Transactions;
   const events = yield* EventBus.EventBus;
   const sources = yield* SkillSources.SkillSources;
   const store = yield* SkillStore.SkillStore;
   const digest = yield* Digest.Digest;
   const random = yield* SecureRandom.SecureRandom;
 
-  const findSource = SqlSchema.findOneOption({
-    Request: Schema.Struct({ organizationId: Schema.String, sourceId: Schema.String }),
-    Result: SkillSources.SourceRow,
-    execute: ({ organizationId, sourceId }) => sql`
-      ${sql.literal(SkillSources.selectSources)} WHERE s.organization_id = ${organizationId} AND s.id = ${sourceId}
-    `,
-  });
-
-  const findVersionsAt = SqlSchema.findAll({
-    Request: Schema.Struct({ organizationId: Schema.String, sourceId: Schema.String, commit: Schema.String }),
-    Result: SkillSources.VersionRow,
-    execute: ({ organizationId, sourceId, commit }) => sql`
-      ${sql.literal(SkillSources.selectVersions)}
-      WHERE v.organization_id = ${organizationId} AND v.source_id = ${sourceId} AND v.commit_sha = ${commit}
-      ORDER BY v.skill_name
-    `,
-  });
-
-  const findVersion = SqlSchema.findOneOption({
-    Request: Schema.Struct({
-      organizationId: Schema.String,
-      sourceId: Schema.String,
-      commit: Schema.String,
-      skillName: Schema.String,
-    }),
-    Result: SkillSources.VersionRow,
-    execute: ({ organizationId, sourceId, commit, skillName }) => sql`
-      ${sql.literal(SkillSources.selectVersions)}
-      WHERE v.organization_id = ${organizationId} AND v.source_id = ${sourceId} AND v.commit_sha = ${commit}
-        AND v.skill_name = ${skillName}
-    `,
-  });
-
   const sourceRow = Effect.fn("LocalSkills.sourceRow")(function* (
     organizationId: Session.OrganizationId,
     sourceId: Skill.SkillSourceId,
   ) {
-    const found = yield* findSource({ organizationId, sourceId });
+    const found = yield* sourceStore.find({ organizationId, sourceId });
     if (Option.isNone(found)) {
       return yield* new Skill.SkillSourceNotFound({ sourceId });
     }
@@ -136,7 +105,8 @@ export const makeLocalSkills = Effect.fn("makeLocalSkills")(function* () {
     skillName: Resource.SkillName,
     commit: string | null,
   ) {
-    const found = commit === null ? Option.none() : yield* findVersion({ organizationId, sourceId, commit, skillName });
+    const found =
+      commit === null ? Option.none() : yield* versionStore.find({ organizationId, sourceId, commit, skillName });
     if (Option.isNone(found)) {
       return yield* new Skill.SkillVersionNotFound({ sourceId, commit, skillName });
     }
@@ -244,28 +214,22 @@ export const makeLocalSkills = Effect.fn("makeLocalSkills")(function* () {
     author: Skill.VersionAuthor,
     message: string,
     change: (
-      current: ReadonlyArray<SkillSources.VersionRow>,
+      current: ReadonlyArray<SkillVersionStore.VersionRow>,
       head: Skill.CommitSha | null,
     ) => Effect.Effect<ReadonlyArray<Entry>, E>,
   ) {
     // Saves of one source run in turn.
-    yield* store.lock(organizationId, sourceId);
+    yield* sourceStore.lock({ organizationId, sourceId });
     const row = yield* localRow(organizationId, sourceId);
     const head = row.locked_commit;
-    const current = head === null ? [] : yield* findVersionsAt({ organizationId, sourceId, commit: head });
+    const current = head === null ? [] : yield* versionStore.listAt({ organizationId, sourceId, commit: head });
     const next = (yield* change(current, head)).toSorted(Order.mapInput(Order.String, (row) => row.name));
     const commit = yield* commitName(head, author, message, next);
-    yield* sql`
-      INSERT INTO skill_imports (organization_id, source_id, commit_sha, resolved_ref, author_id, author_name, message)
-      VALUES (${organizationId}, ${sourceId}, ${commit}, 'local', ${author.id}, ${author.name}, ${message})
-    `;
+    yield* sourceStore.insertLocalCommit({ organizationId, sourceId, commit, author, message });
     for (const entry of next) {
-      yield* store.insertVersion({ organizationId, sourceId, commit, path: entry.name, ...entry });
+      yield* versionStore.insert({ organizationId, sourceId, commit, path: entry.name, ...entry });
     }
-    yield* sql`
-      UPDATE skill_sources SET locked_commit = ${commit}, latest_commit = ${commit}
-      WHERE organization_id = ${organizationId} AND id = ${sourceId}
-    `;
+    yield* sourceStore.advance({ organizationId, sourceId, commit });
     return commit;
   });
 
@@ -276,12 +240,12 @@ export const makeLocalSkills = Effect.fn("makeLocalSkills")(function* () {
     author: Skill.VersionAuthor,
     message: string,
     change: (
-      current: ReadonlyArray<SkillSources.VersionRow>,
+      current: ReadonlyArray<SkillVersionStore.VersionRow>,
       head: Skill.CommitSha | null,
     ) => Effect.Effect<ReadonlyArray<Entry>, E>,
   ) =>
-    sql
-      .withTransaction(commitIn(organizationId, sourceId, author, message, change))
+    transactions
+      .run(commitIn(organizationId, sourceId, author, message, change))
       .pipe(Effect.tap(() => store.announce(organizationId, sourceId)));
 
   /** The skill as just committed, which is there. */
@@ -298,13 +262,14 @@ export const makeLocalSkills = Effect.fn("makeLocalSkills")(function* () {
     ownerId: Session.UserId | null,
   ) =>
     Effect.gen(function* () {
-      const inserted = yield* sql<{ id: string }>`
-        INSERT INTO skill_sources (organization_id, id, name, kind, subpath, owner_user_id)
-        VALUES (${organizationId}, ${request.id}, ${request.name}, 'local', '', ${ownerId})
-        ON CONFLICT DO NOTHING
-        RETURNING id
-      `;
-      if (inserted.length === 0) {
+      const inserted = yield* sourceStore.insert({
+        organizationId,
+        sourceId: request.id,
+        name: request.name,
+        ownerId,
+        git: null,
+      });
+      if (!inserted) {
         return yield* new Skill.SkillSourceIdTaken({ sourceId: request.id });
       }
     });
@@ -339,7 +304,7 @@ export const makeLocalSkills = Effect.fn("makeLocalSkills")(function* () {
       Existing: ({ sourceId: id }) => id,
       New: ({ id }) => id,
     });
-    const { commit: made, resourceId } = yield* sql.withTransaction(
+    const { commit: made, resourceId } = yield* transactions.run(
       Effect.gen(function* () {
         const ownerId = yield* Skill.LocalTarget.match(request.target, {
           Existing: ({ sourceId: id }) => Effect.map(localRow(organizationId, id), (row) => row.owner_user_id),
@@ -371,12 +336,12 @@ export const makeLocalSkills = Effect.fn("makeLocalSkills")(function* () {
     organizationId: Session.OrganizationId,
     origin: Skill.SkillOrigin,
   ) {
-    const source = yield* findSource({ organizationId, sourceId: origin.sourceId });
+    const source = yield* sourceStore.find({ organizationId, sourceId: origin.sourceId });
     const commits = [origin.commit, ...(Option.isSome(source) ? [source.value.locked_commit] : [])];
     const found = yield* Effect.forEach(commits, (commit) =>
       commit === null
         ? Effect.succeedNone
-        : findVersion({ organizationId, sourceId: origin.sourceId, commit, skillName: origin.skillName }),
+        : versionStore.find({ organizationId, sourceId: origin.sourceId, commit, skillName: origin.skillName }),
     );
     return found.flatMap((row) => (Option.isSome(row) ? [row.value] : []));
   });
@@ -505,7 +470,7 @@ export const makeLocalSkills = Effect.fn("makeLocalSkills")(function* () {
       New: ({ id }) => id,
     });
     const message = `Fork ${sourceId}/${skillName} at ${original.commit_sha.slice(0, 12)}`;
-    const { commit: forked, resourceId } = yield* sql.withTransaction(
+    const { commit: forked, resourceId } = yield* transactions.run(
       Effect.gen(function* () {
         const ownerId = yield* Skill.LocalTarget.match(request.target, {
           Existing: ({ sourceId: id }) => Effect.map(localRow(organizationId, id), (row) => row.owner_user_id),
@@ -542,20 +507,20 @@ export const makeLocalSkills = Effect.fn("makeLocalSkills")(function* () {
       return null;
     }
     const forkPoint = versionOf(
-      yield* findVersion({
+      yield* versionStore.find({
         organizationId,
         sourceId: origin.sourceId,
         commit: origin.commit,
         skillName: origin.skillName,
       }),
     );
-    const source = yield* findSource({ organizationId, sourceId: origin.sourceId });
+    const source = yield* sourceStore.find({ organizationId, sourceId: origin.sourceId });
     const locked = Option.isSome(source) ? source.value.locked_commit : null;
     const current =
       locked === null
         ? null
         : versionOf(
-            yield* findVersion({
+            yield* versionStore.find({
               organizationId,
               sourceId: origin.sourceId,
               commit: locked,
@@ -593,7 +558,12 @@ export const makeLocalSkills = Effect.fn("makeLocalSkills")(function* () {
 export const LocalSkillsLive: Layer.Layer<
   LocalSkills,
   never,
-  SqlClient.SqlClient | EventBus.EventBus | SkillSources.SkillSources | SkillStore.SkillStore
+  | SkillSourceStore.SkillSourceStore
+  | SkillVersionStore.SkillVersionStore
+  | Transactions.Transactions
+  | EventBus.EventBus
+  | SkillSources.SkillSources
+  | SkillStore.SkillStore
 > = Layer.effect(LocalSkills, makeLocalSkills()).pipe(
   Layer.provide(Digest.layerWebCrypto),
   Layer.provide(SecureRandom.layerWebCrypto),

@@ -12,12 +12,13 @@ import type * as Resource from "@agx-hub/domain/Resource";
 import type * as Session from "@agx-hub/domain/Session";
 import type * as Team from "@agx-hub/domain/Team";
 import * as Context from "effect/Context";
+import type * as Schema from "effect/Schema";
 import type * as Effect from "effect/Effect";
 import type * as UpstreamAccess from "./UpstreamAccess.ts";
 import type * as Database from "./Database.ts";
 import type * as MemberAccess from "./MemberAccess.ts";
 
-type Failure = Database.Failure;
+type Failure = Database.DatabaseError | Schema.SchemaError;
 
 /** A finished OAuth sign-in: the credential it filled, and the page it started from, if it said. */
 export interface Completed {

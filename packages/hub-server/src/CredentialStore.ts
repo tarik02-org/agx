@@ -130,6 +130,11 @@ export const describe = Effect.fn("UpstreamCredentials.describe")(function* (inp
   });
 });
 
+/** Another transaction held the credential's row lock longer than the wait allowed (`CredentialStore.lock`). */
+export class CredentialLockTimeout extends Schema.TaggedError<CredentialLockTimeout>()("CredentialLockTimeout", {
+  credentialId: Schema.String,
+}) {}
+
 /** What finds one of a user's connections. */
 export const PersonalKey = Schema.Struct({
   organizationId: Session.OrganizationId,
@@ -143,23 +148,30 @@ export type PersonalKey = typeof PersonalKey.Type;
 export class CredentialStore extends Context.Service<
   CredentialStore,
   {
-    readonly findById: (id: string) => Effect.Effect<Option.Option<Row>, Database.Failure>;
+    readonly findById: (id: string) => Effect.Effect<Option.Option<Row>, Database.DatabaseError>;
     /** The organization's shared credentials and the user's own personal ones. */
     readonly findVisible: (request: {
       readonly organizationId: Session.OrganizationId;
       readonly userId: Session.UserId;
-    }) => Effect.Effect<ReadonlyArray<Row>, Database.Failure>;
-    readonly findPersonal: (key: PersonalKey) => Effect.Effect<Option.Option<Row>, Database.Failure>;
+    }) => Effect.Effect<ReadonlyArray<Row>, Database.DatabaseError>;
+    readonly findPersonal: (key: PersonalKey) => Effect.Effect<Option.Option<Row>, Database.DatabaseError>;
     readonly findShared: (request: {
       readonly organizationId: Session.OrganizationId;
       readonly ids: ReadonlyArray<string>;
-    }) => Effect.Effect<ReadonlyArray<Row>, Database.Failure>;
-    readonly deleteById: (id: string) => Effect.Effect<ReadonlyArray<Row>, Database.Failure>;
-    readonly deletePersonal: (key: PersonalKey) => Effect.Effect<ReadonlyArray<Row>, Database.Failure>;
-    readonly unseal: (row: Row) => Effect.Effect<Secret, Schema.SchemaError>;
-    /** Locks a credential's row until the surrounding transaction ends. */
-    readonly lock: (id: string) => Effect.Effect<void, Database.Failure>;
-    readonly getRow: (id: string) => Effect.Effect<Row, Database.Failure>;
+    }) => Effect.Effect<ReadonlyArray<Row>, Database.DatabaseError>;
+    readonly deleteById: (id: string) => Effect.Effect<ReadonlyArray<Row>, Database.DatabaseError>;
+    readonly deletePersonal: (key: PersonalKey) => Effect.Effect<ReadonlyArray<Row>, Database.DatabaseError>;
+    /** The row's secret, opened (`openSecret`); one that does not decode is a broken row. */
+    readonly unseal: (row: Row) => Effect.Effect<Secret, Database.DatabaseError>;
+    /**
+     * Locks a credential's row until the surrounding transaction ends, waiting at most `timeoutMillis` for another
+     * transaction holding it; past that, `CredentialLockTimeout`, and the transaction can only roll back.
+     */
+    readonly lock: (
+      id: string,
+      timeoutMillis: number,
+    ) => Effect.Effect<void, CredentialLockTimeout | Database.DatabaseError>;
+    readonly getRow: (id: string) => Effect.Effect<Row, Database.DatabaseError>;
     readonly insert: (
       organizationId: Session.OrganizationId,
       owner: Credential.Owner,
@@ -168,33 +180,33 @@ export class CredentialStore extends Context.Service<
       write: Write,
       method?: string | null,
       connection?: Resource.ConnectionName | null,
-    ) => Effect.Effect<Row, Database.Failure>;
+    ) => Effect.Effect<Row, Database.DatabaseError>;
     readonly rewrite: (
       row: Row,
       name: string,
       write: Write,
       method?: string | null,
-    ) => Effect.Effect<Row, Database.Failure>;
-    readonly rename: (id: string, name: string) => Effect.Effect<Row, Database.Failure>;
+    ) => Effect.Effect<Row, Database.DatabaseError>;
+    readonly rename: (id: string, name: string) => Effect.Effect<Row, Database.DatabaseError>;
     /** Moves a connection to another name, renaming its credential to match. */
     readonly renameConnection: (
       id: string,
       connection: Resource.ConnectionName,
       name: string,
-    ) => Effect.Effect<void, Database.Failure>;
+    ) => Effect.Effect<void, Database.DatabaseError>;
     /**
      * Places a user's connections to a server in the order of `names`: each at its index, and any not named after them
      * (no position). Names of no connection are ignored.
      */
     readonly reorderConnections: (
       request: Omit<PersonalKey, "connection"> & { readonly names: ReadonlyArray<Resource.ConnectionName> },
-    ) => Effect.Effect<void, Database.Failure>;
+    ) => Effect.Effect<void, Database.DatabaseError>;
     /** Stores an OAuth credential's new secret and state, leaving its name and kind. */
     readonly storeOAuth: (
       id: string,
       secret: Secret,
       state: Credential.OAuthState,
-    ) => Effect.Effect<void, Database.Failure>;
+    ) => Effect.Effect<void, Database.DatabaseError>;
     /**
      * Changes an OAuth credential's secret and state from what is stored now, holding the row `FOR UPDATE` as
      * `refreshGrant` does: written from an earlier read, a refresh in between would be undone, its rotated refresh token
@@ -204,11 +216,11 @@ export class CredentialStore extends Context.Service<
       id: string,
       change: (secret: typeof Secret.cases.OAuth.Type) => Secret,
       patch: Partial<Credential.OAuthState>,
-    ) => Effect.Effect<boolean, Database.Failure>;
+    ) => Effect.Effect<boolean, Database.DatabaseError>;
     /** Changes an OAuth credential's state from what is stored now, under the row lock (`updateOAuth`). */
     readonly changeOAuthState: (
       row: Row,
       patch: Partial<Credential.OAuthState>,
-    ) => Effect.Effect<Row, Database.Failure>;
+    ) => Effect.Effect<Row, Database.DatabaseError>;
   }
 >()("@agx-hub/server/CredentialStore") {}

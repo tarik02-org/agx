@@ -45,7 +45,7 @@ export class GitCredentials extends Context.Service<
       url: string,
       credentialId: string | null,
       sourceOwner: Session.UserId | null,
-    ) => Effect.Effect<Git.Auth | undefined, Skill.SkillImportFailed | Database.Failure>;
+    ) => Effect.Effect<Git.Auth | undefined, Skill.SkillImportFailed | Database.DatabaseError>;
     /**
      * Whose the credential is: `User` (with the user) for a personal one, `Shared` for the organization's or a
      * team's; `None` when the organization has no such credential.
@@ -53,6 +53,6 @@ export class GitCredentials extends Context.Service<
     readonly ownerOf: (
       organizationId: Session.OrganizationId,
       credentialId: string,
-    ) => Effect.Effect<Option.Option<CredentialOwner>, Database.Failure>;
+    ) => Effect.Effect<Option.Option<CredentialOwner>, Database.DatabaseError>;
   }
 >()("@agx-hub/server/GitCredentials") {}

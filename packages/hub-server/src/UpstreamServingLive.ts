@@ -505,7 +505,7 @@ export const makeUpstreamServing = Effect.fn("makeUpstreamServing")(function* ()
           handler: (args, call) =>
             callUpstream
               .call(principal, organizationId, session, server, tool.name, args, call)
-              .pipe(Effect.catchTags({ SqlError: Effect.die, SchemaError: Effect.die })),
+              .pipe(Effect.catchTag("DatabaseError", Effect.die)),
         },
       ];
     });
@@ -591,7 +591,7 @@ export const makeUpstreamServing = Effect.fn("makeUpstreamServing")(function* ()
             )
           : callUpstream
               .call(principal, organizationId, session, server, params.tool, params.arguments ?? {}, call)
-              .pipe(Effect.catchTags({ SqlError: Effect.die, SchemaError: Effect.die }));
+              .pipe(Effect.catchTag("DatabaseError", Effect.die));
       },
     });
 

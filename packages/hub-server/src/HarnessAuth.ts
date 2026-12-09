@@ -45,6 +45,8 @@ export class Unauthenticated extends Schema.TaggedError<Unauthenticated>()("Unau
 export class HarnessAuth extends Context.Service<
   HarnessAuth,
   {
-    readonly authenticate: (headers: Headers.Headers) => Effect.Effect<Principal, Unauthenticated | Database.Failure>;
+    readonly authenticate: (
+      headers: Headers.Headers,
+    ) => Effect.Effect<Principal, Unauthenticated | Database.DatabaseError>;
   }
 >()("@agx-hub/server/HarnessAuth") {}

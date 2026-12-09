@@ -172,37 +172,17 @@ const databaseModules = [
   "packages/hub-server/src/migrations/**",
   // Better Auth's Kysely dialect over the pool.
   "packages/hub-server/src/SqlKysely.ts",
-  "packages/hub-server/src/BlobStoreLive.ts",
-  "packages/hub-server/src/BundleStore.ts",
-  "packages/hub-server/src/CredentialStoreLive.ts",
-  "packages/hub-server/src/ResourceStore.ts",
-  "packages/hub-server/src/RuleStore.ts",
-  "packages/hub-server/src/SkillStoreLive.ts",
+  // Repositories: the only modules that query the database.
+  "packages/hub-server/src/*StoreLive.ts",
+  "packages/hub-server/src/TransactionsLive.ts",
+  // The event bus's transport: the `bus_events` log and `LISTEN`/`NOTIFY` over the pool.
+  "packages/hub-server/src/EventBusPg.ts",
+  // Better Auth's adapter runs its migrations on a connection reserved from the pool.
+  "packages/hub-server/src/AuthLive.ts",
   // The upgrade script migrates a database in place.
   "packages/hub-server/scripts/Upgrade.ts",
   // Tests seed and inspect the database the code under test reads.
   "packages/hub-server/test/**",
-  // TODO(effect-guidelines phase 4): move these modules' queries into repositories.
-  "packages/hub-server/src/AccessGrantsLive.ts",
-  "packages/hub-server/src/ApprovalsLive.ts",
-  "packages/hub-server/src/AuditLogLive.ts",
-  "packages/hub-server/src/AuthLive.ts",
-  "packages/hub-server/src/CleanupLive.ts",
-  "packages/hub-server/src/ClientsLive.ts",
-  "packages/hub-server/src/ConfigurationLive.ts",
-  "packages/hub-server/src/EventBusLive.ts",
-  "packages/hub-server/src/GitCredentialsLive.ts",
-  "packages/hub-server/src/HarnessAuthLive.ts",
-  "packages/hub-server/src/LocalSkillsLive.ts",
-  "packages/hub-server/src/ManagementTool.ts",
-  "packages/hub-server/src/McpContextsLive.ts",
-  "packages/hub-server/src/McpManagementLive.ts",
-  "packages/hub-server/src/OrganizationsLive.ts",
-  "packages/hub-server/src/SecretRequestsLive.ts",
-  "packages/hub-server/src/SkillSourcesLive.ts",
-  "packages/hub-server/src/UpstreamConnectionsLive.ts",
-  "packages/hub-server/src/UpstreamCredentialsLive.ts",
-  "packages/hub-server/src/UpstreamSignInLive.ts",
 ];
 
 const timers = [

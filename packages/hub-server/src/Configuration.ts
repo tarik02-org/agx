@@ -14,7 +14,7 @@ import type * as SelectionEngine from "./SelectionEngine.ts";
 import type * as Database from "./Database.ts";
 import type * as MemberAccess from "./MemberAccess.ts";
 
-type Failure = Database.Failure;
+type Failure = Database.DatabaseError;
 
 /** Why a rule may not be created as asked. */
 export type RuleError =

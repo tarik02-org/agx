@@ -1,70 +1,19 @@
-import * as Resource from "@agx-hub/domain/Resource";
-import * as Session from "@agx-hub/domain/Session";
-import * as Skill from "@agx-hub/domain/Skill";
+import type * as Resource from "@agx-hub/domain/Resource";
+import type * as Session from "@agx-hub/domain/Session";
+import type * as Skill from "@agx-hub/domain/Skill";
 import type * as McpSkills from "@agx-hub/mcp/McpSkills";
 import * as Context from "effect/Context";
+import type * as Schema from "effect/Schema";
 import type * as Effect from "effect/Effect";
 import type * as Option from "effect/Option";
-import * as Schema from "effect/Schema";
 import type * as BlobStore from "./BlobStore.ts";
 import type * as SkillTree from "./SkillTree.ts";
 import type * as Database from "./Database.ts";
+import type * as SkillVersionStore from "./SkillVersionStore.ts";
 
-type Failure = Database.Failure;
+type Failure = Database.DatabaseError | Schema.SchemaError;
 
-export const SourceRow = Schema.Struct({
-  id: Skill.SkillSourceId,
-  name: Schema.String,
-  kind: Skill.SourceKind,
-  owner_user_id: Schema.NullOr(Session.UserId),
-  repository_url: Schema.NullOr(Schema.String),
-  subpath: Schema.String,
-  policy: Schema.NullOr(Skill.UpdatePolicy),
-  ref: Schema.NullOr(Schema.String),
-  credential_id: Schema.NullOr(Schema.String),
-  locked_commit: Schema.NullOr(Skill.CommitSha),
-  locked_ref: Schema.NullOr(Schema.String),
-  latest_commit: Schema.NullOr(Skill.CommitSha),
-  last_checked_at: Schema.NullOr(Schema.DateTimeUtcFromDate),
-  last_check_error: Schema.NullOr(Schema.String),
-  created_at: Schema.DateTimeUtcFromDate,
-  updated_at: Schema.DateTimeUtcFromDate,
-});
-export type SourceRow = typeof SourceRow.Type;
-
-/** Every column a `SourceRow` needs, with the ref of the locked import. */
-export const selectSources = `
-  SELECT s.id, s.name, s.kind, s.owner_user_id, s.repository_url, s.subpath, s.policy, s.ref,
-         (SELECT c.id FROM upstream_credentials c WHERE c.id = s.credential_id) AS credential_id, s.locked_commit,
-         i.resolved_ref AS locked_ref, s.latest_commit, s.last_checked_at, s.last_check_error, s.created_at,
-         s.updated_at
-  FROM skill_sources s
-  LEFT JOIN skill_imports i ON i.organization_id = s.organization_id AND i.source_id = s.id AND i.commit_sha = s.locked_commit
-`;
-
-export const VersionRow = Schema.Struct({
-  source_id: Skill.SkillSourceId,
-  commit_sha: Skill.CommitSha,
-  skill_name: Resource.SkillName,
-  path: Schema.String,
-  manifest_hash: Schema.String,
-  description: Schema.String,
-  frontmatter: Schema.Record(Schema.String, Schema.Json),
-  file_count: Schema.Finite,
-  total_size: Schema.FiniteFromString,
-  origin_source_id: Schema.NullOr(Skill.SkillSourceId),
-  origin_skill_name: Schema.NullOr(Resource.SkillName),
-  origin_commit: Schema.NullOr(Skill.CommitSha),
-});
-export type VersionRow = typeof VersionRow.Type;
-
-export const selectVersions = `
-  SELECT v.source_id, v.commit_sha, v.skill_name, v.path, v.manifest_hash, v.description, v.frontmatter,
-         v.file_count, v.total_size::text AS total_size, v.origin_source_id, v.origin_skill_name, v.origin_commit
-  FROM skill_versions v
-`;
-
-export const originOf = (row: VersionRow): Skill.SkillOrigin | null =>
+export const originOf = (row: SkillVersionStore.VersionRow): Skill.SkillOrigin | null =>
   row.origin_source_id === null || row.origin_skill_name === null || row.origin_commit === null
     ? null
     : { sourceId: row.origin_source_id, skillName: row.origin_skill_name, commit: row.origin_commit };

@@ -25,6 +25,8 @@ import type * as SqlError from "effect/sql/SqlError";
 import type * as Migrator from "effect/sql/Migrator";
 import type * as Headers from "effect/http/Headers";
 import * as AuthConfig from "./AuthConfig.ts";
+import { AuthStore } from "./AuthStore.ts";
+import { AuthStoreLive } from "./AuthStoreLive.ts";
 import * as AuthTables from "./AuthTables.ts";
 import * as Database from "./Database.ts";
 import * as SqlKysely from "./SqlKysely.ts";
@@ -97,9 +99,7 @@ const toAuthError = (operation: string) => (cause: unknown) =>
 const call = <A>(operation: string, promise: () => Promise<A>) =>
   Effect.tryPromise({ try: promise, catch: toAuthError(operation) });
 
-const countUsers = SqlClient.SqlClient.use((sql) =>
-  Effect.map(sql<{ count: number }>`SELECT count(*)::int AS count FROM users`, ([row]) => row?.count ?? 0),
-);
+const countUsers = AuthStore.use((store) => store.countUsers);
 
 const normalizeEmail = (email: string) => email.trim().toLowerCase();
 
@@ -143,18 +143,16 @@ const passwordAdmission = Effect.fn("Auth.passwordAdmission")(function* (
   config: AuthConfig.AuthConfig["Service"],
   proof: Option.Option<SignUpProof>,
 ) {
-  const sql = yield* SqlClient.SqlClient;
   if (Option.isNone(proof)) {
     return "refused" as const;
   }
   const { invitationId } = proof.value;
   if (invitationId !== undefined) {
-    const invited = yield* sql`
-      SELECT 1 FROM invitations
-      WHERE id = ${invitationId} AND lower(email) = ${normalizeEmail(proof.value.email)}
-        AND status = 'pending' AND expires_at > now()
-    `;
-    return invited.length > 0 ? ("invited" as const) : ("refused" as const);
+    const invited = yield* (yield* AuthStore).isInvitationFor({
+      invitationId,
+      email: normalizeEmail(proof.value.email),
+    });
+    return invited ? ("invited" as const) : ("refused" as const);
   }
   return bootstrapsWithToken(config, proof) && (yield* countUsers) === 0
     ? ("bootstrap" as const)
@@ -174,17 +172,12 @@ const admission = Effect.fn("Auth.admission")(function* (
   if (isPasswordSignUp(context)) {
     return "password" as const;
   }
-  const sql = yield* SqlClient.SqlClient;
   const normalized = normalizeEmail(email);
   if ((yield* countUsers) === 0 && Option.contains(config.bootstrapEmail, normalized)) {
     return "bootstrap" as const;
   }
-  const invited = yield* sql`
-    SELECT 1 FROM invitations
-    WHERE lower(email) = ${normalized} AND status = 'pending' AND expires_at > now()
-    LIMIT 1
-  `;
-  return invited.length > 0 ? ("invited" as const) : ("refused" as const);
+  const invited = yield* (yield* AuthStore).isInvited(normalized);
+  return invited ? ("invited" as const) : ("refused" as const);
 });
 
 /** Whether the user just created is the first owner, who gets the organization. */
@@ -218,29 +211,14 @@ const decodeSecondFactorBody = Schema.decodeUnknownOption(SecondFactorBody);
 const isTotpCode = (code: string) => /^\d{6}$/.test(code);
 
 /**
- * Takes `code` for `userId`, answering whether it was not taken yet. Kept two minutes, longer than Better Auth
- * accepts a code (its step and one on either side), so an overheard code cannot sign in a second time. A code is
- * taken before Better Auth checks it: a wrong one taken is no loss, and two requests cannot both take a right one.
+ * Takes `code` for `userId`, answering whether it was not taken yet, so an overheard code cannot sign in a second
+ * time. A code is taken before Better Auth checks it: a wrong one taken is no loss, and two requests cannot both take a
+ * right one.
  */
-const takeTotpCode = Effect.fn("Auth.takeTotpCode")(function* (userId: string, code: string) {
-  const sql = yield* SqlClient.SqlClient;
-  yield* sql`DELETE FROM used_totp_codes WHERE user_id = ${userId} AND expires_at < now()`;
-  const taken = yield* sql`
-    INSERT INTO used_totp_codes (user_id, code, expires_at) VALUES (${userId}, ${code}, now() + interval '2 minutes')
-    ON CONFLICT DO NOTHING
-    RETURNING code
-  `;
-  return taken.length > 0;
-});
+const takeTotpCode = (userId: string, code: string) => AuthStore.use((store) => store.takeTotpCode({ userId, code }));
 
 /** The user a pending second-factor sign-in is for, by the identifier its signed cookie holds. */
-const pendingSignInUser = Effect.fn("Auth.pendingSignInUser")(function* (identifier: string) {
-  const sql = yield* SqlClient.SqlClient;
-  const [row] = yield* sql<{ value: string }>`
-    SELECT value FROM verifications WHERE identifier = ${identifier} AND expires_at > now()
-  `;
-  return Option.fromNullishOr(row?.value);
-});
+const pendingSignInUser = (identifier: string) => AuthStore.use((store) => store.pendingSignInUser(identifier));
 
 /** Whether `pathname` is one of Better Auth's organization or team routes, however its slashes are doubled. */
 const isOrganizationRoute = (pathname: string): boolean => {
@@ -254,7 +232,7 @@ const invalidCode = () => new APIError("UNAUTHORIZED", { code: "INVALID_CODE", m
 const makeOptions = (
   config: AuthConfig.AuthConfig["Service"],
   dialect: Dialect,
-  run: <A, E>(effect: Effect.Effect<A, E, SqlClient.SqlClient>) => Promise<A>,
+  run: <A, E>(effect: Effect.Effect<A, E, AuthStore>) => Promise<A>,
   pendingClients: Map<string, string>,
   createOwnerOrganization: (userId: string) => Promise<void>,
   verifySecondFactor: (headers: globalThis.Headers | undefined, code: string) => Promise<void>,
@@ -451,9 +429,8 @@ const makeOptions = (
 
 export const makeAuth = Effect.fn("makeAuth")(function* () {
   const config = yield* AuthConfig.AuthConfig;
-  const context = yield* Effect.context<SqlClient.SqlClient>();
-  const run = <A, E>(effect: Effect.Effect<A, E, SqlClient.SqlClient>): Promise<A> =>
-    Effect.runPromiseWith(context)(effect);
+  const context = yield* Effect.context<AuthStore>();
+  const run = <A, E>(effect: Effect.Effect<A, E, AuthStore>): Promise<A> => Effect.runPromiseWith(context)(effect);
   const dialect = yield* SqlKysely.make();
   /** The client each session is consenting for, set only while `consent` calls Better Auth. */
   const pendingClients = new Map<string, string>();
@@ -692,10 +669,11 @@ export const makeAuth = Effect.fn("makeAuth")(function* () {
 export const migrateTables = Effect.fn("Auth.migrateTables")(function* () {
   const config = yield* AuthConfig.AuthConfig;
   const sql = yield* SqlClient.SqlClient;
-  const context = yield* Effect.context<SqlClient.SqlClient>();
   yield* Effect.scoped(
     Effect.gen(function* () {
       const connection = yield* sql.reserve;
+      // Better Auth runs no hook while it migrates; its options still need a runner for them.
+      const context = yield* Layer.build(AuthStoreLive);
       yield* Effect.acquireRelease(
         connection.executeRaw(`SELECT pg_advisory_lock(hashtext('agx-hub:auth-migrations'))`, []),
         () =>
@@ -727,7 +705,7 @@ export const migrate = Effect.fn("Auth.migrate")(function* () {
 export const AuthLive: Layer.Layer<Auth, never, AuthConfig.AuthConfig | SqlClient.SqlClient> = Layer.effect(
   Auth,
   makeAuth(),
-);
+).pipe(Layer.provide(AuthStoreLive));
 
 /** Runs `migrate` once when built, so a layer providing `SqlClient` through it hands out a migrated database. */
 export const layerMigrations: Layer.Layer<

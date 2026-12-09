@@ -37,6 +37,23 @@ import { UpstreamCredentialsLive } from "./UpstreamCredentialsLive.ts";
 import * as UpstreamHandlers from "./UpstreamHandlers.ts";
 import { UpstreamProbeLive } from "./UpstreamProbeLive.ts";
 import { UpstreamToolsLive } from "./UpstreamToolsLive.ts";
+import { TransactionsLive } from "./TransactionsLive.ts";
+import { CredentialStoreLive } from "./CredentialStoreLive.ts";
+import { SecretRequestStoreLive } from "./SecretRequestStoreLive.ts";
+import { ServerSecretStoreLive } from "./ServerSecretStoreLive.ts";
+import { SkillSourceStoreLive } from "./SkillSourceStoreLive.ts";
+import { SkillVersionStoreLive } from "./SkillVersionStoreLive.ts";
+import { UpstreamOAuthStoreLive } from "./UpstreamOAuthStoreLive.ts";
+import { ApprovalStoreLive } from "./ApprovalStoreLive.ts";
+import { AuditStoreLive } from "./AuditStoreLive.ts";
+import { AuthStoreLive } from "./AuthStoreLive.ts";
+import { ClientStoreLive } from "./ClientStoreLive.ts";
+import { McpContextStoreLive } from "./McpContextStoreLive.ts";
+import { ResourceStoreLive } from "./ResourceStoreLive.ts";
+import { BundleStoreLive } from "./BundleStoreLive.ts";
+import { RuleStoreLive } from "./RuleStoreLive.ts";
+import { ConfigRevisionStoreLive } from "./ConfigRevisionStoreLive.ts";
+import { EventLogStoreLive } from "./EventLogStoreLive.ts";
 import * as WebApp from "./WebApp.ts";
 
 /**
@@ -62,6 +79,28 @@ export const layerServices = Layer.mergeAll(McpChangesLive, McpManagementLive).p
   Layer.provideMerge(GitLive),
   Layer.provideMerge(Layer.mergeAll(HarnessAuthLive, ConfigurationLive)),
   Layer.provideMerge(Layer.mergeAll(ClientsLive, OrganizationsLive, McpContextsLive, NetworkGuardLive)),
+  // Repositories: the only modules that query the database.
+  Layer.provideMerge(
+    Layer.mergeAll(
+      TransactionsLive,
+      CredentialStoreLive,
+      UpstreamOAuthStoreLive,
+      ServerSecretStoreLive,
+      SecretRequestStoreLive,
+      SkillSourceStoreLive,
+      SkillVersionStoreLive,
+      ApprovalStoreLive,
+      AuditStoreLive,
+      AuthStoreLive,
+      ClientStoreLive,
+      McpContextStoreLive,
+      ResourceStoreLive,
+      BundleStoreLive,
+      RuleStoreLive,
+      ConfigRevisionStoreLive,
+      EventLogStoreLive,
+    ),
+  ),
 );
 
 const layerApi = HttpApiBuilder.layer(HubApi.HubApi, { openapiPath: "/api/openapi.json" }).pipe(

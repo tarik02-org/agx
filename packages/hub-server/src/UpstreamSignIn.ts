@@ -12,6 +12,9 @@ import * as Schema from "effect/Schema";
 import type * as CredentialStore from "./CredentialStore.ts";
 import type * as Database from "./Database.ts";
 
+/** A query failed, or a sealed sign-in or registration does not decode. */
+type Failure = Database.DatabaseError | Schema.SchemaError;
+
 /** Where agx hub's own OAuth redirect lands (`UpstreamHandlers.callback`). */
 export const callbackPath = "/oauth/upstream/callback";
 
@@ -37,24 +40,21 @@ export class UpstreamSignIn extends Context.Service<
       serverUrl: string,
       clientSecret: string | null,
       returnTo: string | undefined,
-    ) => Effect.Effect<Credential.Authorization, Credential.OAuthFailed | Database.Failure>;
+    ) => Effect.Effect<Credential.Authorization, Credential.OAuthFailed | Failure>;
     /** Finishes a sign-in from the URL the provider redirected to (`UpstreamCredentials.complete`). */
     readonly complete: (
       userId: Session.UserId,
       redirectedTo: string,
-    ) => Effect.Effect<Completed, Credential.OAuthFailed | Database.Failure>;
+    ) => Effect.Effect<Completed, Credential.OAuthFailed | Failure>;
     /**
      * Revokes a removed OAuth credential's tokens upstream (RFC 7009), when its authorization server has a revocation
      * endpoint. Best effort: the credential is gone already, so a failure is logged and nothing else.
      */
     readonly revoke: (row: CredentialStore.Row) => Effect.Effect<void>;
     /** The grant's access token, refreshed first when it expired. */
-    readonly token: (credentialId: string) => Effect.Effect<string, UpstreamUnauthorized | Database.Failure>;
+    readonly token: (credentialId: string) => Effect.Effect<string, UpstreamUnauthorized | Failure>;
     /** Refreshes the grant unless another request already did since `stale` was read. */
-    readonly refresh: (
-      credentialId: string,
-      stale: string,
-    ) => Effect.Effect<string, UpstreamUnauthorized | Database.Failure>;
+    readonly refresh: (credentialId: string, stale: string) => Effect.Effect<string, UpstreamUnauthorized | Failure>;
   }
 >()("@agx-hub/server/UpstreamSignIn") {}
 

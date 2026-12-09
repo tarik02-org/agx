@@ -10,26 +10,23 @@ import * as Option from "effect/Option";
 import * as Path from "effect/Path";
 import * as Result from "effect/Result";
 import * as Schema from "effect/Schema";
-import * as SqlClient from "effect/sql/SqlClient";
-import * as SqlSchema from "effect/sql/SqlSchema";
 import * as BlobStore from "./BlobStore.ts";
-import type * as Encryption from "./Encryption.ts";
+import type * as CredentialStore from "./CredentialStore.ts";
 import * as Git from "./Git.ts";
 import * as GitCredentials from "./GitCredentials.ts";
 import { GitCredentialsLive } from "./GitCredentialsLive.ts";
+import { ResourceStore } from "./ResourceStore.ts";
+import * as SkillSourceStore from "./SkillSourceStore.ts";
 import * as SkillStore from "./SkillStore.ts";
 import * as SkillTree from "./SkillTree.ts";
-import {
-  SkillSources,
-  SourceRow,
-  VersionRow,
-  asBlobHash,
-  originOf,
-  selectSources,
-  selectVersions,
-  visibleTo,
-} from "./SkillSources.ts";
+import * as SkillVersionStore from "./SkillVersionStore.ts";
+import * as Transactions from "./Transactions.ts";
+import { SkillSources, asBlobHash, originOf, visibleTo } from "./SkillSources.ts";
 import type { ServedSkill, SkillRef, Viewer } from "./SkillSources.ts";
+
+type SourceRow = SkillSourceStore.SourceRow;
+type VersionRow = SkillVersionStore.VersionRow;
+type ImportRow = SkillSourceStore.ImportRow;
 
 /** What a Git source imports; `None` for a local source. */
 export const gitSpec = (row: SourceRow): Option.Option<Skill.SourceSpec> =>
@@ -50,21 +47,8 @@ const sameSpec = (a: Skill.SourceSpec, b: Skill.SourceSpec): boolean =>
   a.ref === b.ref &&
   a.credentialId === b.credentialId;
 
-const ImportRow = Schema.Struct({
-  commit_sha: Skill.CommitSha,
-  resolved_ref: Schema.String,
-  problems: Schema.Array(Skill.ImportProblem),
-  imported_at: Schema.DateTimeUtcFromDate,
-  author_id: Schema.NullOr(Schema.String),
-  author_name: Schema.NullOr(Schema.String),
-  message: Schema.NullOr(Schema.String),
-});
-type ImportRow = typeof ImportRow.Type;
-
 const authorOf = (row: ImportRow): Skill.VersionAuthor | null =>
   row.author_id === null ? null : { id: row.author_id, name: row.author_name ?? row.author_id };
-
-const ProblemsJson = Schema.fromJsonString(Schema.Array(Skill.ImportProblem));
 
 export const toVersion = (row: VersionRow): Skill.SkillVersion => ({
   name: row.skill_name,
@@ -172,69 +156,24 @@ export const changeableBy = (ownerId: Session.UserId | null, viewer: Viewer): bo
   viewer.manager || (ownerId !== null && ownerId === viewer.userId);
 
 export const makeSkillSources = Effect.fn("makeSkillSources")(function* () {
-  const sql = yield* SqlClient.SqlClient;
   const git = yield* Git.Git;
   const gitCredentials = yield* GitCredentials.GitCredentials;
   const blobs = yield* BlobStore.BlobStore;
   const fs = yield* FileSystem.FileSystem;
   const path = yield* Path.Path;
   const store = yield* SkillStore.SkillStore;
+  const sourceStore = yield* SkillSourceStore.SkillSourceStore;
+  const versionStore = yield* SkillVersionStore.SkillVersionStore;
+  const transactions = yield* Transactions.Transactions;
+  const resources = yield* ResourceStore;
 
   // Reading
-
-  const findSources = SqlSchema.findAll({
-    Request: Schema.String,
-    Result: SourceRow,
-    execute: (organizationId) => sql`
-      ${sql.literal(selectSources)} WHERE s.organization_id = ${organizationId} ORDER BY s.id
-    `,
-  });
-
-  const findSource = SqlSchema.findOneOption({
-    Request: Schema.Struct({ organizationId: Schema.String, sourceId: Schema.String }),
-    Result: SourceRow,
-    execute: ({ organizationId, sourceId }) => sql`
-      ${sql.literal(selectSources)} WHERE s.organization_id = ${organizationId} AND s.id = ${sourceId}
-    `,
-  });
-
-  const findLockedVersions = SqlSchema.findAll({
-    Request: Schema.String,
-    Result: VersionRow,
-    execute: (organizationId) => sql`
-      ${sql.literal(selectVersions)}
-      JOIN skill_sources s ON s.organization_id = v.organization_id AND s.id = v.source_id AND s.locked_commit = v.commit_sha
-      WHERE v.organization_id = ${organizationId}
-      ORDER BY v.skill_name
-    `,
-  });
-
-  const findVersions = SqlSchema.findAll({
-    Request: Schema.Struct({ organizationId: Schema.String, sourceId: Schema.String }),
-    Result: VersionRow,
-    execute: ({ organizationId, sourceId }) => sql`
-      ${sql.literal(selectVersions)}
-      WHERE v.organization_id = ${organizationId} AND v.source_id = ${sourceId}
-      ORDER BY v.skill_name
-    `,
-  });
-
-  const findImports = SqlSchema.findAll({
-    Request: Schema.Struct({ organizationId: Schema.String, sourceId: Schema.String }),
-    Result: ImportRow,
-    execute: ({ organizationId, sourceId }) => sql`
-      SELECT commit_sha, resolved_ref, problems, imported_at, author_id, author_name, message
-      FROM skill_imports i
-      WHERE organization_id = ${organizationId} AND source_id = ${sourceId}
-      ORDER BY seq DESC
-    `,
-  });
 
   const sourceRow = Effect.fn("SkillSources.sourceRow")(function* (
     organizationId: Session.OrganizationId,
     sourceId: Skill.SkillSourceId,
   ) {
-    const found = yield* findSource({ organizationId, sourceId });
+    const found = yield* sourceStore.find({ organizationId, sourceId });
     if (Option.isNone(found)) {
       return yield* new Skill.SkillSourceNotFound({ sourceId });
     }
@@ -242,7 +181,10 @@ export const makeSkillSources = Effect.fn("makeSkillSources")(function* () {
   });
 
   const list = Effect.fn("SkillSources.list")(function* (organizationId: Session.OrganizationId, viewer?: Viewer) {
-    const [rows, versions] = yield* Effect.all([findSources(organizationId), findLockedVersions(organizationId)]);
+    const [rows, versions] = yield* Effect.all([
+      sourceStore.list(organizationId),
+      versionStore.listLocked(organizationId),
+    ]);
     return rows
       .filter((row) => viewer === undefined || visibleTo(row.owner_user_id, viewer))
       .map((row) => toSource(row, versions));
@@ -253,7 +195,7 @@ export const makeSkillSources = Effect.fn("makeSkillSources")(function* () {
     sourceId: Skill.SkillSourceId,
   ) {
     const row = yield* sourceRow(organizationId, sourceId);
-    const versions = yield* findVersions({ organizationId, sourceId });
+    const versions = yield* versionStore.listOfSource({ organizationId, sourceId });
     return toSource(row, versions);
   });
 
@@ -281,8 +223,8 @@ export const makeSkillSources = Effect.fn("makeSkillSources")(function* () {
   ) {
     const row = yield* sourceRow(organizationId, sourceId);
     const [versions, imports] = yield* Effect.all([
-      findVersions({ organizationId, sourceId }),
-      findImports({ organizationId, sourceId }),
+      versionStore.listOfSource({ organizationId, sourceId }),
+      sourceStore.listImports({ organizationId, sourceId }),
     ]);
     return {
       source: toSource(row, versions),
@@ -381,17 +323,18 @@ export const makeSkillSources = Effect.fn("makeSkillSources")(function* () {
     sourceId: Skill.SkillSourceId,
     scanned: Scan,
   ) {
-    yield* sql`
-      INSERT INTO skill_imports (organization_id, source_id, commit_sha, resolved_ref, problems)
-      VALUES (${organizationId}, ${sourceId}, ${scanned.target.commit}, ${scanned.target.resolvedRef},
-              ${yield* Schema.encodeEffect(ProblemsJson)(scanned.problems)}::jsonb)
-      ON CONFLICT DO NOTHING
-    `;
+    yield* sourceStore.insertImport({
+      organizationId,
+      sourceId,
+      commit: scanned.target.commit,
+      resolvedRef: scanned.target.resolvedRef,
+      problems: scanned.problems,
+    });
     for (const skill of scanned.skills) {
       const manifestHash = yield* store.putFiles(
         skill.files.map(({ file, bytes }) => ({ path: file.path, bytes, executable: file.executable })),
       );
-      yield* store.insertVersion({
+      yield* versionStore.insert({
         organizationId,
         sourceId,
         commit: scanned.target.commit,
@@ -406,21 +349,6 @@ export const makeSkillSources = Effect.fn("makeSkillSources")(function* () {
       });
     }
   });
-
-  const hasImport = (organizationId: string, sourceId: string, commit: string) =>
-    Effect.map(
-      sql<{ found: number }>`
-        SELECT 1 AS found FROM skill_imports i
-        WHERE organization_id = ${organizationId} AND source_id = ${sourceId} AND commit_sha = ${commit}
-      `,
-      (rows) => rows.length > 0,
-    );
-
-  const lockTo = (organizationId: string, sourceId: string, commit: string) => sql`
-    UPDATE skill_sources
-    SET locked_commit = ${commit}, latest_commit = ${commit}, last_checked_at = now(), last_check_error = NULL
-    WHERE organization_id = ${organizationId} AND id = ${sourceId}
-  `;
 
   const mayUseCredential = Effect.fn("SkillSources.mayUseCredential")(function* (
     organizationId: Session.OrganizationId,
@@ -444,7 +372,7 @@ export const makeSkillSources = Effect.fn("makeSkillSources")(function* () {
   ) {
     const { createResources, id, name, personal: asked, ...spec } = request;
     yield* mayUseCredential(organizationId, viewer, spec.credentialId);
-    if (Option.isSome(yield* findSource({ organizationId, sourceId: id }))) {
+    if (Option.isSome(yield* sourceStore.find({ organizationId, sourceId: id }))) {
       return yield* new Skill.SkillSourceIdTaken({ sourceId: id });
     }
     const credentialOwner =
@@ -469,21 +397,14 @@ export const makeSkillSources = Effect.fn("makeSkillSources")(function* () {
         `No skills at ${target.commit.slice(0, 12)}${spec.subpath === "" ? "" : ` under ${spec.subpath}`}`,
       );
     }
-    yield* sql.withTransaction(
+    yield* transactions.run(
       Effect.gen(function* () {
-        const inserted = yield* sql<{ id: string }>`
-          INSERT INTO skill_sources
-            (organization_id, id, kind, name, owner_user_id, repository_url, subpath, policy, ref, credential_id)
-          VALUES (${organizationId}, ${id}, 'git', ${name}, ${ownerId}, ${spec.repositoryUrl}, ${spec.subpath},
-                  ${spec.policy}, ${spec.ref}, ${spec.credentialId})
-          ON CONFLICT DO NOTHING
-          RETURNING id
-        `;
-        if (inserted.length === 0) {
+        const inserted = yield* sourceStore.insert({ organizationId, sourceId: id, name, ownerId, git: spec });
+        if (!inserted) {
           return yield* new Skill.SkillSourceIdTaken({ sourceId: id });
         }
         yield* storeImport(organizationId, id, scanned);
-        yield* lockTo(organizationId, id, target.commit);
+        yield* sourceStore.lockTo({ organizationId, sourceId: id, commit: target.commit });
         if (createResources) {
           for (const skill of scanned.skills) {
             yield* store.insertSkillResource(
@@ -506,10 +427,7 @@ export const makeSkillSources = Effect.fn("makeSkillSources")(function* () {
   ) {
     const { name } = request;
     const row = yield* sourceRow(organizationId, sourceId);
-    const rename = sql`
-      UPDATE skill_sources SET name = ${name ?? row.name}
-      WHERE organization_id = ${organizationId} AND id = ${sourceId}
-    `;
+    const rename = sourceStore.rename({ organizationId, sourceId }, name ?? row.name);
     const current = gitSpec(row);
     if (Option.isNone(current)) {
       if (
@@ -546,31 +464,24 @@ export const makeSkillSources = Effect.fn("makeSkillSources")(function* () {
         `No skills at ${target.commit.slice(0, 12)}${spec.subpath === "" ? "" : ` under ${spec.subpath}`}; nothing changed`,
       );
     }
-    yield* sql.withTransaction(
+    yield* transactions.run(
       Effect.gen(function* () {
-        if (!(yield* store.tryLock(organizationId, sourceId))) {
+        if (!(yield* sourceStore.tryLock({ organizationId, sourceId }))) {
           return yield* importFailed("The source is being checked right now; try again in a moment");
         }
         yield* rename;
-        yield* sql`
-          UPDATE skill_sources
-          SET subpath = ${spec.subpath}, policy = ${spec.policy}, ref = ${spec.ref}, credential_id = ${spec.credentialId}
-          WHERE organization_id = ${organizationId} AND id = ${sourceId}
-        `;
+        yield* sourceStore.updateSpec({ organizationId, sourceId }, spec);
         if (scanned === undefined) {
           return;
         }
         if (spec.subpath !== before.subpath) {
           // Imports are kept per commit: one made under the old subpath holds other skills, so it is made again.
-          yield* sql`
-            DELETE FROM skill_imports
-            WHERE organization_id = ${organizationId} AND source_id = ${sourceId} AND commit_sha = ${target.commit}
-          `;
+          yield* sourceStore.removeImport({ organizationId, sourceId, commit: target.commit });
         }
-        if (!(yield* hasImport(organizationId, sourceId, target.commit))) {
+        if (!(yield* sourceStore.hasImport({ organizationId, sourceId, commit: target.commit }))) {
           yield* storeImport(organizationId, sourceId, scanned);
         }
-        yield* lockTo(organizationId, sourceId, target.commit);
+        yield* sourceStore.lockTo({ organizationId, sourceId, commit: target.commit });
       }),
     );
     if (scanned !== undefined) {
@@ -584,24 +495,12 @@ export const makeSkillSources = Effect.fn("makeSkillSources")(function* () {
     sourceId: Skill.SkillSourceId,
   ) {
     yield* sourceRow(organizationId, sourceId);
-    const users = yield* sql<{ id: string }>`
-      SELECT id FROM resources r
-      WHERE organization_id = ${organizationId} AND kind = 'skill' AND spec ->> 'sourceId' = ${sourceId}
-      ORDER BY id
-    `;
+    const users = yield* resources.usingSource({ organizationId, sourceId });
     if (users.length > 0) {
-      return yield* new Skill.SkillSourceInUse({ sourceId, resourceIds: users.map((row) => row.id) });
+      return yield* new Skill.SkillSourceInUse({ sourceId, resourceIds: users });
     }
-    yield* sql`
-      DELETE FROM skill_sources
-      WHERE organization_id = ${organizationId} AND id = ${sourceId}
-    `;
+    yield* sourceStore.remove({ organizationId, sourceId });
   });
-
-  const recordError = (organizationId: string, sourceId: string, message: string) => sql`
-    UPDATE skill_sources SET last_checked_at = now(), last_check_error = ${message}
-    WHERE organization_id = ${organizationId} AND id = ${sourceId}
-  `;
 
   /**
    * Checks a tracking source and imports what moved. The network (resolving the ref, fetching and storing a new commit's
@@ -627,15 +526,15 @@ export const makeSkillSources = Effect.fn("makeSkillSources")(function* () {
         (row.policy === "pinned" && row.locked_commit !== null) ||
         (target.commit === row.latest_commit && row.locked_commit !== null);
       const scanned =
-        recordOnly || (yield* hasImport(organizationId, sourceId, target.commit))
+        recordOnly || (yield* sourceStore.hasImport({ organizationId, sourceId, commit: target.commit }))
           ? undefined
           : yield* scan(spec, target, auth);
       if (scanned !== undefined && scanned.skills.length === 0) {
         return yield* importFailed(`No skills at ${target.commit.slice(0, 12)}; kept the current version`);
       }
-      return yield* sql.withTransaction(
+      return yield* transactions.run(
         Effect.gen(function* () {
-          if (!(yield* store.tryLock(organizationId, sourceId))) {
+          if (!(yield* sourceStore.tryLock({ organizationId, sourceId }))) {
             // Another replica or request is recording a check right now; its result is as fresh as ours.
             return false;
           }
@@ -645,21 +544,24 @@ export const makeSkillSources = Effect.fn("makeSkillSources")(function* () {
             return false;
           }
           if (recordOnly) {
-            yield* sql`
-              UPDATE skill_sources
-              SET latest_commit = ${target.commit}, last_checked_at = now(), last_check_error = NULL
-              WHERE organization_id = ${organizationId} AND id = ${sourceId}
-            `;
+            yield* sourceStore.recordLatest({ organizationId, sourceId, commit: target.commit });
             return false;
           }
-          if (scanned !== undefined && !(yield* hasImport(organizationId, sourceId, target.commit))) {
+          if (
+            scanned !== undefined &&
+            !(yield* sourceStore.hasImport({ organizationId, sourceId, commit: target.commit }))
+          ) {
             yield* storeImport(organizationId, sourceId, scanned);
           }
-          yield* lockTo(organizationId, sourceId, target.commit);
+          yield* sourceStore.lockTo({ organizationId, sourceId, commit: target.commit });
           return current.locked_commit !== target.commit;
         }),
       );
-    }).pipe(Effect.tapErrorTag("SkillImportFailed", (error) => recordError(organizationId, sourceId, error.message)));
+    }).pipe(
+      Effect.tapErrorTag("SkillImportFailed", (error) =>
+        sourceStore.recordError({ organizationId, sourceId }, error.message),
+      ),
+    );
     if (moved) {
       yield* Effect.logInfo("Skill source updated").pipe(Effect.annotateLogs({ organizationId, sourceId }));
       yield* store.announce(organizationId, sourceId);
@@ -668,18 +570,15 @@ export const makeSkillSources = Effect.fn("makeSkillSources")(function* () {
   });
 
   const checkAll = Effect.gen(function* () {
-    const due = yield* sql<{ organization_id: Session.OrganizationId; id: Skill.SkillSourceId }>`
-      SELECT organization_id, id FROM skill_sources s WHERE kind = 'git' AND policy <> 'pinned'
-      ORDER BY last_checked_at NULLS FIRST, organization_id, id
-    `;
-    for (const { organization_id, id } of due) {
-      yield* check(organization_id, id).pipe(
+    const due = yield* sourceStore.listTracking;
+    for (const { organizationId, sourceId } of due) {
+      yield* check(organizationId, sourceId).pipe(
         Effect.catchTags({
           // Only Git sources are listed, and a source keeps its kind.
           SkillSourceNotGit: () => Effect.void,
           SkillImportFailed: (error) =>
             Effect.logWarning("Skill source check failed", error.message).pipe(
-              Effect.annotateLogs({ organizationId: organization_id, sourceId: id }),
+              Effect.annotateLogs({ organizationId, sourceId }),
             ),
           // Deleted since it was listed.
           SkillSourceNotFound: () => Effect.void,
@@ -697,13 +596,10 @@ export const makeSkillSources = Effect.fn("makeSkillSources")(function* () {
     if (row.kind === "local") {
       return yield* new Skill.SkillSourceNotGit({ sourceId });
     }
-    if (!(yield* hasImport(organizationId, sourceId, commit))) {
+    if (!(yield* sourceStore.hasImport({ organizationId, sourceId, commit }))) {
       return yield* new Skill.SkillVersionNotFound({ sourceId, commit, skillName: null });
     }
-    yield* sql`
-      UPDATE skill_sources SET locked_commit = ${commit}
-      WHERE organization_id = ${organizationId} AND id = ${sourceId}
-    `;
+    yield* sourceStore.rollback({ organizationId, sourceId, commit });
     yield* store.announce(organizationId, sourceId);
     return yield* getSource(organizationId, sourceId);
   });
@@ -734,7 +630,7 @@ export const makeSkillSources = Effect.fn("makeSkillSources")(function* () {
   ) {
     const row = yield* sourceRow(organizationId, sourceId);
     const wanted = Option.getOrElse(commit, () => row.locked_commit);
-    const versions = yield* findVersions({ organizationId, sourceId });
+    const versions = yield* versionStore.listOfSource({ organizationId, sourceId });
     const found = versions.find((entry) => entry.commit_sha === wanted && entry.skill_name === skillName);
     if (found === undefined) {
       return yield* new Skill.SkillVersionNotFound({ sourceId, commit: wanted, skillName });
@@ -788,8 +684,8 @@ export const makeSkillSources = Effect.fn("makeSkillSources")(function* () {
   ) {
     const row = yield* sourceRow(organizationId, sourceId);
     const [versions, imports] = yield* Effect.all([
-      findVersions({ organizationId, sourceId }),
-      findImports({ organizationId, sourceId }),
+      versionStore.listOfSource({ organizationId, sourceId }),
+      sourceStore.listImports({ organizationId, sourceId }),
     ]);
     const entries = historyOf(
       imports.toReversed(),
@@ -812,7 +708,7 @@ export const makeSkillSources = Effect.fn("makeSkillSources")(function* () {
     if (refs.length === 0) {
       return [];
     }
-    const versions = yield* findLockedVersions(organizationId);
+    const versions = yield* versionStore.listLocked(organizationId);
     return refs.flatMap((ref): Array<ServedSkill> => {
       const found = versions.find((entry) => entry.source_id === ref.sourceId && entry.skill_name === ref.skillName);
       return found === undefined
@@ -853,8 +749,11 @@ export const makeSkillSources = Effect.fn("makeSkillSources")(function* () {
 export const SkillSourcesLive: Layer.Layer<
   SkillSources,
   never,
-  | SqlClient.SqlClient
-  | Encryption.Encryption
+  | ResourceStore
+  | CredentialStore.CredentialStore
+  | SkillSourceStore.SkillSourceStore
+  | SkillVersionStore.SkillVersionStore
+  | Transactions.Transactions
   | Git.Git
   | BlobStore.BlobStore
   | FileSystem.FileSystem

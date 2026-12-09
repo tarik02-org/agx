@@ -110,8 +110,10 @@ export class UpstreamAccess extends Context.Service<
       server: McpServerSpec,
       resource: Pick<Resource.Resource, "id" | "ownerId">,
       connection: Resource.ConnectionName,
-    ) => Effect.Effect<Access, Database.Failure>;
+    ) => Effect.Effect<Access, Database.DatabaseError>;
     /** The middleware that authenticates requests with a credential (`Ready.credentialId`). */
-    readonly transform: (credentialId: Credential.CredentialId | null) => Effect.Effect<Transform, Database.Failure>;
+    readonly transform: (
+      credentialId: Credential.CredentialId | null,
+    ) => Effect.Effect<Transform, Database.DatabaseError>;
   }
 >()("@agx-hub/server/UpstreamAccess") {}

@@ -11,13 +11,13 @@ import * as Layer from "effect/Layer";
 import * as Match from "effect/Match";
 import * as Option from "effect/Option";
 import * as Schema from "effect/Schema";
-import * as SqlClient from "effect/sql/SqlClient";
 import * as AuthConfig from "./AuthConfig.ts";
 import * as Configuration from "./Configuration.ts";
 import * as EventBus from "./EventBus.ts";
 import * as McpContexts from "./McpContexts.ts";
 import * as SelectionEngine from "./SelectionEngine.ts";
 import * as Approvals from "./Approvals.ts";
+import * as Transactions from "./Transactions.ts";
 import type * as MemberAccess from "./MemberAccess.ts";
 import { AccessGrants, kindLabel, placeOf, requestableOf } from "./AccessGrants.ts";
 import type { Grant, RequestSession } from "./AccessGrants.ts";
@@ -89,7 +89,7 @@ const grantedFor = (kind: Grant["kind"], hours: number | null, place: Rule.Condi
   );
 
 export const makeAccessGrants = Effect.fn("makeAccessGrants")(function* () {
-  const sql = yield* SqlClient.SqlClient;
+  const transactions = yield* Transactions.Transactions;
   const configuration = yield* Configuration.Configuration;
   const contexts = yield* McpContexts.McpContexts;
   const approvals = yield* Approvals.Approvals;
@@ -102,7 +102,7 @@ export const makeAccessGrants = Effect.fn("makeAccessGrants")(function* () {
   const grant = Effect.fn("AccessGrants.grant")(function* (grant: Grant) {
     const now = yield* DateTime.now;
     const expiresAt = grant.kind === "hours" ? DateTime.add(now, { hours: grant.hours ?? defaultHours }) : null;
-    yield* sql.withTransaction(
+    yield* transactions.run(
       Effect.gen(function* () {
         yield* contexts.grant(grant.key, {
           resources: [{ resourceId: grant.resourceId, connection: grant.connection, expiresAt }],
@@ -301,7 +301,7 @@ export const makeAccessGrants = Effect.fn("makeAccessGrants")(function* () {
           );
         }).pipe(
           Effect.catchTags({
-            SqlError: Effect.die,
+            DatabaseError: Effect.die,
             SchemaError: Effect.die,
             Forbidden: Effect.die,
             InvalidRequest: Effect.die,
@@ -325,5 +325,5 @@ export const AccessGrantsLive: Layer.Layer<
   | Approvals.Approvals
   | EventBus.EventBus
   | AuthConfig.AuthConfig
-  | SqlClient.SqlClient
+  | Transactions.Transactions
 > = Layer.effect(AccessGrants, makeAccessGrants());

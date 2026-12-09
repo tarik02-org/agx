@@ -40,7 +40,7 @@ export const addServer = (context: ManagementTool.Context): McpServer.Tool<never
           const name = params.name ?? found.suggestedName;
           const id =
             params.id ?? Resource.ResourceId.make(Resource.uniqueSlug(Resource.slugify(name) || "server", taken));
-          const created = yield* context.sql.withTransaction(
+          const created = yield* context.transactions.run(
             Effect.gen(function* () {
               const resource = yield* configuration.createResourceAs(member, {
                 id,

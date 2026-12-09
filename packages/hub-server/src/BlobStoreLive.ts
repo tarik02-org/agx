@@ -9,10 +9,12 @@ import * as Option from "effect/Option";
 import * as Schema from "effect/Schema";
 import * as Stream from "effect/Stream";
 import * as SqlClient from "effect/sql/SqlClient";
+import type * as SqlError from "effect/sql/SqlError";
 import * as SqlSchema from "effect/sql/SqlSchema";
+import * as Database from "./Database.ts";
 import * as RandomId from "./RandomId.ts";
 import * as Sha256 from "./Sha256.ts";
-import { BlobHash, BlobIntegrityError, BlobNotFound, BlobStore, BlobStoreError, touchAfter } from "./BlobStore.ts";
+import { BlobHash, BlobIntegrityError, BlobNotFound, BlobStore, touchAfter } from "./BlobStore.ts";
 import type { Listed, Stored } from "./BlobStore.ts";
 
 const isBlobHash = Schema.is(BlobHash);
@@ -66,14 +68,16 @@ const parts = <E>(stream: Stream.Stream<Uint8Array, E>, size: number): Stream.St
     );
   });
 
-const failWith =
-  (operation: BlobStoreError["operation"], hash: string) =>
-  (cause: { readonly message: string }): BlobStoreError =>
-    new BlobStoreError({ operation, hash, message: cause.message, cause });
+/** A streamed operation's policy, as `Database.failsAs` is an effect's. */
+const streamFailsAs =
+  (operation: string) =>
+  <A>(stream: Stream.Stream<A, SqlError.SqlError | Schema.SchemaError>): Stream.Stream<A, Database.DatabaseError> =>
+    Stream.mapError(stream, (cause) => new Database.DatabaseError({ operation, cause }));
 
 const BlobRow = Schema.Struct({ content: Schema.NullOr(Schema.Uint8Array) });
 const ChunkRow = Schema.Struct({ content: Schema.Uint8Array });
 const ListedRow = Schema.Struct({ hash: Schema.String, created_at: Schema.DateTimeUtcFromDate });
+const StaleRow = Schema.Struct({ stale: Schema.Boolean });
 
 /**
  * The `blobs` table (migration `0001_Baseline`). A whole put is one row. A streamed put cannot be one row without
@@ -101,6 +105,20 @@ export const makeBlobStore = Effect.fn("makeBlobStore")(function* () {
     Result: ListedRow,
     execute: (after) => sql`SELECT hash, created_at FROM blobs WHERE hash > ${after} ORDER BY hash LIMIT 1000`,
   });
+  const findStale = SqlSchema.findOneOption({
+    Request: Schema.Struct({ hash: BlobHash, before: Schema.DateTimeUtcFromDate }),
+    Result: StaleRow,
+    execute: ({ hash, before }) => sql`SELECT created_at < ${before} AS stale FROM blobs WHERE hash = ${hash}`,
+  });
+  const insertChunked = SqlSchema.findAll({
+    Request: Schema.Struct({ hash: BlobHash, size: Schema.Int, createdAt: Schema.Date }),
+    Result: Schema.Struct({ hash: Schema.String }),
+    execute: ({ hash, size, createdAt }) => sql`
+      INSERT INTO blobs (hash, content, size, created_at) VALUES (${hash}, NULL, ${size}, ${createdAt})
+      ON CONFLICT (hash) DO NOTHING
+      RETURNING hash
+    `,
+  });
 
   const hashOf = (bytes: Uint8Array) => Effect.map(digest.digestHex(Digest.sha256, bytes), asHash);
 
@@ -111,21 +129,18 @@ export const makeBlobStore = Effect.fn("makeBlobStore")(function* () {
   const storedAlready = (hash: BlobHash) =>
     Effect.gen(function* () {
       const before = (yield* Clock.currentTimeMillis) - Duration.toMillis(touchAfter);
-      const rows = yield* sql<{ stale: boolean }>`
-        SELECT created_at < ${DateTime.toDateUtc(DateTime.makeUnsafe(before))} AS stale FROM blobs WHERE hash = ${hash}
-      `;
-      const [row] = rows;
-      if (row === undefined) {
+      const found = yield* findStale({ hash, before: DateTime.toUtc(DateTime.makeUnsafe(before)) });
+      if (Option.isNone(found)) {
         return false;
       }
-      if (row.stale) {
+      if (found.value.stale) {
         yield* sql`UPDATE blobs SET created_at = ${yield* storedNow} WHERE hash = ${hash}`;
       }
       return true;
-    }).pipe(Effect.mapError(failWith("put", hash)));
+    });
 
   /** A chunked blob's chunks, one query each. */
-  const chunks = (hash: BlobHash): Stream.Stream<Uint8Array, BlobStoreError> =>
+  const chunks = (hash: BlobHash): Stream.Stream<Uint8Array, Database.DatabaseError> =>
     Stream.paginate(0, (seq) =>
       Effect.map(findChunk({ hash, seq }), (found) =>
         Option.match(found, {
@@ -133,7 +148,7 @@ export const makeBlobStore = Effect.fn("makeBlobStore")(function* () {
           onSome: (row) => [[row.content], Option.some(seq + 1)] as const,
         }),
       ),
-    ).pipe(Stream.mapError(failWith("get", hash)));
+    ).pipe(streamFailsAs("BlobStore.get"));
 
   const put = Effect.fn("BlobStore.put")(function* (bytes: Uint8Array) {
     const hash = yield* hashOf(bytes);
@@ -142,12 +157,12 @@ export const makeBlobStore = Effect.fn("makeBlobStore")(function* () {
         storedNow,
         (now) =>
           sql`INSERT INTO blobs ${sql.insert({ hash, content: bytes, size: bytes.length, created_at: now })} ON CONFLICT (hash) DO NOTHING`,
-      ).pipe(Effect.mapError(failWith("put", hash)));
+      );
     }
     return hash;
-  });
+  }, Database.failsAs("BlobStore.put"));
 
-  const putStream = <E>(stream: Stream.Stream<Uint8Array, E>): Effect.Effect<Stored, BlobStoreError | E> =>
+  const putStream = <E>(stream: Stream.Stream<Uint8Array, E>): Effect.Effect<Stored, Database.DatabaseError | E> =>
     Effect.gen(function* () {
       const uploadId = yield* RandomId.make("upl_").pipe(Effect.provideService(SecureRandom.SecureRandom, random));
       let committed = false;
@@ -165,35 +180,33 @@ export const makeBlobStore = Effect.fn("makeBlobStore")(function* () {
           yield* sql`
             INSERT INTO blob_chunks (upload_id, seq, content, created_at)
             VALUES (${uploadId}, ${index}, ${part}, ${yield* storedNow})
-          `.pipe(Effect.mapError(failWith("put", "")));
+          `.pipe(Database.failsAs("BlobStore.putStream"));
         }),
       );
       const hash = asHash(hasher.digestHex());
       const size = hasher.length();
-      if (!(yield* storedAlready(hash))) {
-        yield* sql
-          .withTransaction(
-            Effect.gen(function* () {
-              const inserted = yield* sql<{ hash: string }>`
-                INSERT INTO blobs (hash, content, size, created_at) VALUES (${hash}, NULL, ${size}, ${yield* storedNow})
-                ON CONFLICT (hash) DO NOTHING
-                RETURNING hash
-              `;
-              // A concurrent put of the same bytes won; the finalizer drops this upload's chunks.
-              if (inserted.length > 0) {
-                yield* sql`UPDATE blob_chunks SET blob_hash = ${hash} WHERE upload_id = ${uploadId}`;
-                committed = true;
-              }
-            }),
-          )
-          .pipe(Effect.mapError(failWith("put", hash)));
-      }
+      const promote = Effect.gen(function* () {
+        if (yield* storedAlready(hash)) {
+          return;
+        }
+        yield* sql.withTransaction(
+          Effect.gen(function* () {
+            const inserted = yield* insertChunked({ hash, size, createdAt: yield* storedNow });
+            // A concurrent put of the same bytes won; the finalizer drops this upload's chunks.
+            if (inserted.length > 0) {
+              yield* sql`UPDATE blob_chunks SET blob_hash = ${hash} WHERE upload_id = ${uploadId}`;
+              committed = true;
+            }
+          }),
+        );
+      });
+      yield* promote.pipe(Database.failsAs("BlobStore.putStream"));
       const stored: Stored = { hash, size };
       return stored;
     }).pipe(Effect.scoped, Effect.withSpan("BlobStore.putStream"));
 
   const get = Effect.fn("BlobStore.get")(function* (hash: BlobHash) {
-    const found = yield* findContent(hash).pipe(Effect.mapError(failWith("get", hash)));
+    const found = yield* findContent(hash).pipe(Database.failsAs("BlobStore.get"));
     if (Option.isNone(found)) {
       return Option.none<Uint8Array>();
     }
@@ -205,10 +218,12 @@ export const makeBlobStore = Effect.fn("makeBlobStore")(function* () {
     return Option.some(plain(bytes));
   });
 
-  const getStream = (hash: BlobHash): Stream.Stream<Uint8Array, BlobStoreError | BlobIntegrityError | BlobNotFound> =>
+  const getStream = (
+    hash: BlobHash,
+  ): Stream.Stream<Uint8Array, Database.DatabaseError | BlobIntegrityError | BlobNotFound> =>
     Stream.unwrap(
       Effect.gen(function* () {
-        const found = yield* findContent(hash).pipe(Effect.mapError(failWith("get", hash)));
+        const found = yield* findContent(hash).pipe(Database.failsAs("BlobStore.getStream"));
         if (Option.isNone(found)) {
           return yield* new BlobNotFound({ hash });
         }
@@ -228,7 +243,7 @@ export const makeBlobStore = Effect.fn("makeBlobStore")(function* () {
       }),
     );
 
-  const list: Stream.Stream<Listed, BlobStoreError> = Stream.paginate("", (after) =>
+  const list: Stream.Stream<Listed, Database.DatabaseError> = Stream.paginate("", (after) =>
     Effect.map(findPage(after), (rows) => {
       const listed = rows.flatMap((row): Array<Listed> =>
         isBlobHash(row.hash) ? [{ hash: row.hash, storedAt: row.created_at }] : [],
@@ -236,7 +251,7 @@ export const makeBlobStore = Effect.fn("makeBlobStore")(function* () {
       const last = rows.at(-1);
       return [listed, rows.length === 1000 && last !== undefined ? Option.some(last.hash) : Option.none()] as const;
     }),
-  ).pipe(Stream.mapError(failWith("list", "")));
+  ).pipe(streamFailsAs("BlobStore.list"));
 
   return BlobStore.of({
     put,
@@ -253,12 +268,12 @@ export const makeBlobStore = Effect.fn("makeBlobStore")(function* () {
             sql`DELETE FROM blobs WHERE hash = ${hash}`,
           ),
         )
-        .pipe(Effect.asVoid, Effect.mapError(failWith("remove", hash))),
+        .pipe(Effect.asVoid, Database.failsAs("BlobStore.remove")),
     ),
     removeAbandoned: Effect.fn("BlobStore.removeAbandoned")((before: DateTime.Utc) =>
       sql`DELETE FROM blob_chunks WHERE blob_hash IS NULL AND created_at < ${DateTime.toDateUtc(before)}`.pipe(
         Effect.asVoid,
-        Effect.mapError(failWith("remove", "")),
+        Database.failsAs("BlobStore.removeAbandoned"),
       ),
     ),
   });

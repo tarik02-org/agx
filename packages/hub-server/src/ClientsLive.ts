@@ -2,203 +2,69 @@ import * as Client from "@agx-hub/domain/Client";
 import * as ContextTag from "@agx-hub/domain/ContextTag";
 import * as Organization from "@agx-hub/domain/Organization";
 import * as Resource from "@agx-hub/domain/Resource";
-import * as Session from "@agx-hub/domain/Session";
+import type * as Session from "@agx-hub/domain/Session";
 import * as Digest from "effect/crypto/Digest";
 import * as SecureRandom from "effect/crypto/SecureRandom";
 import * as Effect from "effect/Effect";
 import * as Layer from "effect/Layer";
 import * as Option from "effect/Option";
-import * as Schema from "effect/Schema";
-import * as SqlClient from "effect/sql/SqlClient";
-import * as SqlSchema from "effect/sql/SqlSchema";
-import type * as Statement from "effect/sql/Statement";
+import { AuthStore } from "./AuthStore.ts";
+import { ClientStore } from "./ClientStore.ts";
+import { McpContextStore } from "./McpContextStore.ts";
 import * as RandomId from "./RandomId.ts";
+import { RuleStore } from "./RuleStore.ts";
+import * as Transactions from "./Transactions.ts";
 import { Clients, secretPrefix } from "./Clients.ts";
 import type { Holder } from "./Clients.ts";
 
 /** How many leading characters of a secret are kept in the clear to recognise it by. */
 const shownLength = secretPrefix.length + 6;
 
-const TagsJson = Schema.fromJsonString(Resource.Tags);
-
-/** Tags as stored: each once, sorted, as JSON. */
-const encodeTags = (tags: ReadonlyArray<string>) =>
-  Schema.encodeEffect(TagsJson)([...new Set(tags)].toSorted()).pipe(Effect.orDie);
-
-/** A row of `clients`, with its credentials. */
-const ClientRow = Schema.Struct({
-  id: Client.ClientId,
-  organization_id: Session.OrganizationId,
-  slug: Client.ClientSlug,
-  name: Schema.String,
-  tags: Schema.Array(Resource.Tag),
-  tool_loading: Client.ToolLoading,
-  manage: Schema.Boolean,
-  created_at: Schema.DateTimeUtcFromDate,
-  api_tokens: Schema.Array(
-    Schema.Struct({
-      id: Client.ApiTokenId,
-      name: Schema.String,
-      prefix: Schema.String,
-      created_at: Schema.DateTimeUtcFromString,
-      last_used_at: Schema.NullOr(Schema.DateTimeUtcFromString),
-    }),
-  ),
-  oauth_grants: Schema.Array(
-    Schema.Struct({ oauth_client_id: Schema.String, oauth_client_name: Schema.NullOr(Schema.String) }),
-  ),
-});
-type ClientRow = typeof ClientRow.Type;
-
-const toClient = (row: ClientRow): Client.Client => ({
-  id: row.id,
-  slug: row.slug,
-  name: row.name,
-  tags: row.tags,
-  toolLoading: row.tool_loading,
-  manage: row.manage,
-  apiTokens: row.api_tokens.map((token) => ({
-    id: token.id,
-    name: token.name,
-    prefix: token.prefix,
-    createdAt: token.created_at,
-    lastUsedAt: token.last_used_at,
-  })),
-  oauthGrants: row.oauth_grants.map((grant) => ({
-    oauthClientId: grant.oauth_client_id,
-    oauthClientName: grant.oauth_client_name ?? grant.oauth_client_id,
-  })),
-  createdAt: row.created_at,
-});
-
 /**
  * Deletes the grants OAuth clients hold for a user's client in Better Auth's tables (consents and tokens) and the
  * contexts of their sessions: every OAuth client's, or `oauthClientId`'s. Answers the consents deleted.
  */
-const deleteGrants = (sql: SqlClient.SqlClient, userId: string, clientId: string, oauthClientId?: string) =>
-  Effect.gen(function* () {
-    const oauthClient = oauthClientId === undefined ? sql`` : sql`AND client_id = ${oauthClientId}`;
-    const which = sql`user_id = ${userId} AND reference_id = ${clientId} ${oauthClient}`;
-    yield* sql`DELETE FROM oauth_access_tokens WHERE ${which}`;
-    yield* sql`DELETE FROM oauth_refresh_tokens WHERE ${which}`;
-    yield* sql`
-      DELETE FROM mcp_contexts
-      WHERE credential = 'oauth' AND user_id = ${userId} AND client_id = ${clientId}
-        ${oauthClientId === undefined ? sql`` : sql`AND oauth_client_id = ${oauthClientId}`}
-    `;
-    return yield* sql<{ id: string }>`DELETE FROM oauth_consents WHERE ${which} RETURNING id`;
-  });
+const deleteGrants = Effect.fn("Clients.deleteGrants")(function* (
+  userId: string,
+  clientId: string,
+  oauthClientId?: string,
+) {
+  const authStore = yield* AuthStore;
+  const grants = { userId, clientId, oauthClientId };
+  yield* authStore.deleteOAuthTokens(grants);
+  yield* (yield* McpContextStore).deleteOAuth(grants);
+  return yield* authStore.deleteOAuthConsents(grants);
+});
 
 /**
  * Deletes a user's client, revoking every credential of it: its OAuth grants, which record the client as their Better
  * Auth reference ID (see `Auth`), and, by cascade, its API tokens, contexts and approvals.
  */
-export const deleteClient = (sql: SqlClient.SqlClient, userId: string, clientId: string) =>
-  Effect.gen(function* () {
-    yield* deleteGrants(sql, userId, clientId);
-    yield* sql`DELETE FROM clients WHERE id = ${clientId}`;
-  });
+export const deleteClient = Effect.fn("Clients.deleteClient")(function* (userId: string, clientId: string) {
+  yield* deleteGrants(userId, clientId);
+  yield* (yield* ClientStore).delete(clientId);
+});
 
 export const makeClients = Effect.fn("makeClients")(function* () {
-  const sql = yield* SqlClient.SqlClient;
+  const store = yield* ClientStore;
+  const rules = yield* RuleStore;
+  const transactions = yield* Transactions.Transactions;
+  const stores = yield* Effect.context<AuthStore | ClientStore | McpContextStore>();
   const random = yield* SecureRandom.SecureRandom;
   const digest = yield* Digest.Digest;
 
   const hash = (secret: string) => digest.digestHex(Digest.sha256, new TextEncoder().encode(secret));
 
-  const selectClients = sql`
-    SELECT c.id, c.organization_id, c.slug, c.name, c.tags, c.tool_loading, c.manage, c.created_at,
-           coalesce((
-             SELECT jsonb_agg(jsonb_build_object(
-                      'id', t.id, 'name', t.name, 'prefix', t.prefix, 'created_at', t.created_at,
-                      'last_used_at', t.last_used_at
-                    ) ORDER BY t.created_at DESC)
-             FROM api_tokens t WHERE t.client_id = c.id
-           ), '[]'::jsonb) AS api_tokens,
-           coalesce((
-             SELECT jsonb_agg(jsonb_build_object('oauth_client_id', g.client_id, 'oauth_client_name', o.name)
-                              ORDER BY lower(coalesce(o.name, g.client_id)))
-             FROM oauth_consents g LEFT JOIN oauth_clients o ON o.client_id = g.client_id
-             WHERE g.reference_id = c.id AND g.user_id = c.user_id
-           ), '[]'::jsonb) AS oauth_grants
-    FROM clients c
-  `;
-
-  const findAll = SqlSchema.findAll({
-    Request: Session.UserId,
-    Result: ClientRow,
-    execute: (userId) => sql`${selectClients} WHERE c.user_id = ${userId} ORDER BY lower(c.name), c.created_at`,
-  });
-
-  const findOne = SqlSchema.findOneOption({
-    Request: Schema.Struct({ userId: Session.UserId, clientId: Client.ClientId }),
-    Result: ClientRow,
-    execute: ({ userId, clientId }) => sql`${selectClients} WHERE c.user_id = ${userId} AND c.id = ${clientId}`,
-  });
-
-  /**
-   * Gives each of the user's rules whose tags condition holds `tag` the conditions `next` computes from its own, in
-   * the caller's transaction. Rules stay one per owner, conditions, action, mode and expiry (`rules_unique_scope`):
-   * a rule whose new conditions another one already has merges into it, which takes the targets it lacks (after its
-   * own) and the tightenings it has none of.
-   */
-  const rewriteConditions = Effect.fn("Clients.rewriteConditions")(function* (
-    userId: Session.UserId,
-    tag: string,
-    next: Statement.Fragment,
-  ) {
-    const rules = yield* sql<{ id: string; conditions: string }>`
-      SELECT id, (${next})::text AS conditions FROM rules
-      WHERE user_id = ${userId} AND conditions -> 'tags' ? ${tag}::text
-      ORDER BY seq
-      FOR UPDATE
-    `;
-    for (const rule of rules) {
-      const twins = yield* sql<{ id: string }>`
-        SELECT twin.id FROM rules twin JOIN rules rule ON rule.id = ${rule.id}
-        WHERE twin.id <> rule.id AND twin.organization_id = rule.organization_id AND twin.owner = rule.owner
-          AND twin.team_id IS NOT DISTINCT FROM rule.team_id AND twin.user_id IS NOT DISTINCT FROM rule.user_id
-          AND twin.conditions = ${rule.conditions}::jsonb AND twin.action = rule.action AND twin.mode = rule.mode
-          AND twin.expires_at IS NOT DISTINCT FROM rule.expires_at
-        FOR UPDATE OF twin
-      `;
-      const twin = twins[0];
-      if (twin === undefined) {
-        yield* sql`UPDATE rules SET conditions = ${rule.conditions}::jsonb WHERE id = ${rule.id}`;
-        continue;
-      }
-      yield* sql`
-        INSERT INTO rule_targets (organization_id, rule_id, position, resource_id, connection_name, bundle_id, tag)
-        SELECT source.organization_id, ${twin.id},
-               (SELECT coalesce(max(position), -1) FROM rule_targets WHERE rule_id = ${twin.id})
-                 + (row_number() OVER (ORDER BY source.position))::integer,
-               source.resource_id, source.connection_name, source.bundle_id, source.tag
-        FROM rule_targets source
-        WHERE source.rule_id = ${rule.id} AND NOT EXISTS (
-          SELECT 1 FROM rule_targets kept
-          WHERE kept.rule_id = ${twin.id} AND kept.resource_id IS NOT DISTINCT FROM source.resource_id
-            AND kept.bundle_id IS NOT DISTINCT FROM source.bundle_id AND kept.tag IS NOT DISTINCT FROM source.tag
-            AND kept.connection_name IS NOT DISTINCT FROM source.connection_name
-        )
-      `;
-      yield* sql`
-        UPDATE rules SET tighten = (SELECT tighten FROM rules r WHERE id = ${rule.id}) || rules.tighten
-        WHERE id = ${twin.id}
-      `;
-      yield* sql`DELETE FROM rules WHERE id = ${rule.id}`;
-    }
-  });
-
   const list = Effect.fn("Clients.list")(function* (userId: Session.UserId) {
-    return (yield* findAll(userId)).map(toClient);
+    return yield* store.list(userId);
   });
 
   const get = Effect.fn("Clients.get")(function* (userId: Session.UserId, clientId: Client.ClientId) {
-    const found = yield* findOne({ userId, clientId });
+    const found = yield* store.find({ userId, clientId });
     if (Option.isNone(found)) {
       return yield* new Client.ClientNotFound({ clientId });
     }
-    return toClient(found.value);
+    return found.value;
   });
 
   const create = Effect.fn("Clients.create")(function* (
@@ -210,16 +76,17 @@ export const makeClients = Effect.fn("makeClients")(function* () {
       return yield* new Organization.NoOrganization({ message: "Join an organization before adding a client" });
     }
     const id = yield* RandomId.make("cli_").pipe(Effect.provideService(SecureRandom.SecureRandom, random));
-    // One client per name and per slug: two names that make one slug would share the client's context tag.
-    const inserted = yield* sql<{ id: string }>`
-      INSERT INTO clients (id, organization_id, user_id, slug, name, tags, tool_loading, manage)
-      VALUES (${id}, ${organizationId}, ${userId}, ${Resource.slugify(request.name)}, ${request.name},
-              ${yield* encodeTags(request.tags ?? [])}::jsonb, ${request.toolLoading ?? "native"},
-              ${request.manage ?? false})
-      ON CONFLICT DO NOTHING
-      RETURNING id
-    `;
-    if (inserted.length === 0) {
+    const inserted = yield* store.insert({
+      id,
+      organizationId,
+      userId,
+      slug: Resource.slugify(request.name),
+      name: request.name,
+      tags: request.tags ?? [],
+      toolLoading: request.toolLoading ?? "native",
+      manage: request.manage ?? false,
+    });
+    if (!inserted) {
       return yield* new Client.ClientNameTaken({ clientName: request.name });
     }
     // SAFETY: the ID was generated above in the `ClientId` format.
@@ -233,18 +100,15 @@ export const makeClients = Effect.fn("makeClients")(function* () {
   ) {
     const current = yield* get(userId, clientId);
     const name = request.name ?? current.name;
-    const updated = yield* sql<{ id: string }>`
-      UPDATE clients
-      SET name = ${name}, tags = ${yield* encodeTags(request.tags ?? current.tags)}::jsonb,
-          tool_loading = ${request.toolLoading ?? current.toolLoading}, manage = ${request.manage ?? current.manage}
-      WHERE user_id = ${userId} AND id = ${clientId}
-        AND NOT EXISTS (
-          SELECT 1 FROM clients other
-          WHERE other.user_id = ${userId} AND lower(other.name) = lower(${name}) AND other.id <> ${clientId}
-        )
-      RETURNING id
-    `;
-    if (updated.length === 0) {
+    const updated = yield* store.update({
+      userId,
+      clientId,
+      name,
+      tags: request.tags ?? current.tags,
+      toolLoading: request.toolLoading ?? current.toolLoading,
+      manage: request.manage ?? current.manage,
+    });
+    if (!updated) {
       return yield* new Client.ClientNameTaken({ clientName: name });
     }
     return yield* get(userId, clientId);
@@ -252,24 +116,10 @@ export const makeClients = Effect.fn("makeClients")(function* () {
 
   const remove = Effect.fn("Clients.remove")(function* (userId: Session.UserId, clientId: Client.ClientId) {
     const client = yield* get(userId, clientId);
-    yield* sql.withTransaction(
+    yield* transactions.run(
       Effect.gen(function* () {
-        const tag = ContextTag.client(client.slug);
-        // Dropping the client's tag from a `client` group of only it would widen the rule to every client.
-        yield* sql`
-          DELETE FROM rules
-          WHERE user_id = ${userId} AND conditions -> 'tags' ? ${tag}::text
-            AND NOT EXISTS (
-              SELECT 1 FROM jsonb_array_elements_text(conditions -> 'tags') other
-              WHERE other LIKE 'client:%' AND other <> ${tag}::text
-            )
-        `;
-        yield* rewriteConditions(
-          userId,
-          tag,
-          sql`jsonb_set(conditions, '{tags}', (conditions -> 'tags') - ${tag}::text)`,
-        );
-        yield* deleteClient(sql, userId, clientId);
+        yield* rules.dropClientTag({ userId, tag: ContextTag.client(client.slug) });
+        yield* deleteClient(userId, clientId).pipe(Effect.provideContext(stores));
       }),
     );
   });
@@ -278,13 +128,11 @@ export const makeClients = Effect.fn("makeClients")(function* () {
     userId: Session.UserId,
     organizationId: Session.OrganizationId,
   ) {
-    yield* sql.withTransaction(
+    yield* transactions.run(
       Effect.gen(function* () {
-        const rows = yield* sql<{ id: string }>`
-          SELECT id FROM clients WHERE user_id = ${userId} AND organization_id = ${organizationId}
-        `;
-        yield* Effect.forEach(rows, (row) => deleteClient(sql, userId, row.id), { discard: true });
-      }),
+        const ids = yield* store.idsIn({ userId, organizationId });
+        yield* Effect.forEach(ids, (id) => deleteClient(userId, id), { discard: true });
+      }).pipe(Effect.provideContext(stores)),
     );
   });
 
@@ -307,13 +155,15 @@ export const makeClients = Effect.fn("makeClients")(function* () {
     const [id, secret] = yield* Effect.all([RandomId.make("tok_"), RandomId.secret(secretPrefix)]).pipe(
       Effect.provideService(SecureRandom.SecureRandom, random),
     );
-    const [row] = yield* sql<{ created_at: Date }>`
-      INSERT INTO api_tokens (id, client_id, name, prefix, secret_hash)
-      VALUES (${id}, ${clientId}, ${request.name}, ${secret.slice(0, shownLength)}, ${yield* hash(secret)})
-      RETURNING created_at
-    `;
+    yield* store.insertApiToken({
+      id,
+      clientId,
+      name: request.name,
+      prefix: secret.slice(0, shownLength),
+      secretHash: yield* hash(secret),
+    });
     const token = (yield* get(userId, clientId)).apiTokens.find((found) => found.id === id);
-    if (row === undefined || token === undefined) {
+    if (token === undefined) {
       return yield* Effect.die("An API token vanished as it was created");
     }
     return { token, secret };
@@ -325,10 +175,7 @@ export const makeClients = Effect.fn("makeClients")(function* () {
     tokenId: Client.ApiTokenId,
   ) {
     yield* get(userId, clientId);
-    const revoked = yield* sql<{ id: string }>`
-      DELETE FROM api_tokens WHERE id = ${tokenId} AND client_id = ${clientId} RETURNING id
-    `;
-    if (revoked.length === 0) {
+    if (!(yield* store.deleteApiToken({ tokenId, clientId }))) {
       return yield* new Client.ApiTokenNotFound({ tokenId });
     }
   });
@@ -339,59 +186,23 @@ export const makeClients = Effect.fn("makeClients")(function* () {
     oauthClientId: string,
   ) {
     yield* get(userId, clientId);
-    const revoked = yield* sql.withTransaction(deleteGrants(sql, userId, clientId, oauthClientId));
-    if (revoked.length === 0) {
+    const revoked = yield* transactions.run(
+      deleteGrants(userId, clientId, oauthClientId).pipe(Effect.provideContext(stores)),
+    );
+    if (revoked === 0) {
       return yield* new Client.OAuthGrantNotFound({ oauthClientId, clientId });
     }
-  });
-
-  const findBySecretHash = SqlSchema.findOneOption({
-    Request: Schema.String,
-    Result: Schema.Struct({
-      token_id: Client.ApiTokenId,
-      user_id: Session.UserId,
-      organization_id: Session.OrganizationId,
-      id: Client.ClientId,
-      slug: Client.ClientSlug,
-      name: Schema.String,
-      tags: Schema.Array(Resource.Tag),
-      tool_loading: Client.ToolLoading,
-      manage: Schema.Boolean,
-    }),
-    execute: (secretHash) => sql`
-      SELECT t.id AS token_id, c.user_id, c.organization_id, c.id, c.slug, c.name, c.tags, c.tool_loading, c.manage
-      FROM api_tokens t JOIN clients c ON c.id = t.client_id
-      WHERE t.secret_hash = ${secretHash}
-    `,
   });
 
   const authenticate = Effect.fn("Clients.authenticate")(function* (secret: string) {
     if (!secret.startsWith(secretPrefix)) {
       return Option.none<Holder>();
     }
-    const found = yield* findBySecretHash(yield* hash(secret));
-    if (Option.isNone(found)) {
-      return Option.none<Holder>();
+    const found = yield* store.findBySecretHash(yield* hash(secret));
+    if (Option.isSome(found)) {
+      yield* store.touchApiToken(found.value.tokenId);
     }
-    const row = found.value;
-    // Written at most once a minute per token, so a busy harness does not write on every request.
-    yield* sql`
-      UPDATE api_tokens SET last_used_at = now()
-      WHERE id = ${row.token_id} AND (last_used_at IS NULL OR last_used_at < now() - interval '1 minute')
-    `;
-    return Option.some<Holder>({
-      tokenId: row.token_id,
-      userId: row.user_id,
-      organizationId: row.organization_id,
-      client: {
-        id: row.id,
-        slug: row.slug,
-        name: row.name,
-        tags: row.tags,
-        toolLoading: row.tool_loading,
-        manage: row.manage,
-      },
-    });
+    return found;
   });
 
   return Clients.of({
@@ -409,7 +220,11 @@ export const makeClients = Effect.fn("makeClients")(function* () {
   });
 });
 
-export const ClientsLive: Layer.Layer<Clients, never, SqlClient.SqlClient> = Layer.effect(Clients, makeClients()).pipe(
+export const ClientsLive: Layer.Layer<
+  Clients,
+  never,
+  Transactions.Transactions | AuthStore | ClientStore | McpContextStore | RuleStore
+> = Layer.effect(Clients, makeClients()).pipe(
   Layer.provide(Digest.layerWebCrypto),
   Layer.provide(SecureRandom.layerWebCrypto),
 );

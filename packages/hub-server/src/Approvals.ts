@@ -40,7 +40,7 @@ import type * as AuditLog from "./AuditLog.ts";
 import type * as Database from "./Database.ts";
 import type * as MemberAccess from "./MemberAccess.ts";
 
-export type Failure = Database.Failure;
+export type Failure = Database.DatabaseError | Schema.SchemaError;
 /** How long after approving the call may be retried. */
 export const approvedMillis = 5 * 60 * 1000;
 

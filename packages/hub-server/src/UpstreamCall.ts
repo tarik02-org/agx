@@ -32,6 +32,6 @@ export class UpstreamCall extends Context.Service<
       tool: string,
       args: McpSchema.ToolArguments,
       call: McpServer.ToolCall,
-    ) => Effect.Effect<McpServer.ToolAnswer, McpError.McpToolError | Database.Failure>;
+    ) => Effect.Effect<McpServer.ToolAnswer, McpError.McpToolError | Database.DatabaseError>;
   }
 >()("@agx-hub/server/UpstreamCall") {}

@@ -6,6 +6,7 @@ import type * as Resource from "@agx-hub/domain/Resource";
 import type * as Credential from "@agx-hub/domain/Credential";
 import type * as Selection from "@agx-hub/domain/Selection";
 import * as Context from "effect/Context";
+import type * as Schema from "effect/Schema";
 import type * as Effect from "effect/Effect";
 import type * as Database from "./Database.ts";
 import type * as EventBus from "./EventBus.ts";
@@ -13,7 +14,7 @@ import type * as HarnessAuth from "./HarnessAuth.ts";
 import type * as UpstreamServing from "./UpstreamServing.ts";
 import type * as MemberAccess from "./MemberAccess.ts";
 
-type Failure = Database.Failure;
+type Failure = Database.DatabaseError | Schema.SchemaError;
 
 export class UpstreamTools extends Context.Service<
   UpstreamTools,

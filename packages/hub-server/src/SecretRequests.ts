@@ -11,12 +11,13 @@ import type * as Resource from "@agx-hub/domain/Resource";
 import type * as SecretRequest from "@agx-hub/domain/SecretRequest";
 import type * as Session from "@agx-hub/domain/Session";
 import * as Context from "effect/Context";
+import type * as Schema from "effect/Schema";
 import type * as DateTime from "effect/DateTime";
 import type * as Effect from "effect/Effect";
 import type * as Database from "./Database.ts";
 import type * as MemberAccess from "./MemberAccess.ts";
 
-type Failure = Database.Failure;
+type Failure = Database.DatabaseError | Schema.SchemaError;
 
 /** How long a link works after it was made. */
 export const lifetimeMillis = 15 * 60 * 1000;

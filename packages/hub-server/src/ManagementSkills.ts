@@ -189,7 +189,7 @@ export const editSkill = (context: ManagementTool.Context): McpServer.Tool<never
             return yield* ManagementTool.answer({ source_id: params.source_id, skill: params.skill, deleted: true });
           }
           // Creating the source, the skill, its resource and its rule, and writing files, commit as one.
-          const resourceId = yield* context.sql.withTransaction(
+          const resourceId = yield* context.transactions.run(
             Effect.gen(function* () {
               let resourceId: string | null = null;
               if (action === "create") {

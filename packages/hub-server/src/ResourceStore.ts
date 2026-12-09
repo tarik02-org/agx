@@ -1,505 +1,102 @@
-import * as Resource from "@agx-hub/domain/Resource";
-import * as Session from "@agx-hub/domain/Session";
-import * as Effect from "effect/Effect";
-import * as Option from "effect/Option";
-import * as Schema from "effect/Schema";
-import * as SqlClient from "effect/sql/SqlClient";
-import * as SqlSchema from "effect/sql/SqlSchema";
-import type * as Statement from "effect/sql/Statement";
-import * as MemberAccess from "./MemberAccess.ts";
+/**
+ * An organization's resources (`resources`) and the saved versions of its instructions (`instruction_versions`). What
+ * hangs off a resource goes with it by cascade: its connections, server secrets, approvals, instruction versions, and
+ * the bundle items and rule targets naming it. The rules it leaves without targets are the caller's to drop
+ * (`RuleStore.deleteEmptyIn`).
+ */
+import type * as Resource from "@agx-hub/domain/Resource";
+import type * as Session from "@agx-hub/domain/Session";
+import type * as Skill from "@agx-hub/domain/Skill";
+import * as Context from "effect/Context";
+import type * as Effect from "effect/Effect";
+import type * as Option from "effect/Option";
 import type * as Database from "./Database.ts";
 
-type Failure = Database.Failure;
-
-// A shared credential goes to whoever a server applies to, sent to the server's URL; a personal server's owner points
-// that URL anywhere, so a shared credential on one would hand them the organization's secret.
-const refuseSharedOnPersonal = (spec: Resource.ResourceSpec, ownerId: Session.UserId | null) =>
-  ownerId !== null && Resource.ResourceSpec.guards.McpServer(spec) && Resource.sharedCredentialIds(spec.auth).length > 0
-    ? Effect.fail(
-        new Session.Forbidden({
-          message:
-            "A personal MCP server cannot use a shared credential; an owner or admin shares it with a team or everyone first",
-        }),
-      )
-    : Effect.void;
-
-const ResourceRow = Schema.Struct({
-  id: Resource.ResourceId,
-  name: Schema.String,
-  description: Schema.String,
-  spec: Schema.Unknown,
-  owner_user_id: Schema.NullOr(Session.UserId),
-  draft: Schema.Boolean,
-  tags: Schema.Array(Resource.Tag),
-  /** A skill resource's source, for its automatic tag: its ID, and its repository unless it is local. */
-  source_id: Schema.NullOr(Schema.String),
-  source_repository: Schema.NullOr(Schema.String),
-  created_at: Schema.DateTimeUtcFromDate,
-  updated_at: Schema.DateTimeUtcFromDate,
-});
-
-const resourceColumns = `r.id, r.name, r.description, r.spec, r.owner_user_id, r.draft, r.tags,
-  s.id AS source_id, s.repository_url AS source_repository, r.created_at, r.updated_at`;
-
-/** Resources with the skill source a skill resource names, if it exists. */
-const resourcesJoined = `resources r LEFT JOIN skill_sources s
-  ON s.organization_id = r.organization_id AND r.kind = 'skill' AND s.id = r.spec ->> 'sourceId'`;
-
-const TagsJson = Schema.fromJsonString(Resource.Tags);
-
-const SpecJson = Schema.fromJsonString(Resource.ResourceSpec);
-const decodeSpec = Schema.decodeUnknownEffect(Resource.ResourceSpec);
-
-const InstructionVersionRow = Schema.Struct({
-  version: Resource.InstructionVersionNumber,
-  name: Schema.String,
-  description: Schema.String,
-  content: Schema.String,
-  sort_order: Resource.InstructionsOrder,
-  author_id: Schema.NullOr(Schema.String),
-  author_name: Schema.NullOr(Schema.String),
-  message: Schema.NullOr(Schema.String),
-  created_at: Schema.DateTimeUtcFromDate,
-});
-
-const nonEmptyMessage = (message: string | undefined): string | null => {
-  const trimmed = message?.trim();
-  return trimmed === undefined || trimmed.length === 0 ? null : trimmed;
-};
-
-const toInstructionVersion = (
-  row: typeof InstructionVersionRow.Type,
-  current: boolean,
-): Resource.InstructionVersion => ({
-  version: row.version,
-  name: row.name,
-  description: row.description,
-  content: row.content,
-  order: row.sort_order,
-  author: row.author_id === null ? null : { id: row.author_id, name: row.author_name ?? row.author_id },
-  message: row.message,
-  createdAt: row.created_at,
-  current,
-});
-
-/**
- * Deletes the resources `which` picks, answering how many there were. What hangs off them goes by cascade: their
- * connections, server secrets, approvals, and the bundle items and rule targets naming them. The rules they leave
- * without targets are the caller's to drop (`RuleStore.dropEmptyRules`).
- */
-export const deleteWhere = Effect.fn("ResourceStore.deleteWhere")(function* (
-  sql: SqlClient.SqlClient,
-  which: Statement.Fragment,
-) {
-  const deleted = yield* sql<{ id: string }>`DELETE FROM resources WHERE ${which} RETURNING id`;
-  return deleted.length;
-});
-
-/** What resources need of the rules: deleting a resource drops the rules it left without targets. */
-export interface Dependencies {
-  readonly dropEmptyRules: (organizationId: Session.OrganizationId) => Effect.Effect<void, Failure>;
+/** One resource of an organization. */
+export interface ResourceKey {
+  readonly organizationId: Session.OrganizationId;
+  readonly resourceId: Resource.ResourceId;
 }
 
-/** An organization's resources, read and changed as a member, with the member's permissions checked. */
-export const make = Effect.fn("ResourceStore.make")(function* ({ dropEmptyRules }: Dependencies) {
-  const sql = yield* SqlClient.SqlClient;
+/** A resource to insert. */
+export interface NewResource {
+  readonly organizationId: Session.OrganizationId;
+  readonly id: Resource.ResourceId;
+  readonly name: string;
+  readonly description: string;
+  readonly spec: Resource.ResourceSpec;
+  /** Whose personal resource it is; `null` for the organization's. */
+  readonly ownerId: Session.UserId | null;
+  readonly draft: boolean;
+  readonly tags: ReadonlyArray<Resource.Tag>;
+}
 
-  const findResources = SqlSchema.findAll({
-    Request: Session.OrganizationId,
-    Result: ResourceRow,
-    execute: (organizationId) => sql`
-      SELECT ${sql.literal(resourceColumns)} FROM ${sql.literal(resourcesJoined)}
-      WHERE r.organization_id = ${organizationId} ORDER BY r.id
-    `,
-  });
+/** What an update writes; without `tags`, the stored ones stay. */
+export interface ResourceChange extends ResourceKey {
+  readonly name: string;
+  readonly description: string;
+  readonly spec: Resource.ResourceSpec;
+  readonly tags?: ReadonlyArray<Resource.Tag> | undefined;
+}
 
-  const findResource = SqlSchema.findOneOption({
-    Request: Schema.Struct({ organizationId: Session.OrganizationId, resourceId: Resource.ResourceId }),
-    Result: ResourceRow,
-    execute: ({ organizationId, resourceId }) => sql`
-      SELECT ${sql.literal(resourceColumns)} FROM ${sql.literal(resourcesJoined)}
-      WHERE r.organization_id = ${organizationId} AND r.id = ${resourceId}
-    `,
-  });
+/** What an instructions resource serves, as one of its versions saves it. */
+export interface InstructionSnapshot {
+  readonly name: string;
+  readonly description: string;
+  readonly content: string;
+  readonly order: number;
+}
 
-  const toResource = Effect.fn("Configuration.toResource")(function* (row: typeof ResourceRow.Type) {
-    const spec = yield* decodeSpec(row.spec);
-    const resource: Resource.Resource = {
-      id: row.id,
-      name: row.name,
-      description: row.description,
-      spec,
-      ownerId: row.owner_user_id,
-      draft: row.draft,
-      tags: row.tags,
-      autoTags: Resource.autoTags(
-        spec,
-        row.source_id === null ? null : { id: row.source_id, repositoryUrl: row.source_repository },
-      ),
-      createdAt: row.created_at,
-      updatedAt: row.updated_at,
-    };
-    return resource;
-  });
+/** A version to save: the next number after the resource's newest. */
+export interface NewInstructionVersion extends ResourceKey {
+  readonly snapshot: InstructionSnapshot;
+  readonly author: Resource.InstructionAuthor | null;
+  readonly message: string | null;
+}
 
-  const listResources = Effect.fn("Configuration.listResources")(function* (organizationId: Session.OrganizationId) {
-    const rows = yield* findResources(organizationId);
-    return yield* Effect.forEach(rows, (row) => toResource(row));
-  });
+type Failure = Database.DatabaseError;
 
-  const getResource = Effect.fn("Configuration.getResource")(function* (
-    organizationId: Session.OrganizationId,
-    resourceId: Resource.ResourceId,
-  ) {
-    const found = yield* findResource({ organizationId, resourceId });
-    if (Option.isNone(found)) {
-      return yield* new Resource.ResourceNotFound({ resourceId });
-    }
-    return yield* toResource(found.value);
-  });
-
-  const lookupAuthor = Effect.fn("Configuration.lookupAuthor")(function* (userId: Session.UserId | null) {
-    if (userId === null) {
-      return null;
-    }
-    const rows = yield* sql<{ name: string | null }>`
-      SELECT COALESCE(NULLIF(name, ''), email, id) AS name FROM users WHERE id = ${userId}
-    `;
-    const found = rows[0];
-    return found === undefined ? null : { id: userId, name: found.name ?? userId };
-  });
-
-  const recordInstructionVersion = Effect.fn("Configuration.recordInstructionVersion")(function* (
-    organizationId: Session.OrganizationId,
-    resourceId: Resource.ResourceId,
-    snapshot: {
-      readonly name: string;
-      readonly description: string;
-      readonly content: string;
-      readonly order: number;
-    },
-    actorUserId: Session.UserId | null,
-    message: string | null,
-  ) {
-    const author = yield* lookupAuthor(actorUserId);
-    yield* sql`
-      INSERT INTO instruction_versions
-        (organization_id, resource_id, version, name, description, content, sort_order, author_id, author_name, message)
-      VALUES (
-        ${organizationId},
-        ${resourceId},
-        COALESCE((
-          SELECT MAX(version) FROM instruction_versions v
-          WHERE v.organization_id = ${organizationId} AND v.resource_id = ${resourceId}
-        ), 0) + 1,
-        ${snapshot.name},
-        ${snapshot.description},
-        ${snapshot.content},
-        ${snapshot.order},
-        ${author?.id ?? null},
-        ${author?.name ?? null},
-        ${message}
-      )
-    `;
-  });
-
-  const createResource = Effect.fn("Configuration.createResource")(function* (
-    organizationId: Session.OrganizationId,
-    request: Resource.CreateResource,
-    ownerId: Session.UserId | null,
-    actorUserId: Session.UserId | null,
-  ) {
-    yield* refuseSharedOnPersonal(request.spec, ownerId);
-    const json = yield* Schema.encodeEffect(SpecJson)(request.spec);
-    const draft = ownerId !== null && request.draft === true;
-    const tags = yield* Schema.encodeEffect(TagsJson)(request.tags ?? []);
-    const inserted = yield* sql.withTransaction(
-      Effect.gen(function* () {
-        const rows = yield* sql<{ id: string }>`
-          INSERT INTO resources
-            (organization_id, id, kind, name, description, spec, owner_user_id, draft, tags)
-          VALUES (${organizationId}, ${request.id}, ${Resource.kindOf(request.spec)}, ${request.name}, ${request.description},
-                  ${json}::jsonb, ${ownerId}, ${draft}, ${tags}::jsonb)
-          ON CONFLICT DO NOTHING
-          RETURNING id
-        `;
-        const row = rows[0];
-        if (row === undefined) {
-          return null;
-        }
-        if (Resource.ResourceSpec.guards.Instructions(request.spec)) {
-          yield* recordInstructionVersion(
-            organizationId,
-            request.id,
-            {
-              name: request.name,
-              description: request.description,
-              content: request.spec.content,
-              order: request.spec.order,
-            },
-            actorUserId,
-            nonEmptyMessage(request.message),
-          );
-        }
-        return row.id;
-      }),
-    );
-    if (inserted === null) {
-      return yield* new Resource.ResourceIdTaken({ resourceId: request.id });
-    }
-    return yield* getResource(organizationId, request.id).pipe(Effect.orDie);
-  });
-
-  const updateResource = Effect.fn("Configuration.updateResource")(function* (
-    organizationId: Session.OrganizationId,
-    resourceId: Resource.ResourceId,
-    request: Resource.UpdateResource,
-    actorUserId: Session.UserId | null,
-  ) {
-    const current = yield* getResource(organizationId, resourceId);
-    if (current.spec._tag !== request.spec._tag) {
-      return yield* new Resource.ResourceKindChanged({ resourceId, kind: Resource.kindOf(current.spec) });
-    }
-    yield* refuseSharedOnPersonal(request.spec, current.ownerId);
-    const tags = yield* Schema.encodeEffect(TagsJson)(request.tags ?? current.tags);
-    const json = yield* Schema.encodeEffect(SpecJson)(request.spec);
-    const message = nonEmptyMessage(request.message);
-    yield* sql.withTransaction(
-      Effect.gen(function* () {
-        const rows = yield* sql<{ id: string }>`
-          UPDATE resources
-          SET name = ${request.name}, description = ${request.description}, spec = ${json}::jsonb, tags = ${tags}::jsonb
-          WHERE organization_id = ${organizationId} AND id = ${resourceId}
-          RETURNING id
-        `;
-        const row = rows[0];
-        if (
-          row !== undefined &&
-          Resource.ResourceSpec.guards.Instructions(request.spec) &&
-          Resource.ResourceSpec.guards.Instructions(current.spec)
-        ) {
-          const changed =
-            current.name !== request.name ||
-            current.description !== request.description ||
-            current.spec.content !== request.spec.content ||
-            current.spec.order !== request.spec.order;
-          if (changed || message !== null) {
-            yield* recordInstructionVersion(
-              organizationId,
-              resourceId,
-              {
-                name: request.name,
-                description: request.description,
-                content: request.spec.content,
-                order: request.spec.order,
-              },
-              actorUserId,
-              message,
-            );
-          }
-        }
-      }),
-    );
-    return yield* getResource(organizationId, resourceId);
-  });
-
-  const removeResource = Effect.fn("Configuration.removeResource")(function* (
-    organizationId: Session.OrganizationId,
-    resourceId: Resource.ResourceId,
-  ) {
-    const deleted = yield* sql.withTransaction(
-      Effect.tap(deleteWhere(sql, sql`organization_id = ${organizationId} AND id = ${resourceId}`), () =>
-        dropEmptyRules(organizationId),
-      ),
-    );
-    if (deleted === 0) {
-      return yield* new Resource.ResourceNotFound({ resourceId });
-    }
-  });
-
-  const visibleResources = Effect.fn("Configuration.visibleResources")(function* (member: MemberAccess.Member) {
-    const all = yield* listResources(member.membership.id);
-    const manages = MemberAccess.isManager(member.membership);
-    return all.filter((resource) => MemberAccess.visibleTo(resource, member.userId, manages));
-  });
-
-  const visibleResource = Effect.fn("Configuration.visibleResource")(function* (
-    member: MemberAccess.Member,
-    resourceId: Resource.ResourceId,
-  ) {
-    const resource = yield* getResource(member.membership.id, resourceId);
-    if (!MemberAccess.visibleTo(resource, member.userId, MemberAccess.isManager(member.membership))) {
-      return yield* new Resource.ResourceNotFound({ resourceId });
-    }
-    return resource;
-  });
-
-  const changeableResource = Effect.fn("Configuration.changeableResource")(function* (
-    member: MemberAccess.Member,
-    resourceId: Resource.ResourceId,
-  ) {
-    const resource = yield* visibleResource(member, resourceId);
-    if (!MemberAccess.mayChange(resource, member.userId, MemberAccess.isManager(member.membership))) {
-      return yield* new Session.Forbidden({ message: "Only owners and admins change the organization's resources" });
-    }
-    return resource;
-  });
-
-  /**
-   * Fails unless the member sees the source a skill resource names (`SkillSources.visibleTo`): a personal source's
-   * skills are served through a resource, so naming another member's would read their private repository. Only a
-   * manager, who sees every source, makes one the organization's by sharing it.
-   */
-  const requireSourceVisible = Effect.fn("Configuration.requireSourceVisible")(function* (
-    member: MemberAccess.Member,
-    spec: Resource.ResourceSpec,
-  ) {
-    if (!Resource.ResourceSpec.guards.Skill(spec) || MemberAccess.isManager(member.membership)) {
-      return;
-    }
-    const owners = yield* sql<{ owner_user_id: string | null }>`
-      SELECT owner_user_id FROM skill_sources s
-      WHERE organization_id = ${member.membership.id} AND id = ${spec.sourceId}
-    `;
-    const owner = owners[0]?.owner_user_id ?? null;
-    if (owner !== null && owner !== member.userId) {
-      return yield* new Session.Forbidden({ message: `There is no skill source ${spec.sourceId} you can use` });
-    }
-  });
-
-  const createResourceAs = Effect.fn("Configuration.createResourceAs")(function* (
-    member: MemberAccess.Member,
-    request: Resource.CreateResource,
-  ) {
-    const personal = request.personal === true || request.draft === true;
-    if (!personal) {
-      yield* MemberAccess.requireManager(
-        member,
-        "Members add resources for themselves; owners and admins share them with others",
-      );
-    }
-    yield* requireSourceVisible(member, request.spec);
-    return yield* createResource(member.membership.id, request, personal ? member.userId : null, member.userId);
-  });
-
-  const updateResourceAs = Effect.fn("Configuration.updateResourceAs")(function* (
-    member: MemberAccess.Member,
-    resourceId: Resource.ResourceId,
-    request: Resource.UpdateResource,
-  ) {
-    yield* changeableResource(member, resourceId);
-    yield* requireSourceVisible(member, request.spec);
-    return yield* updateResource(member.membership.id, resourceId, request, member.userId);
-  });
-
-  const findInstructionVersions = SqlSchema.findAll({
-    Request: Schema.Struct({ organizationId: Session.OrganizationId, resourceId: Resource.ResourceId }),
-    Result: InstructionVersionRow,
-    execute: ({ organizationId, resourceId }) => sql`
-      SELECT v.version, v.name, v.description, v.content, v.sort_order, v.author_id, v.author_name, v.message,
-             v.created_at
-      FROM instruction_versions v
-      JOIN resources r ON r.organization_id = v.organization_id AND r.id = v.resource_id
-      WHERE r.organization_id = ${organizationId} AND r.id = ${resourceId}
-      ORDER BY v.version DESC
-    `,
-  });
-
-  const instructionHistory = Effect.fn("Configuration.instructionHistory")(function* (
-    member: MemberAccess.Member,
-    resourceId: Resource.ResourceId,
-  ) {
-    const resource = yield* visibleResource(member, resourceId);
-    if (!Resource.ResourceSpec.guards.Instructions(resource.spec)) {
-      return yield* new Session.InvalidRequest({ message: `Resource ${resourceId} is not instructions` });
-    }
-    const rows = yield* findInstructionVersions({ organizationId: member.membership.id, resourceId });
-    return {
-      resourceId,
-      entries: rows.map((row, index) => toInstructionVersion(row, index === 0)),
-    } satisfies Resource.InstructionHistory;
-  });
-
-  const rollbackInstruction = Effect.fn("Configuration.rollbackInstruction")(function* (
-    member: MemberAccess.Member,
-    resourceId: Resource.ResourceId,
-    request: Resource.RollbackInstruction,
-  ) {
-    const resource = yield* changeableResource(member, resourceId);
-    if (!Resource.ResourceSpec.guards.Instructions(resource.spec)) {
-      return yield* new Session.InvalidRequest({ message: `Resource ${resourceId} is not instructions` });
-    }
-    const organizationId = member.membership.id;
-    yield* sql.withTransaction(
-      Effect.gen(function* () {
-        const locked = yield* sql<{ id: string }>`
-          SELECT r.id FROM resources r
-          WHERE r.organization_id = ${organizationId} AND r.id = ${resourceId}
-          FOR UPDATE
-        `;
-        const row = locked[0];
-        if (row === undefined) {
-          return yield* new Resource.ResourceNotFound({ resourceId });
-        }
-        const versions = yield* sql<{
-          name: string;
-          description: string;
-          content: string;
-          sort_order: number;
-        }>`
-          SELECT v.name, v.description, v.content, v.sort_order
-          FROM instruction_versions v
-          WHERE v.organization_id = ${organizationId} AND v.resource_id = ${resourceId} AND v.version = ${request.version}
-        `;
-        const target = versions[0];
-        if (target === undefined) {
-          return yield* new Resource.InstructionVersionNotFound({ resourceId, version: request.version });
-        }
-        const spec = Resource.ResourceSpec.cases.Instructions.make({
-          content: target.content,
-          order: target.sort_order,
-        });
-        const json = yield* Schema.encodeEffect(SpecJson)(spec);
-        yield* sql`
-          UPDATE resources
-          SET name = ${target.name}, description = ${target.description}, spec = ${json}::jsonb
-          WHERE organization_id = ${organizationId} AND id = ${resourceId}
-        `;
-        yield* recordInstructionVersion(
-          organizationId,
-          resourceId,
-          {
-            name: target.name,
-            description: target.description,
-            content: target.content,
-            order: target.sort_order,
-          },
-          member.userId,
-          nonEmptyMessage(request.message) ?? `Rolled back to v${request.version}`,
-        );
-      }),
-    );
-    return yield* getResource(organizationId, resourceId);
-  });
-
-  const removeResourceAs = Effect.fn("Configuration.removeResourceAs")(function* (
-    member: MemberAccess.Member,
-    resourceId: Resource.ResourceId,
-  ) {
-    yield* changeableResource(member, resourceId);
-    yield* removeResource(member.membership.id, resourceId);
-  });
-
-  return {
-    listResources,
-    getResource,
-    visibleResources,
-    visibleResource,
-    changeableResource,
-    createResourceAs,
-    updateResourceAs,
-    removeResourceAs,
-    instructionHistory,
-    rollbackInstruction,
-  };
-});
+export class ResourceStore extends Context.Service<
+  ResourceStore,
+  {
+    /** The organization's resources, by ID. */
+    readonly list: (organizationId: Session.OrganizationId) => Effect.Effect<ReadonlyArray<Resource.Resource>, Failure>;
+    readonly find: (key: ResourceKey) => Effect.Effect<Option.Option<Resource.Resource>, Failure>;
+    /** The IDs of every resource of the organization. */
+    readonly ids: (organizationId: Session.OrganizationId) => Effect.Effect<ReadonlyArray<string>, Failure>;
+    /** The IDs of the organization's own resources, which no member owns. */
+    readonly sharedIds: (organizationId: Session.OrganizationId) => Effect.Effect<ReadonlyArray<string>, Failure>;
+    /** The skill resources serving a source's skills, by ID. */
+    readonly usingSource: (source: {
+      readonly organizationId: Session.OrganizationId;
+      readonly sourceId: Skill.SkillSourceId;
+    }) => Effect.Effect<ReadonlyArray<string>, Failure>;
+    /** Inserts the resource; `false` when its ID is taken. */
+    readonly insert: (resource: NewResource) => Effect.Effect<boolean, Failure>;
+    /** `false` when there is no such resource. */
+    readonly update: (change: ResourceChange) => Effect.Effect<boolean, Failure>;
+    /** Locks the resource's row until the surrounding transaction ends; `false` when there is no such resource. */
+    readonly lock: (key: ResourceKey) => Effect.Effect<boolean, Failure>;
+    /** Finishes a draft, leaving it its owner's. */
+    readonly finishDraft: (key: ResourceKey) => Effect.Effect<void, Failure>;
+    /** Makes the resource the organization's, finishing it if it was a draft. */
+    readonly share: (key: ResourceKey) => Effect.Effect<void, Failure>;
+    /** `false` when there was no such resource. */
+    readonly delete: (key: ResourceKey) => Effect.Effect<boolean, Failure>;
+    /** Deletes a member's personal resources in the organization. */
+    readonly deleteOwnedBy: (owner: {
+      readonly organizationId: Session.OrganizationId;
+      readonly userId: Session.UserId;
+    }) => Effect.Effect<number, Failure>;
+    /** Deletes the personal resources of people no longer members of the organization; answers how many. */
+    readonly deleteDeparted: Effect.Effect<number, Failure>;
+    readonly recordInstructionVersion: (version: NewInstructionVersion) => Effect.Effect<void, Failure>;
+    /** The resource's saved instruction versions, newest (the one served) first. */
+    readonly instructionVersions: (
+      key: ResourceKey,
+    ) => Effect.Effect<ReadonlyArray<Resource.InstructionVersion>, Failure>;
+    readonly findInstructionVersion: (
+      version: ResourceKey & { readonly version: number },
+    ) => Effect.Effect<Option.Option<InstructionSnapshot>, Failure>;
+  }
+>()("@agx-hub/server/ResourceStore") {}

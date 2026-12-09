@@ -6,7 +6,7 @@ import * as Effect from "effect/Effect";
 import * as Schema from "effect/Schema";
 import type * as Database from "./Database.ts";
 
-type Failure = Database.Failure;
+type Failure = Database.DatabaseError | Schema.SchemaError;
 
 const YamlString = Schema.fromJsonString(Schema.String);
 

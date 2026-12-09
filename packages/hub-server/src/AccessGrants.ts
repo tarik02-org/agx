@@ -25,6 +25,7 @@ import type * as Approval from "@agx-hub/domain/Approval";
 import type * as Session from "@agx-hub/domain/Session";
 import type * as McpServer from "@agx-hub/mcp/McpServer";
 import * as Context from "effect/Context";
+import type * as Schema from "effect/Schema";
 import type * as Effect from "effect/Effect";
 import * as Glob from "effect/Glob";
 import type * as Configuration from "./Configuration.ts";
@@ -34,7 +35,7 @@ import * as SelectionEngine from "./SelectionEngine.ts";
 import type * as Database from "./Database.ts";
 import type * as MemberAccess from "./MemberAccess.ts";
 
-type Failure = Database.Failure;
+type Failure = Database.DatabaseError | Schema.SchemaError;
 
 /**
  * The current place of a context, where `hours` and `always` grants turn something on: the same place My setup's

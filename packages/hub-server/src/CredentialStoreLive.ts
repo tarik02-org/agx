@@ -9,9 +9,11 @@ import * as Schema from "effect/Schema";
 import * as SqlClient from "effect/sql/SqlClient";
 import * as SqlSchema from "effect/sql/SqlSchema";
 import type * as Statement from "effect/sql/Statement";
+import * as Database from "./Database.ts";
 import * as Encryption from "./Encryption.ts";
 import * as RandomId from "./RandomId.ts";
 import {
+  CredentialLockTimeout,
   CredentialStore,
   PersonalKey,
   Row,
@@ -38,7 +40,7 @@ const deleteWhere = Effect.fn("CredentialStore.deleteWhere")(function* (
     Result: Row,
     execute: () => sql`DELETE FROM upstream_credentials WHERE ${which} RETURNING ${sql.literal(columns)}`,
   })(undefined);
-});
+}, Database.failsAs("CredentialStore.delete"));
 
 const OAuthStateJson = Schema.fromJsonString(Credential.OAuthState);
 const HeaderNamesJson = Schema.fromJsonString(Schema.Array(Schema.String));
@@ -51,41 +53,53 @@ export const makeCredentialStore = Effect.fn("makeCredentialStore")(function* ()
   const encryption = yield* Encryption.Encryption;
   const random = yield* SecureRandom.SecureRandom;
 
-  const findById = SqlSchema.findOneOption({
-    Request: Schema.String,
-    Result: Row,
-    execute: (id) => sql`SELECT ${sql.literal(columns)} FROM upstream_credentials c WHERE id = ${id}`,
-  });
+  const findById = Effect.fn("CredentialStore.findById")(
+    SqlSchema.findOneOption({
+      Request: Schema.String,
+      Result: Row,
+      execute: (id) => sql`SELECT ${sql.literal(columns)} FROM upstream_credentials c WHERE id = ${id}`,
+    }),
+    Database.failsAs("CredentialStore.findById"),
+  );
 
   /** The organization's shared credentials and the user's own personal ones. */
-  const findVisible = SqlSchema.findAll({
-    Request: Schema.Struct({ organizationId: Session.OrganizationId, userId: Session.UserId }),
-    Result: Row,
-    execute: ({ organizationId, userId }) => sql`
-      SELECT ${sql.literal(columns)} FROM upstream_credentials c
-      WHERE organization_id = ${organizationId} AND (owner <> 'user' OR user_id = ${userId})
-      ORDER BY owner = 'user', lower(name), created_at
-    `,
-  });
+  const findVisible = Effect.fn("CredentialStore.findVisible")(
+    SqlSchema.findAll({
+      Request: Schema.Struct({ organizationId: Session.OrganizationId, userId: Session.UserId }),
+      Result: Row,
+      execute: ({ organizationId, userId }) => sql`
+        SELECT ${sql.literal(columns)} FROM upstream_credentials c
+        WHERE organization_id = ${organizationId} AND (owner <> 'user' OR user_id = ${userId})
+        ORDER BY owner = 'user', lower(name), created_at
+      `,
+    }),
+    Database.failsAs("CredentialStore.findVisible"),
+  );
 
-  const findPersonal = SqlSchema.findOneOption({
-    Request: PersonalKey,
-    Result: Row,
-    execute: ({ organizationId, userId, resourceId, connection }) => sql`
-      SELECT ${sql.literal(columns)} FROM upstream_credentials c
-      WHERE owner = 'user' AND organization_id = ${organizationId} AND user_id = ${userId}
-        AND resource_id = ${resourceId} AND connection_name = ${connection}
-    `,
-  });
+  const findPersonal = Effect.fn("CredentialStore.findPersonal")(
+    SqlSchema.findOneOption({
+      Request: PersonalKey,
+      Result: Row,
+      execute: ({ organizationId, userId, resourceId, connection }) => sql`
+        SELECT ${sql.literal(columns)} FROM upstream_credentials c
+        WHERE owner = 'user' AND organization_id = ${organizationId} AND user_id = ${userId}
+          AND resource_id = ${resourceId} AND connection_name = ${connection}
+      `,
+    }),
+    Database.failsAs("CredentialStore.findPersonal"),
+  );
 
-  const findShared = SqlSchema.findAll({
-    Request: Schema.Struct({ organizationId: Session.OrganizationId, ids: Schema.Array(Schema.String) }),
-    Result: Row,
-    execute: ({ organizationId, ids }) => sql`
-      SELECT ${sql.literal(columns)} FROM upstream_credentials c
-      WHERE organization_id = ${organizationId} AND owner <> 'user' AND id IN ${sql.in(ids)}
-    `,
-  });
+  const findShared = Effect.fn("CredentialStore.findShared")(
+    SqlSchema.findAll({
+      Request: Schema.Struct({ organizationId: Session.OrganizationId, ids: Schema.Array(Schema.String) }),
+      Result: Row,
+      execute: ({ organizationId, ids }) => sql`
+        SELECT ${sql.literal(columns)} FROM upstream_credentials c
+        WHERE organization_id = ${organizationId} AND owner <> 'user' AND id IN ${sql.in(ids)}
+      `,
+    }),
+    Database.failsAs("CredentialStore.findShared"),
+  );
 
   const deleteById = (id: string) => deleteWhere(sql, sql`id = ${id}`);
 
@@ -97,18 +111,30 @@ export const makeCredentialStore = Effect.fn("makeCredentialStore")(function* ()
     );
 
   // A value that does not decrypt under the master key is a broken deployment, not a request error.
-  const seal = Effect.fn("UpstreamCredentials.seal")(function* (id: string, secret: Secret) {
+  const seal = Effect.fn("CredentialStore.seal")(function* (id: string, secret: Secret) {
     const json = yield* Schema.encodeEffect(SecretJson)(secret);
     return yield* encryption.encryptString(json, credentialRecord(id)).pipe(Effect.orDie);
   });
 
-  const unseal = (row: Row) => openSecret(encryption, row.id, row.sealed);
+  const unseal = Effect.fn("CredentialStore.unseal")(
+    (row: Row) => openSecret(encryption, row.id, row.sealed),
+    Database.failsAs("CredentialStore.unseal"),
+  );
 
   /** Locks a credential's row until the surrounding transaction ends. */
-  const lock = (id: string) =>
+  const lockRow = (id: string) =>
     sql`SELECT id FROM upstream_credentials c WHERE id = ${id} FOR UPDATE`.pipe(Effect.asVoid);
 
-  const getRow = Effect.fn("UpstreamCredentials.getRow")(function* (id: string) {
+  const lock = Effect.fn("CredentialStore.lock")(function* (id: string, timeoutMillis: number) {
+    yield* sql`SELECT set_config('lock_timeout', ${`${timeoutMillis}ms`}, true)`;
+    yield* lockRow(id).pipe(
+      Effect.catchReason("SqlError", "LockTimeoutError", () =>
+        Effect.fail(new CredentialLockTimeout({ credentialId: id })),
+      ),
+    );
+  }, Database.failsAs("CredentialStore.lock"));
+
+  const getRow = Effect.fn("CredentialStore.getRow")(function* (id: string) {
     const found = yield* findById(id);
     if (Option.isNone(found)) {
       return yield* Effect.die(`Credential ${id} vanished`);
@@ -116,7 +142,7 @@ export const makeCredentialStore = Effect.fn("makeCredentialStore")(function* ()
     return found.value;
   });
 
-  const insert = Effect.fn("UpstreamCredentials.insert")(function* (
+  const insert = Effect.fn("CredentialStore.insert")(function* (
     organizationId: Session.OrganizationId,
     owner: Credential.Owner,
     resourceId: Resource.ResourceId | null,
@@ -143,9 +169,9 @@ export const makeCredentialStore = Effect.fn("makeCredentialStore")(function* ()
               ${state}::jsonb)
     `;
     return yield* getRow(id);
-  });
+  }, Database.failsAs("CredentialStore.insert"));
 
-  const rewrite = Effect.fn("UpstreamCredentials.rewrite")(function* (
+  const rewrite = Effect.fn("CredentialStore.rewrite")(function* (
     row: Row,
     name: string,
     write: Write,
@@ -161,24 +187,30 @@ export const makeCredentialStore = Effect.fn("makeCredentialStore")(function* ()
       WHERE id = ${row.id}
     `;
     return yield* getRow(row.id);
-  });
+  }, Database.failsAs("CredentialStore.rewrite"));
 
-  const rename = (id: string, name: string) =>
-    sql`UPDATE upstream_credentials SET name = ${name} WHERE id = ${id}`.pipe(Effect.andThen(getRow(id)));
+  const rename = Effect.fn("CredentialStore.rename")(
+    (id: string, name: string) =>
+      sql`UPDATE upstream_credentials SET name = ${name} WHERE id = ${id}`.pipe(Effect.andThen(getRow(id))),
+    Database.failsAs("CredentialStore.rename"),
+  );
 
   /** Moves a connection to another name, renaming its credential to match. */
-  const renameConnection = (id: string, connection: Resource.ConnectionName, name: string) =>
-    sql`
-      UPDATE upstream_credentials
-      SET connection_name = ${connection}, name = ${name}
-      WHERE id = ${id}
-    `.pipe(Effect.asVoid);
+  const renameConnection = Effect.fn("CredentialStore.renameConnection")(
+    (id: string, connection: Resource.ConnectionName, name: string) =>
+      sql`
+        UPDATE upstream_credentials
+        SET connection_name = ${connection}, name = ${name}
+        WHERE id = ${id}
+      `.pipe(Effect.asVoid),
+    Database.failsAs("CredentialStore.renameConnection"),
+  );
 
   /**
    * Places a user's connections to a server in the order of `names`: each at its index, and any not named after them
    * (no position). Names of no connection are ignored.
    */
-  const reorderConnections = Effect.fn("UpstreamCredentials.reorderConnections")(function* ({
+  const reorderConnections = Effect.fn("CredentialStore.reorderConnections")(function* ({
     organizationId,
     userId,
     resourceId,
@@ -195,10 +227,10 @@ export const makeCredentialStore = Effect.fn("makeCredentialStore")(function* ()
       WHERE owner = 'user' AND organization_id = ${organizationId} AND user_id = ${userId}
         AND resource_id = ${resourceId}
     `;
-  });
+  }, Database.failsAs("CredentialStore.reorderConnections"));
 
   /** Stores an OAuth credential's new secret and state, leaving its name and kind. */
-  const storeOAuth = Effect.fn("UpstreamCredentials.storeOAuth")(function* (
+  const storeOAuth = Effect.fn("CredentialStore.storeOAuth")(function* (
     id: string,
     secret: Secret,
     state: Credential.OAuthState,
@@ -209,21 +241,21 @@ export const makeCredentialStore = Effect.fn("makeCredentialStore")(function* ()
       UPDATE upstream_credentials SET sealed = ${sealed}, oauth_state = ${encoded}::jsonb
       WHERE id = ${id}
     `;
-  });
+  }, Database.failsAs("CredentialStore.storeOAuth"));
 
   /**
    * Changes an OAuth credential's secret and state from what is stored now, holding the row `FOR UPDATE` as
    * `refreshGrant` does: written from an earlier read, a refresh in between would be undone, its rotated refresh token
    * replaced by the one it used up. `false` when the credential is no OAuth credential any more.
    */
-  const updateOAuth = Effect.fn("UpstreamCredentials.updateOAuth")(function* (
+  const updateOAuth = Effect.fn("CredentialStore.updateOAuth")(function* (
     id: string,
     change: (secret: typeof Secret.cases.OAuth.Type) => Secret,
     patch: Partial<Credential.OAuthState>,
   ) {
     return yield* sql.withTransaction(
       Effect.gen(function* () {
-        yield* lock(id);
+        yield* lockRow(id);
         const row = yield* getRow(id);
         const secret = yield* unseal(row);
         if (row.oauth_state === null || !Secret.guards.OAuth(secret)) {
@@ -233,16 +265,16 @@ export const makeCredentialStore = Effect.fn("makeCredentialStore")(function* ()
         return true;
       }),
     );
-  });
+  }, Database.failsAs("CredentialStore.updateOAuth"));
 
   /** Changes an OAuth credential's state from what is stored now, under the row lock (`updateOAuth`). */
-  const changeOAuthState = Effect.fn("UpstreamCredentials.changeOAuthState")(function* (
+  const changeOAuthState = Effect.fn("CredentialStore.changeOAuthState")(function* (
     row: Row,
     patch: Partial<Credential.OAuthState>,
   ) {
     yield* sql.withTransaction(
       Effect.gen(function* () {
-        yield* lock(row.id);
+        yield* lockRow(row.id);
         const current = (yield* getRow(row.id)).oauth_state;
         if (current !== null) {
           const encoded = yield* encodeState({ ...current, ...patch });
@@ -253,7 +285,7 @@ export const makeCredentialStore = Effect.fn("makeCredentialStore")(function* ()
       }),
     );
     return yield* getRow(row.id);
-  });
+  }, Database.failsAs("CredentialStore.changeOAuthState"));
 
   return CredentialStore.of({
     findById,

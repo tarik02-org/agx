@@ -1,5 +1,5 @@
 import * as Credential from "@agx-hub/domain/Credential";
-import * as Session from "@agx-hub/domain/Session";
+import type * as Session from "@agx-hub/domain/Session";
 import type * as Resource from "@agx-hub/domain/Resource";
 import * as McpOAuth from "@agx-hub/mcp/McpOAuth";
 import * as Clock from "effect/Clock";
@@ -10,14 +10,14 @@ import * as Layer from "effect/Layer";
 import * as Option from "effect/Option";
 import * as Schema from "effect/Schema";
 import * as Semaphore from "effect/Semaphore";
-import * as SqlClient from "effect/sql/SqlClient";
-import * as SqlSchema from "effect/sql/SqlSchema";
 import * as HttpClient from "effect/http/HttpClient";
 import * as AuthConfig from "./AuthConfig.ts";
 import * as CredentialStore from "./CredentialStore.ts";
 import * as Encryption from "./Encryption.ts";
 import * as NetworkGuard from "./NetworkGuard.ts";
 import * as RandomId from "./RandomId.ts";
+import * as Transactions from "./Transactions.ts";
+import * as UpstreamOAuthStore from "./UpstreamOAuthStore.ts";
 import { UpstreamSignIn, UpstreamUnauthorized, callbackPath } from "./UpstreamSignIn.ts";
 
 /** How long an OAuth sign-in may take between starting it and the provider redirecting back. */
@@ -67,12 +67,6 @@ const oauthClientRecord = (organizationId: string, userId: string, resourceId: s
   `oauth-client:${organizationId}:${userId}:${resourceId}`;
 const ClientJson = Schema.fromJsonString(McpOAuth.Client);
 
-const FlowRow = Schema.Struct({
-  credential_id: Credential.CredentialId,
-  sealed: Schema.Uint8Array,
-  expires_at: Schema.DateTimeUtcFromDate,
-});
-
 const utc = (millis: number): DateTime.Utc => DateTime.toUtc(DateTime.makeUnsafe(millis));
 
 const fail = (message: string) => Effect.fail(new Credential.OAuthFailed({ message }));
@@ -84,7 +78,8 @@ const oauthFailed = (error: McpOAuth.McpOAuthError) => new Credential.OAuthFaile
 
 export const makeUpstreamSignIn = Effect.fn("makeUpstreamSignIn")(function* () {
   const store = yield* CredentialStore.CredentialStore;
-  const sql = yield* SqlClient.SqlClient;
+  const oauthStore = yield* UpstreamOAuthStore.UpstreamOAuthStore;
+  const transactions = yield* Transactions.Transactions;
   const encryption = yield* Encryption.Encryption;
   const config = yield* AuthConfig.AuthConfig;
   const httpClient = (yield* NetworkGuard.NetworkGuard).guard(yield* HttpClient.HttpClient);
@@ -95,21 +90,6 @@ export const makeUpstreamSignIn = Effect.fn("makeUpstreamSignIn")(function* () {
     Effect.provideService(effect, HttpClient.HttpClient, httpClient);
 
   const now = Effect.map(Clock.currentTimeMillis, utc);
-
-  const findOAuthClient = SqlSchema.findOneOption({
-    Request: Schema.Struct({ organizationId: Schema.String, userId: Schema.String, resourceId: Schema.String }),
-    Result: Schema.Struct({
-      issuer: Schema.String,
-      redirect_uri: Schema.String,
-      sealed: Schema.Uint8Array,
-      granted: Schema.Boolean,
-    }),
-    execute: ({ organizationId, userId, resourceId }) => sql`
-      SELECT issuer, redirect_uri, sealed, granted_at IS NOT NULL AS granted
-      FROM upstream_oauth_clients c
-      WHERE organization_id = ${organizationId} AND user_id = ${userId} AND resource_id = ${resourceId}
-    `,
-  });
 
   const unsealClient = (sealed: Uint8Array, record: string) =>
     encryption.decryptString(sealed, record).pipe(Effect.orDie, Effect.flatMap(Schema.decodeEffect(ClientJson)));
@@ -127,7 +107,7 @@ export const makeUpstreamSignIn = Effect.fn("makeUpstreamSignIn")(function* () {
       return;
     }
     const key = { organizationId: row.organization_id, userId: row.user_id, resourceId: row.resource_id };
-    const stored = yield* findOAuthClient(key);
+    const stored = yield* oauthStore.findClient(key);
     if (Option.isNone(stored)) {
       return;
     }
@@ -138,29 +118,18 @@ export const makeUpstreamSignIn = Effect.fn("makeUpstreamSignIn")(function* () {
     if (kept.clientId !== client.clientId) {
       return;
     }
-    yield* sql`
-      UPDATE upstream_oauth_clients SET granted_at = now()
-      WHERE user_id = ${key.userId} AND organization_id = ${key.organizationId} AND resource_id = ${key.resourceId}
-    `;
+    yield* oauthStore.markGranted(key);
   });
 
   /** Drops a personal connection's kept registration (see `registeredClient`), so its next sign-in registers again. */
   const forgetClient = (row: CredentialStore.Row) =>
     row.owner === "user" && row.user_id !== null && row.resource_id !== null
-      ? sql`
-          DELETE FROM upstream_oauth_clients
-          WHERE user_id = ${row.user_id} AND organization_id = ${row.organization_id} AND resource_id = ${row.resource_id}
-        `.pipe(Effect.asVoid)
+      ? oauthStore.removeClient({
+          organizationId: row.organization_id,
+          userId: row.user_id,
+          resourceId: row.resource_id,
+        })
       : Effect.void;
-
-  const takeFlow = SqlSchema.findOneOption({
-    Request: Schema.Struct({ state: Schema.String, userId: Session.UserId }),
-    Result: FlowRow,
-    execute: ({ state, userId }) => sql`
-      DELETE FROM upstream_oauth_flows WHERE state = ${state} AND user_id = ${userId}
-      RETURNING credential_id, sealed, expires_at
-    `,
-  });
 
   /**
    * The dynamically registered client to sign in with. A personal connection keeps one registration per user and
@@ -182,25 +151,19 @@ export const makeUpstreamSignIn = Effect.fn("makeUpstreamSignIn")(function* () {
     const key = { organizationId: row.organization_id, userId: row.user_id, resourceId: row.resource_id };
     const record = oauthClientRecord(key.organizationId, key.userId, key.resourceId);
     const issuer = discovery.authorizationServer.issuer;
-    const stored = yield* findOAuthClient(key);
+    const stored = yield* oauthStore.findClient(key);
     if (
       Option.isSome(stored) &&
       stored.value.granted &&
       stored.value.issuer === issuer &&
-      stored.value.redirect_uri === redirectUri
+      stored.value.redirectUri === redirectUri
     ) {
       return yield* unsealClient(stored.value.sealed, record);
     }
     const client = yield* register;
     const json = yield* Schema.encodeEffect(ClientJson)(client);
     const sealed = yield* encryption.encryptString(json, record).pipe(Effect.orDie);
-    yield* sql`
-      INSERT INTO upstream_oauth_clients (organization_id, user_id, resource_id, issuer, redirect_uri, sealed)
-      VALUES (${key.organizationId}, ${key.userId}, ${key.resourceId}, ${issuer}, ${redirectUri}, ${sealed})
-      ON CONFLICT (organization_id, resource_id, user_id) DO UPDATE
-      SET issuer = excluded.issuer, redirect_uri = excluded.redirect_uri, sealed = excluded.sealed, created_at = now(),
-        granted_at = NULL
-    `;
+    yield* oauthStore.putClient(key, { issuer, redirectUri, sealed });
     return client;
   });
 
@@ -232,11 +195,8 @@ export const makeUpstreamSignIn = Effect.fn("makeUpstreamSignIn")(function* () {
         returnTo: returnTo ?? null,
       });
       const sealed = yield* encryption.encryptString(flow, flowRecord(state)).pipe(Effect.orDie);
-      const expiresAt = DateTime.toDateUtc(DateTime.add(yield* now, { milliseconds: flowLifetimeMillis }));
-      yield* sql`
-      INSERT INTO upstream_oauth_flows (state, credential_id, user_id, sealed, expires_at)
-      VALUES (${state}, ${row.id}, ${userId}, ${sealed}, ${expiresAt})
-    `;
+      const expiresAt = DateTime.add(yield* now, { milliseconds: flowLifetimeMillis });
+      yield* oauthStore.insertFlow({ state, credentialId: row.id, userId, sealed, expiresAt });
       const authorization: Credential.Authorization = {
         authorizationUrl: signIn.authorizationUrl,
         redirect: settings.redirect,
@@ -258,18 +218,18 @@ export const makeUpstreamSignIn = Effect.fn("makeUpstreamSignIn")(function* () {
     if (state === null) {
       return yield* fail("The URL has no state parameter; paste the whole URL the provider redirected to");
     }
-    const found = yield* takeFlow({ state, userId });
+    const found = yield* oauthStore.takeFlow({ state, userId });
     if (Option.isNone(found)) {
       return yield* fail("This sign-in is unknown, finished already, or was started by someone else; start again");
     }
     const flowRow = found.value;
-    if (DateTime.isLessThanOrEqualTo(flowRow.expires_at, yield* now)) {
+    if (DateTime.isLessThanOrEqualTo(flowRow.expiresAt, yield* now)) {
       return yield* fail("This sign-in expired; start again");
     }
     const flow = yield* encryption
       .decryptString(flowRow.sealed, flowRecord(state))
       .pipe(Effect.orDie, Effect.flatMap(Schema.decodeEffect(FlowJson)));
-    const row = yield* store.getRow(flowRow.credential_id);
+    const row = yield* store.getRow(flowRow.credentialId);
     const current = row.oauth_state;
     const secret = yield* store.unseal(row);
     if (current === null || !CredentialStore.Secret.guards.OAuth(secret)) {
@@ -419,11 +379,10 @@ export const makeUpstreamSignIn = Effect.fn("makeUpstreamSignIn")(function* () {
   const refresh = Effect.fn("UpstreamCredentials.refreshGrant")(function* (credentialId: string, stale: string) {
     const lock = yield* lockOf(credentialId);
     const outcome = yield* lock.withPermits(1)(
-      sql
-        .withTransaction(
+      transactions
+        .run(
           Effect.gen(function* () {
-            yield* sql`SELECT set_config('lock_timeout', ${`${refreshLockTimeoutMillis}ms`}, true)`;
-            yield* store.lock(credentialId);
+            yield* store.lock(credentialId, refreshLockTimeoutMillis);
             const grant = yield* grantOf(credentialId);
             const nowMillis = yield* Clock.currentTimeMillis;
             if (grant.tokens.accessToken !== stale && !McpOAuth.isExpired(grant.tokens, nowMillis)) {
@@ -483,7 +442,7 @@ export const makeUpstreamSignIn = Effect.fn("makeUpstreamSignIn")(function* () {
         )
         .pipe(
           // Another replica's refresh outlasted the lock wait: this request fails, the credential stays as it is.
-          Effect.catchReason("SqlError", "LockTimeoutError", () =>
+          Effect.catchTag("CredentialLockTimeout", () =>
             Effect.fail(unauthorized(credentialId, "Another refresh of this credential is taking too long")),
           ),
         ),

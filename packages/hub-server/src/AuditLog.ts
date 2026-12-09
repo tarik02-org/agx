@@ -13,7 +13,7 @@ import type * as Effect from "effect/Effect";
 import type * as Database from "./Database.ts";
 import type * as MemberAccess from "./MemberAccess.ts";
 
-type Failure = Database.Failure;
+type Failure = Database.DatabaseError;
 
 /** The client a call came through, by its name then. */
 export interface CallClient {

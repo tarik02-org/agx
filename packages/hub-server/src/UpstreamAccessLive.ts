@@ -95,7 +95,7 @@ export const makeUpstreamAccess = Effect.fn("makeUpstreamAccess")(function* () {
     (client) => {
       const withToken = HttpClient.mapRequestEffect(client, (request) =>
         Effect.map(signIn.token(credentialId), (token) => HttpClientRequest.bearerToken(request, token)).pipe(
-          Effect.catchTags({ SqlError: Effect.die, SchemaError: Effect.die }),
+          Effect.catchTags({ DatabaseError: Effect.die, SchemaError: Effect.die }),
           Effect.mapError(asTransportError(request)),
         ),
       );
@@ -105,7 +105,7 @@ export const makeUpstreamAccess = Effect.fn("makeUpstreamAccess")(function* () {
           (answered) => answered.status !== 401,
           () =>
             signIn.refresh(credentialId, bearerOf(request)).pipe(
-              Effect.catchTags({ SqlError: Effect.die, SchemaError: Effect.die }),
+              Effect.catchTags({ DatabaseError: Effect.die, SchemaError: Effect.die }),
               Effect.mapError(asTransportError(request)),
               Effect.flatMap((token) => client.execute(HttpClientRequest.bearerToken(request, token))),
             ),

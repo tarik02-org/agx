@@ -14,7 +14,7 @@ import type * as Option from "effect/Option";
 import * as Schema from "effect/Schema";
 import type * as Database from "./Database.ts";
 
-type Failure = Database.Failure;
+type Failure = Database.DatabaseError;
 
 /** Every API token secret starts with this, so the MCP endpoint tells them from OAuth access tokens. */
 export const secretPrefix = "agxh_";

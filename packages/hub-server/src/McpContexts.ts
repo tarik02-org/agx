@@ -181,19 +181,19 @@ export type ContextId = typeof ContextId.Type;
 export class McpContexts extends Context.Service<
   McpContexts,
   {
-    readonly get: (key: Key) => Effect.Effect<Kept, Database.Failure>;
-    readonly set: (key: Key, change: Change) => Effect.Effect<Kept, Database.Failure>;
+    readonly get: (key: Key) => Effect.Effect<Kept, Database.DatabaseError>;
+    readonly set: (key: Key, change: Change) => Effect.Effect<Kept, Database.DatabaseError>;
     /** Keeps the harness and `clientInfo` a session said it is, replacing those kept. */
     readonly setAgent: (
       key: Key,
       harness: Harness.HarnessName | null,
       agent: AgentInfo | null,
-    ) => Effect.Effect<void, Database.Failure>;
+    ) => Effect.Effect<void, Database.DatabaseError>;
     /** The ID of the row kept under `key`, made (with no context) if there is none yet. */
-    readonly ensure: (key: Key) => Effect.Effect<ContextId, Database.Failure>;
+    readonly ensure: (key: Key) => Effect.Effect<ContextId, Database.DatabaseError>;
     /** The key of a kept row; `None` when it went with its credential. */
-    readonly keyOfId: (id: ContextId) => Effect.Effect<Option.Option<Key>, Database.Failure>;
+    readonly keyOfId: (id: ContextId) => Effect.Effect<Option.Option<Key>, Database.DatabaseError>;
     /** Adds grants to the session under `key`. */
-    readonly grant: (key: Key, grants: Grants) => Effect.Effect<void, Database.Failure>;
+    readonly grant: (key: Key, grants: Grants) => Effect.Effect<void, Database.DatabaseError>;
   }
 >()("@agx-hub/server/McpContexts") {}

@@ -5,18 +5,11 @@ import type * as Effect from "effect/Effect";
 import type * as Option from "effect/Option";
 import * as Schema from "effect/Schema";
 import type * as Stream from "effect/Stream";
+import type * as Database from "./Database.ts";
 
 /** The lowercase hex SHA-256 of a blob's bytes. */
 export const BlobHash = Schema.String.check(Schema.isPattern(/^[0-9a-f]{64}$/)).pipe(Schema.brand("BlobHash"));
 export type BlobHash = typeof BlobHash.Type;
-
-export class BlobStoreError extends Schema.TaggedError<BlobStoreError>()("BlobStoreError", {
-  operation: Schema.Literals(["put", "get", "list", "remove"]),
-  /** The blob's hash; empty for a streamed put whose hash is not known yet, and for listings. */
-  hash: Schema.String,
-  message: Schema.String,
-  cause: Schema.optional(Schema.Defect()),
-}) {}
 
 /** The stored bytes do not hash to their address: the storage was corrupted or altered. */
 export class BlobIntegrityError extends Schema.TaggedError<BlobIntegrityError>()("BlobIntegrityError", {
@@ -57,24 +50,26 @@ export interface Listed {
 export class BlobStore extends Context.Service<
   BlobStore,
   {
-    readonly put: (bytes: Uint8Array) => Effect.Effect<BlobHash, BlobStoreError>;
+    readonly put: (bytes: Uint8Array) => Effect.Effect<BlobHash, Database.DatabaseError>;
     /** Stores what the stream yields, holding at most one chunk (`chunkSize`) in memory. */
-    readonly putStream: <E>(stream: Stream.Stream<Uint8Array, E>) => Effect.Effect<Stored, BlobStoreError | E>;
+    readonly putStream: <E>(stream: Stream.Stream<Uint8Array, E>) => Effect.Effect<Stored, Database.DatabaseError | E>;
     /** `None` when no blob has this hash; fails with `BlobIntegrityError` when the stored bytes do not match it. */
-    readonly get: (hash: BlobHash) => Effect.Effect<Option.Option<Uint8Array>, BlobStoreError | BlobIntegrityError>;
+    readonly get: (
+      hash: BlobHash,
+    ) => Effect.Effect<Option.Option<Uint8Array>, Database.DatabaseError | BlobIntegrityError>;
     /**
      * The blob's bytes as they are read. The hash is checked as they pass: a corrupted blob's bytes are emitted, then
      * the stream fails with `BlobIntegrityError` at its end, so a consumer must not trust them before it completes.
      */
     readonly getStream: (
       hash: BlobHash,
-    ) => Stream.Stream<Uint8Array, BlobStoreError | BlobIntegrityError | BlobNotFound>;
+    ) => Stream.Stream<Uint8Array, Database.DatabaseError | BlobIntegrityError | BlobNotFound>;
     /** Every stored blob, in no particular order. */
-    readonly list: Stream.Stream<Listed, BlobStoreError>;
+    readonly list: Stream.Stream<Listed, Database.DatabaseError>;
     /** Deletes the blob; removing one that is not there succeeds. */
-    readonly remove: (hash: BlobHash) => Effect.Effect<void, BlobStoreError>;
+    readonly remove: (hash: BlobHash) => Effect.Effect<void, Database.DatabaseError>;
     /** Deletes what puts interrupted before `before` left in staging (a crash mid-upload, say). */
-    readonly removeAbandoned: (before: DateTime.Utc) => Effect.Effect<void, BlobStoreError>;
+    readonly removeAbandoned: (before: DateTime.Utc) => Effect.Effect<void, Database.DatabaseError>;
   }
 >()("@agx-hub/server/BlobStore") {}
 

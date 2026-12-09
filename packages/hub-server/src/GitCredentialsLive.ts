@@ -3,37 +3,21 @@ import type * as Session from "@agx-hub/domain/Session";
 import * as Effect from "effect/Effect";
 import * as Layer from "effect/Layer";
 import * as Option from "effect/Option";
-import * as Schema from "effect/Schema";
-import * as SqlClient from "effect/sql/SqlClient";
-import * as SqlSchema from "effect/sql/SqlSchema";
-import * as Encryption from "./Encryption.ts";
 import type * as Git from "./Git.ts";
 import * as CredentialStore from "./CredentialStore.ts";
 import { CredentialOwner, GitCredentials, bearerHeaders } from "./GitCredentials.ts";
 
-const CredentialRow = Schema.Struct({
-  id: Schema.String,
-  name: Schema.String,
-  owner: Schema.Literals(["user", "org", "team"]),
-  user_id: Schema.NullOr(Schema.String),
-  resource_id: Schema.NullOr(Schema.String),
-  sealed: Schema.Uint8Array,
-});
-
 const refused = (message: string) => new Skill.SkillImportFailed({ message });
 
 export const makeGitCredentials = Effect.fn("makeGitCredentials")(function* () {
-  const sql = yield* SqlClient.SqlClient;
-  const encryption = yield* Encryption.Encryption;
+  const store = yield* CredentialStore.CredentialStore;
 
-  const find = SqlSchema.findOneOption({
-    Request: Schema.Struct({ organizationId: Schema.String, credentialId: Schema.String }),
-    Result: CredentialRow,
-    execute: ({ organizationId, credentialId }) => sql`
-      SELECT id, name, owner, user_id, resource_id, sealed FROM upstream_credentials c
-      WHERE id = ${credentialId} AND organization_id = ${organizationId}
-    `,
-  });
+  /** The organization's credential `credentialId`; another organization's is none. */
+  const find = ({ organizationId, credentialId }: { organizationId: string; credentialId: string }) =>
+    Effect.map(
+      store.findById(credentialId),
+      Option.filter((row) => row.organization_id === organizationId),
+    );
 
   const authFor = Effect.fn("GitCredentials.authFor")(function* (
     organizationId: Session.OrganizationId,
@@ -64,7 +48,7 @@ export const makeGitCredentials = Effect.fn("makeGitCredentials")(function* () {
         return yield* refused(`No Git credential ${credentialId} of the source's owner`);
       }
     }
-    const secret = yield* CredentialStore.openSecret(encryption, row.id, row.sealed);
+    const secret = yield* store.unseal(row);
     const auth = CredentialStore.Secret.match(secret, {
       Bearer: ({ token }): Git.Auth | undefined => bearerHeaders(token),
       Headers: ({ headers }): Git.Auth | undefined => ({ headers: Object.entries(headers) }),
@@ -95,5 +79,7 @@ export const makeGitCredentials = Effect.fn("makeGitCredentials")(function* () {
   return GitCredentials.of({ authFor, ownerOf });
 });
 
-export const GitCredentialsLive: Layer.Layer<GitCredentials, never, SqlClient.SqlClient | Encryption.Encryption> =
-  Layer.effect(GitCredentials, makeGitCredentials());
+export const GitCredentialsLive: Layer.Layer<GitCredentials, never, CredentialStore.CredentialStore> = Layer.effect(
+  GitCredentials,
+  makeGitCredentials(),
+);

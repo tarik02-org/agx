@@ -7,8 +7,8 @@ import * as Effect from "effect/Effect";
 import * as Layer from "effect/Layer";
 import * as Predicate from "effect/Predicate";
 import * as Ref from "effect/Ref";
-import * as SqlClient from "effect/sql/SqlClient";
 import * as AuthConfig from "./AuthConfig.ts";
+import { ConfigRevisionStore } from "./ConfigRevisionStore.ts";
 import * as Configuration from "./Configuration.ts";
 import * as EventBus from "./EventBus.ts";
 import * as LocalSkills from "./LocalSkills.ts";
@@ -28,11 +28,13 @@ import * as AuditLog from "./AuditLog.ts";
 import * as UpstreamCredentials from "./UpstreamCredentials.ts";
 import * as UpstreamProbe from "./UpstreamProbe.ts";
 import * as MemberAccess from "./MemberAccess.ts";
+import * as Transactions from "./Transactions.ts";
 import { McpManagement } from "./McpManagement.ts";
 import type { Caller } from "./McpManagement.ts";
 
 export const makeMcpManagement = Effect.fn("makeMcpManagement")(function* () {
-  const sql = yield* SqlClient.SqlClient;
+  const transactions = yield* Transactions.Transactions;
+  const revisions = yield* ConfigRevisionStore;
   const configuration = yield* Configuration.Configuration;
   const credentials = yield* UpstreamCredentials.UpstreamCredentials;
   const probe = yield* UpstreamProbe.UpstreamProbe;
@@ -46,13 +48,6 @@ export const makeMcpManagement = Effect.fn("makeMcpManagement")(function* () {
   const events = yield* EventBus.EventBus;
   const authConfig = yield* AuthConfig.AuthConfig;
   const origin = authConfig.publicUrl.origin;
-
-  const revisionOf = Effect.fn("McpManagement.revisionOf")(function* (organizationId: Session.OrganizationId) {
-    const rows = yield* sql<{ revision: string }>`
-      SELECT revision::text AS revision FROM config_revisions WHERE organization_id = ${organizationId}
-    `;
-    return Number(rows[0]?.revision ?? "0");
-  });
 
   const announce = (organizationId: Session.OrganizationId) =>
     Effect.andThen(
@@ -86,7 +81,7 @@ export const makeMcpManagement = Effect.fn("makeMcpManagement")(function* () {
     const viewer: SkillSources.Viewer = { userId: member.userId, manager: MemberAccess.isManager(member.membership) };
 
     const context: ManagementTool.Context = {
-      sql,
+      transactions,
       configuration,
       credentials,
       probe,
@@ -102,7 +97,8 @@ export const makeMcpManagement = Effect.fn("makeMcpManagement")(function* () {
       viewer,
       selection: caller.selection,
       onHere: (resourceId) => caller.selection.selected.some((entry) => entry.resource.id === resourceId),
-      revision: revisionOf(organizationId),
+      revision: revisions.current(organizationId),
+      lockRevision: revisions.lock(organizationId),
       announce: announce(organizationId),
       audited: (tool, run) =>
         Effect.gen(function* () {
@@ -155,7 +151,8 @@ export const makeMcpManagement = Effect.fn("makeMcpManagement")(function* () {
 export const McpManagementLive: Layer.Layer<
   McpManagement,
   never,
-  | SqlClient.SqlClient
+  | Transactions.Transactions
+  | ConfigRevisionStore
   | Configuration.Configuration
   | UpstreamCredentials.UpstreamCredentials
   | UpstreamProbe.UpstreamProbe

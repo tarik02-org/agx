@@ -13,22 +13,22 @@ import * as Effect from "effect/Effect";
 import type * as Option from "effect/Option";
 import * as Predicate from "effect/Predicate";
 import * as Schema from "effect/Schema";
-import type * as SqlClient from "effect/sql/SqlClient";
-import type * as SqlError from "effect/sql/SqlError";
 import type * as Configuration from "./Configuration.ts";
+import type * as Database from "./Database.ts";
 import type * as HarnessAuth from "./HarnessAuth.ts";
 import type * as LocalSkills from "./LocalSkills.ts";
 import type * as Clients from "./Clients.ts";
 import type * as Organizations from "./Organizations.ts";
 import type * as SecretRequests from "./SecretRequests.ts";
 import type * as SkillSources from "./SkillSources.ts";
+import type * as Transactions from "./Transactions.ts";
 import type * as UpstreamCredentials from "./UpstreamCredentials.ts";
 import type * as UpstreamProbe from "./UpstreamProbe.ts";
 import type * as MemberAccess from "./MemberAccess.ts";
 
 /** The connection a management tool serves: the services it changes configuration through, as the caller. */
 export interface Context {
-  readonly sql: SqlClient.SqlClient;
+  readonly transactions: Transactions.Transactions["Service"];
   readonly configuration: Configuration.Configuration["Service"];
   readonly credentials: UpstreamCredentials.UpstreamCredentials["Service"];
   readonly probe: UpstreamProbe.UpstreamProbe["Service"];
@@ -49,7 +49,12 @@ export interface Context {
   readonly onHere: (resourceId: string) => boolean;
 
   /** The organization's configuration revision, which `hub_apply` checks `expected_revision` against. */
-  readonly revision: Effect.Effect<number, SqlError.SqlError>;
+  readonly revision: Effect.Effect<number, Database.DatabaseError>;
+  /**
+   * The revision, locked until the surrounding transaction ends, so a batch applies to the configuration it was
+   * checked against.
+   */
+  readonly lockRevision: Effect.Effect<number, Database.DatabaseError>;
   /**
    * Tells every connection of the organization to list again, once a batch has committed. The services announce each
    * change themselves, but an in-process bus hears those before the transaction commits.
@@ -79,7 +84,7 @@ export const answer = (value: Schema.JsonObject): Effect.Effect<McpSchema.CallTo
   McpServer.jsonResult(Schema.Json, value).pipe(Effect.orDie);
 
 /**
- * A failure of the services the tools call: every one is tagged (domain errors, `SqlError`, `SchemaError`,
+ * A failure of the services the tools call: every one is tagged (domain errors, `DatabaseError`, `SchemaError`,
  * `McpToolError`) and has a message, possibly empty.
  */
 export interface Failure {
@@ -102,7 +107,7 @@ const describe = (error: Failure): string => {
 };
 
 const isInfrastructure = (error: Failure): boolean =>
-  Predicate.isTagged(error, "SqlError") || Predicate.isTagged(error, "SchemaError");
+  Predicate.isTagged(error, "DatabaseError") || Predicate.isTagged(error, "SchemaError");
 
 const isToolError = Schema.is(McpError.McpToolError);
 

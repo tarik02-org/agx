@@ -578,7 +578,7 @@ export const routes = HttpRouter.use((router) =>
               });
               yield* events.publish(EventBus.Event.cases.ContextChanged.make({ context: key }));
               return yield* summaryResult(summary(next, principal, key, now, headers, harness, nextUpstream.servers));
-            }).pipe(Effect.catchTags({ SqlError: Effect.die, SchemaError: Effect.die })),
+            }).pipe(Effect.catchTags({ SchemaError: Effect.die, DatabaseError: Effect.die })),
         });
 
         const preparedSkills = yield* skillsServing.forSelection(principal.organization?.id ?? null, selection);
@@ -635,7 +635,7 @@ export const routes = HttpRouter.use((router) =>
       }).pipe(
         Effect.catchTag("Unauthenticated", (error) => Effect.succeed(challenge(error))),
         Effect.catchTags({
-          SqlError: (error) => Effect.die(error),
+          DatabaseError: (error) => Effect.die(error),
           SchemaError: (error) => Effect.die(error),
         }),
       ),

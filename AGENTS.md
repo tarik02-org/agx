@@ -32,6 +32,7 @@ Effect 4 differs from v3: read its source (github.com/Effect-TS/effect, `package
   - every failure a `Schema.TaggedError`, error channels fully typed, branch with `Effect.catchTags` / `Match`.
 - Import Effect and workspace packages by module, from the defining module's subpath: `import * as Effect from "effect/Effect"`, `import * as Resource from "@agx-hub/domain/Resource"`. A package lists each public module in `package.json` `exports`; its `index.ts` is the only barrel and nothing else re-exports. Relative imports use `.ts`.
 - Values crossing a boundary (HTTP, MCP, database rows, stored JSON) are decoded through a `Schema`.
+- The hub's database is `@effect/sql` (`@effect/sql-pg`, PGlite in tests), not Drizzle, an exception to the Effect guidelines' database rule; Kysely is only Better Auth's dialect (`SqlKysely.ts`). The rule's intent holds: queries live in repository services (`XStore` / `XStoreLive`), the only modules that know table names and run `sql`; they decode rows with `SqlSchema`/`Schema` and fail with `Database.DatabaseError`. Services take transactions through `Transactions`. Lint keeps `effect/sql` to the modules listed in `vite.config.ts` (`databaseModules`).
 - Hub migrations (`packages/hub-server/src/migrations`) are appended from `0002`; an applied one is never edited (`Migrations.ts`).
 
 ## Everywhere
