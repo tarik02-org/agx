@@ -188,7 +188,6 @@ export const auditLog = (filter: Audit.Filter) =>
     queryKey: keys.auditLog(filter),
     initialPageParam: firstPage,
     queryFn: ({ pageParam, signal }) => {
-      // oxlint-disable-next-line typescript/no-misused-spread -- a plain decoded struct, not a class instance
       const query: Types.Mutable<typeof Audit.Query.Type> = { ...filter, limit: auditPageSize };
       if (pageParam !== undefined) {
         query.before = pageParam;

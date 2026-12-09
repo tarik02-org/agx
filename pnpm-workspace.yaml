@@ -8,12 +8,13 @@ autoInstallPeers: false
 catalogMode: strict
 
 catalog:
-  effect: ^4.1.7
-  "@effect/platform-node": ^4.1.7
-  "@effect/platform-browser": ^4.1.7
-  "@effect/sql-pg": ^4.1.7
-  "@effect/sql-pglite": ^4.1.7
-  "@effect/vitest": ^4.1.7
+  # exact: every @effect/* package moves in lockstep with effect
+  effect: 4.2.1
+  "@effect/platform-node": 4.2.1
+  "@effect/platform-browser": 4.2.1
+  "@effect/sql-pg": 4.2.1
+  "@effect/sql-pglite": 4.2.1
+  "@effect/vitest": 4.2.1
   "@modelcontextprotocol/client": ^2.4.0
   "@modelcontextprotocol/server": ^2.4.0
   # exact: better-auth and its plugin packages release in lockstep
@@ -26,16 +27,19 @@ catalog:
   "@connectrpc/connect": "^2.1.1"
   "@connectrpc/connect-web": "^2.1.1"
   "@cloudflare/oxlint-config": 0.2.0
-  "@effect/language-service": "^0.87.5"
-  # exact: each release supports specific TypeScript, Oxlint and tsrs versions
-  "@effect/tsgo": 0.73.7
+  # exact: each release supports specific TypeScript, Oxlint and tsrs versions. 0.74.4 supports
+  # Oxlint 1.93-1.96 and tsrs 7.1.0-beta.tsrs2/4/8, so vite-plus stays at 1.8.0 (Oxlint 1.94.0,
+  # tsrs beta.tsrs4): 1.9.0 resolves tsrs beta.tsrs7 and 1.10.0 Oxlint 1.97.0, neither supported.
+  "@effect/tsgo": 0.74.4
   "@spacemansh/anti-slop": 0.3.0
   # exact: must equal the Oxlint version vite-plus resolves
   "@oxlint/plugins": 1.94.0
   "@types/node": ^24.0.0
-  typescript: ^7.0.2
+  # exact: a TypeScript version @effect/tsgo supports
+  typescript: 7.0.2
   unplugin-license: "^0.2.0"
-  vite-plus: ^1.8.0
+  # exact: paired with @effect/tsgo above
+  vite-plus: 1.8.0
   # exact: the Vite core vite-plus bundles, so plugins that import `vite` share its instance
   vite: npm:@voidzero-dev/vite-plus-core@8.3.8001
   "@dnd-kit/core": ^6.3.1
@@ -113,13 +117,13 @@ peerDependencyRules:
     vite: "^1.4.0"
 
 minimumReleaseAgeExclude:
-  - "@effect/platform-node-shared@4.1.7"
-  - "@effect/platform-browser@4.1.7"
-  - "@effect/platform-node@4.1.7"
-  - "@effect/vitest@4.1.7"
-  - effect@4.1.7
-  - "@effect/sql-pg@4.1.7"
-  - "@effect/sql-pglite@4.1.7"
+  - "@effect/platform-node-shared@4.2.1"
+  - "@effect/platform-browser@4.2.1"
+  - "@effect/platform-node@4.2.1"
+  - "@effect/vitest@4.2.1"
+  - effect@4.2.1
+  - "@effect/sql-pg@4.2.1"
+  - "@effect/sql-pglite@4.2.1"
   - "@opencode/ai@2.4.4"
   - "@opencode/cli-darwin-arm64@2.4.4"
   - "@opencode/cli-darwin-x64-baseline@2.4.4"

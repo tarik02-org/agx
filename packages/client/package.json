@@ -48,7 +48,6 @@
     "@connectrpc/connect-web": "catalog:"
   },
   "devDependencies": {
-    "@effect/language-service": "catalog:",
     "@types/node": "catalog:",
     "effect": "catalog:opencode",
     "typescript": "catalog:",

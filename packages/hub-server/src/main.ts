@@ -1,6 +1,3 @@
-// @effect-diagnostics nodeBuiltinImport:off experimentalApiUsage:off
-// The process entry point is the one place the Node listener is created; everything else stays platform-neutral.
-// `NodeDns` is marked experimental; it is the resolver Effect has.
 import * as NodeDns from "@effect/platform-node/NodeDns";
 import * as NodeHttpServer from "@effect/platform-node/NodeHttpServer";
 import * as NodeRuntime from "@effect/platform-node/NodeRuntime";

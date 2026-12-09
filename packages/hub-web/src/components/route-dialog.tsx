@@ -65,7 +65,6 @@ function useRouteDialogs() {
   const current = () => {
     const { state, pathname } = router.history.location;
     // The router keeps an entry's position in its history state under this name.
-    // oxlint-disable-next-line no-underscore-dangle
     return { index: state.__TSR_index, pathname };
   };
   return {

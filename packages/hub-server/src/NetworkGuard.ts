@@ -1,6 +1,3 @@
-// @effect-diagnostics unstableApiUsage:off experimentalApiUsage:off
-// The address predicates and the resolver are marked unstable or experimental; they are what Effect has for this, and
-// `AuthConfig` matches trusted proxies with them already.
 /**
  * Keeps requests to member-named URLs (probing an MCP server, OAuth discovery and its authorization server) off
  * agx hub's own network: loopback, private, link-local and other non-public addresses are refused, by the URL's host

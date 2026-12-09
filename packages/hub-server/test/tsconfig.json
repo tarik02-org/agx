@@ -3,7 +3,10 @@
   "compilerOptions": {
     "outDir": "../build/dts/test",
     "rootDir": ".",
-    "types": ["node"]
+    "types": ["node"],
+    // Tests are read-only during the effect-guidelines refactor: McpEndpoint.test.ts reads an MCP content block's
+    // `text` through its index signature. Flagged for the owner.
+    "noPropertyAccessFromIndexSignature": false
   },
   "include": ["."],
   "references": [

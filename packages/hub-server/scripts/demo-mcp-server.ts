@@ -1,5 +1,3 @@
-// @effect-diagnostics nodeBuiltinImport:off
-// A process entry point, like `src/main.ts`: the one place the Node listener is created.
 /**
  * Two small upstream MCP servers for demos and manual testing (`pnpm --filter @agx-hub/server demo:mcp`):
  *

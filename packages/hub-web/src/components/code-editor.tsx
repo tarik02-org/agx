@@ -201,7 +201,6 @@ export function CodeEditor({
       view.current = null;
     };
     // The view is made once per mount (the parent keys the editor by file); later props go through the effects below.
-    // oxlint-disable-next-line react-hooks/exhaustive-deps
   }, []);
 
   // A value changed outside the editor (a file taken from upstream) replaces the document.

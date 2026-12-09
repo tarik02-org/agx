@@ -24,7 +24,6 @@
     "yaml": "catalog:"
   },
   "devDependencies": {
-    "@effect/language-service": "catalog:",
     "@effect/platform-node": "catalog:opencode",
     "@opencode/cli": "catalog:opencode",
     "@opencode/client": "catalog:opencode",

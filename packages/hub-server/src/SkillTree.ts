@@ -1,6 +1,3 @@
-// @effect-diagnostics unstableApiUsage:off
-// `SemVer` and `SemVerRange` are marked unstable; they are Effect's own semver support, which the `semver` update
-// policy needs, and the tests here pin the behaviour agx hub relies on.
 /**
  * The pure parts of importing skills: which commit a source's policy resolves to, which directories of a tree are
  * skills, and the tree manifest of a skill version. `SkillSources` runs `git` and stores what these decide.

@@ -1,6 +1,9 @@
 {
   "extends": "../../../tsconfig.hub.json",
   "compilerOptions": {
+    // Vite bundles the app, so imports resolve the way a bundler resolves them.
+    "module": "ESNext",
+    "moduleResolution": "Bundler",
     "outDir": "../build/dts/test",
     "rootDir": ".",
     "lib": ["ES2024", "DOM", "DOM.Iterable"],
