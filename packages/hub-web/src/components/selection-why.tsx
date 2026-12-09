@@ -149,14 +149,12 @@ export function Why({
 /** A server's tool policy as its calls get it, and where it came from: the server's own, then each rule tightening it. */
 function PolicyOrigin({ entry, names }: { readonly entry: Selection.Entry; readonly names: Names }) {
   const spec = entry.resource.spec;
-  if (entry.policy === null || entry.tightenings.length === 0 || !Resource.ResourceSpec.guards.McpServer(spec)) {
+  if (entry.tightenings.length === 0 || !Resource.ResourceSpec.guards.McpServer(spec)) {
     return null;
   }
   return (
     <div className="grid gap-1.5 border-t pt-2 text-sm">
-      <div>
-        <span className="font-medium">Tool policy:</span> {policyText(entry.policy)}
-      </div>
+      <div className="font-medium">Tool policy</div>
       <ul className="grid gap-1 text-muted-foreground">
         <li>The server: {policyText(spec.policy)}</li>
         {entry.tightenings.map((tightening) => (
@@ -168,7 +166,8 @@ function PolicyOrigin({ entry, names }: { readonly entry: Selection.Entry; reado
         ))}
       </ul>
       <p className="text-xs text-muted-foreground">
-        The strictest wins; a rule never loosens the server&apos;s policy.
+        A tool call gets the strictest of these; in each, the tool&apos;s own name wins over patterns, then the longest
+        pattern. A rule never loosens the server&apos;s policy.
       </p>
     </div>
   );

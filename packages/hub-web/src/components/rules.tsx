@@ -1,12 +1,12 @@
 /**
- * Rules in the web app: a row per rule (owner, action, mode, conditions, expiry, its batch of targets and the tool
- * policies it tightens) and the dialog that creates or edits one. A rule is one batch: the targets it turns on, offers
- * on request or turns off under its owner, conditions, action and mode. The dialogs are route state: `?rule=new`,
+ * Rules in the web app: a row per rule (owner, conditions, expiry, its lists of targets with the mode of what it turns
+ * on, and the tool policies it tightens) and the dialog that creates or edits one. A rule is one batch: the targets it
+ * turns on, offers on request and turns off under its owner, conditions and mode. The dialogs are route state: `?rule=new`,
  * `?rule=<ruleId>` or `?deleteRule=<ruleId>` on every page that lists rules.
  */
 import type * as Bundle from "@agx-hub/domain/Bundle";
 import type * as Organization from "@agx-hub/domain/Organization";
-import type * as Rule from "@agx-hub/domain/Rule";
+import * as Rule from "@agx-hub/domain/Rule";
 import * as Schema from "effect/Schema";
 import { Lock, Pencil, Trash2 } from "lucide-react";
 import * as Api from "#/api/Api.ts";
@@ -44,7 +44,7 @@ type RuleDialogs = ReturnType<typeof useRuleDialogs>;
 
 /** What a rule change affects: the rules, and every selection explained from them. */
 
-/** One rule on a line or two: whose, its action and mode, its conditions, then its targets; edit and delete. */
+/** One rule in a few lines: whose, its conditions, then each list of targets; edit and delete. */
 export function RuleRow({
   rule,
   names,
@@ -75,12 +75,18 @@ export function RuleRow({
                 {owner}
               </span>
             )}
-            <ActionBadge action={rule.action} />
-            {rule.action === "add" && cascades(rule.owner) ? <ModeBadge mode={rule.mode} /> : null}
             <ConditionChips when={rule.when} />
             <ExpiryBadge expiresAt={rule.expiresAt} />
           </div>
-          <TargetChips targets={rule.targets} names={names} highlight={highlight} />
+          {Rule.lists
+            .filter((list) => rule[list].length > 0)
+            .map((list) => (
+              <div key={list} className="flex min-w-0 flex-wrap items-center gap-1.5">
+                <ActionBadge action={Rule.actionOf[list]} />
+                {list === "on" && cascades(rule.owner) ? <ModeBadge mode={rule.mode} /> : null}
+                <TargetChips targets={rule[list]} names={names} highlight={highlight} />
+              </div>
+            ))}
           {Object.entries(rule.tighten).map(([resourceId, policy]) => (
             <p key={resourceId} className="text-xs text-muted-foreground">
               Tightens {names.resourceName(resourceId)}: {policyText(policy)}

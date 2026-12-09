@@ -80,9 +80,10 @@ function List() {
     if (selection.data === undefined) {
       return null;
     }
-    const touching = deeper.filter((rule) => rule.targets.some((target) => reaches(target, resource, names.bundles)));
     const wheres = (action: Rule.Action) =>
-      touching.filter((rule) => rule.action === action).map((rule) => conditionsText(rule.when));
+      deeper
+        .filter((rule) => rule[Rule.listOf[action]].some((target) => reaches(target, resource, names.bundles)))
+        .map((rule) => conditionsText(rule.when));
     const everywhere = on.has(resource.id);
     const except = everywhere && !enforced.has(resource.id) ? wheres("remove") : [];
     const only = everywhere ? [] : wheres("add");

@@ -75,7 +75,7 @@ export function ActionBadge({ action }: { readonly action: Rule.Action }) {
         Match.exhaustive,
       )}
     >
-      {action}
+      {actionLabels[action]}
     </Badge>
   );
 }
@@ -406,9 +406,14 @@ export const itemText = (item: Bundle.Item, names: Names): string =>
     Tag: (ref) => `tag ${ref.tag}`,
   });
 
-/** A rule in a few words, for a button's accessible name: `GitHub, tag work on when path /w/*`. */
+/** A rule in a few words, for a button's accessible name: `GitHub, tag work on; Jira off when path /w/*`. */
 export const ruleText = (rule: Rule.Rule, names: Names): string => {
   const conditions = conditionsText(rule.when);
-  const targets = rule.targets.map((target) => itemText(target, names)).join(", ");
-  return `${targets} ${actionLabels[rule.action]}${conditions === "" ? "" : ` when ${conditions}`}`;
+  const lists = Rule.lists
+    .filter((list) => rule[list].length > 0)
+    .map(
+      (list) =>
+        `${rule[list].map((target) => itemText(target, names)).join(", ")} ${actionLabels[Rule.actionOf[list]]}`,
+    );
+  return `${lists.join("; ")}${conditions === "" ? "" : ` when ${conditions}`}`;
 };

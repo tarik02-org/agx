@@ -12,7 +12,7 @@ import { Skeleton } from "#/components/ui/skeleton.tsx";
 
 /** Whether a rule names this resource (with any connection), bundle or tag among its targets. */
 const hasTarget = (rule: Rule.Rule, item: Bundle.Item): boolean =>
-  rule.targets.some((target) => itemKey(target) === itemKey(item));
+  Rule.targetsOf(rule).some(({ target }) => itemKey(target) === itemKey(item));
 
 const groups: ReadonlyArray<{ readonly owner: Rule.OwnerKind; readonly label: string }> = [
   { owner: "org", label: "Organization" },

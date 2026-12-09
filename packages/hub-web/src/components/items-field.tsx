@@ -69,10 +69,26 @@ const chipText = (item: Bundle.Item, names: Names): string =>
     ? `${itemText(item, names)} @${item.connection}`
     : itemText(item, names);
 
+/** What kind of target an item is, as a rule's fields group them: a resource's kind, a bundle, a tag, or missing. */
+export type TargetKind = Resource.ResourceKind | "bundle" | "tag" | "missing";
+
+/** The kind of a target; a resource nobody can see (deleted, or another's) is `missing`. */
+export const targetKindOf = (item: Bundle.Item, names: Names): TargetKind =>
+  Bundle.Item.match(item, {
+    Resource: (ref) => {
+      const resource = names.resources.find((candidate) => candidate.id === ref.resourceId);
+      return resource === undefined ? "missing" : Resource.kindOf(resource.spec);
+    },
+    Bundle: () => "bundle" as const,
+    Tag: () => "tag" as const,
+  });
+
 /**
  * The items of a rule (`connections`: a server may be named once per connection of the user's) or a bundle, as a
  * field of the form; `exclude` leaves out items by key (a bundle cannot hold itself). `personalOf` is whose personal
- * resources it offers, for a rule: `null` (org and team rules) none, a user ID (a person's rule) theirs.
+ * resources it offers, for a rule: `null` (org and team rules) none, a user ID (a person's rule) theirs. With `kind`
+ * it shows and offers only targets of that kind and keeps the field's others as they are, so several such fields
+ * edit one list, each its kind; `showError: false` leaves the field's error to be shown once elsewhere.
  */
 export function ItemsField({
   names,
@@ -82,7 +98,15 @@ export function ItemsField({
   exclude = [],
   personalOf,
   addLabel = "Add",
+  kind,
+  searchLabel = "Search resources, bundles and tags",
+  emptyLabel = "No resource, bundle or tag matches.",
+  showError = true,
 }: {
+  readonly kind?: TargetKind | undefined;
+  readonly searchLabel?: string | undefined;
+  readonly emptyLabel?: string | undefined;
+  readonly showError?: boolean | undefined;
   readonly names: Names;
   readonly label: string;
   readonly description?: string | undefined;
@@ -96,12 +120,14 @@ export function ItemsField({
   const id = useId();
   const servers = useQuery({ ...Api.connections, enabled: connections });
   const [query, setQuery] = useState("");
-  const chosen = field.state.value;
-  const all = [...chosen, ...offered(names, connections ? (servers.data ?? []) : undefined, personalOf)];
+  const ofKind = (item: Bundle.Item) => kind === undefined || targetKindOf(item, names) === kind;
+  const everything = field.state.value;
+  const chosen = everything.filter(ofKind);
+  const all = [...chosen, ...offered(names, connections ? (servers.data ?? []) : undefined, personalOf)].filter(ofKind);
   const byKey = new Map(all.map((item) => [targetKey(item), item]));
   const keys = [...byKey.keys()].filter((key) => !exclude.includes(key));
   return (
-    <FieldFrame id={id} label={label} description={description} error={error}>
+    <FieldFrame id={id} label={label} description={description} error={showError ? error : undefined}>
       <Combobox<string, true>
         multiple
         items={keys}
@@ -114,7 +140,10 @@ export function ItemsField({
           return item === undefined ? key : chipText(item, names);
         }}
         onValueChange={(next) => {
-          field.handleChange(next.flatMap((key) => byKey.get(key) ?? []));
+          field.handleChange([
+            ...everything.filter((item) => !ofKind(item)),
+            ...next.flatMap((key) => byKey.get(key) ?? []),
+          ]);
           setQuery("");
         }}
         onOpenChange={(open) => {
@@ -141,16 +170,12 @@ export function ItemsField({
           </ComboboxPrimitive.Trigger>
         </ComboboxChips>
         <ComboboxContent className="w-80">
-          <ComboboxInput
-            placeholder="Search resources, bundles and tags…"
-            aria-label="Search resources, bundles and tags"
-            showTrigger={false}
-          >
+          <ComboboxInput placeholder={`${searchLabel}…`} aria-label={searchLabel} showTrigger={false}>
             <InputGroupAddon>
               <Search />
             </InputGroupAddon>
           </ComboboxInput>
-          <ComboboxEmpty>No resource, bundle or tag matches.</ComboboxEmpty>
+          <ComboboxEmpty>{emptyLabel}</ComboboxEmpty>
           <ComboboxList>
             {(key: string) => {
               const item = byKey.get(key);
