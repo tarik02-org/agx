@@ -12,6 +12,7 @@ import * as Layer from "effect/Layer";
 import * as Option from "effect/Option";
 import * as Order from "effect/Order";
 import * as Result from "effect/Result";
+import * as BlobStore from "./BlobStore.ts";
 import * as EventBus from "./EventBus.ts";
 import * as SkillSources from "./SkillSources.ts";
 import * as SkillSourceStore from "./SkillSourceStore.ts";
@@ -114,7 +115,7 @@ export const makeLocalSkills = Effect.fn("makeLocalSkills")(function* () {
   });
 
   const fileBytes = Effect.fn("LocalSkills.fileBytes")(function* (hash: string) {
-    const bytes = yield* sources.blob(SkillSources.asBlobHash(hash));
+    const bytes = yield* sources.blob(BlobStore.BlobHash.make(hash));
     if (Option.isNone(bytes)) {
       return yield* Effect.die(`Blob ${hash} is missing from the blob store`);
     }
@@ -123,7 +124,7 @@ export const makeLocalSkills = Effect.fn("makeLocalSkills")(function* () {
 
   /** Every file of a stored version, with its bytes. */
   const filesOf = Effect.fn("LocalSkills.filesOf")(function* (manifestHash: string) {
-    const { files } = yield* sources.manifest(SkillSources.asBlobHash(manifestHash));
+    const { files } = yield* sources.manifest(BlobStore.BlobHash.make(manifestHash));
     return yield* Effect.forEach(files, (file) =>
       Effect.map(fileBytes(file.hash), (bytes): FileBytes => ({ path: file.path, executable: file.executable, bytes })),
     );
@@ -386,7 +387,7 @@ export const makeLocalSkills = Effect.fn("makeLocalSkills")(function* () {
     const baseOrigin = SkillSources.originOf(base);
     const upstream = baseOrigin === null ? [] : yield* upstreamVersions(organizationId, baseOrigin);
     const manifests = yield* Effect.forEach([base, ...upstream], (row) =>
-      sources.manifest(SkillSources.asBlobHash(row.manifest_hash)),
+      sources.manifest(BlobStore.BlobHash.make(row.manifest_hash)),
     );
     const known = new Set(manifests.flatMap((manifest) => manifest.files.map((file) => file.hash)));
     let origin = baseOrigin;

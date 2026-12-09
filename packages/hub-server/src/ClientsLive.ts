@@ -89,8 +89,8 @@ export const makeClients = Effect.fn("makeClients")(function* () {
     if (!inserted) {
       return yield* new Client.ClientNameTaken({ clientName: request.name });
     }
-    // SAFETY: the ID was generated above in the `ClientId` format. Inserted just now, it is found.
-    return yield* get(userId, id as Client.ClientId).pipe(Effect.catchTag("ClientNotFound", Effect.die));
+    // Inserted just now, it is found.
+    return yield* get(userId, Client.ClientId.make(id)).pipe(Effect.catchTag("ClientNotFound", Effect.die));
   });
 
   const update = Effect.fn("Clients.update")(function* (

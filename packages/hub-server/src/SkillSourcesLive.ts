@@ -21,7 +21,7 @@ import * as SkillStore from "./SkillStore.ts";
 import * as SkillTree from "./SkillTree.ts";
 import * as SkillVersionStore from "./SkillVersionStore.ts";
 import * as Transactions from "./Transactions.ts";
-import { SkillSources, asBlobHash, originOf, visibleTo } from "./SkillSources.ts";
+import { SkillSources, originOf, visibleTo } from "./SkillSources.ts";
 import type { ServedSkill, SkillRef, Viewer } from "./SkillSources.ts";
 
 type SourceRow = SkillSourceStore.SourceRow;
@@ -646,9 +646,9 @@ export const makeSkillSources = Effect.fn("makeSkillSources")(function* () {
     commit: Option.Option<Skill.CommitSha>,
   ) {
     const row = yield* version(organizationId, sourceId, skillName, commit);
-    const { files } = yield* manifest(asBlobHash(row.manifest_hash));
+    const { files } = yield* manifest(BlobStore.BlobHash.make(row.manifest_hash));
     const skillMd = files.find((file) => file.path === "SKILL.md");
-    const bytes = skillMd === undefined ? Option.none() : yield* blob(asBlobHash(skillMd.hash));
+    const bytes = skillMd === undefined ? Option.none() : yield* blob(BlobStore.BlobHash.make(skillMd.hash));
     const detail: Skill.SkillDetail = {
       sourceId,
       version: toVersion(row),
@@ -666,9 +666,9 @@ export const makeSkillSources = Effect.fn("makeSkillSources")(function* () {
     commit: Option.Option<Skill.CommitSha>,
   ) {
     const row = yield* version(organizationId, sourceId, skillName, commit);
-    const { files } = yield* manifest(asBlobHash(row.manifest_hash));
+    const { files } = yield* manifest(BlobStore.BlobHash.make(row.manifest_hash));
     const read = yield* Effect.forEach(files, (entry) =>
-      Effect.flatMap(blob(asBlobHash(entry.hash)), (bytes) =>
+      Effect.flatMap(blob(BlobStore.BlobHash.make(entry.hash)), (bytes) =>
         Option.isNone(bytes)
           ? Effect.die(`Blob ${entry.hash} of ${skillName}/${entry.path} is missing from the blob store`)
           : Effect.succeed<Skill.SkillFile>({ ...entry, text: decodeText(bytes.value) }),
@@ -720,7 +720,7 @@ export const makeSkillSources = Effect.fn("makeSkillSources")(function* () {
               name: found.skill_name,
               description: found.description,
               frontmatter: found.frontmatter,
-              manifestHash: asBlobHash(found.manifest_hash),
+              manifestHash: BlobStore.BlobHash.make(found.manifest_hash),
             },
           ];
     });

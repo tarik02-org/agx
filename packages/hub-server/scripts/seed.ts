@@ -491,7 +491,9 @@ const program = Effect.gen(function* () {
     }),
   ).pipe(step("make tool calls through the MCP endpoint as the build server"));
 
-  yield* Effect.logInfo(`Seeded. Sign in at ${baseUrl} as ${config.ownerEmail}; the API token is ${token.secret}`);
+  yield* Effect.logInfo(
+    `Seeded. Sign in at ${baseUrl} as ${config.ownerEmail}; client ${buildServer.name} has the API token ${token.token.name}`,
+  );
 });
 
 // Redirects stay unfollowed so the sign-in sees each hop (see `signIn`).

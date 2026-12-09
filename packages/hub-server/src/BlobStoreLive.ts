@@ -23,9 +23,6 @@ const isBlobHash = Schema.is(BlobHash);
 /** How much a streamed put writes per `blob_chunks` row. */
 export const chunkSize = 1024 * 1024;
 
-// SAFETY: SHA-256 in lowercase hex is exactly what `BlobHash` checks for.
-const asHash = (hex: string) => hex as BlobHash;
-
 /** A plain view, not the `Buffer` subclass the driver hands out. */
 const plain = (bytes: Uint8Array) => new Uint8Array(bytes.buffer, bytes.byteOffset, bytes.byteLength);
 
@@ -121,7 +118,7 @@ export const makeBlobStore = Effect.fn("makeBlobStore")(function* () {
     `,
   });
 
-  const hashOf = (bytes: Uint8Array) => Effect.map(digest.digestHex(Digest.sha256, bytes), asHash);
+  const hashOf = (bytes: Uint8Array) => Effect.map(digest.digestHex(Digest.sha256, bytes), (hex) => BlobHash.make(hex));
 
   /** Stored times come from the Effect clock, as the sweep's threshold does, not the database's. */
   const storedNow = Effect.map(DateTime.now, DateTime.toDateUtc);
@@ -184,7 +181,7 @@ export const makeBlobStore = Effect.fn("makeBlobStore")(function* () {
         `.pipe(Database.failsAs("BlobStore.putStream"));
       }),
     );
-    const hash = asHash(hasher.digestHex());
+    const hash = BlobHash.make(hasher.digestHex());
     const size = hasher.length();
     const promote = Effect.gen(function* () {
       if (yield* storedAlready(hash)) {

@@ -52,9 +52,6 @@ export interface Viewer {
 export const visibleTo = (ownerId: Session.UserId | null, viewer: Viewer): boolean =>
   ownerId === null || ownerId === viewer.userId || viewer.manager;
 
-// SAFETY: `BlobStore.put` returns lowercase hex SHA-256, which is what manifests and versions record.
-export const asBlobHash = (hash: string) => hash as BlobStore.BlobHash;
-
 /**
  * Skill sources of each organization: importing them from Git, their history and lock, and the skill versions they
  * serve. Imports and checks fetch first, outside any transaction, then record what they found in a short transaction

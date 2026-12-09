@@ -377,7 +377,10 @@ export const itemOf = (target: TargetInput): Effect.Effect<Bundle.Item, McpError
   if (target.bundle !== undefined) {
     return Effect.succeed(Bundle.Item.cases.Bundle.make({ bundleId: target.bundle }));
   }
-  return Effect.succeed(Bundle.Item.cases.Tag.make({ tag: target.tag ?? "" }));
+  if (target.tag === undefined) {
+    return Effect.fail(McpError.toolError("hub_apply", "Name exactly one of resource, bundle and tag in a target"));
+  }
+  return Effect.succeed(Bundle.Item.cases.Tag.make({ tag: target.tag }));
 };
 
 export const sameItem = Rule.sameTarget;
@@ -445,7 +448,10 @@ export const statusOf = (
   server.connections.find((connection) => connection.name === name)?.status ?? "not_connected";
 
 export const matchesQuery = (query: string | undefined, texts: ReadonlyArray<string>): boolean => {
-  const words = (query ?? "")
+  if (query === undefined) {
+    return true;
+  }
+  const words = query
     .toLowerCase()
     .split(/\s+/)
     .filter((word) => word.length > 0);

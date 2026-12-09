@@ -64,8 +64,7 @@ export const makeSecretRequests = Effect.fn("makeSecretRequests")(function* () {
     }
     const id = yield* RandomId.make("sec_").pipe(Effect.provideService(SecureRandom.SecureRandom, random));
     const expiresAt = DateTime.add(yield* now, { milliseconds: lifetimeMillis });
-    // SAFETY: the ID was generated above in the `SecretRequestId` format.
-    const requestId = id as SecretRequest.SecretRequestId;
+    const requestId = SecretRequest.SecretRequestId.make(id);
     yield* store.insert({
       id: requestId,
       organizationId: member.membership.id,

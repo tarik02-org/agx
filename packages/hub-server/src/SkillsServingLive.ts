@@ -11,6 +11,7 @@ import * as Base64 from "effect/encoding/Base64";
 import * as Layer from "effect/Layer";
 import * as Option from "effect/Option";
 import * as Schema from "effect/Schema";
+import * as BlobStore from "./BlobStore.ts";
 import * as SelectionEngine from "./SelectionEngine.ts";
 import * as ServerInstructions from "./ServerInstructions.ts";
 import * as SkillSources from "./SkillSources.ts";
@@ -96,7 +97,7 @@ export const makeSkillsServing = Effect.fn("makeSkillsServing")(function* () {
   const renamedSkillMd = Effect.fn("SkillsServing.renamedSkillMd")(function* (skill: ServedAs) {
     const manifest = yield* sources.manifest(skill.manifestHash);
     const file = manifest.files.find((candidate) => candidate.path === "SKILL.md");
-    const bytes = file === undefined ? Option.none() : yield* sources.blob(SkillSources.asBlobHash(file.hash));
+    const bytes = file === undefined ? Option.none() : yield* sources.blob(BlobStore.BlobHash.make(file.hash));
     const text = Option.flatMap(bytes, McpSkills.decodeText);
     if (Option.isNone(text)) {
       return Option.none<WrittenFile>();
@@ -177,7 +178,7 @@ export const makeSkillsServing = Effect.fn("makeSkillsServing")(function* () {
     });
     const stored = (name: string, path: string) =>
       Effect.flatMap(fileOf(name, path), (file) =>
-        Option.isNone(file) ? Effect.succeedNone : sources.blob(SkillSources.asBlobHash(file.value.hash)),
+        Option.isNone(file) ? Effect.succeedNone : sources.blob(BlobStore.BlobHash.make(file.value.hash)),
       );
     const read = (name: string, path: string): Effect.Effect<Option.Option<Uint8Array>, SkillSources.Failure> => {
       if (instructions !== undefined && name === ServerInstructions.skillName) {

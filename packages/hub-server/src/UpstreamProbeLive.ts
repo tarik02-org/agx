@@ -31,8 +31,8 @@ const InitializeAnswer = Schema.Struct({
 const decodeAnswer = Schema.decodeUnknownOption(Schema.fromJsonString(InitializeAnswer));
 
 /** The JSON of an answer sent as JSON, or as the first `data:` event of a server-sent event stream. */
-const answerOf = (contentType: string, body: string) => {
-  if (!contentType.includes("text/event-stream")) {
+const answerOf = (contentType: string | undefined, body: string) => {
+  if (contentType === undefined || !contentType.includes("text/event-stream")) {
     return decodeAnswer(body);
   }
   const data = body
@@ -44,8 +44,8 @@ const answerOf = (contentType: string, body: string) => {
 
 /** How a server answered the probe's `initialize`. */
 type Reply = Data.TaggedEnum<{
-  /** 401 or 403, with its challenge. */
-  AuthRequired: { readonly challenge: string };
+  /** 401 or 403, with its challenge when it sent one. */
+  AuthRequired: { readonly challenge: string | undefined };
   /** Another status that is not 2xx. */
   NotMcp: { readonly status: number };
   Answered: { readonly headers: Headers.Headers; readonly body: string };
@@ -53,7 +53,7 @@ type Reply = Data.TaggedEnum<{
 const Reply = Data.taggedEnum<Reply>();
 
 const authRequired = (response: HttpClientResponse.HttpClientResponse) =>
-  Effect.succeed(Reply.AuthRequired({ challenge: response.headers["www-authenticate"] ?? "" }));
+  Effect.succeed(Reply.AuthRequired({ challenge: response.headers["www-authenticate"] }));
 
 /** A readable name from a URL's host: `mcp.linear.app` → `Linear`. */
 export const nameFromUrl = (url: string): string => {
@@ -106,7 +106,7 @@ export const makeUpstreamProbe = Effect.fn("makeUpstreamProbe")(function* () {
 
   /** The probe's result for a 2xx answer: an MCP server's when it is an `initialize` result. */
   const initialized = Effect.fnUntraced(function* (url: string, headers: Headers.Headers, body: string) {
-    const answer = answerOf(headers["content-type"] ?? "", body);
+    const answer = answerOf(headers["content-type"], body);
     if (Option.isNone(answer)) {
       return result(url, {
         reachable: true,
@@ -178,7 +178,12 @@ export const makeUpstreamProbe = Effect.fn("makeUpstreamProbe")(function* () {
     return yield* Reply.$match(replied.success, {
       AuthRequired: ({ challenge }) =>
         Effect.map(oauthOf(url), (oauth) =>
-          result(url, { reachable: true, mcp: /bearer/i.test(challenge) || oauth !== null, requiresAuth: true, oauth }),
+          result(url, {
+            reachable: true,
+            mcp: (challenge !== undefined && /bearer/i.test(challenge)) || oauth !== null,
+            requiresAuth: true,
+            oauth,
+          }),
         ),
       NotMcp: ({ status }) =>
         Effect.succeed(

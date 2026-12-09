@@ -44,6 +44,7 @@ import * as DateTime from "effect/DateTime";
 import * as Glob from "effect/Glob";
 import * as Match from "effect/Match";
 import * as Order from "effect/Order";
+import * as Record from "effect/Record";
 import * as SkillNames from "./SkillNames.ts";
 
 /** A rule as stored: `seq` is its creation order. */
@@ -480,9 +481,7 @@ export const resolve = (input: Input): Selection.Selection => {
   for (const { rule, matched } of placed) {
     const mode = effectiveMode(rule);
     if (rule.action !== "remove") {
-      for (const [resourceId, policy] of Object.entries(rule.tighten)) {
-        // SAFETY: the record's keys decoded as `ResourceId`s.
-        const id = resourceId as Resource.ResourceId;
+      for (const [id, policy] of Record.toEntries(rule.tighten)) {
         tightenings.set(id, [...(tightenings.get(id) ?? []), { ruleId: rule.id, owner: rule.owner, matched, policy }]);
       }
     }
