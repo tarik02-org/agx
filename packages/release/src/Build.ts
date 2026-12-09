@@ -1,11 +1,9 @@
-import * as Config from "effect/Config";
 import * as Effect from "effect/Effect";
 import * as FileSystem from "effect/FileSystem";
 import * as Path from "effect/Path";
 import * as Schema from "effect/Schema";
 import * as ChildProcess from "effect/process/ChildProcess";
 import * as Process from "./Process.ts";
-import * as Repository from "./Repository.ts";
 import * as Version from "./Version.ts";
 
 /** A build finished without what it should have made. */
@@ -63,6 +61,8 @@ export interface ImageOptions {
   readonly output: string;
   /** Read and write the build cache through GitHub Actions' cache service. */
   readonly cache: boolean;
+  /** The repository's page, the image's `org.opencontainers.image.source` (`Repository.url`). */
+  readonly source: string;
 }
 
 /**
@@ -70,10 +70,7 @@ export interface ImageOptions {
  * step pushes. Releases and nightlies carry a build provenance attestation and an SBOM; previews, which are not kept,
  * none.
  */
-export const imageCommand = (
-  plan: Version.Plan,
-  options: ImageOptions & { readonly source: string },
-): ReadonlyArray<string> => {
+export const imageCommand = (plan: Version.Plan, options: ImageOptions): ReadonlyArray<string> => {
   const attest = plan.kind !== "preview";
   const metadata = [
     ["org.opencontainers.image.source", options.source],
@@ -109,9 +106,7 @@ export const imageCommand = (
 
 /** Builds the hub's image for both platforms into an OCI archive. */
 export const image = Effect.fn("Build.image")(function* (plan: Version.Plan, options: ImageOptions) {
-  const repository = yield* Repository.config;
-  const server = yield* Config.String("GITHUB_SERVER_URL").pipe(Config.withDefault("https://github.com"));
-  const args = imageCommand(plan, { ...options, source: `${server}/${Repository.fullName(repository)}` });
+  const args = imageCommand(plan, options);
   yield* ChildProcess.make("docker", args, { stdin: "ignore", stdout: "inherit", stderr: "inherit" }).pipe(
     Process.exitOk,
   );

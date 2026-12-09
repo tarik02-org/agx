@@ -1,4 +1,3 @@
-import * as Config from "effect/Config";
 import * as Console from "effect/Console";
 import * as Effect from "effect/Effect";
 import * as FileSystem from "effect/FileSystem";
@@ -34,26 +33,34 @@ export class PublishError extends Schema.TaggedError<PublishError>()("PublishErr
   }
 }
 
-/** The branch nightlies are built from; `:nightly` follows its head. */
-const branch = Config.String("RELEASE_BRANCH").pipe(Config.withDefault("master"));
+/** Where a publish run stands, from its environment (`Repository.releaseBranch`, `Repository.actor`). */
+export interface PublishOptions {
+  /** The branch nightlies are built from; `:nightly` follows its head. */
+  readonly branch: string;
+  /** The user name the registry login gives. */
+  readonly actor: string;
+}
 
 /**
  * Pushes the OCI archive of the hub's image under the plan's tags, with skopeo: the archive once, under its first tag,
  * then the other tags onto that digest. A head tag (`:nightly`) moves only while the plan's commit is still the
  * branch's head, as a nightly of an older commit can finish after a newer one's.
  */
-export const pushImage = Effect.fn("Publish.pushImage")(function* (plan: Version.Plan, archive: string) {
+export const pushImage = Effect.fn("Publish.pushImage")(function* (
+  plan: Version.Plan,
+  archive: string,
+  options: PublishOptions,
+) {
   const fs = yield* FileSystem.FileSystem;
   const repository = yield* CurrentRepository;
   const token = yield* Repository.token;
-  const actor = yield* Config.String("GITHUB_ACTOR").pipe(Config.withDefault("agx-release"));
+  const { actor, branch } = options;
   const image = Repository.imageName(repository);
   const [first, ...rest] = plan.imageTags;
   if (first === undefined) {
     return yield* new PublishError({ reason: NoImageTag.make({ kind: plan.kind }) });
   }
-  const atHead =
-    plan.headTags.length > 0 && (yield* GitHubGit.getRef(repository, `heads/${yield* branch}`)) === plan.sha;
+  const atHead = plan.headTags.length > 0 && (yield* GitHubGit.getRef(repository, `heads/${branch}`)) === plan.sha;
   const tags = [first, ...rest, ...(atHead ? plan.headTags : [])];
 
   yield* ChildProcess.make("skopeo", ["login", Repository.registry, "--username", actor, "--password-stdin"], {
@@ -135,9 +142,13 @@ export const release = Effect.fn("Publish.release")(function* (
  * notes, then lets go of what this one replaces: a nightly prunes all but the newest nightlies, a preview deletes its
  * pull request's older ones.
  */
-export const publish = Effect.fn("Publish.publish")(function* (plan: Version.Plan, archive: string) {
+export const publish = Effect.fn("Publish.publish")(function* (
+  plan: Version.Plan,
+  archive: string,
+  publishing: PublishOptions,
+) {
   const fs = yield* FileSystem.FileSystem;
-  const image = yield* pushImage(plan, archive);
+  const image = yield* pushImage(plan, archive, publishing);
   const changelog = plan.kind === "release" ? yield* fs.readFileString("CHANGELOG.md") : "";
   yield* release(plan, ReleaseNotes.render(plan, changelog, image));
   const options = { dryRun: false };

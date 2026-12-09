@@ -11,6 +11,7 @@ import * as Changesets from "./Changesets.ts";
 import * as Cleanup from "./Cleanup.ts";
 import * as Plan from "./Plan.ts";
 import * as Publish from "./Publish.ts";
+import * as Repository from "./Repository.ts";
 import * as Retention from "./Retention.ts";
 import { PublishingLive } from "./runtime.ts";
 import * as Version from "./Version.ts";
@@ -82,7 +83,7 @@ const buildImage = Command.make(
       Flag.withDefault(false),
     ),
   },
-  ({ plan, output, cache }) => Build.image(plan, { output, cache }),
+  ({ plan, output, cache }) => Effect.flatMap(Repository.url, (source) => Build.image(plan, { output, cache, source })),
 ).pipe(Command.withDescription("Build the hub's image for linux/amd64 and linux/arm64 into an OCI archive"));
 
 const build = Command.make("build").pipe(
@@ -96,7 +97,10 @@ const publish = Command.make(
     plan: planFlag,
     image: Flag.String("image").pipe(Flag.withDescription("The OCI archive `build image` wrote")),
   },
-  ({ plan, image }) => Publish.publish(plan, image),
+  ({ plan, image }) =>
+    Effect.flatMap(Config.all({ branch: Repository.releaseBranch, actor: Repository.actor }), (options) =>
+      Publish.publish(plan, image, options),
+    ),
 ).pipe(
   Command.withDescription(
     "Push the image, make the GitHub release with dist/'s archives, then prune nightlies or the pull request's older previews",
