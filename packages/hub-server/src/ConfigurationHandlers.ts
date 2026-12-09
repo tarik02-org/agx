@@ -174,7 +174,7 @@ const teams = HttpApiBuilder.group(HubApi.HubApi, "teams", (handlers) =>
     const teamsChanged = (organizationId: Session.OrganizationId, userId: Session.UserId | null) =>
       events.publish(EventBus.Event.cases.SelectionChanged.make({ organizationId, userId }));
 
-    const existing = Effect.fn("TeamHandlers.existing")(function* (
+    const existing = Effect.fn("ConfigurationHandlers.existing")(function* (
       organizationId: Session.OrganizationId,
       teamId: Team.TeamId,
     ) {

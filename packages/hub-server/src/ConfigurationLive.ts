@@ -239,7 +239,7 @@ export const makeConfiguration = Effect.fn("makeConfiguration")(function* () {
     actorUserId: Session.UserId | null,
   ) {
     const current = yield* getResource(organizationId, resourceId);
-    if (current.spec._tag !== request.spec._tag) {
+    if (Resource.kindOf(current.spec) !== Resource.kindOf(request.spec)) {
       return yield* new Resource.ResourceKindChanged({ resourceId, kind: Resource.kindOf(current.spec) });
     }
     yield* refuseSharedOnPersonal(request.spec, current.ownerId);

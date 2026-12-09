@@ -80,16 +80,15 @@ export const canonicalJson = (value: Schema.Json): Effect.Effect<string, Schema.
 };
 
 /** The hex SHA-256 of the canonical JSON of `{ server, tool, arguments }`: what an approval is for. */
-export const argumentsHash = (
+export const argumentsHash = Effect.fn("Approvals.argumentsHash")(function* (
   resourceId: Resource.ResourceId | null,
   tool: string,
   args: McpSchema.ToolArguments,
-): Effect.Effect<string, Schema.SchemaError, Digest.Digest> =>
-  Effect.gen(function* () {
-    const digest = yield* Digest.Digest;
-    const text = yield* canonicalJson({ server: resourceId, tool, arguments: args });
-    return yield* digest.digestHex(Digest.sha256, new TextEncoder().encode(text));
-  });
+): Effect.fn.Return<string, Schema.SchemaError, Digest.Digest> {
+  const digest = yield* Digest.Digest;
+  const text = yield* canonicalJson({ server: resourceId, tool, arguments: args });
+  return yield* digest.digestHex(Digest.sha256, new TextEncoder().encode(text));
+});
 
 /**
  * Keys whose values a preview hides, compared without case and separators: a key hides when it ends in one of them
@@ -210,31 +209,30 @@ const durationInWords = (duration: Duration.Duration): string => {
  * came within `ServerConfig.approvalWait`. Interrupted when the client cancels the call or goes away; the approval
  * stays as it is, for a retry.
  */
-export const waitForApproval = (
+export const waitForApproval = Effect.fn("Approvals.waitForApproval")(function* (
   approvals: Approvals["Service"],
   toolCall: McpServer.ToolCall,
   approvalId: Approval.ApprovalId,
   url: string,
-): Effect.Effect<Option.Option<Settled>> =>
-  Effect.gen(function* () {
-    if (Duration.isZero(approvals.approvalWait)) {
-      return Option.none();
-    }
-    const message = `Waiting for approval: ${url}`;
-    const started = yield* Clock.currentTimeMillis;
-    const total = Duration.toSeconds(approvals.approvalWait);
-    yield* toolCall.log({ level: "notice", logger: "agx-hub", data: message });
-    const tick = Effect.flatMap(Clock.currentTimeMillis, (now) =>
-      toolCall.progress({ progress: (now - started) / 1000, total, message }),
+): Effect.fn.Return<Option.Option<Settled>> {
+  if (Duration.isZero(approvals.approvalWait)) {
+    return Option.none();
+  }
+  const message = `Waiting for approval: ${url}`;
+  const started = yield* Clock.currentTimeMillis;
+  const total = Duration.toSeconds(approvals.approvalWait);
+  yield* toolCall.log({ level: "notice", logger: "agx-hub", data: message });
+  const tick = Effect.flatMap(Clock.currentTimeMillis, (now) =>
+    toolCall.progress({ progress: (now - started) / 1000, total, message }),
+  );
+  return yield* approvals
+    .awaitDecision(approvalId, tick)
+    .pipe(
+      Effect.catchCause((cause) =>
+        Effect.as(Effect.logWarning("Could not wait for an approval", cause), Option.none<Settled>()),
+      ),
     );
-    return yield* approvals
-      .awaitDecision(approvalId, tick)
-      .pipe(
-        Effect.catchCause((cause) =>
-          Effect.as(Effect.logWarning("Could not wait for an approval", cause), Option.none<Settled>()),
-        ),
-      );
-  });
+});
 
 /**
  * Asks the user to allow an `ask` call: through an elicitation when the harness answers one inline, else (or when
@@ -243,88 +241,87 @@ export const waitForApproval = (
  * gave up waiting. `None` lets the call run; `Some` is the elicitation to answer with. A refusal fails with the tool
  * error to answer.
  */
-export const ask = (
+export const ask = Effect.fn("Approvals.ask")(function* (
   approvals: Approvals["Service"],
   request: Ask,
-): Effect.Effect<Option.Option<McpServer.InputRequired>, McpError.McpToolError | Failure> =>
-  Effect.gen(function* () {
-    const { call, args, toolCall, finish, session } = request;
-    const tool = call.tool;
-    const refuse = (text: string) => Effect.fail(McpError.toolError(tool, text));
-    if (session?.allowed === true) {
-      return Option.none();
-    }
-    const remember = session !== undefined;
-    const answer = toolCall.canElicit ? toolCall.elicited(approvalElicitation) : Option.none<McpServer.Elicited>();
-    if (toolCall.canElicit && Option.isNone(answer)) {
-      const shown = Object.keys(args).length === 0 ? null : yield* preview(args, messagePreviewChars);
-      return Option.some(
-        new McpServer.InputRequired({
-          elicitations: {
-            [approvalElicitation]: { message: request.question(shown), requestedSchema: approvalForm(remember) },
-          },
-        }),
-      );
-    }
-    // A cancelled elicitation is no answer: the client may have dismissed it unseen, so the web app asks instead.
-    if (Option.isSome(answer) && answer.value.action !== "cancel") {
-      const { action, content } = answer.value;
-      if (action === "decline") {
-        yield* finish("denied");
-        return yield* refuse(`The call of ${tool} was declined`);
-      }
-      const decided = decodeApprovalAnswer(remember)(content);
-      if (Option.isNone(decided)) {
-        yield* finish("denied");
-        return yield* refuse(
-          `The answer to agx hub's approval request for ${tool} does not fit the form it asked for ` +
-            `(only a boolean "approve"), so the call was not run. Call it again to be asked again.`,
-        );
-      }
-      if (!decided.value.approve) {
-        yield* finish("denied");
-        return yield* refuse(`The call of ${tool} was declined`);
-      }
-      if (session !== undefined && "remember" in decided.value && decided.value.remember === "session") {
-        yield* session.allow;
-      }
-      return Option.none();
-    }
-    const check = yield* approvals.check(call, args, session?.contextId ?? null);
-    if (Check.guards.Approved(check)) {
-      return Option.none();
-    }
-    const url = request.approvalUrl(check.approvalId);
-    const waited = yield* waitForApproval(approvals, toolCall, check.approvalId, url).pipe(
-      Effect.onInterrupt(() => finish("cancelled")),
-    );
-    if (Option.isSome(waited)) {
-      const decision = waited.value;
-      if (decision.status === "denied") {
-        yield* finish("denied");
-        return yield* refuse(`The user denied the call of ${tool}`);
-      }
-      if (decision.status === "approved" && (yield* approvals.use(check.approvalId))) {
-        return Option.none();
-      }
-    }
-    yield* finish("approval_required");
-    return yield* refuse(
-      Option.match(waited, {
-        onNone: () =>
-          `${request.subject} needs your approval` +
-          (Duration.isZero(approvals.approvalWait)
-            ? ""
-            : `, which did not come within ${durationInWords(approvals.approvalWait)}`) +
-          `. Approve it at ${url}, then call it again with the same arguments within ${approvedMillis / 60_000} ` +
-          `minutes.`,
-        // Used by an identical call in between, or run out: this one does not run on it.
-        onSome: () =>
-          `${request.subject} was approved, but the approval was used up or ran out before this call could use ` +
-          `it, so it did not run. Call it again to be asked again.`,
+): Effect.fn.Return<Option.Option<McpServer.InputRequired>, McpError.McpToolError | Failure> {
+  const { call, args, toolCall, finish, session } = request;
+  const tool = call.tool;
+  const refuse = (text: string) => Effect.fail(McpError.toolError(tool, text));
+  if (session?.allowed === true) {
+    return Option.none();
+  }
+  const remember = session !== undefined;
+  const answer = toolCall.canElicit ? toolCall.elicited(approvalElicitation) : Option.none<McpServer.Elicited>();
+  if (toolCall.canElicit && Option.isNone(answer)) {
+    const shown = Object.keys(args).length === 0 ? null : yield* preview(args, messagePreviewChars);
+    return Option.some(
+      new McpServer.InputRequired({
+        elicitations: {
+          [approvalElicitation]: { message: request.question(shown), requestedSchema: approvalForm(remember) },
+        },
       }),
     );
-  });
+  }
+  // A cancelled elicitation is no answer: the client may have dismissed it unseen, so the web app asks instead.
+  if (Option.isSome(answer) && answer.value.action !== "cancel") {
+    const { action, content } = answer.value;
+    if (action === "decline") {
+      yield* finish("denied");
+      return yield* refuse(`The call of ${tool} was declined`);
+    }
+    const decided = decodeApprovalAnswer(remember)(content);
+    if (Option.isNone(decided)) {
+      yield* finish("denied");
+      return yield* refuse(
+        `The answer to agx hub's approval request for ${tool} does not fit the form it asked for ` +
+          `(only a boolean "approve"), so the call was not run. Call it again to be asked again.`,
+      );
+    }
+    if (!decided.value.approve) {
+      yield* finish("denied");
+      return yield* refuse(`The call of ${tool} was declined`);
+    }
+    if (session !== undefined && "remember" in decided.value && decided.value.remember === "session") {
+      yield* session.allow;
+    }
+    return Option.none();
+  }
+  const check = yield* approvals.check(call, args, session?.contextId ?? null);
+  if (Check.guards.Approved(check)) {
+    return Option.none();
+  }
+  const url = request.approvalUrl(check.approvalId);
+  const waited = yield* waitForApproval(approvals, toolCall, check.approvalId, url).pipe(
+    Effect.onInterrupt(() => finish("cancelled")),
+  );
+  if (Option.isSome(waited)) {
+    const decision = waited.value;
+    if (decision.status === "denied") {
+      yield* finish("denied");
+      return yield* refuse(`The user denied the call of ${tool}`);
+    }
+    if (decision.status === "approved" && (yield* approvals.use(check.approvalId))) {
+      return Option.none();
+    }
+  }
+  yield* finish("approval_required");
+  return yield* refuse(
+    Option.match(waited, {
+      onNone: () =>
+        `${request.subject} needs your approval` +
+        (Duration.isZero(approvals.approvalWait)
+          ? ""
+          : `, which did not come within ${durationInWords(approvals.approvalWait)}`) +
+        `. Approve it at ${url}, then call it again with the same arguments within ${approvedMillis / 60_000} ` +
+        `minutes.`,
+      // Used by an identical call in between, or run out: this one does not run on it.
+      onSome: () =>
+        `${request.subject} was approved, but the approval was used up or ran out before this call could use ` +
+        `it, so it did not run. Call it again to be asked again.`,
+    }),
+  );
+});
 
 /** How the user decided an approval a call waited for. */
 export interface Settled {

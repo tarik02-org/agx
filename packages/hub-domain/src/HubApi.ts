@@ -24,7 +24,7 @@ export const Health = Schema.Struct({
   version: Schema.String,
 });
 
-export interface Health extends Schema.Schema.Type<typeof Health> {}
+export type Health = typeof Health.Type;
 
 export const SystemGroup = HttpApiGroup.make("system")
   .add(HttpApiEndpoint.get("health", "/health", { success: Health }))

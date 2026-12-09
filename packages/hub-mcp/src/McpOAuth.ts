@@ -79,7 +79,7 @@ export const AuthorizationServer = Schema.Struct({
   /** RFC 9207: whether the redirect back carries `iss`, which the code exchange then checks. */
   authorization_response_iss_parameter_supported: Schema.optional(Schema.Boolean),
 });
-export interface AuthorizationServer extends Schema.Schema.Type<typeof AuthorizationServer> {}
+export type AuthorizationServer = typeof AuthorizationServer.Type;
 
 /** What discovery found for one MCP server. */
 export const Discovery = Schema.Struct({
@@ -89,7 +89,7 @@ export const Discovery = Schema.Struct({
   /** The scopes the resource (or else its authorization server) advertises. */
   scopesSupported: Schema.Array(Schema.String),
 });
-export interface Discovery extends Schema.Schema.Type<typeof Discovery> {}
+export type Discovery = typeof Discovery.Type;
 
 /** How agx hub authenticates to the token endpoint as a client. */
 export const AuthMethod = Schema.Literals(["none", "client_secret_basic", "client_secret_post"]);
@@ -101,7 +101,7 @@ export const Client = Schema.Struct({
   clientSecret: Schema.NullOr(Schema.String),
   authMethod: AuthMethod,
 });
-export interface Client extends Schema.Schema.Type<typeof Client> {}
+export type Client = typeof Client.Type;
 
 /** How `client` authenticates at the token and revocation endpoints; one without a secret is public. */
 const clientAuth = (client: Client): McpClientAuth.ClientAuth =>
@@ -129,7 +129,7 @@ export const Tokens = Schema.Struct({
   expiresAt: Schema.NullOr(Schema.Finite),
   scope: Schema.NullOr(Schema.String),
 });
-export interface Tokens extends Schema.Schema.Type<typeof Tokens> {}
+export type Tokens = typeof Tokens.Type;
 
 /** The `resource_metadata` parameter of a `WWW-Authenticate: Bearer` challenge (RFC 9728 section 5.1). */
 export const resourceMetadataOf = (challenge: string): Option.Option<string> =>
@@ -158,13 +158,12 @@ const sdkFailure = (step: Step, url: string) => (cause: unknown) => {
 };
 
 /** Runs one SDK helper for `step` against `url`, with a `fetch` over `McpHttp`. */
-const sdk = <A>(step: Step, url: string, run: (fetch: McpFetch.Fetch) => Promise<A>) =>
-  Effect.gen(function* () {
-    const client = yield* McpHttp;
-    const services = yield* Effect.context<never>();
-    const fetch = McpFetch.fromHttpClient(client, services);
-    return yield* Effect.tryPromise({ try: () => run(fetch), catch: sdkFailure(step, url) });
-  });
+const sdk = Effect.fnUntraced(function* <A>(step: Step, url: string, run: (fetch: McpFetch.Fetch) => Promise<A>) {
+  const client = yield* McpHttp;
+  const services = yield* Effect.context<never>();
+  const fetch = McpFetch.fromHttpClient(client, services);
+  return yield* Effect.tryPromise({ try: () => run(fetch), catch: sdkFailure(step, url) });
+});
 
 const parseUrl = (step: Step, value: string) =>
   Effect.try({
@@ -363,14 +362,14 @@ export const scopeFor = (configured: string, discovery: Discovery): string =>
   configured.trim() !== "" ? configured.trim() : discovery.scopesSupported.join(" ");
 
 /** Where to send the browser to sign in, and the PKCE verifier to exchange its code with. */
-export const startSignIn = (options: {
+export const startSignIn = Effect.fn("McpOAuth.startSignIn")(function* (options: {
   readonly discovery: Discovery;
   readonly client: Client;
   readonly redirectUri: string;
   readonly scope: string;
   readonly state: string;
-}) =>
-  Effect.tryPromise({
+}) {
+  const { authorizationUrl, codeVerifier } = yield* Effect.tryPromise({
     try: () =>
       startAuthorization(options.discovery.authorizationServer.issuer, {
         metadata: withMetadata(options.discovery.authorizationServer),
@@ -381,12 +380,9 @@ export const startSignIn = (options: {
         ...resourceOf(options.discovery),
       }),
     catch: sdkFailure("authorization", options.discovery.authorizationServer.authorization_endpoint),
-  }).pipe(
-    Effect.map(({ authorizationUrl, codeVerifier }) => ({
-      authorizationUrl: authorizationUrl.toString(),
-      verifier: codeVerifier,
-    })),
-  );
+  });
+  return { authorizationUrl: authorizationUrl.toString(), verifier: codeVerifier };
+});
 
 const tokensOf = Effect.fnUntraced(function* (step: Step, url: string, answer: OAuthTokens) {
   if (answer.token_type.toLowerCase() !== "bearer") {

@@ -23,7 +23,7 @@ export type Source = typeof Source.Type;
  * member's.
  */
 export const KnownTag = Schema.Struct({ tag: ContextTag, source: Source });
-export interface KnownTag extends Schema.Schema.Type<typeof KnownTag> {}
+export type KnownTag = typeof KnownTag.Type;
 
 /** The `_meta` key a client sends context tags under, per request: a list of tags. */
 export const metaKey = "agx-hub/tags";

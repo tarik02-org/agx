@@ -29,7 +29,7 @@ export const ToolAnnotations = Schema.Struct({
   idempotentHint: Schema.optionalKey(Schema.Boolean),
   openWorldHint: Schema.optionalKey(Schema.Boolean),
 });
-export interface ToolAnnotations extends Schema.Schema.Type<typeof ToolAnnotations> {}
+export type ToolAnnotations = typeof ToolAnnotations.Type;
 
 export const Tool = Schema.Struct({
   name: Schema.String,
@@ -40,14 +40,14 @@ export const Tool = Schema.Struct({
   annotations: Schema.optional(ToolAnnotations),
   _meta: Schema.optional(Schema.Record(Schema.String, Schema.Unknown)),
 });
-export interface Tool extends Schema.Schema.Type<typeof Tool> {}
+export type Tool = typeof Tool.Type;
 
 /** One page of `tools/list`; `nextCursor` is absent on the last page. */
 export const ToolsPage = Schema.Struct({
   tools: Schema.Array(Tool),
   nextCursor: Schema.optional(Schema.String),
 });
-export interface ToolsPage extends Schema.Schema.Type<typeof ToolsPage> {}
+export type ToolsPage = typeof ToolsPage.Type;
 
 export const CallToolResult = Schema.Struct({
   content: Schema.Array(ContentBlock),
@@ -55,14 +55,14 @@ export const CallToolResult = Schema.Struct({
   isError: Schema.optional(Schema.Boolean),
   _meta: Schema.optional(Schema.Record(Schema.String, Schema.Unknown)),
 });
-export interface CallToolResult extends Schema.Schema.Type<typeof CallToolResult> {}
+export type CallToolResult = typeof CallToolResult.Type;
 
 export const PromptArgument = Schema.Struct({
   name: Schema.String,
   description: Schema.optional(Schema.String),
   required: Schema.optional(Schema.Boolean),
 });
-export interface PromptArgument extends Schema.Schema.Type<typeof PromptArgument> {}
+export type PromptArgument = typeof PromptArgument.Type;
 
 export const Prompt = Schema.Struct({
   name: Schema.String,
@@ -70,13 +70,13 @@ export const Prompt = Schema.Struct({
   description: Schema.optional(Schema.String),
   arguments: Schema.optional(Schema.Array(PromptArgument)),
 });
-export interface Prompt extends Schema.Schema.Type<typeof Prompt> {}
+export type Prompt = typeof Prompt.Type;
 
 export const PromptsPage = Schema.Struct({
   prompts: Schema.Array(Prompt),
   nextCursor: Schema.optional(Schema.String),
 });
-export interface PromptsPage extends Schema.Schema.Type<typeof PromptsPage> {}
+export type PromptsPage = typeof PromptsPage.Type;
 
 export const Resource = Schema.Struct({
   uri: Schema.String,
@@ -85,13 +85,13 @@ export const Resource = Schema.Struct({
   description: Schema.optional(Schema.String),
   mimeType: Schema.optional(Schema.String),
 });
-export interface Resource extends Schema.Schema.Type<typeof Resource> {}
+export type Resource = typeof Resource.Type;
 
 export const ResourcesPage = Schema.Struct({
   resources: Schema.Array(Resource),
   nextCursor: Schema.optional(Schema.String),
 });
-export interface ResourcesPage extends Schema.Schema.Type<typeof ResourcesPage> {}
+export type ResourcesPage = typeof ResourcesPage.Type;
 
 /** A text content block. */
 export const text = (value: string): ContentBlock => ({ type: "text", text: value });
@@ -109,7 +109,7 @@ export const SkillEntry = Schema.Struct({
   frontmatter: Schema.Record(Schema.String, Schema.Unknown),
   resources: Schema.Union([Schema.Array(SkillResourceEntry), Schema.Literal("dynamic")]),
 });
-export interface SkillEntry extends Schema.Schema.Type<typeof SkillEntry> {}
+export type SkillEntry = typeof SkillEntry.Type;
 
 export const SkillListing = Schema.Struct({ skills: Schema.Array(SkillEntry) });
 
@@ -120,7 +120,7 @@ export const ResourceContents = Schema.Struct({
   text: Schema.optional(Schema.String),
   blob: Schema.optional(Schema.String),
 });
-export interface ResourceContents extends Schema.Schema.Type<typeof ResourceContents> {}
+export type ResourceContents = typeof ResourceContents.Type;
 
 export const ReadResourceResult = Schema.Struct({ contents: Schema.Array(ResourceContents) });
 
@@ -130,7 +130,7 @@ export const VerifiedSkillFile = Schema.Struct({
   text: Schema.optional(Schema.String),
   verified: Schema.Boolean,
 });
-export interface VerifiedSkillFile extends Schema.Schema.Type<typeof VerifiedSkillFile> {}
+export type VerifiedSkillFile = typeof VerifiedSkillFile.Type;
 
 /** A resource template: an RFC 6570 URI template a client expands to name resources it can read. */
 export const ResourceTemplate = Schema.Struct({
@@ -140,7 +140,7 @@ export const ResourceTemplate = Schema.Struct({
   description: Schema.optional(Schema.String),
   mimeType: Schema.optional(Schema.String),
 });
-export interface ResourceTemplate extends Schema.Schema.Type<typeof ResourceTemplate> {}
+export type ResourceTemplate = typeof ResourceTemplate.Type;
 
 export const ResourceTemplatesPage = Schema.Struct({
   resourceTemplates: Schema.Array(ResourceTemplate),
@@ -152,13 +152,13 @@ export const PromptMessage = Schema.Struct({
   role: Schema.Literals(["user", "assistant"]),
   content: ContentBlock,
 });
-export interface PromptMessage extends Schema.Schema.Type<typeof PromptMessage> {}
+export type PromptMessage = typeof PromptMessage.Type;
 
 export const GetPromptResult = Schema.Struct({
   description: Schema.optional(Schema.String),
   messages: Schema.Array(PromptMessage),
 });
-export interface GetPromptResult extends Schema.Schema.Type<typeof GetPromptResult> {}
+export type GetPromptResult = typeof GetPromptResult.Type;
 
 /** Values a server suggests for an argument (`completion/complete`), at most 100. */
 export const Completion = Schema.Struct({
@@ -166,7 +166,7 @@ export const Completion = Schema.Struct({
   total: Schema.optional(Schema.Finite),
   hasMore: Schema.optional(Schema.Boolean),
 });
-export interface Completion extends Schema.Schema.Type<typeof Completion> {}
+export type Completion = typeof Completion.Type;
 
 export const CompleteResult = Schema.Struct({ completion: Completion });
 
@@ -177,6 +177,19 @@ export const noCompletion: Completion = { values: [] };
 export type CompletionRef =
   | { readonly type: "ref/prompt"; readonly name: string }
   | { readonly type: "ref/resource"; readonly uri: string };
+
+/** Branches on what a completion asks about: a prompt (by name) or a resource template (by its URI template). */
+export const matchCompletionRef = <A>(
+  ref: CompletionRef,
+  cases: { readonly prompt: (name: string) => A; readonly resource: (uri: string) => A },
+): A => {
+  switch (ref.type) {
+    case "ref/prompt":
+      return cases.prompt(ref.name);
+    case "ref/resource":
+      return cases.resource(ref.uri);
+  }
+};
 
 /** The argument being completed and what is typed so far, with the other arguments' values as context. */
 export interface CompletionArgument {

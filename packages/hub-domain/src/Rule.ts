@@ -51,7 +51,7 @@ export const Conditions = Schema.Struct({
   path: values(Pattern),
   gitRemote: values(Pattern),
 });
-export interface Conditions extends Schema.Schema.Type<typeof Conditions> {}
+export type Conditions = typeof Conditions.Type;
 
 export const conditionKinds = ["tags", "path", "gitRemote"] as const;
 export type ConditionKind = (typeof conditionKinds)[number];
@@ -141,7 +141,7 @@ export const Rule = Schema.Struct({
   userId: Schema.NullOr(Session.UserId),
   createdAt: Schema.DateTimeUtcFromString,
 });
-export interface Rule extends Schema.Schema.Type<typeof Rule> {}
+export type Rule = typeof Rule.Type;
 
 /**
  * A rule to add. When the owner already has a rule with the same conditions, action and mode, the targets join it
@@ -164,7 +164,7 @@ export const CreateRule = Schema.Struct({
    */
   userId: Schema.optional(Session.UserId),
 });
-export interface CreateRule extends Schema.Schema.Type<typeof CreateRule> {}
+export type CreateRule = typeof CreateRule.Type;
 
 /**
  * A rule as changed: owner, conditions, action, targets and mode replaced, its ID and age kept. Whoever may delete
@@ -185,7 +185,7 @@ export const EditRule = Schema.Struct({
   addTargets: Schema.optionalKey(Schema.Array(Bundle.Item).check(Schema.isMaxLength(500))),
   removeTargets: Schema.optionalKey(Schema.Array(Bundle.Item).check(Schema.isMaxLength(500))),
 });
-export interface EditRule extends Schema.Schema.Type<typeof EditRule> {}
+export type EditRule = typeof EditRule.Type;
 
 /** The rule after an edit; `null` when it lost its last target and was deleted. */
 export const EditedRule = Schema.NullOr(Rule);

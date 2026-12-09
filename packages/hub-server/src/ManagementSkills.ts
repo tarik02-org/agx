@@ -109,7 +109,7 @@ export const importSkills = (context: ManagementTool.Context): McpServer.Tool<ne
       ),
   });
 
-const saveFiles = Effect.fn("McpManagement.saveFiles")(function* (
+const saveFiles = Effect.fn("ManagementSkills.saveFiles")(function* (
   context: ManagementTool.Context,
   sourceId: Skill.SkillSourceId,
   skillName: Resource.SkillName,

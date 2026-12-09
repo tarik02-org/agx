@@ -84,43 +84,47 @@ const makeListCache = <A>(options: {
     MutableHashMap.set(slots, key, change(slotOf(key)));
   };
 
-  const settle = (key: PoolKey, exit: Exit.Exit<A, ListingFailure>, announce: boolean, marks: number) =>
-    Effect.gen(function* () {
-      const now = yield* Clock.currentTimeMillis;
-      const before = slotOf(key);
-      if (Exit.isSuccess(exit)) {
-        const value = exit.value;
-        MutableHashMap.set(slots, key, {
-          last: Option.some({ value, at: now }),
-          changed: before.marks !== marks,
-          marks: before.marks,
-          failure: Option.none(),
-          running: Option.none(),
-          missed: false,
-        });
-        const changed = Option.match(before.last, {
-          onNone: () => before.missed,
-          onSome: (last) => !Equal.equals(last.value, value),
-        });
-        if (announce && changed) {
-          yield* options.onChanged(key);
-        }
-        return;
-      }
-      const description = Option.getOrUndefined(
-        Option.map(Option.filter(Cause.findErrorOption(exit.cause), isUpstreamFailed), (error) => error.description),
-      );
-      update(key, (slot) => ({
-        ...slot,
-        failure: Option.some({ at: now, description: description ?? `${options.what} failed` }),
+  const settle = Effect.fn("UpstreamPool.settle")(function* (
+    key: PoolKey,
+    exit: Exit.Exit<A, ListingFailure>,
+    announce: boolean,
+    marks: number,
+  ) {
+    const now = yield* Clock.currentTimeMillis;
+    const before = slotOf(key);
+    if (Exit.isSuccess(exit)) {
+      const value = exit.value;
+      MutableHashMap.set(slots, key, {
+        last: Option.some({ value, at: now }),
+        changed: before.marks !== marks,
+        marks: before.marks,
+        failure: Option.none(),
         running: Option.none(),
-      }));
-      yield* Effect.logWarning(
-        Option.isSome(before.last)
-          ? "Listing an upstream server failed; serving its last list"
-          : "Listing an upstream server failed; leaving it out",
-      ).pipe(Effect.annotateLogs({ url: key.url, list: options.list, error: description ?? "interrupted" }));
-    });
+        missed: false,
+      });
+      const changed = Option.match(before.last, {
+        onNone: () => before.missed,
+        onSome: (last) => !Equal.equals(last.value, value),
+      });
+      if (announce && changed) {
+        yield* options.onChanged(key);
+      }
+      return;
+    }
+    const description = Option.getOrUndefined(
+      Option.map(Option.filter(Cause.findErrorOption(exit.cause), isUpstreamFailed), (error) => error.description),
+    );
+    update(key, (slot) => ({
+      ...slot,
+      failure: Option.some({ at: now, description: description ?? `${options.what} failed` }),
+      running: Option.none(),
+    }));
+    yield* Effect.logWarning(
+      Option.isSome(before.last)
+        ? "Listing an upstream server failed; serving its last list"
+        : "Listing an upstream server failed; leaving it out",
+    ).pipe(Effect.annotateLogs({ url: key.url, list: options.list, error: description ?? "interrupted" }));
+  });
 
   /**
    * The listing of `key` running now, started if none is; `None` when the last one failed less than `retryAfter` ago
@@ -167,60 +171,59 @@ const makeListCache = <A>(options: {
       );
     });
 
-  const get = (key: PoolKey): Effect.Effect<A, ListingFailure> =>
-    Effect.gen(function* () {
-      const now = yield* Clock.currentTimeMillis;
-      const slot = slotOf(key);
-      const last = slot.last;
-      if (Option.isSome(last) && !slot.changed && now - last.value.at < Duration.toMillis(freshFor)) {
-        return last.value.value;
-      }
-      const listing = yield* running(key, false);
-      if (Option.isSome(last) && !slot.changed) {
-        // Stale while revalidating: the listing goes on in the background.
-        return last.value.value;
-      }
-      if (Option.isNone(listing)) {
-        // The last listing failed a moment ago (logged then).
-        return yield* Option.match(last, {
-          onSome: ({ value }) => Effect.succeed(value),
-          onNone: () => missed(key, undefined),
-        });
-      }
-      return yield* Deferred.await(listing.value).pipe(
-        Effect.timeoutOption(requestWait),
-        Effect.matchEffect({
-          // Logged when the listing settled. The hub's own failures are no answer to serve an older list for.
-          onFailure: (error): Effect.Effect<A, ListingFailure> =>
-            isUpstreamFailed(error)
-              ? Option.match(last, {
-                  onSome: ({ value }) => Effect.succeed(value),
-                  onNone: () => missed(key, error),
-                })
-              : Effect.fail(error),
-          onSuccess: Option.match({
-            onSome: Effect.succeed,
-            onNone: () =>
-              Option.match(last, {
-                onSome: ({ value }) =>
-                  Effect.as(
-                    Effect.logWarning("Listing an upstream server takes long; serving its last list").pipe(
-                      Effect.annotateLogs({ url: key.url, list: options.list }),
-                    ),
-                    value,
+  const get = Effect.fn("UpstreamPool.get")(function* (key: PoolKey): Effect.fn.Return<A, ListingFailure> {
+    const now = yield* Clock.currentTimeMillis;
+    const slot = slotOf(key);
+    const last = slot.last;
+    if (Option.isSome(last) && !slot.changed && now - last.value.at < Duration.toMillis(freshFor)) {
+      return last.value.value;
+    }
+    const listing = yield* running(key, false);
+    if (Option.isSome(last) && !slot.changed) {
+      // Stale while revalidating: the listing goes on in the background.
+      return last.value.value;
+    }
+    if (Option.isNone(listing)) {
+      // The last listing failed a moment ago (logged then).
+      return yield* Option.match(last, {
+        onSome: ({ value }) => Effect.succeed(value),
+        onNone: () => missed(key, undefined),
+      });
+    }
+    return yield* Deferred.await(listing.value).pipe(
+      Effect.timeoutOption(requestWait),
+      Effect.matchEffect({
+        // Logged when the listing settled. The hub's own failures are no answer to serve an older list for.
+        onFailure: (error): Effect.Effect<A, ListingFailure> =>
+          isUpstreamFailed(error)
+            ? Option.match(last, {
+                onSome: ({ value }) => Effect.succeed(value),
+                onNone: () => missed(key, error),
+              })
+            : Effect.fail(error),
+        onSuccess: Option.match({
+          onSome: Effect.succeed,
+          onNone: () =>
+            Option.match(last, {
+              onSome: ({ value }) =>
+                Effect.as(
+                  Effect.logWarning("Listing an upstream server takes long; serving its last list").pipe(
+                    Effect.annotateLogs({ url: key.url, list: options.list }),
                   ),
-                onNone: () =>
-                  Effect.andThen(
-                    Effect.logWarning("Listing an upstream server takes long; answering without it").pipe(
-                      Effect.annotateLogs({ url: key.url, list: options.list }),
-                    ),
-                    missed(key, undefined),
+                  value,
+                ),
+              onNone: () =>
+                Effect.andThen(
+                  Effect.logWarning("Listing an upstream server takes long; answering without it").pipe(
+                    Effect.annotateLogs({ url: key.url, list: options.list }),
                   ),
-              }),
-          }),
+                  missed(key, undefined),
+                ),
+            }),
         }),
-      );
-    });
+      }),
+    );
+  });
 
   const cached = (key: PoolKey) => Effect.sync(() => Option.map(slotOf(key).last, (last) => last.value));
 
@@ -261,18 +264,17 @@ export const makeUpstreamPool = Effect.fn("makeUpstreamPool")(function* () {
       ResourceUpdated: ({ uri }) => events.publish(EventBus.Event.cases.UpstreamResourceUpdated.make({ url, uri })),
     });
 
-  const connect = (key: PoolKey) =>
-    Effect.gen(function* () {
-      const authorize = yield* credentials.transform(key.credentialId);
-      return yield* makeMcpClient({
-        url: key.url,
-        clientInfo: { name: "agx-hub", version: serverConfig.version },
-        onNotification: announce(key.url),
-      }).pipe(
-        Effect.mapError((cause) => new UpstreamFailed({ url: key.url, description: cause.summary, cause })),
-        Effect.provideService(McpHttp, authorize(http)),
-      );
-    });
+  const connect = Effect.fn("UpstreamPool.connect")(function* (key: PoolKey) {
+    const authorize = yield* credentials.transform(key.credentialId);
+    return yield* makeMcpClient({
+      url: key.url,
+      clientInfo: { name: "agx-hub", version: serverConfig.version },
+      onNotification: announce(key.url),
+    }).pipe(
+      Effect.mapError((cause) => new UpstreamFailed({ url: key.url, description: cause.summary, cause })),
+      Effect.provideService(McpHttp, authorize(http)),
+    );
+  });
 
   const pool = yield* RcMap.make({ lookup: connect, idleTimeToLive: "5 minutes" });
 

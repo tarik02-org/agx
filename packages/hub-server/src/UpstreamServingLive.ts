@@ -202,7 +202,7 @@ export const makeUpstreamServing = Effect.fn("makeUpstreamServing")(function* ()
     )}`;
 
   /** The servers of a selection, with agx hub's access to each for the target. */
-  const resolveServers = Effect.fn("UpstreamTools.resolveServers")(function* (
+  const resolveServers = Effect.fn("UpstreamServing.resolveServers")(function* (
     target: UpstreamAccess.Target,
     entries: ReadonlyArray<ServerEntry>,
   ) {
@@ -217,7 +217,7 @@ export const makeUpstreamServing = Effect.fn("makeUpstreamServing")(function* ()
     );
   });
 
-  const forConnection = Effect.fn("UpstreamTools.forConnection")(function* (
+  const forConnection = Effect.fn("UpstreamServing.forConnection")(function* (
     principal: HarnessAuth.Principal,
     selection: Selection.Selection,
     session: ContextGrants,
@@ -360,19 +360,21 @@ export const makeUpstreamServing = Effect.fn("makeUpstreamServing")(function* ()
   });
 
   /** The upstream prompt a namespaced name stands for, from the server's cached list. */
-  const findPrompt = (servers: ReadonlyArray<ReadyServer>, name: string) =>
-    Effect.gen(function* () {
-      const serverId = name.split(separator)[0] ?? "";
-      const server = serverOf(servers, serverId);
-      if (Option.isNone(server)) {
-        return Option.none();
-      }
-      const prompts = yield* pool.prompts.get(server.value.key).pipe(answered(server.value));
-      return Option.map(
-        Option.fromUndefinedOr(prompts.find((prompt) => namespacedName(serverId, prompt.name) === name)),
-        (prompt) => ({ server: server.value, prompt }),
-      );
-    });
+  const findPrompt = Effect.fn("UpstreamServing.findPrompt")(function* (
+    servers: ReadonlyArray<ReadyServer>,
+    name: string,
+  ) {
+    const serverId = name.split(separator)[0] ?? "";
+    const server = serverOf(servers, serverId);
+    if (Option.isNone(server)) {
+      return Option.none();
+    }
+    const prompts = yield* pool.prompts.get(server.value.key).pipe(answered(server.value));
+    return Option.map(
+      Option.fromUndefinedOr(prompts.find((prompt) => namespacedName(serverId, prompt.name) === name)),
+      (prompt) => ({ server: server.value, prompt }),
+    );
+  });
 
   const promptsOf = (servers: ReadonlyArray<ReadyServer>): McpServer.Prompts<never> => ({
     list: Effect.forEach(
@@ -475,42 +477,44 @@ export const makeUpstreamServing = Effect.fn("makeUpstreamServing")(function* ()
   };
 
   /** Holds every server's connection, and the resource subscriptions the filter names, until the scope closes. */
-  const listenTo = (servers: ReadonlyArray<ReadyServer>, filter: McpSchema.ListenFilter) =>
-    Effect.gen(function* () {
-      yield* Effect.forEach(
-        servers,
-        (server) =>
-          pool
-            .client(server.key)
-            .pipe(
-              Effect.catchTag("UpstreamFailed", logged(server, "Could not listen to an upstream server")),
-              Unexpected.orDie,
-            ),
-        { concurrency: 8, discard: true },
-      );
-      yield* Effect.forEach(
-        filter.resourceSubscriptions,
-        (uri) =>
-          Option.match(
-            Option.flatMap(parseProxiedUri(uri), (parsed) =>
-              Option.map(serverOf(servers, parsed.serverId), (server) => ({ server, uri: parsed.uri })),
-            ),
-            {
-              onNone: () => Effect.void,
-              onSome: ({ server, uri: upstreamUri }) =>
-                pool.client(server.key).pipe(
-                  Effect.flatMap((client) => client.subscribeResource(upstreamUri)),
-                  Effect.catchTags({
-                    McpProtocolError: logged(server, "Could not subscribe to an upstream resource"),
-                    UpstreamFailed: logged(server, "Could not subscribe to an upstream resource"),
-                  }),
-                  Unexpected.orDie,
-                ),
-            },
+  const listenTo = Effect.fn("UpstreamServing.listenTo")(function* (
+    servers: ReadonlyArray<ReadyServer>,
+    filter: McpSchema.ListenFilter,
+  ) {
+    yield* Effect.forEach(
+      servers,
+      (server) =>
+        pool
+          .client(server.key)
+          .pipe(
+            Effect.catchTag("UpstreamFailed", logged(server, "Could not listen to an upstream server")),
+            Unexpected.orDie,
           ),
-        { concurrency: 8, discard: true },
-      );
-    });
+      { concurrency: 8, discard: true },
+    );
+    yield* Effect.forEach(
+      filter.resourceSubscriptions,
+      (uri) =>
+        Option.match(
+          Option.flatMap(parseProxiedUri(uri), (parsed) =>
+            Option.map(serverOf(servers, parsed.serverId), (server) => ({ server, uri: parsed.uri })),
+          ),
+          {
+            onNone: () => Effect.void,
+            onSome: ({ server, uri: upstreamUri }) =>
+              pool.client(server.key).pipe(
+                Effect.flatMap((client) => client.subscribeResource(upstreamUri)),
+                Effect.catchTags({
+                  McpProtocolError: logged(server, "Could not subscribe to an upstream resource"),
+                  UpstreamFailed: logged(server, "Could not subscribe to an upstream resource"),
+                }),
+                Unexpected.orDie,
+              ),
+          },
+        ),
+      { concurrency: 8, discard: true },
+    );
+  });
 
   const nativeTools = (
     principal: HarnessAuth.Principal,

@@ -61,6 +61,10 @@ export const PersonalSecretInput = Schema.TaggedUnion({
 });
 export type PersonalSecretInput = typeof PersonalSecretInput.Type;
 
+/** Whether a secret is one a user may hold as a credential of their own, bound to no server: a token or headers. */
+export const isPersonalSecret = (input: SecretInput): input is SecretInput & PersonalSecretInput =>
+  SecretInput.match(input, { None: () => false, Bearer: () => true, Headers: () => true, OAuth: () => false });
+
 /** The state of an OAuth credential, without its tokens. */
 export const OAuthState = Schema.Struct({
   serverUrl: Schema.String,
@@ -72,7 +76,7 @@ export const OAuthState = Schema.Struct({
   /** What went wrong the last time agx hub used or refreshed the grant, until a sign-in succeeds. */
   lastError: Schema.NullOr(Schema.String),
 });
-export interface OAuthState extends Schema.Schema.Type<typeof OAuthState> {}
+export type OAuthState = typeof OAuthState.Type;
 
 export const Credential = Schema.Struct({
   id: CredentialId,
@@ -91,7 +95,7 @@ export const Credential = Schema.Struct({
   createdAt: Schema.DateTimeUtcFromString,
   updatedAt: Schema.DateTimeUtcFromString,
 });
-export interface Credential extends Schema.Schema.Type<typeof Credential> {}
+export type Credential = typeof Credential.Type;
 
 /**
  * Whom a new credential belongs to: the organization or a team (shared), or the signed-in user (`Me`): a personal Git
@@ -110,14 +114,14 @@ export const CreateCredential = Schema.Struct({
   owner: NewOwner,
   secret: SecretInput,
 });
-export interface CreateCredential extends Schema.Schema.Type<typeof CreateCredential> {}
+export type CreateCredential = typeof CreateCredential.Type;
 
 export const UpdateCredential = Schema.Struct({
   name: Resource.DisplayName,
   /** `null` keeps what the credential holds. A new OAuth configuration drops its tokens. */
   secret: Schema.NullOr(SecretInput),
 });
-export interface UpdateCredential extends Schema.Schema.Type<typeof UpdateCredential> {}
+export type UpdateCredential = typeof UpdateCredential.Type;
 
 /** Where one of a user's connections stands. */
 export const ConnectionStatus = Schema.Literals(["not_connected", "connected", "error"]);
@@ -131,7 +135,7 @@ export const ConnectionMethod = Schema.Struct({
   /** Where an OAuth method's provider sends the browser back; `null` for the others. */
   redirect: Schema.NullOr(Resource.OAuthRedirect),
 });
-export interface ConnectionMethod extends Schema.Schema.Type<typeof ConnectionMethod> {}
+export type ConnectionMethod = typeof ConnectionMethod.Type;
 
 /** One of the user's connections to a server: their personal credential under a name (`Resource.ConnectionName`). */
 export const Connection = Schema.Struct({
@@ -141,7 +145,7 @@ export const Connection = Schema.Struct({
   method: Schema.NullOr(Schema.String),
   credential: Credential,
 });
-export interface Connection extends Schema.Schema.Type<typeof Connection> {}
+export type Connection = typeof Connection.Type;
 
 /**
  * An MCP server the signed-in user may connect to themselves (it allows a personal method), and how agx hub reaches it
@@ -157,15 +161,15 @@ export const ServerConnections = Schema.Struct({
   shared: Schema.NullOr(Schema.String),
   anonymous: Schema.Boolean,
 });
-export interface ServerConnections extends Schema.Schema.Type<typeof ServerConnections> {}
+export type ServerConnections = typeof ServerConnections.Type;
 
 /** A new name for one of the user's connections. */
 export const RenameConnection = Schema.Struct({ name: Resource.ConnectionName });
-export interface RenameConnection extends Schema.Schema.Type<typeof RenameConnection> {}
+export type RenameConnection = typeof RenameConnection.Type;
 
 /** The user's connections to a server in the order they want them listed; those not named come after. */
 export const ReorderConnections = Schema.Struct({ names: Schema.Array(Resource.ConnectionName) });
-export interface ReorderConnections extends Schema.Schema.Type<typeof ReorderConnections> {}
+export type ReorderConnections = typeof ReorderConnections.Type;
 
 /** The user has a connection to the server under that name already. */
 export class ConnectionNameTaken extends Schema.TaggedError<ConnectionNameTaken>()(
@@ -195,13 +199,13 @@ export const Authorization = Schema.Struct({
   redirect: Resource.OAuthRedirect,
   redirectUri: Schema.String,
 });
-export interface Authorization extends Schema.Schema.Type<typeof Authorization> {}
+export type Authorization = typeof Authorization.Type;
 
 /** The URL the provider redirected the browser to, pasted by the user (loopback redirects). */
 export const CompleteAuthorization = Schema.Struct({
   url: Schema.Trimmed.check(Schema.isMinLength(1), Schema.isMaxLength(10_000)),
 });
-export interface CompleteAuthorization extends Schema.Schema.Type<typeof CompleteAuthorization> {}
+export type CompleteAuthorization = typeof CompleteAuthorization.Type;
 
 /**
  * The `BroadcastChannel` agx hub's OAuth callback page announces how a sign-in ended on (`SignInEnded`), so the page
@@ -224,14 +228,14 @@ export const StartAuthorization = Schema.Struct({
   method: Schema.optionalKey(Schema.String),
   returnTo: Schema.optionalKey(Schema.String.check(Schema.isPattern(/^\/(?!\/)/), Schema.isMaxLength(2000))),
 });
-export interface StartAuthorization extends Schema.Schema.Type<typeof StartAuthorization> {}
+export type StartAuthorization = typeof StartAuthorization.Type;
 
 /** A static OAuth client secret for the personal connections of one OAuth method of a server; `null` removes it. */
 export const ClientSecret = Schema.Struct({
   method: Resource.MethodKey,
   clientSecret: Schema.NullOr(SecretValue),
 });
-export interface ClientSecret extends Schema.Schema.Type<typeof ClientSecret> {}
+export type ClientSecret = typeof ClientSecret.Type;
 
 /** One tool of an upstream server as agx hub serves it. */
 export const ToolPreview = Schema.Struct({
@@ -243,11 +247,11 @@ export const ToolPreview = Schema.Struct({
   policy: Resource.ToolPolicy,
   inputSchema: Schema.Record(Schema.String, Schema.Unknown),
 });
-export interface ToolPreview extends Schema.Schema.Type<typeof ToolPreview> {}
+export type ToolPreview = typeof ToolPreview.Type;
 
 /** Which of the caller's connections to list a server's tools with; `default` when absent. */
 export const ToolsQuery = Schema.Struct({ connection: Schema.optionalKey(Resource.ConnectionName) });
-export interface ToolsQuery extends Schema.Schema.Type<typeof ToolsQuery> {}
+export type ToolsQuery = typeof ToolsQuery.Type;
 
 /** An upstream server's tools fetched with the caller's credential, or why they could not be. */
 export const ServerTools = Schema.Struct({
@@ -260,7 +264,7 @@ export const ServerTools = Schema.Struct({
   tools: Schema.Array(ToolPreview),
   error: Schema.NullOr(Schema.String),
 });
-export interface ServerTools extends Schema.Schema.Type<typeof ServerTools> {}
+export type ServerTools = typeof ServerTools.Type;
 
 export class CredentialNotFound extends Schema.TaggedError<CredentialNotFound>()(
   "CredentialNotFound",

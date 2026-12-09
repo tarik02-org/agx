@@ -117,7 +117,6 @@ export const makeMcpClient = Effect.fn("makeMcpClient")(function* (options: Opti
     clientOptions.capabilities = { elicitation: options.elicitUrl === true ? { form: {}, url: {} } : { form: {} } };
   }
   const client = new Client(options.clientInfo ?? defaultClientInfo, clientOptions);
-  const runFork = Effect.runForkWith(services);
   if (elicitation !== undefined) {
     client.setRequestHandler("elicitation/create", (request) => {
       const params = request.params;
@@ -138,7 +137,7 @@ export const makeMcpClient = Effect.fn("makeMcpClient")(function* (options: Opti
   const onNotification = options.onNotification;
   if (onNotification !== undefined) {
     const announce = (notification: Notification) => {
-      runFork(onNotification(notification));
+      Effect.runForkWith(services)(onNotification(notification));
     };
     client.setNotificationHandler("notifications/tools/list_changed", () =>
       announce(Notification.ListChanged({ list: "tools" })),
@@ -159,7 +158,7 @@ export const makeMcpClient = Effect.fn("makeMcpClient")(function* (options: Opti
     const listeners = McpLogs.unrelatedListeners([...inFlight.values()]);
     Option.map(decodeLogParams(notification.params), (params) => {
       for (const listener of listeners) {
-        runFork(listener(params));
+        Effect.runForkWith(services)(listener(params));
       }
     });
   });
@@ -290,7 +289,7 @@ export const makeMcpClient = Effect.fn("makeMcpClient")(function* (options: Opti
       };
       if (onProgress !== undefined) {
         requestOptions.onprogress = (progress) => {
-          runFork(onProgress(progress));
+          Effect.runForkWith(services)(onProgress(progress));
         };
         requestOptions.resetTimeoutOnProgress = true;
       }
@@ -326,51 +325,59 @@ export const makeMcpClient = Effect.fn("makeMcpClient")(function* (options: Opti
     return result;
   });
 
-  const getPrompt = (name: string, args?: Readonly<Record<string, string>>) =>
-    request("prompts/get", (signal) =>
+  const getPrompt = Effect.fn("McpClient.getPrompt")(function* (name: string, args?: Readonly<Record<string, string>>) {
+    const raw = yield* request("prompts/get", (signal) =>
       client.getPrompt(args === undefined ? { name } : { name, arguments: { ...args } }, { signal }),
-    ).pipe(Effect.flatMap(decode("prompts/get", McpSchema.GetPromptResult)));
-
-  const readResource = (uri: string) =>
-    request("resources/read", (signal) => client.readResource({ uri }, { signal })).pipe(
-      Effect.flatMap(decode("resources/read", McpSchema.ReadResourceResult)),
-      Effect.map((result) => result.contents),
     );
+    return yield* decode("prompts/get", McpSchema.GetPromptResult)(raw);
+  });
+
+  const readResource = Effect.fn("McpClient.readResource")(function* (uri: string) {
+    const raw = yield* request("resources/read", (signal) => client.readResource({ uri }, { signal }));
+    const result = yield* decode("resources/read", McpSchema.ReadResourceResult)(raw);
+    return result.contents;
+  });
 
   const supportsSubscriptions = capabilities?.resources?.subscribe === true;
-  const subscribeResource = (uri: string): Effect.Effect<void, McpError.McpProtocolError, Scope.Scope> => {
+  const subscribeResource = Effect.fn("McpClient.subscribeResource")(function* (
+    uri: string,
+  ): Effect.fn.Return<void, McpError.McpProtocolError, Scope.Scope> {
     if (!supportsSubscriptions) {
-      return Effect.fail(
-        new McpError.McpProtocolError({
-          method: "resources/subscribe",
-          reason: new McpError.Unsupported({ description: "the server does not offer resource subscriptions" }),
-        }),
-      );
+      return yield* new McpError.McpProtocolError({
+        method: "resources/subscribe",
+        reason: new McpError.Unsupported({ description: "the server does not offer resource subscriptions" }),
+      });
     }
     if (modern) {
-      return listen({ resourceSubscriptions: [uri] });
+      return yield* listen({ resourceSubscriptions: [uri] });
     }
-    return Effect.acquireRelease(
+    yield* Effect.acquireRelease(
       request("resources/subscribe", (signal) => client.subscribeResource({ uri }, { signal })),
       () => request("resources/unsubscribe", () => client.unsubscribeResource({ uri })).pipe(Effect.ignore),
-    ).pipe(Effect.asVoid);
-  };
+    );
+  });
 
-  const complete = (ref: McpSchema.CompletionRef, argument: McpSchema.CompletionArgument) =>
-    request("completion/complete", (signal) =>
+  const complete = Effect.fn("McpClient.complete")(function* (
+    ref: McpSchema.CompletionRef,
+    argument: McpSchema.CompletionArgument,
+  ) {
+    const sdkRef = McpSchema.matchCompletionRef<McpSchema.CompletionRef>(ref, {
+      prompt: (name) => ({ type: "ref/prompt", name }),
+      resource: (uri) => ({ type: "ref/resource", uri }),
+    });
+    const raw = yield* request("completion/complete", (signal) =>
       client.complete(
         {
-          ref:
-            ref.type === "ref/prompt" ? { type: "ref/prompt", name: ref.name } : { type: "ref/resource", uri: ref.uri },
+          ref: sdkRef,
           argument: { name: argument.name, value: argument.value },
           context: { arguments: { ...argument.context } },
         },
         { signal },
       ),
-    ).pipe(
-      Effect.flatMap(decode("completion/complete", McpSchema.CompleteResult)),
-      Effect.map((result) => result.completion),
     );
+    const result = yield* decode("completion/complete", McpSchema.CompleteResult)(raw);
+    return result.completion;
+  });
 
   const skills = new SkillsClient(client);
   const listSkills = list(

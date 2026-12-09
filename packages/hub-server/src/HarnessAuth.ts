@@ -26,7 +26,7 @@ export const Principal = Schema.Struct({
   client: Clients.Settings,
   credential: HarnessCredential,
 });
-export interface Principal extends Schema.Schema.Type<typeof Principal> {}
+export type Principal = typeof Principal.Type;
 
 /** The principal of the MCP request being served; tool handlers read it. */
 export class CurrentPrincipal extends Context.Service<CurrentPrincipal, Principal>()(

@@ -11,15 +11,15 @@ export const Team = Schema.Struct({
   members: Schema.Array(Session.User),
   createdAt: Schema.DateTimeUtcFromString,
 });
-export interface Team extends Schema.Schema.Type<typeof Team> {}
+export type Team = typeof Team.Type;
 
 export const CreateTeam = Schema.Struct({
   name: Schema.Trimmed.check(Schema.isMinLength(1), Schema.isMaxLength(100)),
 });
-export interface CreateTeam extends Schema.Schema.Type<typeof CreateTeam> {}
+export type CreateTeam = typeof CreateTeam.Type;
 
 export const AddTeamMember = Schema.Struct({ userId: Session.UserId });
-export interface AddTeamMember extends Schema.Schema.Type<typeof AddTeamMember> {}
+export type AddTeamMember = typeof AddTeamMember.Type;
 
 export class TeamNotFound extends Schema.TaggedError<TeamNotFound>()(
   "TeamNotFound",
@@ -29,4 +29,4 @@ export class TeamNotFound extends Schema.TaggedError<TeamNotFound>()(
 
 /** A team's new name. */
 export const UpdateTeam = CreateTeam;
-export interface UpdateTeam extends Schema.Schema.Type<typeof UpdateTeam> {}
+export type UpdateTeam = typeof UpdateTeam.Type;

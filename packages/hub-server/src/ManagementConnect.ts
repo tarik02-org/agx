@@ -10,7 +10,7 @@ import * as ManagementTool from "./ManagementTool.ts";
 import * as SecretRequests from "./SecretRequests.ts";
 
 /** The member's connection to a server they see that takes a personal method. */
-export const connectionOf = Effect.fn("McpManagement.connectionOf")(function* (
+export const connectionOf = Effect.fn("ManagementConnect.connectionOf")(function* (
   context: ManagementTool.Context,
   resourceId: Resource.ResourceId,
 ) {
@@ -23,7 +23,7 @@ export const connectionOf = Effect.fn("McpManagement.connectionOf")(function* (
  * Starts the member's connection to a server with one of its personal methods: an OAuth sign-in link, or a link to
  * paste a token or headers (`SecretRequests`).
  */
-export const startConnection = Effect.fn("McpManagement.startConnection")(function* (
+export const startConnection = Effect.fn("ManagementConnect.startConnection")(function* (
   context: ManagementTool.Context,
   server: Credential.ServerConnections,
   name: Resource.ConnectionName,

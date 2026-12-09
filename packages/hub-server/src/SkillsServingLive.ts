@@ -86,28 +86,26 @@ export const makeSkillsServing = Effect.fn("makeSkillsServing")(function* () {
   const sources = yield* SkillSources.SkillSources;
   const digest = yield* Digest.Digest;
 
-  const written = (text: string) =>
-    Effect.gen(function* () {
-      const bytes = new TextEncoder().encode(text);
-      const sha256 = yield* digest.digestHex(Digest.sha256, bytes);
-      return { bytes, sha256 } satisfies WrittenFile;
-    });
+  const written = Effect.fn("SkillsServing.written")(function* (text: string) {
+    const bytes = new TextEncoder().encode(text);
+    const sha256 = yield* digest.digestHex(Digest.sha256, bytes);
+    return { bytes, sha256 } satisfies WrittenFile;
+  });
 
   /** The stored `SKILL.md` of a skill served under another name, with that name as its frontmatter name. */
-  const renamedSkillMd = (skill: ServedAs) =>
-    Effect.gen(function* () {
-      const manifest = yield* sources.manifest(skill.manifestHash);
-      const file = manifest.files.find((candidate) => candidate.path === "SKILL.md");
-      const bytes = file === undefined ? Option.none() : yield* sources.blob(SkillSources.asBlobHash(file.hash));
-      const text = Option.flatMap(bytes, McpSkills.decodeText);
-      if (Option.isNone(text)) {
-        return Option.none<WrittenFile>();
-      }
-      // Clients check that a `SKILL.md`'s frontmatter name matches its entry; frontmatter that is no YAML mapping is
-      // served as it is.
-      const renamed = Skill.renameSkillMd(text.value, skill.servedName).pipe(Option.getOrElse(() => text.value));
-      return Option.some(yield* written(renamed));
-    });
+  const renamedSkillMd = Effect.fn("SkillsServing.renamedSkillMd")(function* (skill: ServedAs) {
+    const manifest = yield* sources.manifest(skill.manifestHash);
+    const file = manifest.files.find((candidate) => candidate.path === "SKILL.md");
+    const bytes = file === undefined ? Option.none() : yield* sources.blob(SkillSources.asBlobHash(file.hash));
+    const text = Option.flatMap(bytes, McpSkills.decodeText);
+    if (Option.isNone(text)) {
+      return Option.none<WrittenFile>();
+    }
+    // Clients check that a `SKILL.md`'s frontmatter name matches its entry; frontmatter that is no YAML mapping is
+    // served as it is.
+    const renamed = Skill.renameSkillMd(text.value, skill.servedName).pipe(Option.getOrElse(() => text.value));
+    return Option.some(yield* written(renamed));
+  });
 
   /** The skills of `entries` (with whether each is renamed), and `overflow` as the instructions skill. */
   const serve = Effect.fn("SkillsServing.serve")(function* (
@@ -169,15 +167,14 @@ export const makeSkillsServing = Effect.fn("makeSkillsServing")(function* () {
         })),
       ),
     );
-    const fileOf = (name: string, path: string) =>
-      Effect.gen(function* () {
-        const skill = byName.get(name);
-        if (skill === undefined) {
-          return Option.none();
-        }
-        const manifest = yield* sources.manifest(skill.manifestHash);
-        return Option.fromUndefinedOr(manifest.files.find((file) => file.path === path));
-      });
+    const fileOf = Effect.fn("SkillsServing.fileOf")(function* (name: string, path: string) {
+      const skill = byName.get(name);
+      if (skill === undefined) {
+        return Option.none();
+      }
+      const manifest = yield* sources.manifest(skill.manifestHash);
+      return Option.fromUndefinedOr(manifest.files.find((file) => file.path === path));
+    });
     const stored = (name: string, path: string) =>
       Effect.flatMap(fileOf(name, path), (file) =>
         Option.isNone(file) ? Effect.succeedNone : sources.blob(SkillSources.asBlobHash(file.value.hash)),

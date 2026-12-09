@@ -26,7 +26,7 @@ export const Bundle = Schema.Struct({
   createdAt: Schema.DateTimeUtcFromString,
   updatedAt: Schema.DateTimeUtcFromString,
 });
-export interface Bundle extends Schema.Schema.Type<typeof Bundle> {}
+export type Bundle = typeof Bundle.Type;
 
 export const CreateBundle = Schema.Struct({
   id: BundleId,
@@ -34,14 +34,14 @@ export const CreateBundle = Schema.Struct({
   description: Resource.Description,
   items: Schema.Array(Item).check(Schema.isMaxLength(500)),
 });
-export interface CreateBundle extends Schema.Schema.Type<typeof CreateBundle> {}
+export type CreateBundle = typeof CreateBundle.Type;
 
 export const UpdateBundle = Schema.Struct({
   name: Resource.DisplayName,
   description: Resource.Description,
   items: Schema.Array(Item).check(Schema.isMaxLength(500)),
 });
-export interface UpdateBundle extends Schema.Schema.Type<typeof UpdateBundle> {}
+export type UpdateBundle = typeof UpdateBundle.Type;
 
 export class BundleNotFound extends Schema.TaggedError<BundleNotFound>()(
   "BundleNotFound",

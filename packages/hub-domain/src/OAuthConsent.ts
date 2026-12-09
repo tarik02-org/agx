@@ -8,7 +8,7 @@ export const OAuthClientInfo = Schema.Struct({
   uri: Schema.NullOr(Schema.String),
   icon: Schema.NullOr(Schema.String),
 });
-export interface OAuthClientInfo extends Schema.Schema.Type<typeof OAuthClientInfo> {}
+export type OAuthClientInfo = typeof OAuthClientInfo.Type;
 
 /**
  * The user's answer on the consent page. `oauthQuery` is the signed query string the authorization server sent the
@@ -20,8 +20,8 @@ export const ConsentDecision = Schema.Struct({
   accept: Schema.Boolean,
   client: Schema.optional(Client.ClientChoice),
 });
-export interface ConsentDecision extends Schema.Schema.Type<typeof ConsentDecision> {}
+export type ConsentDecision = typeof ConsentDecision.Type;
 
 /** Where to send the browser next: the harness's redirect URI, with a code or an error. */
 export const ConsentRedirect = Schema.Struct({ redirectUrl: Schema.String });
-export interface ConsentRedirect extends Schema.Schema.Type<typeof ConsentRedirect> {}
+export type ConsentRedirect = typeof ConsentRedirect.Type;

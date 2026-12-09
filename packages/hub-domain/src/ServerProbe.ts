@@ -7,7 +7,7 @@ import * as Schema from "effect/Schema";
 import * as Resource from "./Resource.ts";
 
 export const ProbeRequest = Schema.Struct({ url: Resource.HttpUrl });
-export interface ProbeRequest extends Schema.Schema.Type<typeof ProbeRequest> {}
+export type ProbeRequest = typeof ProbeRequest.Type;
 
 /** What the server said about itself in its `initialize` answer. */
 export const ProbedServer = Schema.Struct({
@@ -16,7 +16,7 @@ export const ProbedServer = Schema.Struct({
   version: Schema.NullOr(Schema.String),
   instructions: Schema.NullOr(Schema.String),
 });
-export interface ProbedServer extends Schema.Schema.Type<typeof ProbedServer> {}
+export type ProbedServer = typeof ProbedServer.Type;
 
 /** The OAuth authorization server the MCP server points to. */
 export const ProbedOAuth = Schema.Struct({
@@ -27,7 +27,7 @@ export const ProbedOAuth = Schema.Struct({
   /** The server published protected resource metadata (it names its authorization server itself). */
   resourceMetadata: Schema.Boolean,
 });
-export interface ProbedOAuth extends Schema.Schema.Type<typeof ProbedOAuth> {}
+export type ProbedOAuth = typeof ProbedOAuth.Type;
 
 export const ProbeResult = Schema.Struct({
   url: Schema.String,
@@ -49,7 +49,7 @@ export const ProbeResult = Schema.Struct({
   /** A name for the server: its title or name when it said, else from the URL's host. */
   suggestedName: Schema.String,
 });
-export interface ProbeResult extends Schema.Schema.Type<typeof ProbeResult> {}
+export type ProbeResult = typeof ProbeResult.Type;
 
 /**
  * The auth methods a probe suggests for a new server: none when it let agx hub in, a personal OAuth sign-in when it

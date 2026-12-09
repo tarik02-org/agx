@@ -102,7 +102,7 @@ export const makeUpstreamSignIn = Effect.fn("makeUpstreamSignIn")(function* () {
    * (`registeredClient`). Only when the kept one is the client that signed in: a sign-in started before another one
    * replaced it says nothing about the replacement.
    */
-  const markGranted = Effect.fn("UpstreamCredentials.markGranted")(function* (
+  const markGranted = Effect.fn("UpstreamSignIn.markGranted")(function* (
     row: CredentialStore.Row,
     client: McpOAuth.Client,
   ) {
@@ -141,7 +141,7 @@ export const makeUpstreamSignIn = Effect.fn("makeUpstreamSignIn")(function* () {
    * registration nobody signed in with, and then answers the browser with an error page instead of redirecting back,
    * so agx hub would never learn the kept one is gone. A shared credential registers on each sign-in.
    */
-  const registeredClient = Effect.fn("UpstreamCredentials.registeredClient")(function* (
+  const registeredClient = Effect.fn("UpstreamSignIn.registeredClient")(function* (
     row: CredentialStore.Row,
     discovery: McpOAuth.Discovery,
     redirectUri: string,
@@ -171,7 +171,7 @@ export const makeUpstreamSignIn = Effect.fn("makeUpstreamSignIn")(function* () {
   });
 
   /** Starts signing `row` in for `userId`: the URL to send the browser to, and where the provider sends it back. */
-  const start = Effect.fn("UpstreamCredentials.startFlow")(
+  const start = Effect.fn("UpstreamSignIn.startFlow")(
     function* (
       row: CredentialStore.Row,
       userId: Session.UserId,
@@ -211,7 +211,7 @@ export const makeUpstreamSignIn = Effect.fn("makeUpstreamSignIn")(function* () {
   );
 
   /** Finishes a sign-in from the URL the provider redirected to (`UpstreamCredentials.complete`). */
-  const complete = Effect.fn("UpstreamCredentials.complete")(function* (userId: Session.UserId, redirectedTo: string) {
+  const complete = Effect.fn("UpstreamSignIn.complete")(function* (userId: Session.UserId, redirectedTo: string) {
     const url = yield* Effect.try({
       try: () => new URL(redirectedTo),
       catch: () => new Credential.OAuthFailed({ message: "Paste the whole URL from the browser's address bar" }),
@@ -301,8 +301,8 @@ export const makeUpstreamSignIn = Effect.fn("makeUpstreamSignIn")(function* () {
    * endpoint: the refresh token first, since revoking it ends the grant (section 2.1), then the access token. Best
    * effort: the credential is gone already, so a failure is logged and nothing else.
    */
-  const revoke = (row: CredentialStore.Row) =>
-    Effect.gen(function* () {
+  const revoke = Effect.fn("UpstreamSignIn.revoke")(
+    function* (row: CredentialStore.Row) {
       if (row.kind !== "oauth") {
         return;
       }
@@ -330,10 +330,10 @@ export const makeUpstreamSignIn = Effect.fn("makeUpstreamSignIn")(function* () {
         yield* revokeOne(tokens.refreshToken, "refresh_token");
       }
       yield* revokeOne(tokens.accessToken, "access_token");
-    }).pipe(
-      Effect.catchCause((cause) => Effect.logWarning(`Could not revoke credential ${row.id} upstream`, cause)),
-      Effect.withSpan("UpstreamCredentials.revokeGrant"),
-    );
+    },
+    (effect, row) =>
+      Effect.catchCause(effect, (cause) => Effect.logWarning(`Could not revoke credential ${row.id} upstream`, cause)),
+  );
 
   // One lock per credential in this replica, so its concurrent requests that find the token expired queue here for the
   // refresh instead of each holding a connection while waiting on the row lock (`refreshGrant`).
@@ -350,7 +350,7 @@ export const makeUpstreamSignIn = Effect.fn("makeUpstreamSignIn")(function* () {
     });
 
   /** Loads an OAuth credential's grant; fails when it has none. */
-  const grantOf = Effect.fn("UpstreamCredentials.grantOf")(function* (credentialId: string) {
+  const grantOf = Effect.fn("UpstreamSignIn.grantOf")(function* (credentialId: string) {
     const found = yield* store.findById(credentialId);
     if (Option.isNone(found)) {
       return yield* unauthorized(credentialId, "The credential was deleted");
@@ -379,7 +379,7 @@ export const makeUpstreamSignIn = Effect.fn("makeUpstreamSignIn")(function* () {
    * credential is cheaper and simpler than a lease column with polling, and the in-process semaphore lets only one
    * fiber per replica wait on the row lock.
    */
-  const refresh = Effect.fn("UpstreamCredentials.refreshGrant")(function* (credentialId: string, stale: string) {
+  const refresh = Effect.fn("UpstreamSignIn.refreshGrant")(function* (credentialId: string, stale: string) {
     const lock = yield* lockOf(credentialId);
     const outcome = yield* lock.withPermits(1)(
       transactions
@@ -457,7 +457,7 @@ export const makeUpstreamSignIn = Effect.fn("makeUpstreamSignIn")(function* () {
   });
 
   /** The grant's access token, refreshed first when it expired. */
-  const token = Effect.fn("UpstreamCredentials.currentToken")(function* (credentialId: string) {
+  const token = Effect.fn("UpstreamSignIn.currentToken")(function* (credentialId: string) {
     const grant = yield* grantOf(credentialId);
     const nowMillis = yield* Clock.currentTimeMillis;
     return McpOAuth.isExpired(grant.tokens, nowMillis)

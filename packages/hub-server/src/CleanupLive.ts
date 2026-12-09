@@ -163,23 +163,24 @@ export const makeCleanup = Effect.fn("makeCleanup")(function* (options: Options)
 /**
  * Runs a round every `interval`, the first right at start; a failed round is logged and the next runs on schedule.
  */
-export const run = (interval: Duration.Input): Effect.Effect<never, never, Cleanup> =>
-  Effect.gen(function* () {
-    const cleanup = yield* Cleanup;
-    return yield* cleanup.runOnce.pipe(
-      Effect.tap((report) =>
-        report === null
-          ? Effect.logDebug("Another replica is cleaning up; skipped this round")
-          : (report.sweepFailure === null
-              ? Effect.logInfo("Cleaned up")
-              : Effect.logWarning("Cleaned up, but could not sweep blobs")
-            ).pipe(Effect.annotateLogs({ ...report })),
-      ),
-      Effect.catchCause((cause) => Effect.logError("Cleanup round failed", cause)),
-      Effect.repeat(Schedule.spaced(interval)),
-      Effect.andThen(Effect.never),
-    );
-  });
+export const run = Effect.fn("Cleanup.run")(function* (
+  interval: Duration.Input,
+): Effect.fn.Return<never, never, Cleanup> {
+  const cleanup = yield* Cleanup;
+  return yield* cleanup.runOnce.pipe(
+    Effect.tap((report) =>
+      report === null
+        ? Effect.logDebug("Another replica is cleaning up; skipped this round")
+        : (report.sweepFailure === null
+            ? Effect.logInfo("Cleaned up")
+            : Effect.logWarning("Cleaned up, but could not sweep blobs")
+          ).pipe(Effect.annotateLogs({ ...report })),
+    ),
+    Effect.catchCause((cause) => Effect.logError("Cleanup round failed", cause)),
+    Effect.repeat(Schedule.spaced(interval)),
+    Effect.andThen(Effect.never),
+  );
+});
 
 const config = Config.all({
   interval: Config.Duration("AGX_HUB_CLEANUP_INTERVAL").pipe(Config.withDefault(Duration.hours(1))),

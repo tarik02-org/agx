@@ -213,21 +213,20 @@ export const makeApprovals = Effect.fn("makeApprovals")(function* () {
   });
 
   /** Where an approval stands for a call waiting on it: `None` while it is pending and valid. */
-  const settled = (approvalId: Approval.ApprovalId) =>
-    Effect.gen(function* () {
-      const found = yield* store.findState(approvalId);
-      if (Option.isNone(found)) {
-        // Gone with what it belonged to (a deleted client, say): nothing to wait for.
-        return Option.some<Settled>({ status: "expired", grant: null });
-      }
-      const row = found.value;
-      const runOut = DateTime.isLessThanOrEqualTo(row.expiresAt, yield* now);
-      if (row.status === "pending") {
-        return runOut ? Option.some<Settled>({ status: "expired", grant: null }) : Option.none();
-      }
-      const status = row.status === "approved" && row.kind === "call" && runOut ? "expired" : row.status;
-      return Option.some<Settled>({ status, grant: row.granted });
-    });
+  const settled = Effect.fn("Approvals.settled")(function* (approvalId: Approval.ApprovalId) {
+    const found = yield* store.findState(approvalId);
+    if (Option.isNone(found)) {
+      // Gone with what it belonged to (a deleted client, say): nothing to wait for.
+      return Option.some<Settled>({ status: "expired", grant: null });
+    }
+    const row = found.value;
+    const runOut = DateTime.isLessThanOrEqualTo(row.expiresAt, yield* now);
+    if (row.status === "pending") {
+      return runOut ? Option.some<Settled>({ status: "expired", grant: null }) : Option.none();
+    }
+    const status = row.status === "approved" && row.kind === "call" && runOut ? "expired" : row.status;
+    return Option.some<Settled>({ status, grant: row.granted });
+  });
 
   const awaitDecision = Effect.fn("Approvals.awaitDecision")(function* (
     approvalId: Approval.ApprovalId,

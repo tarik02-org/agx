@@ -14,7 +14,7 @@ export const OidcProvider = Schema.Struct({
   clientSecret: Schema.optional(Schema.String),
   scopes: Schema.optional(Schema.Array(Schema.String)),
 });
-export interface OidcProvider extends Schema.Schema.Type<typeof OidcProvider> {}
+export type OidcProvider = typeof OidcProvider.Type;
 
 export class AuthConfig extends Context.Service<
   AuthConfig,

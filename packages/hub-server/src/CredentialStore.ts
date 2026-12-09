@@ -110,7 +110,7 @@ export interface Write {
 }
 
 /** What the API shows of a secret: header names, and the OAuth configuration with no tokens yet. */
-export const describe = Effect.fn("UpstreamCredentials.describe")(function* (input: Credential.SecretInput) {
+export const describe = Effect.fn("CredentialStore.describe")(function* (input: Credential.SecretInput) {
   return yield* Credential.SecretInput.match(input, {
     None: () =>
       Effect.succeed({ kind: "none" as const, headerNames: [], oauth: null, secret: Secret.cases.None.make({}) }),

@@ -20,7 +20,7 @@ export const makeCredentialManagement = Effect.fn("makeCredentialManagement")(fu
   const signIn = yield* UpstreamSignIn.UpstreamSignIn;
   const organizations = yield* Organizations.Organizations;
 
-  const visible = Effect.fn("UpstreamCredentials.visible")(function* (member: Member, credentialId: string) {
+  const visible = Effect.fn("CredentialManagement.visible")(function* (member: Member, credentialId: string) {
     const found = yield* store.findById(credentialId);
     if (
       Option.isNone(found) ||
@@ -33,7 +33,7 @@ export const makeCredentialManagement = Effect.fn("makeCredentialManagement")(fu
   });
 
   /** Shared credentials are the managers'; personal ones their owner's. */
-  const manageable = Effect.fn("UpstreamCredentials.manageable")(function* (member: Member, credentialId: string) {
+  const manageable = Effect.fn("CredentialManagement.manageable")(function* (member: Member, credentialId: string) {
     const row = yield* visible(member, credentialId);
     if (row.owner !== "user" && !MemberAccess.isManager(member.membership)) {
       return yield* forbidden("Only owners and admins change shared credentials");
@@ -41,12 +41,12 @@ export const makeCredentialManagement = Effect.fn("makeCredentialManagement")(fu
     return row;
   });
 
-  const list = Effect.fn("UpstreamCredentials.list")(function* (member: Member) {
+  const list = Effect.fn("CredentialManagement.list")(function* (member: Member) {
     const rows = yield* store.findVisible({ organizationId: member.membership.id, userId: member.userId });
     return rows.map(CredentialStore.toCredential);
   });
 
-  const create = Effect.fn("UpstreamCredentials.create")(function* (
+  const create = Effect.fn("CredentialManagement.create")(function* (
     member: Member,
     request: Credential.CreateCredential,
   ) {
@@ -57,7 +57,7 @@ export const makeCredentialManagement = Effect.fn("makeCredentialManagement")(fu
     const owner: Credential.Owner = yield* Credential.NewOwner.match(request.owner, {
       // A personal Git credential: bound to no server, only its owner's personal skill sources fetch with it.
       Me: () =>
-        Credential.SecretInput.guards.Bearer(request.secret) || Credential.SecretInput.guards.Headers(request.secret)
+        Credential.isPersonalSecret(request.secret)
           ? Effect.succeed(Credential.Owner.cases.User.make({ userId: member.userId }))
           : Effect.fail(invalid("A personal credential of your own is a token or headers")),
       Org: () => managers(Credential.Owner.cases.Org.make({})),
@@ -72,7 +72,7 @@ export const makeCredentialManagement = Effect.fn("makeCredentialManagement")(fu
     return CredentialStore.toCredential(yield* store.insert(member.membership.id, owner, null, request.name, write));
   });
 
-  const update = Effect.fn("UpstreamCredentials.update")(function* (
+  const update = Effect.fn("CredentialManagement.update")(function* (
     member: Member,
     credentialId: Credential.CredentialId,
     request: Credential.UpdateCredential,
@@ -84,12 +84,7 @@ export const makeCredentialManagement = Effect.fn("makeCredentialManagement")(fu
     if (row.owner === "user" && Credential.SecretInput.guards.OAuth(request.secret)) {
       return yield* invalid("A personal OAuth connection takes its settings from its server");
     }
-    if (
-      row.owner === "user" &&
-      row.resource_id === null &&
-      !Credential.SecretInput.guards.Bearer(request.secret) &&
-      !Credential.SecretInput.guards.Headers(request.secret)
-    ) {
+    if (row.owner === "user" && row.resource_id === null && !Credential.isPersonalSecret(request.secret)) {
       return yield* invalid("A personal credential of your own is a token or headers");
     }
     const write = yield* CredentialStore.describe(request.secret);
@@ -107,7 +102,7 @@ export const makeCredentialManagement = Effect.fn("makeCredentialManagement")(fu
     return CredentialStore.toCredential(yield* store.rewrite(row, request.name, { ...write, secret }));
   });
 
-  const remove = Effect.fn("UpstreamCredentials.remove")(function* (
+  const remove = Effect.fn("CredentialManagement.remove")(function* (
     member: Member,
     credentialId: Credential.CredentialId,
   ) {
@@ -116,7 +111,7 @@ export const makeCredentialManagement = Effect.fn("makeCredentialManagement")(fu
     yield* Effect.forEach(deleted, signIn.revoke, { discard: true });
   });
 
-  const authorize = Effect.fn("UpstreamCredentials.authorize")(function* (
+  const authorize = Effect.fn("CredentialManagement.authorize")(function* (
     member: Member,
     credentialId: Credential.CredentialId,
     options: Credential.StartAuthorization,

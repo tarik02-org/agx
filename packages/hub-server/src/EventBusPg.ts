@@ -9,7 +9,7 @@ import * as Stream from "effect/Stream";
 import * as SqlClient from "effect/sql/SqlClient";
 import * as Database from "./Database.ts";
 import { channel } from "./EventBus.ts";
-import type { Delivery, Transport } from "./EventBus.ts";
+import type { Delivery, Position, Transport } from "./EventBus.ts";
 
 /** A notification's payload: `<id> <log time in epoch milliseconds> <event JSON>`. */
 const parseNotification = (payload: string): Delivery => {
@@ -57,35 +57,34 @@ export const pgTransport = <E>(
       Effect.map((rows) => ({ id: rows[0]?.id ?? 0n, at: rows[0]?.at ?? 0 })),
       Database.failsAs("EventBusPg.position"),
     ),
-    replay: (from, floor) =>
-      Effect.gen(function* () {
-        const since = DateTime.toDateUtc(DateTime.makeUnsafe(from.at - 60_000));
-        const [oldest] = yield* Effect.flatMap(
-          sql`
+    replay: Effect.fn("EventBusPg.replay")(function* (from: Position, floor: bigint) {
+      const since = DateTime.toDateUtc(DateTime.makeUnsafe(from.at - 60_000));
+      const [oldest] = yield* Effect.flatMap(
+        sql`
             SELECT id::text AS id, ${stamp} AS at FROM bus_events WHERE id = (SELECT min(id) FROM bus_events)
           `,
-          decodeOldestRows,
-        );
-        // Pruned past `from`: the oldest event left is newer than it, and not just the next one after it.
-        if (
-          oldest?.id !== null &&
-          oldest?.id !== undefined &&
-          oldest.at !== null &&
-          oldest.id > from.id + 1n &&
-          oldest.at > from.at
-        ) {
-          return Option.none();
-        }
-        const rows = yield* Effect.flatMap(
-          sql`
+        decodeOldestRows,
+      );
+      // Pruned past `from`: the oldest event left is newer than it, and not just the next one after it.
+      if (
+        oldest?.id !== null &&
+        oldest?.id !== undefined &&
+        oldest.at !== null &&
+        oldest.id > from.id + 1n &&
+        oldest.at > from.at
+      ) {
+        return Option.none();
+      }
+      const rows = yield* Effect.flatMap(
+        sql`
             SELECT id::text AS id, ${stamp} AS at, payload FROM bus_events
             WHERE id > ${floor} AND (id > ${from.id} OR created_at >= ${since})
             ORDER BY id
           `,
-          decodeLogRows,
-        );
-        return Option.some(rows.map((row): Delivery => ({ id: row.id, at: row.at, payload: row.payload })));
-      }).pipe(Database.failsAs("EventBusPg.replay")),
+        decodeLogRows,
+      );
+      return Option.some(rows.map((row): Delivery => ({ id: row.id, at: row.at, payload: row.payload })));
+    }, Database.failsAs("EventBusPg.replay")),
   };
 };
 

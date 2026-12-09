@@ -33,7 +33,7 @@ const identity: Transform = (client) => client;
 export const makeUpstreamAccess = Effect.fn("makeUpstreamAccess")(function* () {
   const store = yield* CredentialStore.CredentialStore;
   const signIn = yield* UpstreamSignIn.UpstreamSignIn;
-  const access = Effect.fn("UpstreamCredentials.access")(function* (
+  const access = Effect.fn("UpstreamAccess.access")(function* (
     target: Target,
     server: McpServerSpec,
     resource: Pick<Resource.Resource, "id" | "ownerId">,
@@ -118,9 +118,7 @@ export const makeUpstreamAccess = Effect.fn("makeUpstreamAccess")(function* () {
       );
     };
 
-  const transform = Effect.fn("UpstreamCredentials.transform")(function* (
-    credentialId: Credential.CredentialId | null,
-  ) {
+  const transform = Effect.fn("UpstreamAccess.transform")(function* (credentialId: Credential.CredentialId | null) {
     if (credentialId === null) {
       return identity;
     }

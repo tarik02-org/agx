@@ -256,23 +256,22 @@ export const makeLocalSkills = Effect.fn("makeLocalSkills")(function* () {
 
   // Sources
 
-  const insertSource = (
+  const insertSource = Effect.fn("LocalSkills.insertSource")(function* (
     organizationId: Session.OrganizationId,
     request: { readonly id: Skill.SkillSourceId; readonly name: string },
     ownerId: Session.UserId | null,
-  ) =>
-    Effect.gen(function* () {
-      const inserted = yield* sourceStore.insert({
-        organizationId,
-        sourceId: request.id,
-        name: request.name,
-        ownerId,
-        git: null,
-      });
-      if (!inserted) {
-        return yield* new Skill.SkillSourceIdTaken({ sourceId: request.id });
-      }
+  ) {
+    const inserted = yield* sourceStore.insert({
+      organizationId,
+      sourceId: request.id,
+      name: request.name,
+      ownerId,
+      git: null,
     });
+    if (!inserted) {
+      return yield* new Skill.SkillSourceIdTaken({ sourceId: request.id });
+    }
+  });
 
   const createSource = Effect.fn("LocalSkills.createSource")(function* (
     organizationId: Session.OrganizationId,

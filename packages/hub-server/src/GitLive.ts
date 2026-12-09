@@ -93,11 +93,12 @@ export const makeGit = Effect.fn("makeGit")(function* (options: Options) {
   };
 
   /** Runs `git args` in `cwd` and answers its stdout, failing with its stderr when it exits non-zero. */
-  const run = (args: ReadonlyArray<string>, cwd?: string, auth?: Auth): Effect.Effect<string, GitError> => {
+  const run = Effect.fn("Git.run")(function* (args: ReadonlyArray<string>, cwd?: string, auth?: Auth) {
     const command = args[0] ?? "";
+    yield* Effect.annotateCurrentSpan("command", command);
     const url = args.find((arg) => /^https?:\/\//i.test(arg)) ?? "";
     const env = { ...base, ...Object.fromEntries(authEnvironment(url, auth)) };
-    return Effect.scoped(
+    return yield* Effect.scoped(
       Effect.gen(function* () {
         const handle = yield* spawner.spawn(
           ChildProcess.make("git", [...settings, ...args], { cwd, env, extendEnv: false }),
@@ -131,9 +132,8 @@ export const makeGit = Effect.fn("makeGit")(function* (options: Options) {
             }),
           ),
       }),
-      Effect.withSpan("Git.run", { attributes: { command } }),
     );
-  };
+  });
 
   const lsRemote = Effect.fn("Git.lsRemote")(function* (url: string, patterns: ReadonlyArray<string>, auth?: Auth) {
     yield* allowed("ls-remote", url);

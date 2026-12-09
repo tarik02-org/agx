@@ -73,7 +73,7 @@ export const ServerReport = Schema.Struct({
   message: Schema.NullOr(Schema.String),
   connect_url: Schema.NullOr(Schema.String),
 });
-export interface ServerReport extends Schema.Schema.Type<typeof ServerReport> {}
+export type ServerReport = typeof ServerReport.Type;
 
 /**
  * The scheme prefix of the resources of server `serverId`. Resource URIs need a mapping that names the server, unlike

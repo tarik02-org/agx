@@ -251,7 +251,7 @@ export const Manifest = Schema.Struct({
   version: Schema.Literal(1),
   files: Schema.Array(Skill.ManifestFile),
 });
-export interface Manifest extends Schema.Schema.Type<typeof Manifest> {}
+export type Manifest = typeof Manifest.Type;
 
 export const ManifestJson = Schema.fromJsonString(Manifest);
 

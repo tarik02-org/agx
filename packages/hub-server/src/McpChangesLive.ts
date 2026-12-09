@@ -68,35 +68,34 @@ export const makeMcpChanges = Effect.fn("makeMcpChanges")(function* () {
    * The entries with open streams that `matches` selects. Entries nobody listens to and no request used for a while
    * are dropped on the way: the next request under their key creates them again.
    */
-  const listening = (matches: (key: string, watch: Watch) => boolean) =>
-    Effect.gen(function* () {
-      const now = yield* Clock.currentTimeMillis;
-      const current = yield* SynchronizedRef.get(entries);
-      const selected: Array<Entry> = [];
-      const idle: Array<string> = [];
-      for (const [key, entry] of current) {
-        const listeners = yield* entry.notifier.listeners;
-        if (listeners === 0 && now - entry.seenAt > idleMillis) {
-          idle.push(key);
-        } else if (listeners > 0 && entry.watch !== undefined && matches(key, entry.watch)) {
-          selected.push(entry);
-        }
+  const listening = Effect.fn("McpChanges.listening")(function* (matches: (key: string, watch: Watch) => boolean) {
+    const now = yield* Clock.currentTimeMillis;
+    const current = yield* SynchronizedRef.get(entries);
+    const selected: Array<Entry> = [];
+    const idle: Array<string> = [];
+    for (const [key, entry] of current) {
+      const listeners = yield* entry.notifier.listeners;
+      if (listeners === 0 && now - entry.seenAt > idleMillis) {
+        idle.push(key);
+      } else if (listeners > 0 && entry.watch !== undefined && matches(key, entry.watch)) {
+        selected.push(entry);
       }
-      if (idle.length > 0) {
-        yield* SynchronizedRef.update(entries, (latest) => {
-          const next = new Map(latest);
-          for (const key of idle) {
-            const entry = next.get(key);
-            // Kept if a request used it meanwhile.
-            if (entry !== undefined && entry.seenAt === current.get(key)?.seenAt) {
-              next.delete(key);
-            }
+    }
+    if (idle.length > 0) {
+      yield* SynchronizedRef.update(entries, (latest) => {
+        const next = new Map(latest);
+        for (const key of idle) {
+          const entry = next.get(key);
+          // Kept if a request used it meanwhile.
+          if (entry !== undefined && entry.seenAt === current.get(key)?.seenAt) {
+            next.delete(key);
           }
-          return next;
-        });
-      }
-      return selected;
-    });
+        }
+        return next;
+      });
+    }
+    return selected;
+  });
 
   const notify = (
     matches: (key: string, watch: Watch) => boolean,
@@ -104,8 +103,9 @@ export const makeMcpChanges = Effect.fn("makeMcpChanges")(function* () {
   ): Effect.Effect<void> =>
     Effect.flatMap(listening(matches), (selected) => Effect.forEach(selected, send, { discard: true }));
 
-  const dispatch = (event: EventBus.Event): Effect.Effect<void> =>
-    EventBus.Event.match(event, {
+  const dispatch = Effect.fn("McpChanges.dispatch")(function* (event: EventBus.Event) {
+    yield* Effect.annotateCurrentSpan("event", event._tag);
+    return yield* EventBus.Event.match(event, {
       ContextChanged: ({ context }) =>
         notify(
           (candidate) => candidate === EventBus.contextIdentity(context),
@@ -148,7 +148,8 @@ export const makeMcpChanges = Effect.fn("makeMcpChanges")(function* () {
             (entry) => allLists(entry.notifier),
           ),
         ),
-    }).pipe(Effect.withSpan("McpChanges.dispatch", { attributes: { event: event._tag } }));
+    });
+  });
 
   return McpChanges.of({ notifierFor, watch, dispatch });
 });

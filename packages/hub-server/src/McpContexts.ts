@@ -148,7 +148,7 @@ export const Grants = Schema.Struct({
   ),
   tools: Schema.Array(Schema.Struct({ resourceId: Resource.ResourceId, tool: Schema.String })),
 });
-export interface Grants extends Schema.Schema.Type<typeof Grants> {}
+export type Grants = typeof Grants.Type;
 
 /** The name and version an agent gave in its MCP `clientInfo`, as the audit log keeps them. */
 export interface AgentInfo {

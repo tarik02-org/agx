@@ -62,7 +62,7 @@ const decodeElicitedContent = Schema.decodeUnknownOption(ElicitedContent);
 
 const isUrlElicitation = (elicitation: Elicitation): elicitation is UrlElicitation => "mode" in elicitation;
 
-export const makeNotifier = Effect.fn("McpServer.makeNotifier")(function* () {
+export const makeNotifier = Effect.fn("makeNotifier")(function* () {
   const services = yield* Effect.context<never>();
   const bus = new InMemoryServerEventBus((error) => {
     Effect.runForkWith(services)(Effect.logWarning("MCP change listener failed", error));
@@ -312,19 +312,18 @@ const runRequest = <A, R>(
   );
 
 /** The first `Some` the sources answer, in order. */
-const firstSome = <S, A, E, R>(
+const firstSome = Effect.fn("McpServer.firstSome")(function* <S, A, E, R>(
   sources: ReadonlyArray<S>,
   ask: (source: S) => Effect.Effect<Option.Option<A>, E, R>,
-): Effect.Effect<Option.Option<A>, E, R> =>
-  Effect.gen(function* () {
-    for (const source of sources) {
-      const answer = yield* ask(source);
-      if (Option.isSome(answer)) {
-        return answer;
-      }
+): Effect.fn.Return<Option.Option<A>, E, R> {
+  for (const source of sources) {
+    const answer = yield* ask(source);
+    if (Option.isSome(answer)) {
+      return answer;
     }
-    return Option.none<A>();
-  });
+  }
+  return Option.none<A>();
+});
 
 /** The `registerTool` config fields agx hub sets; the SDK wants absent, not `undefined`, values. */
 interface SdkToolConfig {
@@ -517,14 +516,16 @@ const buildServer = <R>(
           value: argument.value,
           context: request.params.context?.arguments ?? {},
         };
-        const found =
-          ref.type === "ref/prompt"
-            ? yield* firstSome(prompts, (source) =>
-                source.complete === undefined ? Effect.succeedNone : source.complete(ref.name, completionArgument),
-              )
-            : yield* firstSome(resources, (source) =>
-                source.complete === undefined ? Effect.succeedNone : source.complete(ref.uri, completionArgument),
-              );
+        const found = yield* McpSchema.matchCompletionRef(ref, {
+          prompt: (name) =>
+            firstSome(prompts, (source) =>
+              source.complete === undefined ? Effect.succeedNone : source.complete(name, completionArgument),
+            ),
+          resource: (uri) =>
+            firstSome(resources, (source) =>
+              source.complete === undefined ? Effect.succeedNone : source.complete(uri, completionArgument),
+            ),
+        });
         return toSdkCompletion(Option.getOrElse(found, () => McpSchema.noCompletion));
       }),
     ),
@@ -660,74 +661,73 @@ export const makeMcpServer = Effect.fn("makeMcpServer")(function* (options: Opti
     Effect.runForkWith(services)(Effect.logDebug("MCP request rejected", error));
   };
 
-  const serve = <R>(definition: Definition<R>) =>
-    Effect.gen(function* () {
-      const context = yield* Effect.context<R>();
-      const request = yield* HttpServerRequest.HttpServerRequest;
-      const target = definition.notifier ?? notifier;
-      const bus = target.bus;
+  const serve = Effect.fn("McpServer.serve")(function* <R>(definition: Definition<R>) {
+    const context = yield* Effect.context<R>();
+    const request = yield* HttpServerRequest.HttpServerRequest;
+    const target = definition.notifier ?? notifier;
+    const bus = target.bus;
 
-      if (McpGetStream.isOpening(request)) {
-        const onListen = definition.onListen;
-        return McpGetStream.respond(request, {
-          bus,
-          hold: (filter) => (onListen === undefined ? () => undefined : holdWhileListening(context, onListen, filter)),
-          keepAliveMillis,
-          streamId: yield* random.uuidV4(),
-        });
-      }
-
-      // The body is read here so a `subscriptions/listen` request's filter is known before the SDK serves it; the SDK
-      // then takes the parsed body instead of reading the request again.
-      const parsed = request.method === "POST" ? yield* Effect.option(request.json) : Option.none<Schema.Json>();
-      if (request.method === "POST" && Option.isNone(parsed)) {
-        return parseError;
-      }
-      const clientKey = definition.clientKey;
-      const session = Headers.get(request.headers, sessionHeader).pipe(Option.getOrElse(() => ""));
-      const callKey = (id: string | number) =>
-        `${clientKey}\u0000${session}\u0000${Predicate.isString(id) ? "s" : "n"}:${id}`;
-      const cancelled = Option.flatMap(parsed, decodeCancelledNotification);
-      if (Option.isSome(cancelled)) {
-        const key = callKey(cancelled.value.params.requestId);
-        const ranHere = yield* cancel(key);
-        if (!ranHere && definition.onCancel !== undefined) {
-          yield* definition.onCancel(key);
-        }
-      }
-      const call = Option.flatMap(parsed, decodeToolCallRequest);
-      const tracking = Option.match(call, { onNone: () => undefined, onSome: ({ id }) => track(callKey(id)) });
-      const filter = Option.flatMap(parsed, listenFilterOf);
+    if (McpGetStream.isOpening(request)) {
       const onListen = definition.onListen;
-      const handlerBus = Option.match(filter, {
-        onNone: () => bus,
-        onSome: (listening) => {
-          const held = subscriptionsBus(target, listening.resourceSubscriptions);
-          return resyncingBus(onListen === undefined ? held : holdingBus(held, context, onListen, listening));
-        },
+      return McpGetStream.respond(request, {
+        bus,
+        hold: (filter) => (onListen === undefined ? () => undefined : holdWhileListening(context, onListen, filter)),
+        keepAliveMillis,
+        streamId: yield* random.uuidV4(),
       });
+    }
 
-      // A handler per request: its factory closes over this request's definition and context.
-      // What spans requests (subscriptions) lives on the notifier's bus, which handlers share.
-      const handler = createMcpHandler((ctx) => buildServer(options, definition, context, ctx.era, tracking), {
-        legacy: "stateless",
-        onerror,
-        bus: handlerBus,
-        keepAliveMs: keepAliveMillis,
-      });
-      const response = yield* HttpEffect.fromWebHandler((webRequest) =>
-        Option.match(parsed, {
-          onNone: () => handler.fetch(webRequest),
-          onSome: (parsedBody) => handler.fetch(webRequest, { parsedBody }),
-        }),
-      );
-      // The SDK serves 2025-era requests statelessly, without sessions; agx hub names each client process with a
-      // session ID of its own anyway, which the client echoes on every request (and nothing else depends on), so the
-      // calls of two processes sharing a credential are told apart.
-      return Option.exists(parsed, isInitializeRequest) && response.status === 200
-        ? HttpServerResponse.setHeader(response, sessionHeader, yield* random.uuidV4())
-        : response;
+    // The body is read here so a `subscriptions/listen` request's filter is known before the SDK serves it; the SDK
+    // then takes the parsed body instead of reading the request again.
+    const parsed = request.method === "POST" ? yield* Effect.option(request.json) : Option.none<Schema.Json>();
+    if (request.method === "POST" && Option.isNone(parsed)) {
+      return parseError;
+    }
+    const clientKey = definition.clientKey;
+    const session = Headers.get(request.headers, sessionHeader).pipe(Option.getOrElse(() => ""));
+    const callKey = (id: string | number) =>
+      `${clientKey}\u0000${session}\u0000${Predicate.isString(id) ? "s" : "n"}:${id}`;
+    const cancelled = Option.flatMap(parsed, decodeCancelledNotification);
+    if (Option.isSome(cancelled)) {
+      const key = callKey(cancelled.value.params.requestId);
+      const ranHere = yield* cancel(key);
+      if (!ranHere && definition.onCancel !== undefined) {
+        yield* definition.onCancel(key);
+      }
+    }
+    const call = Option.flatMap(parsed, decodeToolCallRequest);
+    const tracking = Option.match(call, { onNone: () => undefined, onSome: ({ id }) => track(callKey(id)) });
+    const filter = Option.flatMap(parsed, listenFilterOf);
+    const onListen = definition.onListen;
+    const handlerBus = Option.match(filter, {
+      onNone: () => bus,
+      onSome: (listening) => {
+        const held = subscriptionsBus(target, listening.resourceSubscriptions);
+        return resyncingBus(onListen === undefined ? held : holdingBus(held, context, onListen, listening));
+      },
     });
+
+    // A handler per request: its factory closes over this request's definition and context.
+    // What spans requests (subscriptions) lives on the notifier's bus, which handlers share.
+    const handler = createMcpHandler((ctx) => buildServer(options, definition, context, ctx.era, tracking), {
+      legacy: "stateless",
+      onerror,
+      bus: handlerBus,
+      keepAliveMs: keepAliveMillis,
+    });
+    const response = yield* HttpEffect.fromWebHandler((webRequest) =>
+      Option.match(parsed, {
+        onNone: () => handler.fetch(webRequest),
+        onSome: (parsedBody) => handler.fetch(webRequest, { parsedBody }),
+      }),
+    );
+    // The SDK serves 2025-era requests statelessly, without sessions; agx hub names each client process with a
+    // session ID of its own anyway, which the client echoes on every request (and nothing else depends on), so the
+    // calls of two processes sharing a credential are told apart.
+    return Option.exists(parsed, isInitializeRequest) && response.status === 200
+      ? HttpServerResponse.setHeader(response, sessionHeader, yield* random.uuidV4())
+      : response;
+  });
 
   return McpServer.of({ notifier, cancel, serve });
 }, Effect.provide(McpCancellationsLive));

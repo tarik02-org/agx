@@ -31,7 +31,7 @@ export const Settings = Schema.Struct({
   toolLoading: Client.ToolLoading,
   manage: Schema.Boolean,
 });
-export interface Settings extends Schema.Schema.Type<typeof Settings> {}
+export type Settings = typeof Settings.Type;
 
 /** Who presented a valid API token. */
 export interface Holder {

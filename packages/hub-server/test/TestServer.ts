@@ -230,7 +230,6 @@ export const ownerOf = (organizationId: string, userId = "test-owner"): MemberAc
 export const createResource = (organizationId: string, request: Resource.CreateResource, ownerId: string | null) =>
   Configuration.Configuration.use((configuration) =>
     configuration.createResourceAs(ownerOf(organizationId, ownerId ?? undefined), {
-      // oxlint-disable-next-line typescript/no-misused-spread -- a plain decoded struct, not a class instance
       ...request,
       personal: ownerId !== null,
     }),

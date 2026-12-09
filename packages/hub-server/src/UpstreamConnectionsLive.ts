@@ -57,7 +57,7 @@ export const makeUpstreamConnections = Effect.fn("makeUpstreamConnections")(func
   const organizations = yield* Organizations.Organizations;
 
   /** The MCP servers the member sees that allow a personal method. */
-  const personalServers = Effect.fn("UpstreamCredentials.personalServers")(function* (member: Member) {
+  const personalServers = Effect.fn("UpstreamConnections.personalServers")(function* (member: Member) {
     const resources = yield* configuration.listResources(member.membership.id);
     const manages = MemberAccess.isManager(member.membership);
     return resources.flatMap((resource): ReadonlyArray<ServerEntry> => {
@@ -72,7 +72,7 @@ export const makeUpstreamConnections = Effect.fn("makeUpstreamConnections")(func
     });
   });
 
-  const personalServer = Effect.fn("UpstreamCredentials.personalServer")(function* (
+  const personalServer = Effect.fn("UpstreamConnections.personalServer")(function* (
     member: Member,
     resourceId: Resource.ResourceId,
   ) {
@@ -86,7 +86,7 @@ export const makeUpstreamConnections = Effect.fn("makeUpstreamConnections")(func
   const teamIdsOf = (member: Member) =>
     Effect.map(organizations.teamsOf(member.membership.id, member.userId), (teams) => teams.map((team) => team.id));
 
-  const connections = Effect.fn("UpstreamCredentials.connections")(function* (member: Member) {
+  const connections = Effect.fn("UpstreamConnections.connections")(function* (member: Member) {
     const [servers, rows, teamIds] = yield* Effect.all([
       personalServers(member),
       store.findVisible({ organizationId: member.membership.id, userId: member.userId }),
@@ -120,7 +120,7 @@ export const makeUpstreamConnections = Effect.fn("makeUpstreamConnections")(func
     });
   });
 
-  const serverConnections = Effect.fn("UpstreamCredentials.serverConnections")(function* (
+  const serverConnections = Effect.fn("UpstreamConnections.serverConnections")(function* (
     member: Member,
     resourceId: Resource.ResourceId,
   ) {
@@ -132,7 +132,7 @@ export const makeUpstreamConnections = Effect.fn("makeUpstreamConnections")(func
   });
 
   /** Writes the member's connection to a server under a name, made with `method`, creating it on first use. */
-  const writePersonal = Effect.fn("UpstreamCredentials.writePersonal")(function* (
+  const writePersonal = Effect.fn("UpstreamConnections.writePersonal")(function* (
     member: Member,
     resource: Resource.Resource,
     connection: Resource.ConnectionName,
@@ -156,7 +156,7 @@ export const makeUpstreamConnections = Effect.fn("makeUpstreamConnections")(func
     });
   });
 
-  const connect = Effect.fn("UpstreamCredentials.connect")(function* (
+  const connect = Effect.fn("UpstreamConnections.connect")(function* (
     member: Member,
     resourceId: Resource.ResourceId,
     connection: Resource.ConnectionName,
@@ -178,7 +178,7 @@ export const makeUpstreamConnections = Effect.fn("makeUpstreamConnections")(func
     return yield* serverConnections(member, resourceId);
   });
 
-  const rename = Effect.fn("UpstreamCredentials.renameConnection")(function* (
+  const rename = Effect.fn("UpstreamConnections.renameConnection")(function* (
     member: Member,
     resourceId: Resource.ResourceId,
     connection: Resource.ConnectionName,
@@ -199,7 +199,7 @@ export const makeUpstreamConnections = Effect.fn("makeUpstreamConnections")(func
   });
 
   /** Puts the member's connections to a server in the order of `names`; names of no connection of theirs are ignored. */
-  const reorder = Effect.fn("UpstreamCredentials.reorderConnections")(function* (
+  const reorder = Effect.fn("UpstreamConnections.reorderConnections")(function* (
     member: Member,
     resourceId: Resource.ResourceId,
     names: ReadonlyArray<Resource.ConnectionName>,
@@ -214,7 +214,7 @@ export const makeUpstreamConnections = Effect.fn("makeUpstreamConnections")(func
     return yield* serverConnections(member, resourceId);
   });
 
-  const disconnect = Effect.fn("UpstreamCredentials.disconnect")(function* (
+  const disconnect = Effect.fn("UpstreamConnections.disconnect")(function* (
     member: Member,
     resourceId: Resource.ResourceId,
     connection: Resource.ConnectionName,
@@ -225,7 +225,7 @@ export const makeUpstreamConnections = Effect.fn("makeUpstreamConnections")(func
   });
 
   // Every method's secret is sealed under the server's record: the methods of one server trust the same admins.
-  const serverSecret = Effect.fn("UpstreamCredentials.serverSecret")(function* (
+  const serverSecret = Effect.fn("UpstreamConnections.serverSecret")(function* (
     organizationId: Session.OrganizationId,
     resourceId: Resource.ResourceId,
     method: string,
@@ -241,7 +241,7 @@ export const makeUpstreamConnections = Effect.fn("makeUpstreamConnections")(func
     return secret;
   });
 
-  const authorize = Effect.fn("UpstreamCredentials.authorizeConnection")(function* (
+  const authorize = Effect.fn("UpstreamConnections.authorizeConnection")(function* (
     member: Member,
     resourceId: Resource.ResourceId,
     connection: Resource.ConnectionName,
@@ -274,7 +274,7 @@ export const makeUpstreamConnections = Effect.fn("makeUpstreamConnections")(func
     return yield* signIn.start(row, member.userId, settings, spec.url, clientSecret, options.returnTo);
   });
 
-  const setClientSecret = Effect.fn("UpstreamCredentials.setClientSecret")(function* (
+  const setClientSecret = Effect.fn("UpstreamConnections.setClientSecret")(function* (
     organizationId: Session.OrganizationId,
     resourceId: Resource.ResourceId,
     method: string,

@@ -462,7 +462,7 @@ export const makeAuth = Effect.fn("makeAuth")(function* () {
   const config = yield* AuthConfig.AuthConfig;
   const context = yield* Effect.context<AuthStore>();
   const run = <A, E>(effect: Effect.Effect<A, E, AuthStore>): Promise<A> => Effect.runPromiseWith(context)(effect);
-  const dialect = yield* SqlKysely.make();
+  const dialect = yield* SqlKysely.makeDialect();
   /** The client each session is consenting for, set only while `consent` calls Better Auth. */
   const pendingClients = new Map<string, string>();
 
@@ -718,7 +718,7 @@ export const migrateTables = Effect.fn("Auth.migrateTables")(function* () {
         () =>
           Effect.ignore(connection.executeRaw(`SELECT pg_advisory_unlock(hashtext('agx-hub:auth-migrations'))`, [])),
       );
-      const dialect = yield* SqlKysely.make({ connection });
+      const dialect = yield* SqlKysely.makeDialect({ connection });
       const options = makeOptions(
         config,
         dialect,

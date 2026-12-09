@@ -7,6 +7,7 @@ import * as Effect from "effect/Effect";
 import * as Layer from "effect/Layer";
 import * as Option from "effect/Option";
 import * as Schema from "effect/Schema";
+import type * as Scope from "effect/Scope";
 import * as Stream from "effect/Stream";
 import * as SqlClient from "effect/sql/SqlClient";
 import type * as SqlError from "effect/sql/SqlError";
@@ -126,18 +127,17 @@ export const makeBlobStore = Effect.fn("makeBlobStore")(function* () {
   const storedNow = Effect.map(DateTime.now, DateTime.toDateUtc);
 
   /** Whether the blob is stored already; when it is, and its stored time is older than `touchAfter`, that becomes now. */
-  const storedAlready = (hash: BlobHash) =>
-    Effect.gen(function* () {
-      const before = (yield* Clock.currentTimeMillis) - Duration.toMillis(touchAfter);
-      const found = yield* findStale({ hash, before: DateTime.toUtc(DateTime.makeUnsafe(before)) });
-      if (Option.isNone(found)) {
-        return false;
-      }
-      if (found.value.stale) {
-        yield* sql`UPDATE blobs SET created_at = ${yield* storedNow} WHERE hash = ${hash}`;
-      }
-      return true;
-    });
+  const storedAlready = Effect.fn("BlobStore.storedAlready")(function* (hash: BlobHash) {
+    const before = (yield* Clock.currentTimeMillis) - Duration.toMillis(touchAfter);
+    const found = yield* findStale({ hash, before: DateTime.toUtc(DateTime.makeUnsafe(before)) });
+    if (Option.isNone(found)) {
+      return false;
+    }
+    if (found.value.stale) {
+      yield* sql`UPDATE blobs SET created_at = ${yield* storedNow} WHERE hash = ${hash}`;
+    }
+    return true;
+  });
 
   /** A chunked blob's chunks, one query each. */
   const chunks = (hash: BlobHash): Stream.Stream<Uint8Array, Database.DatabaseError> =>
@@ -162,48 +162,49 @@ export const makeBlobStore = Effect.fn("makeBlobStore")(function* () {
     return hash;
   }, Database.failsAs("BlobStore.put"));
 
-  const putStream = <E>(stream: Stream.Stream<Uint8Array, E>): Effect.Effect<Stored, Database.DatabaseError | E> =>
-    Effect.gen(function* () {
-      const uploadId = yield* RandomId.make("upl_").pipe(Effect.provideService(SecureRandom.SecureRandom, random));
-      let committed = false;
-      // An existing blob has these bytes already, and a failed put left only staging chunks: both are dropped here.
-      yield* Effect.addFinalizer(() =>
-        committed ? Effect.void : Effect.ignore(sql`DELETE FROM blob_chunks WHERE upload_id = ${uploadId}`),
-      );
-      const hasher = Sha256.make();
-      let seq = 0;
-      yield* Stream.runForEach(parts(stream, chunkSize), (part) =>
+  const putStream = Effect.fn("BlobStore.putStream")(function* <E>(
+    stream: Stream.Stream<Uint8Array, E>,
+  ): Effect.fn.Return<Stored, Database.DatabaseError | E, Scope.Scope> {
+    const uploadId = yield* RandomId.make("upl_").pipe(Effect.provideService(SecureRandom.SecureRandom, random));
+    let committed = false;
+    // An existing blob has these bytes already, and a failed put left only staging chunks: both are dropped here.
+    yield* Effect.addFinalizer(() =>
+      committed ? Effect.void : Effect.ignore(sql`DELETE FROM blob_chunks WHERE upload_id = ${uploadId}`),
+    );
+    const hasher = Sha256.make();
+    let seq = 0;
+    yield* Stream.runForEach(parts(stream, chunkSize), (part) =>
+      Effect.gen(function* () {
+        hasher.update(part);
+        const index = seq;
+        seq += 1;
+        yield* sql`
+          INSERT INTO blob_chunks (upload_id, seq, content, created_at)
+          VALUES (${uploadId}, ${index}, ${part}, ${yield* storedNow})
+        `.pipe(Database.failsAs("BlobStore.putStream"));
+      }),
+    );
+    const hash = asHash(hasher.digestHex());
+    const size = hasher.length();
+    const promote = Effect.gen(function* () {
+      if (yield* storedAlready(hash)) {
+        return;
+      }
+      yield* sql.withTransaction(
         Effect.gen(function* () {
-          hasher.update(part);
-          const index = seq;
-          seq += 1;
-          yield* sql`
-            INSERT INTO blob_chunks (upload_id, seq, content, created_at)
-            VALUES (${uploadId}, ${index}, ${part}, ${yield* storedNow})
-          `.pipe(Database.failsAs("BlobStore.putStream"));
+          const inserted = yield* insertChunked({ hash, size, createdAt: yield* storedNow });
+          // A concurrent put of the same bytes won; the finalizer drops this upload's chunks.
+          if (inserted.length > 0) {
+            yield* sql`UPDATE blob_chunks SET blob_hash = ${hash} WHERE upload_id = ${uploadId}`;
+            committed = true;
+          }
         }),
       );
-      const hash = asHash(hasher.digestHex());
-      const size = hasher.length();
-      const promote = Effect.gen(function* () {
-        if (yield* storedAlready(hash)) {
-          return;
-        }
-        yield* sql.withTransaction(
-          Effect.gen(function* () {
-            const inserted = yield* insertChunked({ hash, size, createdAt: yield* storedNow });
-            // A concurrent put of the same bytes won; the finalizer drops this upload's chunks.
-            if (inserted.length > 0) {
-              yield* sql`UPDATE blob_chunks SET blob_hash = ${hash} WHERE upload_id = ${uploadId}`;
-              committed = true;
-            }
-          }),
-        );
-      });
-      yield* promote.pipe(Database.failsAs("BlobStore.putStream"));
-      const stored: Stored = { hash, size };
-      return stored;
-    }).pipe(Effect.scoped, Effect.withSpan("BlobStore.putStream"));
+    });
+    yield* promote.pipe(Database.failsAs("BlobStore.putStream"));
+    const stored: Stored = { hash, size };
+    return stored;
+  }, Effect.scoped);
 
   const get = Effect.fn("BlobStore.get")(function* (hash: BlobHash) {
     const found = yield* findContent(hash).pipe(Database.failsAs("BlobStore.get"));

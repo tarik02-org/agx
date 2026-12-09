@@ -36,7 +36,7 @@ export const ContextKey = Schema.Struct({
   oauthClientId: Schema.NullOr(Schema.String),
   launch: Schema.NullOr(Schema.String),
 });
-export interface ContextKey extends Schema.Schema.Type<typeof ContextKey> {}
+export type ContextKey = typeof ContextKey.Type;
 
 /** A context key as one string, to look a connection up by in memory; never stored. */
 export const contextIdentity = (key: ContextKey): string =>
