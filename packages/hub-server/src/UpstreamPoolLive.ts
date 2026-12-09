@@ -262,7 +262,7 @@ export const makeUpstreamPool = Effect.fn("makeUpstreamPool")(function* () {
         clientInfo: { name: "agx-hub", version: serverConfig.version },
         onNotification: announce(key.url),
       }).pipe(
-        Effect.mapError((error) => new UpstreamFailed({ url: key.url, description: error.message })),
+        Effect.mapError((cause) => new UpstreamFailed({ url: key.url, description: cause.summary, cause })),
         Effect.provideService(HttpClient.HttpClient, httpClient),
       );
     });
@@ -283,7 +283,8 @@ export const makeUpstreamPool = Effect.fn("makeUpstreamPool")(function* () {
         orElse: () => Effect.fail(new UpstreamFailed({ url: key.url, description: `${what} timed out` })),
       }),
       Effect.catchTags({
-        McpProtocolError: (error) => Effect.fail(new UpstreamFailed({ url: key.url, description: error.message })),
+        McpProtocolError: (cause) =>
+          Effect.fail(new UpstreamFailed({ url: key.url, description: cause.summary, cause })),
       }),
     );
 

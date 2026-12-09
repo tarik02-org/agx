@@ -8,7 +8,6 @@ import {
   checkResourceAllowed,
   discoverOAuthServerInfo,
   exchangeAuthorization,
-  IssuerMismatchError,
   OAuthError,
   refreshAuthorization,
   registerClient,
@@ -20,24 +19,53 @@ import type { OAuthClientInformationMixed, OAuthMetadata, OAuthTokens } from "@m
 import * as Clock from "effect/Clock";
 import * as Effect from "effect/Effect";
 import * as Option from "effect/Option";
+import * as Result from "effect/Result";
 import * as Schema from "effect/Schema";
 import * as Headers from "effect/http/Headers";
 import * as HttpClient from "effect/http/HttpClient";
+import * as HttpClientError from "effect/http/HttpClientError";
 import * as HttpClientRequest from "effect/http/HttpClientRequest";
+import * as HttpClientResponse from "effect/http/HttpClientResponse";
 import * as McpFetch from "./McpFetch.ts";
 
 /** Which step of the OAuth dance failed. */
 export const Step = Schema.Literals(["discovery", "registration", "authorization", "token", "refresh", "revocation"]);
 export type Step = typeof Step.Type;
 
+/** The error answer of an OAuth endpoint (RFC 6749 section 5.2). */
+export const ErrorResponse = Schema.Struct({
+  error: Schema.String,
+  error_description: Schema.optional(Schema.String),
+});
+export type ErrorResponse = typeof ErrorResponse.Type;
+
 export class McpOAuthError extends Schema.TaggedError<McpOAuthError>()("McpOAuthError", {
   step: Step,
-  description: Schema.String,
+  /** What the step worked against: the MCP server, the authorization server's issuer, or an endpoint. */
+  url: Schema.optional(Schema.String),
   status: Schema.optional(Schema.Int),
   /** The `error` code the authorization server answered, e.g. `invalid_grant`. */
   code: Schema.optional(Schema.String),
+  /** What went wrong, for people: the server's `error_description`, or agx hub's own account. */
+  description: Schema.String,
+  /** The server's error answer, the failed exchange or body, or what the SDK threw (the SDK is the boundary). */
+  cause: Schema.optional(
+    Schema.Union([
+      ErrorResponse,
+      Schema.instanceOf(HttpClientError.HttpClientError),
+      Schema.instanceOf(Schema.SchemaError),
+      Schema.Defect(),
+    ]),
+  ),
 }) {
   override get message(): string {
+    const url = this.url === undefined ? "" : ` at ${this.url}`;
+    const status = this.status === undefined ? "" : ` (HTTP ${this.status})`;
+    return `OAuth ${this.step} failed${url}${status}`;
+  }
+
+  /** The failure for people, in the authorization server's words where it gave any. */
+  get summary(): string {
     const code = this.code === undefined ? "" : ` (${this.code})`;
     return `OAuth ${this.step} failed${code}: ${this.description}`;
   }
@@ -95,33 +123,42 @@ export interface Tokens extends Schema.Schema.Type<typeof Tokens> {}
 export const resourceMetadataOf = (challenge: string): Option.Option<string> =>
   Option.fromNullishOr(/resource_metadata="([^"]+)"/i.exec(challenge)?.[1]);
 
-const failure = (step: Step, description: string, status?: number, code?: string) =>
-  new McpOAuthError({ step, description, status, code });
-
-const sdkFailure = (step: Step) => (cause: unknown) => {
+/** What the SDK threw for `step`, against `url`. */
+const sdkFailure = (step: Step, url: string) => (cause: unknown) => {
   if (OAuthError.isInstance(cause)) {
-    return failure(step, cause.message, undefined, cause.code);
+    return new McpOAuthError({
+      step,
+      url,
+      code: cause.code,
+      description: cause.message,
+      cause: { error: cause.code, error_description: cause.message },
+    });
   }
   if (RegistrationRejectedError.isInstance(cause)) {
-    return failure(step, cause.message, cause.status);
+    return new McpOAuthError({ step, url, status: cause.status, description: cause.message, cause });
   }
-  if (IssuerMismatchError.isInstance(cause)) {
-    return failure(step, cause.message);
-  }
-  return failure(step, cause instanceof Error ? cause.message : String(cause));
+  return new McpOAuthError({
+    step,
+    url,
+    description: cause instanceof Error ? cause.message : String(cause),
+    cause,
+  });
 };
 
-/** Runs one SDK helper with a `fetch` over the `HttpClient` in the context. */
-const sdk = <A>(step: Step, run: (fetch: McpFetch.Fetch) => Promise<A>) =>
+/** Runs one SDK helper for `step` against `url`, with a `fetch` over the `HttpClient` in the context. */
+const sdk = <A>(step: Step, url: string, run: (fetch: McpFetch.Fetch) => Promise<A>) =>
   Effect.gen(function* () {
     const client = yield* HttpClient.HttpClient;
     const services = yield* Effect.context<never>();
     const fetch = McpFetch.fromHttpClient(client, services);
-    return yield* Effect.tryPromise({ try: () => run(fetch), catch: sdkFailure(step) });
+    return yield* Effect.tryPromise({ try: () => run(fetch), catch: sdkFailure(step, url) });
   });
 
 const parseUrl = (step: Step, value: string) =>
-  Effect.try({ try: () => new URL(value), catch: () => failure(step, `Not a URL: ${value}`) });
+  Effect.try({
+    try: () => new URL(value),
+    catch: (cause) => new McpOAuthError({ step, url: value, description: `Not a URL: ${value}`, cause }),
+  });
 
 /**
  * The protected resource metadata URL an unauthenticated request's 401 challenge names; any failure leaves discovery
@@ -174,7 +211,7 @@ export interface Discovered {
 export const discover = Effect.fn("McpOAuth.discover")(function* (serverUrl: string) {
   const server = yield* parseUrl("discovery", serverUrl);
   const challenged = yield* challengedMetadataUrl(server);
-  const info = yield* sdk("discovery", (fetchFn) =>
+  const info = yield* sdk("discovery", serverUrl, (fetchFn) =>
     discoverOAuthServerInfo(server, {
       ...Option.match(challenged, { onNone: () => ({}), onSome: (resourceMetadataUrl) => ({ resourceMetadataUrl }) }),
       fetchFn,
@@ -190,10 +227,11 @@ export const discover = Effect.fn("McpOAuth.discover")(function* (serverUrl: str
         configuredResource: resourceMetadata.resource,
       }))
   ) {
-    return yield* failure(
-      "discovery",
-      `The protected resource metadata is for ${resourceMetadata.resource}, not ${serverUrl}`,
-    );
+    return yield* new McpOAuthError({
+      step: "discovery",
+      url: serverUrl,
+      description: `The protected resource metadata is for ${resourceMetadata.resource}, not ${serverUrl}`,
+    });
   }
   const metadata = info.authorizationServerMetadata;
   const issuer = new URL(info.authorizationServerUrl);
@@ -220,7 +258,11 @@ export const discover = Effect.fn("McpOAuth.discover")(function* (serverUrl: str
         };
   const methods = authorizationServer.code_challenge_methods_supported;
   if (methods !== undefined && !methods.includes("S256")) {
-    return yield* failure("discovery", `${authorizationServer.issuer} does not support PKCE with S256`);
+    return yield* new McpOAuthError({
+      step: "discovery",
+      url: authorizationServer.issuer,
+      description: `${authorizationServer.issuer} does not support PKCE with S256`,
+    });
   }
   const discovered: Discovered = {
     discovery: {
@@ -240,9 +282,13 @@ export const register = Effect.fn("McpOAuth.register")(function* (
 ) {
   const server = discovery.authorizationServer;
   if (server.registration_endpoint === undefined) {
-    return yield* failure("registration", `${server.issuer} does not register clients dynamically; enter a client ID`);
+    return yield* new McpOAuthError({
+      step: "registration",
+      url: server.issuer,
+      description: `${server.issuer} does not register clients dynamically; enter a client ID`,
+    });
   }
-  const registered = yield* sdk("registration", (fetchFn) =>
+  const registered = yield* sdk("registration", server.registration_endpoint, (fetchFn) =>
     registerClient(server.issuer, {
       metadata: withMetadata(server),
       clientMetadata: {
@@ -316,7 +362,7 @@ export const startSignIn = (options: {
         state: options.state,
         ...resourceOf(options.discovery),
       }),
-    catch: sdkFailure("authorization"),
+    catch: sdkFailure("authorization", options.discovery.authorizationServer.authorization_endpoint),
   }).pipe(
     Effect.map(({ authorizationUrl, codeVerifier }) => ({
       authorizationUrl: authorizationUrl.toString(),
@@ -324,9 +370,9 @@ export const startSignIn = (options: {
     })),
   );
 
-const tokensOf = Effect.fnUntraced(function* (step: Step, answer: OAuthTokens) {
+const tokensOf = Effect.fnUntraced(function* (step: Step, url: string, answer: OAuthTokens) {
   if (answer.token_type.toLowerCase() !== "bearer") {
-    return yield* failure(step, `Unsupported token type ${answer.token_type}`);
+    return yield* new McpOAuthError({ step, url, description: `Unsupported token type ${answer.token_type}` });
   }
   const now = yield* Clock.currentTimeMillis;
   const tokens: Tokens = {
@@ -348,7 +394,7 @@ export const exchangeCode = Effect.fn("McpOAuth.exchangeCode")(function* (option
   readonly redirectUri: string;
 }) {
   const server = options.discovery.authorizationServer;
-  const answer = yield* sdk("token", (fetchFn) => {
+  const answer = yield* sdk("token", server.token_endpoint, (fetchFn) => {
     const request: Parameters<typeof exchangeAuthorization>[1] = {
       metadata: withMetadata(server),
       clientInformation: clientInformation(options.client),
@@ -363,7 +409,7 @@ export const exchangeCode = Effect.fn("McpOAuth.exchangeCode")(function* (option
     }
     return exchangeAuthorization(server.issuer, request);
   });
-  return yield* tokensOf("token", answer);
+  return yield* tokensOf("token", server.token_endpoint, answer);
 });
 
 /** Trades a refresh token for new tokens; a server that rotates nothing keeps the old refresh token. */
@@ -373,7 +419,7 @@ export const refresh = Effect.fn("McpOAuth.refresh")(function* (
   refreshToken: string,
 ) {
   const server = discovery.authorizationServer;
-  const answer = yield* sdk("refresh", (fetchFn) =>
+  const answer = yield* sdk("refresh", server.token_endpoint, (fetchFn) =>
     refreshAuthorization(server.issuer, {
       metadata: withMetadata(server),
       clientInformation: clientInformation(client),
@@ -382,17 +428,11 @@ export const refresh = Effect.fn("McpOAuth.refresh")(function* (
       fetchFn,
     }),
   );
-  return yield* tokensOf("refresh", answer);
+  return yield* tokensOf("refresh", server.token_endpoint, answer);
 });
 
 /** What a revoked token is, as RFC 7009's `token_type_hint` names it. */
 export type TokenTypeHint = "access_token" | "refresh_token";
-
-const ErrorResponse = Schema.Struct({
-  error: Schema.String,
-  error_description: Schema.optional(Schema.String),
-});
-const decodeErrorResponse = Schema.decodeUnknownOption(ErrorResponse);
 
 // RFC 6749 section 2.3.1: the client ID and secret are form-encoded before they go into the basic credentials.
 const formEncode = (value: string) => encodeURIComponent(value).replaceAll("%20", "+");
@@ -431,16 +471,35 @@ export const revoke = Effect.fn("McpOAuth.revoke")(function* (
     client.authMethod === "client_secret_basic" && secret !== null
       ? HttpClientRequest.basicAuth(base, formEncode(client.clientId), formEncode(secret))
       : base;
-  const response = yield* http
-    .execute(request)
-    .pipe(Effect.mapError((error) => failure("revocation", `Cannot reach ${endpoint}: ${error.message}`)));
+  const response = yield* http.execute(request).pipe(
+    Effect.mapError(
+      (cause) =>
+        new McpOAuthError({
+          step: "revocation",
+          url: endpoint,
+          description: `Cannot reach ${endpoint}: ${cause.message}`,
+          cause,
+        }),
+    ),
+  );
   if (response.status === 200) {
     return true;
   }
-  const answer = yield* response.json.pipe(Effect.orElseSucceed(() => undefined));
-  return yield* Option.match(decodeErrorResponse(answer), {
-    onNone: () => failure("revocation", `HTTP ${response.status}`, response.status),
-    onSome: (error) => failure("revocation", error.error_description ?? error.error, response.status, error.error),
+  const status = response.status;
+  // A refusal without an RFC 6749 error body is still a refusal; its status says what there is to say.
+  const answer = yield* HttpClientResponse.schemaBodyJson(ErrorResponse)(response).pipe(Effect.result);
+  return yield* Result.match(answer, {
+    onFailure: (cause) =>
+      new McpOAuthError({ step: "revocation", url: endpoint, status, description: `HTTP ${status}`, cause }),
+    onSuccess: (error) =>
+      new McpOAuthError({
+        step: "revocation",
+        url: endpoint,
+        status,
+        code: error.error,
+        description: error.error_description ?? error.error,
+        cause: error,
+      }),
   });
 });
 

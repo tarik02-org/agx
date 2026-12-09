@@ -139,13 +139,13 @@ export const makeUpstreamCall = Effect.fn("makeUpstreamCall")(function* () {
                 yield* pool.forget(server.key);
               }
               yield* finish("failed");
-              return yield* refuse(`${server.label} failed: ${error.message}`);
+              return yield* refuse(`${server.label} failed: ${error.summary}`);
             }),
           UpstreamFailed: (error) =>
             Effect.gen(function* () {
               yield* pool.forget(server.key);
               yield* finish("failed");
-              return yield* refuse(`${server.label} is unreachable: ${error.message}`);
+              return yield* refuse(`${server.label} is unreachable: ${error.description}`);
             }),
         }),
       );

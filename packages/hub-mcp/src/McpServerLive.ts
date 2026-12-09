@@ -172,8 +172,12 @@ const progressParams = (progressToken: string | number, progress: McpSchema.Prog
 const send = (method: string, run: () => Promise<void>) =>
   Effect.tryPromise({
     try: run,
-    catch: (cause) => new McpError.McpProtocolError({ method, description: "the notification was not sent", cause }),
-  }).pipe(Effect.ignore);
+    catch: (cause) =>
+      new McpError.McpProtocolError({
+        method,
+        reason: new McpError.TransportError({ description: "the notification was not sent", cause }),
+      }),
+  }).pipe(Effect.catchTag("McpProtocolError", () => Effect.void));
 
 const toolCall = (ctx: SdkServerContext): ToolCall => {
   const elicitation = decodeEnvelope(ctx.mcpReq.envelope).pipe(
@@ -228,6 +232,19 @@ const toSdkInputRequired = (input: InputRequired): SdkInputRequiredResult =>
 
 const isInputRequired = (answer: ToolAnswer): answer is InputRequired => Predicate.isTagged(answer, "InputRequired");
 
+/**
+ * The policy at the edge of a tool call, where the SDK takes over: whatever else the handler ends with (a defect) is
+ * logged and answered as an error result, so the client still gets an answer and the SDK never sees a rejection.
+ */
+const answerUnexpectedFailure =
+  (tool: string) =>
+  <R>(handled: Effect.Effect<ToolAnswer, never, R>): Effect.Effect<ToolAnswer, never, R> =>
+    Effect.catchCause(handled, (cause) =>
+      Effect.logError("MCP tool failed", cause).pipe(
+        Effect.as<ToolAnswer>({ content: [McpSchema.text(`Tool ${tool} failed unexpectedly`)], isError: true }),
+      ),
+    );
+
 const runTool = <R>(
   definition: Tool<R>,
   context: Context.Context<R>,
@@ -261,14 +278,7 @@ const runTool = <R>(
               structuredContent: error.structuredContent,
             }),
           ),
-          Effect.catchCause((cause) =>
-            Effect.logError("MCP tool failed", cause).pipe(
-              Effect.as<ToolAnswer>({
-                content: [McpSchema.text(`Tool ${definition.name} failed unexpectedly`)],
-                isError: true,
-              }),
-            ),
-          ),
+          answerUnexpectedFailure(definition.name),
           Effect.map((answer) => (isInputRequired(answer) ? toSdkInputRequired(answer) : toSdkResult(answer))),
           Effect.withSpan("McpServer.callTool", { attributes: { tool: definition.name } }),
         ),
@@ -358,7 +368,15 @@ const toSdkCompletion = (completion: McpSchema.Completion): SdkCompleteResult =>
 const skillResources = <R>(skills: McpSkills.Skills<R>): Resources<R> => ({
   list: McpSkills.listResources(skills),
   templates: Effect.succeed([McpSkills.template]),
-  read: (uri) => McpSkills.readResource(skills, uri),
+  read: (uri) =>
+    McpSkills.readResource(skills, uri).pipe(
+      Effect.catchTag("SchemaError", (error) =>
+        Effect.andThen(
+          Effect.logError("MCP resources/read failed", error),
+          Effect.fail(McpError.internalError("resources/read failed unexpectedly")),
+        ),
+      ),
+    ),
 });
 
 type Era = "legacy" | "modern";

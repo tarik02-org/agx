@@ -80,7 +80,7 @@ const fail = (message: string) => Effect.fail(new Credential.OAuthFailed({ messa
 const unauthorized = (credentialId: string, description: string) =>
   new UpstreamUnauthorized({ credentialId, description });
 
-const oauthFailed = (error: McpOAuth.McpOAuthError) => new Credential.OAuthFailed({ message: error.message });
+const oauthFailed = (error: McpOAuth.McpOAuthError) => new Credential.OAuthFailed({ message: error.summary });
 
 export const makeUpstreamSignIn = Effect.fn("makeUpstreamSignIn")(function* () {
   const store = yield* CredentialStore.CredentialStore;
@@ -301,11 +301,11 @@ export const makeUpstreamSignIn = Effect.fn("makeUpstreamSignIn")(function* () {
       Effect.catchTag("McpOAuthError", (cause) =>
         Effect.gen(function* () {
           if (!clientIsGone(cause.code)) {
-            yield* store.updateOAuth(row.id, (fresh) => fresh, { lastError: cause.message });
+            yield* store.updateOAuth(row.id, (fresh) => fresh, { lastError: cause.summary });
             return yield* oauthFailed(cause);
           }
           yield* forgetClient(row);
-          const message = `${staleClientMessage} (${cause.message})`;
+          const message = `${staleClientMessage} (${cause.summary})`;
           yield* store.updateOAuth(row.id, (fresh) => fresh, { lastError: message });
           return yield* new Credential.OAuthFailed({ message });
         }),
@@ -452,14 +452,14 @@ export const makeUpstreamSignIn = Effect.fn("makeUpstreamSignIn")(function* () {
                 Effect.gen(function* () {
                   if (clientIsGone(error.code)) {
                     yield* forgetClient(grant.row);
-                    const gone: Refreshed = { refused: `${staleClientMessage} (${error.message})`, tokens: null };
+                    const gone: Refreshed = { refused: `${staleClientMessage} (${error.summary})`, tokens: null };
                     return gone;
                   }
                   if (error.code === "invalid_grant" || error.status === 400 || error.status === 401) {
-                    const refused: Refreshed = { refused: error.message, tokens: null };
+                    const refused: Refreshed = { refused: error.summary, tokens: null };
                     return refused;
                   }
-                  return yield* unauthorized(credentialId, error.message);
+                  return yield* unauthorized(credentialId, error.summary);
                 }),
               ),
             );

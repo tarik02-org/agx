@@ -115,7 +115,7 @@ const serverList = (servers: ReadonlyArray<ReadyServer>) =>
 const requestFailed = (server: ReadyServer) => (error: McpError.McpProtocolError | UpstreamPool.UpstreamFailed) =>
   Predicate.isTagged(error, "McpProtocolError") && error.code === -32_602
     ? McpError.invalidParams(error.description)
-    : McpError.internalError(`${server.label} failed: ${error.message}`);
+    : McpError.internalError(`${server.label} failed: ${error.summary}`);
 
 /** What a server lists, or nothing when it cannot be listed (the failure is logged). */
 const listedOr = <A>(server: ReadyServer, list: Effect.Effect<ReadonlyArray<A>, UpstreamPool.UpstreamFailed>) =>
@@ -123,7 +123,7 @@ const listedOr = <A>(server: ReadyServer, list: Effect.Effect<ReadonlyArray<A>, 
     Effect.catchTag("UpstreamFailed", (error) =>
       Effect.as(
         Effect.logWarning("Left out an upstream server's list").pipe(
-          Effect.annotateLogs({ server: server.servedId, error: error.message }),
+          Effect.annotateLogs({ server: server.servedId, error: error.description }),
         ),
         [],
       ),
@@ -135,7 +135,7 @@ const serverOf = (servers: ReadonlyArray<ReadyServer>, serverId: string) =>
 
 const logged =
   (server: ReadyServer, what: string) => (error: McpError.McpProtocolError | UpstreamPool.UpstreamFailed) =>
-    Effect.logWarning(what).pipe(Effect.annotateLogs({ server: server.servedId, error: error.message }));
+    Effect.logWarning(what).pipe(Effect.annotateLogs({ server: server.servedId, error: error.summary }));
 
 const namespacedPrompt = (serverId: string, prompt: McpSchema.Prompt): McpSchema.Prompt => ({
   name: namespacedName(serverId, prompt.name),
@@ -296,7 +296,7 @@ export const makeUpstreamServing = Effect.fn("makeUpstreamServing")(function* ()
               }),
               Effect.catchTag("UpstreamFailed", (error) =>
                 Effect.succeed({
-                  report: report(entry, { status: "error", tools: 0, message: error.message }),
+                  report: report(entry, { status: "error", tools: 0, message: error.description }),
                   tools: [],
                   ready: Option.none<ReadyServer>(),
                 }),
@@ -408,7 +408,7 @@ export const makeUpstreamServing = Effect.fn("makeUpstreamServing")(function* ()
           Effect.catchTag("UpstreamFailed", (error) =>
             Effect.as(
               Effect.logWarning("Left out an upstream server's resources").pipe(
-                Effect.annotateLogs({ server: server.servedId, error: error.message }),
+                Effect.annotateLogs({ server: server.servedId, error: error.description }),
               ),
               { server, resources: [], templates: [] },
             ),
@@ -530,7 +530,7 @@ export const makeUpstreamServing = Effect.fn("makeUpstreamServing")(function* ()
               pool.tools.get(server.key).pipe(
                 Effect.map((tools) => ({ server, tools, error: null })),
                 Effect.catchTag("UpstreamFailed", (error) =>
-                  Effect.succeed({ server, tools: [], error: error.message }),
+                  Effect.succeed({ server, tools: [], error: error.description }),
                 ),
               ),
             { concurrency: 8 },

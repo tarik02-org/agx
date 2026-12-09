@@ -90,7 +90,7 @@ export const makeUpstreamTools = Effect.fn("makeUpstreamTools")(function* () {
             })),
             error: null,
           })),
-          Effect.catchTag("UpstreamFailed", (error) => Effect.succeed(failed(error.message))),
+          Effect.catchTag("UpstreamFailed", (error) => Effect.succeed(failed(error.description))),
         );
       },
     });

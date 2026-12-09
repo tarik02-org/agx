@@ -10,6 +10,7 @@
  */
 import type * as Credential from "@agx-hub/domain/Credential";
 import type * as McpClient from "@agx-hub/mcp/McpClient";
+import * as McpError from "@agx-hub/mcp/McpError";
 import type * as McpSchema from "@agx-hub/mcp/McpSchema";
 import * as Context from "effect/Context";
 import * as Data from "effect/Data";
@@ -22,9 +23,16 @@ import type * as EventBus from "./EventBus.ts";
 /** Reaching or listing an upstream server failed. */
 export class UpstreamFailed extends Schema.TaggedError<UpstreamFailed>()("UpstreamFailed", {
   url: Schema.String,
+  /** What went wrong, for people: the server's or the SDK's words, or agx hub's own account. */
   description: Schema.String,
+  /** The failed connection or request; absent when the server took too long. */
+  cause: Schema.optional(Schema.Union([McpError.McpConnectError, McpError.McpProtocolError])),
 }) {
   override get message(): string {
+    return `Upstream server ${this.url} failed`;
+  }
+
+  get summary(): string {
     return this.description;
   }
 }

@@ -47,14 +47,20 @@ const describe = (cause: unknown): string => {
   return cause instanceof Error ? cause.message : "unknown error";
 };
 
+/** Sorts what the SDK threw for a request into how the request failed. */
+const sdkFailure = (cause: unknown): McpError.ProtocolFailure => {
+  const description = describe(cause);
+  if (isProtocolError(cause)) {
+    return new McpError.JsonRpcError({ code: cause.code, description, cause });
+  }
+  if (isSdkHttpError(cause)) {
+    return new McpError.HttpStatusError({ status: cause.status, description, cause });
+  }
+  return new McpError.TransportError({ description, cause });
+};
+
 const protocolError = (method: string) => (cause: unknown) =>
-  new McpError.McpProtocolError({
-    method,
-    code: isProtocolError(cause) ? cause.code : undefined,
-    status: isSdkHttpError(cause) ? cause.status : undefined,
-    description: describe(cause),
-    cause,
-  });
+  new McpError.McpProtocolError({ method, reason: sdkFailure(cause) });
 
 // The SDK validates results with its own schemas; decoding gives agx hub its typed view.
 const decode =
@@ -62,7 +68,7 @@ const decode =
   <Raw>(raw: Raw): Effect.Effect<S["Type"], McpError.McpProtocolError, S["DecodingServices"]> =>
     Schema.decodeUnknownEffect(schema)(raw).pipe(
       Effect.mapError(
-        (cause) => new McpError.McpProtocolError({ method, description: `unexpected result: ${cause.message}`, cause }),
+        (cause) => new McpError.McpProtocolError({ method, reason: new McpError.InvalidResult({ cause }) }),
       ),
     );
 
@@ -343,8 +349,7 @@ export const makeMcpClient = Effect.fn("makeMcpClient")(function* (options: Opti
       return Effect.fail(
         new McpError.McpProtocolError({
           method: "resources/subscribe",
-          description: "the server does not offer resource subscriptions",
-          cause: undefined,
+          reason: new McpError.Unsupported({ description: "the server does not offer resource subscriptions" }),
         }),
       );
     }

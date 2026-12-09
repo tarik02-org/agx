@@ -149,7 +149,7 @@ const IndexEntry = Schema.Struct({
 const IndexJson = Schema.fromJsonString(Schema.Struct({ skills: Schema.Array(IndexEntry) }));
 
 /** The `skill://index.json` document: the skills' names, descriptions and `SKILL.md` URIs. */
-export const indexOf = (skills: ReadonlyArray<Skill>): Effect.Effect<string> =>
+export const indexOf = (skills: ReadonlyArray<Skill>): Effect.Effect<string, Schema.SchemaError> =>
   Schema.encodeEffect(IndexJson)({
     skills: skills.map((skill) => ({
       name: skill.name,
@@ -157,7 +157,7 @@ export const indexOf = (skills: ReadonlyArray<Skill>): Effect.Effect<string> =>
       description: descriptionOf(skill.frontmatter),
       url: uriOf(skill.name, "SKILL.md"),
     })),
-  }).pipe(Effect.orDie);
+  });
 
 /** The `resources/list` entries of `skills`: the index, then each skill's `SKILL.md`. */
 export const listResources = <R>(skills: Skills<R>): Effect.Effect<ReadonlyArray<McpSchema.Resource>, never, R> =>
@@ -179,8 +179,11 @@ export const template: McpSchema.ResourceTemplate = {
 };
 
 /** A text file's text, or a binary file's bytes, with its MIME type; `undefined` when nothing is served there. */
-const readFile = <R>(skills: Skills<R>, uri: string): Effect.Effect<SkillReadResult | undefined, never, R> =>
-  Effect.gen(function* (): Effect.fn.Return<SkillReadResult | undefined, never, R> {
+const readFile = <R>(
+  skills: Skills<R>,
+  uri: string,
+): Effect.Effect<SkillReadResult | undefined, Schema.SchemaError, R> =>
+  Effect.gen(function* (): Effect.fn.Return<SkillReadResult | undefined, Schema.SchemaError, R> {
     if (uri === indexUri) {
       return { text: yield* indexOf(yield* skills.list), mimeType: "application/json" };
     }
@@ -202,7 +205,7 @@ const readFile = <R>(skills: Skills<R>, uri: string): Effect.Effect<SkillReadRes
 export const readResource = <R>(
   skills: Skills<R>,
   uri: string,
-): Effect.Effect<Option.Option<ReadonlyArray<McpSchema.ResourceContents>>, never, R> =>
+): Effect.Effect<Option.Option<ReadonlyArray<McpSchema.ResourceContents>>, Schema.SchemaError, R> =>
   Effect.map(readFile(skills, uri), (file) => {
     if (file === undefined) {
       return Option.none();
@@ -218,10 +221,10 @@ export const readResource = <R>(
  * Serves `skills` on `server`: `skills/list`, `skills/get` and the capability. The extension also registers the
  * `skill://` template with the SDK's resource handlers; `McpServer` replaces those with its own, which serve skill
  * files through `listResources` and `readResource` beside the request's other resources. The source's callbacks run
- * the request's effects with `context`.
+ * the request's effects with `context`; a failure rejects, which the SDK answers as an internal error.
  */
 export const attach = <R>(server: SdkMcpServer, skills: Skills<R>, context: Context.Context<R>): void => {
-  const run = <A>(effect: Effect.Effect<A, never, R>, ctx: ServerContext): Promise<A> =>
+  const run = <A>(effect: Effect.Effect<A, Schema.SchemaError, R>, ctx: ServerContext): Promise<A> =>
     Effect.runPromiseWith(context)(effect, { signal: ctx.mcpReq.signal });
 
   const find = (name: string) => Effect.map(skills.list, (all) => all.find((skill) => skill.name === name));

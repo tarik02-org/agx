@@ -2,33 +2,108 @@ import * as Predicate from "effect/Predicate";
 import * as Schema from "effect/Schema";
 import * as McpSchema from "./McpSchema.ts";
 
-/** Connecting to an upstream server failed: bad URL, unreachable host, HTTP error or failed handshake. */
+/**
+ * Connecting to an upstream server failed: bad URL, unreachable host, HTTP error or failed handshake. The cause is
+ * what the SDK (or `URL`) threw.
+ */
 export class McpConnectError extends Schema.TaggedError<McpConnectError>()("McpConnectError", {
   url: Schema.String,
   /** HTTP status of the failed response, when the server answered. */
   status: Schema.optional(Schema.Finite),
+  /** What went wrong, in the SDK's words. */
   description: Schema.String,
   cause: Schema.Defect(),
 }) {
   override get message(): string {
     const status = this.status === undefined ? "" : ` (HTTP ${this.status})`;
-    return `Cannot connect to MCP server ${this.url}${status}: ${this.description}`;
+    return `Cannot connect to MCP server ${this.url}${status}`;
+  }
+
+  /** The failure for people, with what the SDK said went wrong. */
+  get summary(): string {
+    return `${this.message}: ${this.description}`;
   }
 }
 
+/** The server answered the request with a JSON-RPC error. */
+export class JsonRpcError extends Schema.TaggedError<JsonRpcError>()("JsonRpcError", {
+  /** JSON-RPC error code, e.g. `-32602` for an unknown tool. */
+  code: Schema.Finite,
+  /** The error's `message`, as the server sent it. */
+  description: Schema.String,
+  cause: Schema.Defect(),
+}) {}
+
+/** The server answered the request's HTTP exchange with an error status. */
+export class HttpStatusError extends Schema.TaggedError<HttpStatusError>()("HttpStatusError", {
+  status: Schema.Finite,
+  description: Schema.String,
+  cause: Schema.Defect(),
+}) {}
+
+/** The request got no answer: a closed connection, the SDK's own timeout, or anything else the SDK threw. */
+export class TransportError extends Schema.TaggedError<TransportError>()("TransportError", {
+  description: Schema.String,
+  cause: Schema.Defect(),
+}) {}
+
+/** The server answered with a result that does not decode. */
+export class InvalidResult extends Schema.TaggedError<InvalidResult>()("InvalidResult", {
+  cause: Schema.instanceOf(Schema.SchemaError),
+}) {
+  get description(): string {
+    return `unexpected result: ${this.cause.message}`;
+  }
+}
+
+/** The server does not offer what the request needs. */
+export class Unsupported extends Schema.TaggedError<Unsupported>()("Unsupported", {
+  description: Schema.String,
+}) {}
+
+/** How a request to a connected server failed. */
+export const ProtocolFailure = Schema.Union([
+  JsonRpcError,
+  HttpStatusError,
+  TransportError,
+  InvalidResult,
+  Unsupported,
+]);
+export type ProtocolFailure = typeof ProtocolFailure.Type;
+
 /**
- * A request to a connected server failed outside the tool itself: a JSON-RPC error (`code`),
- * an HTTP error (`status`), a closed connection, a timeout, or a result that does not decode.
+ * A request to a connected server failed outside the tool itself; `reason` says how. Only a JSON-RPC error carries a
+ * `code`: it is the server's own answer, while without one the connection itself may be gone.
  */
 export class McpProtocolError extends Schema.TaggedError<McpProtocolError>()("McpProtocolError", {
   method: Schema.String,
-  /** JSON-RPC error code, e.g. `-32602` for an unknown tool. */
-  code: Schema.optional(Schema.Finite),
-  status: Schema.optional(Schema.Finite),
-  description: Schema.String,
-  cause: Schema.Defect(),
+  reason: ProtocolFailure,
 }) {
+  /** JSON-RPC error code, e.g. `-32602` for an unknown tool. */
+  get code(): number | undefined {
+    return Predicate.isTagged(this.reason, "JsonRpcError") ? this.reason.code : undefined;
+  }
+
+  /** HTTP status of the failed response. */
+  get status(): number | undefined {
+    return Predicate.isTagged(this.reason, "HttpStatusError") ? this.reason.status : undefined;
+  }
+
+  /** What went wrong, for people: the server's or the SDK's words, or agx hub's own account. */
+  get description(): string {
+    return this.reason.description;
+  }
+
+  // A JSON-RPC error's message is the server's answer to the request, so it is part of this one.
   override get message(): string {
+    const reason = this.reason;
+    return Predicate.isTagged(reason, "JsonRpcError")
+      ? `MCP ${this.method} failed [${reason.code}]: ${reason.description}`
+      : `MCP ${this.method} failed`;
+  }
+
+  /** The failure for people, with what the server or the SDK said went wrong. */
+  get summary(): string {
     const code = this.code === undefined ? "" : ` [${this.code}]`;
     return `MCP ${this.method} failed${code}: ${this.description}`;
   }
