@@ -26,6 +26,7 @@
     "./Session": "./src/Session.ts",
     "./Skill": "./src/Skill.ts",
     "./Team": "./src/Team.ts",
+    "./UrlPath": "./src/UrlPath.ts",
     "./package.json": "./package.json"
   },
   "dependencies": {

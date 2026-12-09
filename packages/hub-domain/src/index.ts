@@ -16,3 +16,4 @@ export * as Skill from "./Skill.ts";
 export * as Team from "./Team.ts";
 export * as Approval from "./Approval.ts";
 export * as Audit from "./Audit.ts";
+export * as UrlPath from "./UrlPath.ts";

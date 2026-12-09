@@ -1,7 +1,7 @@
 /**
  * The OAuth client side of MCP authorization over the SDK's helpers (`discoverOAuthServerInfo`, `registerClient`,
- * `startAuthorization`, `exchangeAuthorization`, `refreshAuthorization`), every request going through the `HttpClient`
- * in the context (`McpFetch`). Token revocation (RFC 7009) is agx hub's own: the SDK has none. Storing what these return
+ * `startAuthorization`, `exchangeAuthorization`, `refreshAuthorization`), every request going through `McpHttp`
+ * (`McpFetch`). Token revocation (RFC 7009) is agx hub's own: the SDK has none. Storing what these return
  * is the caller's business.
  */
 import {
@@ -22,11 +22,11 @@ import * as Option from "effect/Option";
 import * as Result from "effect/Result";
 import * as Schema from "effect/Schema";
 import * as Headers from "effect/http/Headers";
-import * as HttpClient from "effect/http/HttpClient";
-import * as HttpClientError from "effect/http/HttpClientError";
 import * as HttpClientRequest from "effect/http/HttpClientRequest";
 import * as HttpClientResponse from "effect/http/HttpClientResponse";
+import * as McpClientAuth from "./McpClientAuth.ts";
 import * as McpFetch from "./McpFetch.ts";
+import { McpHttp } from "./McpHttp.ts";
 
 /** Which step of the OAuth dance failed. */
 export const Step = Schema.Literals(["discovery", "registration", "authorization", "token", "refresh", "revocation"]);
@@ -49,14 +49,7 @@ export class McpOAuthError extends Schema.TaggedError<McpOAuthError>()("McpOAuth
   /** What went wrong, for people: the server's `error_description`, or agx hub's own account. */
   description: Schema.String,
   /** The server's error answer, the failed exchange or body, or what the SDK threw (the SDK is the boundary). */
-  cause: Schema.optional(
-    Schema.Union([
-      ErrorResponse,
-      Schema.instanceOf(HttpClientError.HttpClientError),
-      Schema.instanceOf(Schema.SchemaError),
-      Schema.Defect(),
-    ]),
-  ),
+  cause: Schema.optional(Schema.Union([ErrorResponse, Schema.instanceOf(Schema.SchemaError), Schema.Defect()])),
 }) {
   override get message(): string {
     const url = this.url === undefined ? "" : ` at ${this.url}`;
@@ -110,6 +103,25 @@ export const Client = Schema.Struct({
 });
 export interface Client extends Schema.Schema.Type<typeof Client> {}
 
+/** How `client` authenticates at the token and revocation endpoints; one without a secret is public. */
+const clientAuth = (client: Client): McpClientAuth.ClientAuth =>
+  client.clientSecret === null
+    ? McpClientAuth.ClientAuth.None({ clientId: client.clientId })
+    : client.authMethod === "client_secret_post"
+      ? McpClientAuth.ClientAuth.SecretPost({ clientId: client.clientId, secret: client.clientSecret })
+      : McpClientAuth.ClientAuth.SecretBasic({ clientId: client.clientId, secret: client.clientSecret });
+
+/** The client registration that authenticates as `auth`. */
+const clientOf = McpClientAuth.ClientAuth.$match({
+  None: ({ clientId }): Client => ({ clientId, clientSecret: null, authMethod: "none" }),
+  SecretBasic: ({ clientId, secret }): Client => ({
+    clientId,
+    clientSecret: secret,
+    authMethod: "client_secret_basic",
+  }),
+  SecretPost: ({ clientId, secret }): Client => ({ clientId, clientSecret: secret, authMethod: "client_secret_post" }),
+});
+
 /** A grant's tokens; `expiresAt` in epoch milliseconds. */
 export const Tokens = Schema.Struct({
   accessToken: Schema.String,
@@ -145,10 +157,10 @@ const sdkFailure = (step: Step, url: string) => (cause: unknown) => {
   });
 };
 
-/** Runs one SDK helper for `step` against `url`, with a `fetch` over the `HttpClient` in the context. */
+/** Runs one SDK helper for `step` against `url`, with a `fetch` over `McpHttp`. */
 const sdk = <A>(step: Step, url: string, run: (fetch: McpFetch.Fetch) => Promise<A>) =>
   Effect.gen(function* () {
-    const client = yield* HttpClient.HttpClient;
+    const client = yield* McpHttp;
     const services = yield* Effect.context<never>();
     const fetch = McpFetch.fromHttpClient(client, services);
     return yield* Effect.tryPromise({ try: () => run(fetch), catch: sdkFailure(step, url) });
@@ -165,17 +177,19 @@ const parseUrl = (step: Step, value: string) =>
  * to the well-known URLs.
  */
 const challengedMetadataUrl = Effect.fn("McpOAuth.challengedMetadataUrl")(function* (serverUrl: URL) {
-  const client = yield* HttpClient.HttpClient;
+  const client = yield* McpHttp;
   return yield* client.post(serverUrl, { headers: { accept: "application/json, text/event-stream" } }).pipe(
-    Effect.map((response) =>
-      response.status === 401
-        ? Headers.get(response.headers, "www-authenticate").pipe(
+    Effect.map(
+      HttpClientResponse.matchStatus({
+        401: (response) =>
+          Headers.get(response.headers, "www-authenticate").pipe(
             Option.flatMap(resourceMetadataOf),
             Option.flatMap((url) => (URL.canParse(url) ? Option.some(new URL(url)) : Option.none())),
-          )
-        : Option.none<URL>(),
+          ),
+        orElse: () => Option.none<URL>(),
+      }),
     ),
-    Effect.orElseSucceed(() => Option.none<URL>()),
+    Effect.catchTag("HttpClientError", () => Effect.succeed(Option.none<URL>())),
   );
 });
 
@@ -302,43 +316,47 @@ export const register = Effect.fn("McpOAuth.register")(function* (
       fetchFn,
     }),
   );
-  const secret = registered.client_secret ?? null;
-  const method = registered.token_endpoint_auth_method;
-  const client: Client = {
-    clientId: registered.client_id,
-    clientSecret: secret,
-    authMethod:
-      secret === null
-        ? "none"
-        : method === "client_secret_post" || method === "client_secret_basic"
-          ? method
-          : "client_secret_basic",
-  };
-  return client;
+  const clientId = registered.client_id;
+  const secret = registered.client_secret;
+  // A confidential client authenticates the way it registered, and with basic credentials unless it said post.
+  return clientOf(
+    secret === undefined
+      ? McpClientAuth.ClientAuth.None({ clientId })
+      : registered.token_endpoint_auth_method === "client_secret_post"
+        ? McpClientAuth.ClientAuth.SecretPost({ clientId, secret })
+        : McpClientAuth.ClientAuth.SecretBasic({ clientId, secret }),
+  );
 });
 
 /** A static client: confidential when it has a secret, authenticating the way the server prefers. */
 export const staticClient = (discovery: Discovery, clientId: string, clientSecret: string | null): Client => {
   const methods = discovery.authorizationServer.token_endpoint_auth_methods_supported;
-  return {
-    clientId,
-    clientSecret,
-    authMethod:
-      clientSecret === null
-        ? "none"
-        : methods !== undefined && !methods.includes("client_secret_basic") && methods.includes("client_secret_post")
-          ? "client_secret_post"
-          : "client_secret_basic",
-  };
+  return clientOf(
+    clientSecret === null
+      ? McpClientAuth.ClientAuth.None({ clientId })
+      : methods !== undefined && !methods.includes("client_secret_basic") && methods.includes("client_secret_post")
+        ? McpClientAuth.ClientAuth.SecretPost({ clientId, secret: clientSecret })
+        : McpClientAuth.ClientAuth.SecretBasic({ clientId, secret: clientSecret }),
+  );
 };
 
 const scoped = (scope: string) => (scope === "" ? {} : { scope });
 const resourceOf = (discovery: Discovery) => (discovery.resource === null ? {} : { resource: discovery.resource });
 
 const clientInformation = (client: Client): OAuthClientInformationMixed =>
-  client.clientSecret === null
-    ? { client_id: client.clientId, token_endpoint_auth_method: client.authMethod }
-    : { client_id: client.clientId, client_secret: client.clientSecret, token_endpoint_auth_method: client.authMethod };
+  McpClientAuth.ClientAuth.$match(clientAuth(client), {
+    None: ({ clientId }) => ({ client_id: clientId, token_endpoint_auth_method: client.authMethod }),
+    SecretBasic: ({ clientId, secret }) => ({
+      client_id: clientId,
+      client_secret: secret,
+      token_endpoint_auth_method: "client_secret_basic",
+    }),
+    SecretPost: ({ clientId, secret }) => ({
+      client_id: clientId,
+      client_secret: secret,
+      token_endpoint_auth_method: "client_secret_post",
+    }),
+  });
 
 /** The scopes to ask for: the configured ones, else what the server advertises. */
 export const scopeFor = (configured: string, discovery: Discovery): string =>
@@ -434,57 +452,8 @@ export const refresh = Effect.fn("McpOAuth.refresh")(function* (
 /** What a revoked token is, as RFC 7009's `token_type_hint` names it. */
 export type TokenTypeHint = "access_token" | "refresh_token";
 
-// RFC 6749 section 2.3.1: the client ID and secret are form-encoded before they go into the basic credentials.
-const formEncode = (value: string) => encodeURIComponent(value).replaceAll("%20", "+");
-
-/**
- * Revokes a token at the authorization server (RFC 7009), authenticating as the client like the token endpoint;
- * `false` when the server advertises no revocation endpoint. An unknown or already invalid token answers 200 too.
- */
-export const revoke = Effect.fn("McpOAuth.revoke")(function* (
-  discovery: Discovery,
-  client: Client,
-  token: string,
-  hint: TokenTypeHint,
-) {
-  const endpoint = discovery.authorizationServer.revocation_endpoint;
-  if (endpoint === undefined) {
-    return false;
-  }
-  const http = yield* HttpClient.HttpClient;
-  const secret = client.clientSecret;
-  const body: Array<readonly [string, string]> = [
-    ["token", token],
-    ["token_type_hint", hint],
-  ];
-  if (client.authMethod !== "client_secret_basic") {
-    body.push(["client_id", client.clientId]);
-  }
-  if (client.authMethod === "client_secret_post" && secret !== null) {
-    body.push(["client_secret", secret]);
-  }
-  const base = HttpClientRequest.post(endpoint).pipe(
-    HttpClientRequest.acceptJson,
-    HttpClientRequest.bodyUrlParams(body),
-  );
-  const request =
-    client.authMethod === "client_secret_basic" && secret !== null
-      ? HttpClientRequest.basicAuth(base, formEncode(client.clientId), formEncode(secret))
-      : base;
-  const response = yield* http.execute(request).pipe(
-    Effect.mapError(
-      (cause) =>
-        new McpOAuthError({
-          step: "revocation",
-          url: endpoint,
-          description: `Cannot reach ${endpoint}: ${cause.message}`,
-          cause,
-        }),
-    ),
-  );
-  if (response.status === 200) {
-    return true;
-  }
+/** A revocation endpoint's answer other than 200. */
+const refused = Effect.fnUntraced(function* (endpoint: string, response: HttpClientResponse.HttpClientResponse) {
   const status = response.status;
   // A refusal without an RFC 6749 error body is still a refusal; its status says what there is to say.
   const answer = yield* HttpClientResponse.schemaBodyJson(ErrorResponse)(response).pipe(Effect.result);
@@ -501,6 +470,38 @@ export const revoke = Effect.fn("McpOAuth.revoke")(function* (
         cause: error,
       }),
   });
+});
+
+/**
+ * Revokes a token at the authorization server (RFC 7009), authenticating as the client like the token endpoint;
+ * `false` when the server advertises no revocation endpoint. An unknown or already invalid token answers 200 too.
+ */
+export const revoke = Effect.fn("McpOAuth.revoke")(function* (
+  discovery: Discovery,
+  client: Client,
+  token: string,
+  hint: TokenTypeHint,
+) {
+  const endpoint = discovery.authorizationServer.revocation_endpoint;
+  if (endpoint === undefined) {
+    return false;
+  }
+  const http = yield* McpHttp;
+  const request = HttpClientRequest.post(endpoint).pipe(
+    HttpClientRequest.acceptJson,
+    McpClientAuth.authorize(clientAuth(client))([
+      ["token", token],
+      ["token_type_hint", hint],
+    ]),
+  );
+  return yield* http.execute(request).pipe(
+    Effect.flatMap(
+      HttpClientResponse.matchStatus({
+        200: () => Effect.succeed(true),
+        orElse: (response) => refused(endpoint, response),
+      }),
+    ),
+  );
 });
 
 /** Whether tokens are expired, or will be within `skewMillis`; tokens without an expiry never are. */

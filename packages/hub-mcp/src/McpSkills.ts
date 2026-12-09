@@ -4,6 +4,7 @@
  *
  * Also the SDK's `SKILL.md` frontmatter parser and entry rules, so an import checks a skill exactly as serving it will.
  */
+import * as UrlPath from "@agx-hub/domain/UrlPath";
 import type { McpServer as SdkMcpServer, Resource as SdkResource, ServerContext } from "@modelcontextprotocol/server";
 import type { Skill as SdkSkill, SkillReadResult, SkillSource } from "@modelcontextprotocol/server/ext/skills";
 import {
@@ -61,11 +62,9 @@ export const baseUri = "skill://";
 /** The `skill://index.json` discovery index: every served skill's name, description and `SKILL.md` URI. */
 export const indexUri = `${baseUri}index.json`;
 
-const encodePath = (path: string) => path.split("/").map(encodeURIComponent).join("/");
-
 /** `skill://<name>/<path>`, each path segment percent-encoded. */
 export const uriOf = (name: string, path: string): string =>
-  `${baseUri}${encodeURIComponent(name)}/${encodePath(path)}`;
+  UrlPath.make`${UrlPath.raw(baseUri)}${name}/${UrlPath.segments(path)}`;
 
 /** The skill name and file path a `skill://` URI names; `None` for anything else, including `index.json`. */
 export const parseUri = (uri: string): Option.Option<{ readonly name: string; readonly path: string }> => {

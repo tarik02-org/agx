@@ -11,3 +11,6 @@ export * as McpCancellationsLive from "./McpCancellationsLive.ts";
 export * as McpLogs from "./McpLogs.ts";
 export * as McpOAuth from "./McpOAuth.ts";
 export * as McpGetStream from "./McpGetStream.ts";
+export * as McpHttp from "./McpHttp.ts";
+export * as McpHttpLive from "./McpHttpLive.ts";
+export * as McpClientAuth from "./McpClientAuth.ts";

@@ -77,7 +77,7 @@ const effectHouseRules = Object.fromEntries(
 const packageImports = {
   client: [],
   "hub-domain": [],
-  "hub-mcp": [],
+  "hub-mcp": ["@agx-hub/domain"],
   "hub-server": ["@agx-hub/domain", "@agx-hub/mcp"],
   "hub-web": ["@agx-hub/domain"],
   opencode: ["agx-client"],
@@ -346,19 +346,18 @@ export default defineConfig({
         rules: { "no-restricted-globals": restrictedGlobals({ encodeURIComponent: true }) },
       },
       {
-        // TODO(effect-guidelines phase 5): build these URLs with UrlPath.make.
-        files: [
-          "packages/hub-mcp/src/McpOAuth.ts",
-          "packages/hub-mcp/src/McpSkills.ts",
-          "packages/hub-server/src/SecretRequestsLive.ts",
-          "packages/hub-server/src/UpstreamServingLive.ts",
-          "packages/hub-web/src/components/skill-diff.tsx",
-        ],
+        // An element id the diff's file list scrolls to, not a URL: escaping a path keeps whitespace out of it.
+        files: ["packages/hub-web/src/components/skill-diff.tsx"],
+        rules: { "no-restricted-globals": restrictedGlobals({ encodeURIComponent: true }) },
+      },
+      {
+        // RFC 6749 section 2.3.1 form-encodes an OAuth client's ID and secret before they go into basic credentials.
+        files: ["packages/hub-mcp/src/McpClientAuth.ts"],
         rules: { "no-restricted-globals": restrictedGlobals({ encodeURIComponent: true }) },
       },
       {
         // UrlPath is where path segments are encoded, for everything else that builds a URL.
-        files: ["packages/release/src/UrlPath.ts"],
+        files: ["packages/hub-domain/src/UrlPath.ts", "packages/release/src/UrlPath.ts"],
         rules: { "no-restricted-globals": restrictedGlobals({ encodeURIComponent: true }) },
       },
       {

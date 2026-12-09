@@ -11,8 +11,6 @@ import * as Data from "effect/Data";
 import type * as Duration from "effect/Duration";
 import type * as Effect from "effect/Effect";
 import type * as Scope from "effect/Scope";
-import type * as Headers from "effect/http/Headers";
-import type * as HttpClient from "effect/http/HttpClient";
 import type * as McpError from "./McpError.ts";
 import type * as McpSchema from "./McpSchema.ts";
 
@@ -104,14 +102,6 @@ export class McpClient extends Context.Service<
 
 export interface Options {
   readonly url: string | URL;
-  /** Sent on every request, e.g. a static `Authorization` header. */
-  readonly headers?: Headers.Input | undefined;
-  /**
-   * Applied to the `HttpClient` from the context before the SDK uses it. This is the seam for
-   * credentials that change per request (OAuth bearer tokens, refresh on 401): add them with
-   * `HttpClient.mapRequestEffect` and friends.
-   */
-  readonly transformClient?: ((client: HttpClient.HttpClient) => HttpClient.HttpClient) | undefined;
   /**
    * Answers the server's form elicitations; with it the client declares the `elicitation` capability. On the
    * 2026-07-28 revision the SDK asks it for each elicitation a call's `input_required` result carries and retries.

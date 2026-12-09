@@ -20,13 +20,12 @@ import * as Option from "effect/Option";
 import * as Schedule from "effect/Schedule";
 import * as Schema from "effect/Schema";
 import type * as Scope from "effect/Scope";
-import * as HttpClient from "effect/http/HttpClient";
-import * as HttpClientRequest from "effect/http/HttpClientRequest";
 import * as McpError from "./McpError.ts";
 import * as McpFetch from "./McpFetch.ts";
 import * as McpLogs from "./McpLogs.ts";
 import * as McpSchema from "./McpSchema.ts";
 import { McpClient, Notification } from "./McpClient.ts";
+import { McpHttp } from "./McpHttp.ts";
 import type { CallOptions, Options } from "./McpClient.ts";
 
 const defaultClientInfo = { name: "agx-hub", version: "0.0.0" };
@@ -83,8 +82,8 @@ const decodeLogParams = Schema.decodeUnknownOption(LogParams);
 const relisten = Schedule.min([Schedule.exponential("1 second"), Schedule.spaced("1 minute")]);
 
 /**
- * Connects to `options.url` and keeps the connection until the scope closes. All HTTP goes
- * through the `HttpClient` in the context (see `McpFetch`).
+ * Connects to `options.url` and keeps the connection until the scope closes. All HTTP goes through `McpHttp` (see
+ * `McpFetch`), with what the caller piped onto it: its credentials and headers.
  */
 export const makeMcpClient = Effect.fn("makeMcpClient")(function* (options: Options) {
   const url = options.url.toString();
@@ -97,9 +96,7 @@ export const makeMcpClient = Effect.fn("makeMcpClient")(function* (options: Opti
     });
 
   const target = yield* Effect.try({ try: () => new URL(url), catch: connectError });
-  const base = yield* HttpClient.HttpClient;
-  const headers = options.headers;
-  const withHeaders = headers === undefined ? base : HttpClient.mapRequest(base, HttpClientRequest.setHeaders(headers));
+  const http = yield* McpHttp;
   const services = yield* Effect.context<never>();
 
   // The calls in flight, by the tag their POST carries (`McpFetch.routeHeader`). A plain map: the SDK reads it
@@ -109,10 +106,7 @@ export const makeMcpClient = Effect.fn("makeMcpClient")(function* (options: Opti
   let lastTag = 0;
   // A call's log messages come on its response stream, and go to it alone (none to the SDK's handler below).
   const route: McpFetch.Route = (tag, body) => McpLogs.routeLogs(inFlight.get(tag)?.onLog ?? (() => Effect.void))(body);
-  const fetch =
-    options.transformClient === undefined
-      ? McpFetch.fromHttpClient(withHeaders, services, route)
-      : McpFetch.fromHttpClient(options.transformClient(withHeaders), services, route);
+  const fetch = McpFetch.fromHttpClient(http, services, route);
 
   const transport = new StreamableHTTPClientTransport(target, {
     fetch,

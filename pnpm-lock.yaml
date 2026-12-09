@@ -470,6 +470,9 @@ importers:
 
   packages/hub-mcp:
     dependencies:
+      '@agx-hub/domain':
+        specifier: workspace:^
+        version: link:../hub-domain
       '@modelcontextprotocol/client':
         specifier: 'catalog:'
         version: 2.4.0

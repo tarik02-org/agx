@@ -20,6 +20,7 @@ import * as HttpRouter from "effect/http/HttpRouter";
 import * as HttpServer from "effect/http/HttpServer";
 import { McpClient, McpError, McpSchema, McpServer } from "../src/index.ts";
 import { makeMcpClient } from "../src/McpClientLive.ts";
+import { McpHttpLive } from "../src/McpHttpLive.ts";
 import { McpServerLive } from "../src/McpServerLive.ts";
 import * as TestRoute from "./TestRoute.ts";
 
@@ -159,7 +160,7 @@ const baseUrl = HttpServer.addressFormattedWith((address) => Effect.succeed(addr
 
 const connect = (options: Omit<McpClient.Options, "url">, path = "/mcp") =>
   Effect.flatMap(baseUrl, (url) => makeMcpClient({ url: `${url}${path}`, ...options })).pipe(
-    Effect.provide(FetchHttpClient.layer),
+    Effect.provide(McpHttpLive.pipe(Layer.provide(FetchHttpClient.layer))),
   );
 
 /** Publishes with `publish` until `received` has something: a listen stream opens a little after connecting. */
