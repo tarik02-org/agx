@@ -14,6 +14,7 @@ import * as Schema from "effect/Schema";
 import * as SelectionEngine from "./SelectionEngine.ts";
 import * as ServerInstructions from "./ServerInstructions.ts";
 import * as SkillSources from "./SkillSources.ts";
+import * as Unexpected from "./Unexpected.ts";
 import { SkillsServing, getSkillDescription } from "./SkillsServing.ts";
 import type { Prepared, Served } from "./SkillsServing.ts";
 
@@ -78,7 +79,7 @@ interface Listed {
   readonly name: string;
   readonly description: string;
   readonly frontmatter: McpSkills.Frontmatter;
-  readonly files: Effect.Effect<ReadonlyArray<McpSkills.SkillFile>>;
+  readonly files: Effect.Effect<ReadonlyArray<McpSkills.SkillFile>, SkillSources.Failure>;
 }
 
 export const makeSkillsServing = Effect.fn("makeSkillsServing")(function* () {
@@ -120,7 +121,7 @@ export const makeSkillsServing = Effect.fn("makeSkillsServing")(function* () {
     }
 
     // A renamed skill's SKILL.md carries its served name, with the digest and size of those bytes.
-    const renamed = new Map<string, Effect.Effect<Option.Option<WrittenFile>>>();
+    const renamed = new Map<string, Effect.Effect<Option.Option<WrittenFile>, SkillSources.Failure>>();
     for (const { skill, aliased } of entries) {
       if (aliased) {
         renamed.set(skill.servedName, yield* Effect.cached(renamedSkillMd(skill)));
@@ -181,7 +182,7 @@ export const makeSkillsServing = Effect.fn("makeSkillsServing")(function* () {
       Effect.flatMap(fileOf(name, path), (file) =>
         Option.isNone(file) ? Effect.succeedNone : sources.blob(SkillSources.asBlobHash(file.value.hash)),
       );
-    const read = (name: string, path: string): Effect.Effect<Option.Option<Uint8Array>> => {
+    const read = (name: string, path: string): Effect.Effect<Option.Option<Uint8Array>, SkillSources.Failure> => {
       if (instructions !== undefined && name === ServerInstructions.skillName) {
         return path === "SKILL.md" ? Effect.succeedSome(instructions.bytes) : Effect.succeedNone;
       }
@@ -211,9 +212,9 @@ export const makeSkillsServing = Effect.fn("makeSkillsServing")(function* () {
           const text = value.skills.map((skill) => `- ${skill.name}: ${skill.description}`).join("\n");
           return {
             content: [McpSchema.text(text)],
-            structuredContent: yield* Schema.encodeEffect(SkillListing)(value).pipe(Effect.orDie),
+            structuredContent: yield* Schema.encodeEffect(SkillListing)(value),
           };
-        }),
+        }).pipe(Unexpected.orDie),
     });
 
     const getSkill = McpServer.tool({
@@ -245,9 +246,9 @@ export const makeSkillsServing = Effect.fn("makeSkillsServing")(function* () {
               McpSchema.text(Option.getOrElse(text, () => "")),
               McpSchema.text(`Files of skill ${name}:\n${listing}`),
             ],
-            structuredContent: yield* Schema.encodeEffect(SkillOverview)(overview).pipe(Effect.orDie),
+            structuredContent: yield* Schema.encodeEffect(SkillOverview)(overview),
           };
-        }),
+        }).pipe(Unexpected.orDie),
     });
 
     const getSkillFile = McpServer.tool({
@@ -275,10 +276,15 @@ export const makeSkillsServing = Effect.fn("makeSkillsServing")(function* () {
                 : { type: "resource", resource: { uri, mimeType, blob: Base64.encode(bytes.value) } },
             ],
           };
-        }),
+        }).pipe(Unexpected.orDie),
     });
 
-    const result: Served = { skills: { list, read }, tools: [listSkills, getSkill, getSkillFile] };
+    // The Skills extension's handlers are an edge, as the tools are.
+    const skills: McpSkills.Skills<never> = {
+      list: Unexpected.orDie(list),
+      read: (name, path) => Unexpected.orDie(read(name, path)),
+    };
+    const result: Served = { skills, tools: [listSkills, getSkill, getSkillFile] };
     return result;
   });
 

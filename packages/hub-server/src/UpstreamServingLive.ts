@@ -13,6 +13,7 @@ import * as AccessGrants from "./AccessGrants.ts";
 import * as AuthConfig from "./AuthConfig.ts";
 import type * as HarnessAuth from "./HarnessAuth.ts";
 import * as ToolSearch from "./ToolSearch.ts";
+import * as Unexpected from "./Unexpected.ts";
 import * as UpstreamCall from "./UpstreamCall.ts";
 import * as UpstreamCredentials from "./UpstreamCredentials.ts";
 import * as UpstreamPool from "./UpstreamPool.ts";
@@ -117,8 +118,28 @@ const requestFailed = (server: ReadyServer) => (error: McpError.McpProtocolError
     ? McpError.invalidParams(error.description)
     : McpError.internalError(`${server.label} failed: ${error.summary}`);
 
+/**
+ * A prompt or resource request to `server` as the MCP endpoint answers it: the server's failures as JSON-RPC errors
+ * (`requestFailed`); these handlers are the edge of the hub's own failures (`Unexpected`).
+ */
+const answered =
+  (server: ReadyServer) =>
+  <A, R>(
+    effect: Effect.Effect<A, McpError.McpProtocolError | UpstreamPool.UpstreamFailed | UpstreamPool.AccessFailure, R>,
+  ): Effect.Effect<A, McpError.McpRequestError, R> =>
+    effect.pipe(
+      Effect.catchTags({
+        McpProtocolError: (error) => Effect.fail(requestFailed(server)(error)),
+        UpstreamFailed: (error) => Effect.fail(requestFailed(server)(error)),
+      }),
+      Unexpected.orDie,
+    );
+
 /** What a server lists, or nothing when it cannot be listed (the failure is logged). */
-const listedOr = <A>(server: ReadyServer, list: Effect.Effect<ReadonlyArray<A>, UpstreamPool.UpstreamFailed>) =>
+const listedOr = <A>(
+  server: ReadyServer,
+  list: Effect.Effect<ReadonlyArray<A>, UpstreamPool.UpstreamFailed | UpstreamPool.AccessFailure>,
+) =>
   list.pipe(
     Effect.catchTag("UpstreamFailed", (error) =>
       Effect.as(
@@ -344,7 +365,7 @@ export const makeUpstreamServing = Effect.fn("makeUpstreamServing")(function* ()
       if (Option.isNone(server)) {
         return Option.none();
       }
-      const prompts = yield* pool.prompts.get(server.value.key).pipe(Effect.mapError(requestFailed(server.value)));
+      const prompts = yield* pool.prompts.get(server.value.key).pipe(answered(server.value));
       return Option.map(
         Option.fromUndefinedOr(prompts.find((prompt) => namespacedName(serverId, prompt.name) === name)),
         (prompt) => ({ server: server.value, prompt }),
@@ -362,7 +383,10 @@ export const makeUpstreamServing = Effect.fn("makeUpstreamServing")(function* ()
           ),
         ),
       { concurrency: 8 },
-    ).pipe(Effect.map((lists) => lists.flat())),
+    ).pipe(
+      Effect.map((lists) => lists.flat()),
+      Unexpected.orDie,
+    ),
     get: (name, args) =>
       Effect.flatMap(findPrompt(servers, name), (found) =>
         Option.match(found, {
@@ -371,7 +395,7 @@ export const makeUpstreamServing = Effect.fn("makeUpstreamServing")(function* ()
             pool.client(server.key).pipe(
               Effect.flatMap((client) => client.getPrompt(prompt.name, args)),
               Effect.scoped,
-              Effect.mapError(requestFailed(server)),
+              answered(server),
               Effect.asSome,
             ),
         }),
@@ -396,6 +420,7 @@ export const makeUpstreamServing = Effect.fn("makeUpstreamServing")(function* ()
         UpstreamFailed: (error) =>
           Effect.as(Effect.logDebug("An upstream server answered no completions", error), McpSchema.noCompletion),
       }),
+      Unexpected.orDie,
       Effect.asSome,
     );
 
@@ -415,7 +440,7 @@ export const makeUpstreamServing = Effect.fn("makeUpstreamServing")(function* ()
           ),
         ),
       { concurrency: 8 },
-    );
+    ).pipe(Unexpected.orDie);
     const proxied = (uri: string) =>
       Option.flatMap(parseProxiedUri(uri), (parsed) =>
         Option.map(serverOf(servers, parsed.serverId), (server) => ({ server, uri: parsed.uri })),
@@ -434,7 +459,7 @@ export const makeUpstreamServing = Effect.fn("makeUpstreamServing")(function* ()
             pool.client(server.key).pipe(
               Effect.flatMap((client) => client.readResource(upstreamUri)),
               Effect.scoped,
-              Effect.mapError(requestFailed(server)),
+              answered(server),
               Effect.map((contents) => Option.some(contents.map((item) => proxiedContents(server.servedId, item)))),
             ),
         }),
@@ -455,7 +480,10 @@ export const makeUpstreamServing = Effect.fn("makeUpstreamServing")(function* ()
         (server) =>
           pool
             .client(server.key)
-            .pipe(Effect.catchTag("UpstreamFailed", logged(server, "Could not listen to an upstream server"))),
+            .pipe(
+              Effect.catchTag("UpstreamFailed", logged(server, "Could not listen to an upstream server")),
+              Unexpected.orDie,
+            ),
         { concurrency: 8, discard: true },
       );
       yield* Effect.forEach(
@@ -474,6 +502,7 @@ export const makeUpstreamServing = Effect.fn("makeUpstreamServing")(function* ()
                     McpProtocolError: logged(server, "Could not subscribe to an upstream resource"),
                     UpstreamFailed: logged(server, "Could not subscribe to an upstream resource"),
                   }),
+                  Unexpected.orDie,
                 ),
             },
           ),
@@ -503,9 +532,7 @@ export const makeUpstreamServing = Effect.fn("makeUpstreamServing")(function* ()
           inputSchema: tool.inputSchema,
           annotations: tool.annotations,
           handler: (args, call) =>
-            callUpstream
-              .call(principal, organizationId, session, server, tool.name, args, call)
-              .pipe(Effect.catchTag("DatabaseError", Effect.die)),
+            callUpstream.call(principal, organizationId, session, server, tool.name, args, call).pipe(Unexpected.orDie),
         },
       ];
     });
@@ -559,8 +586,8 @@ export const makeUpstreamServing = Effect.fn("makeUpstreamServing")(function* ()
               error === null ? [] : [{ server: server.servedId, message: error }],
             ),
           };
-          return yield* McpServer.jsonResult(SearchResult, result).pipe(Effect.orDie);
-        }),
+          return yield* McpServer.jsonResult(SearchResult, result);
+        }).pipe(Unexpected.orDie),
     });
 
   const callTool = (
@@ -591,7 +618,7 @@ export const makeUpstreamServing = Effect.fn("makeUpstreamServing")(function* ()
             )
           : callUpstream
               .call(principal, organizationId, session, server, params.tool, params.arguments ?? {}, call)
-              .pipe(Effect.catchTag("DatabaseError", Effect.die));
+              .pipe(Unexpected.orDie);
       },
     });
 

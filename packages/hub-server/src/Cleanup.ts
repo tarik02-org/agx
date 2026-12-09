@@ -29,6 +29,8 @@ import * as Context from "effect/Context";
 import * as Duration from "effect/Duration";
 import type * as Effect from "effect/Effect";
 import * as Schema from "effect/Schema";
+import * as BlobStore from "./BlobStore.ts";
+import type * as Database from "./Database.ts";
 
 export interface Options {
   /** How long the audit log keeps a call. */
@@ -58,17 +60,25 @@ export interface Report {
   readonly sweepFailure: string | null;
 }
 
-/** A manifest could not be read, so the sweep cannot know which blobs it keeps alive. */
+/**
+ * A manifest could not be read, so the sweep cannot know which blobs it keeps alive: it is missing, its bytes do not
+ * match its hash (`cause` the `BlobIntegrityError`), or they do not decode (`cause` the `SchemaError`).
+ */
 export class SweepAborted extends Schema.TaggedError<SweepAborted>()("SweepAborted", {
   manifestHash: Schema.String,
-  description: Schema.String,
-}) {}
+  reason: Schema.Literals(["Missing", "Corrupt", "Undecodable"]),
+  cause: Schema.optional(Schema.Union([BlobStore.BlobIntegrityError, Schema.instanceOf(Schema.SchemaError)])),
+}) {
+  override get message(): string {
+    return `The sweep cannot read manifest ${this.manifestHash} (${this.reason})`;
+  }
+}
 
 export class Cleanup extends Context.Service<
   Cleanup,
   {
     /** One round; `null` when another replica is cleaning. */
-    readonly runOnce: Effect.Effect<Report | null>;
+    readonly runOnce: Effect.Effect<Report | null, Database.DatabaseError>;
   }
 >()("@agx-hub/server/Cleanup") {}
 

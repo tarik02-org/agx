@@ -6,12 +6,10 @@ import * as HttpApiBuilder from "effect/http-api/HttpApiBuilder";
 import * as Auth from "./Auth.ts";
 import * as AccountHandlers from "./AccountHandlers.ts";
 import * as Clients from "./Clients.ts";
-import * as Database from "./Database.ts";
+import * as Unexpected from "./Unexpected.ts";
 
-const invalid = (error: Auth.AuthError): Effect.Effect<never, Session.InvalidRequest> =>
-  error.status !== undefined && error.status >= 400 && error.status < 500
-    ? Effect.fail(new Session.InvalidRequest({ message: error.description }))
-    : Effect.die(error);
+/** Whatever Better Auth refused is an invalid request, in its own words. */
+const invalid = (error: Auth.AuthRefusal) => Effect.fail(new Session.InvalidRequest({ message: error.description }));
 
 /** The consent page of the authorization server: who is asking, and the user's answer with the client picked. */
 export const layer = HttpApiBuilder.group(HubApi.HubApi, "oauth", (handlers) =>
@@ -24,7 +22,7 @@ export const layer = HttpApiBuilder.group(HubApi.HubApi, "oauth", (handlers) =>
         Effect.gen(function* () {
           const request = yield* HttpServerRequest.HttpServerRequest;
           return yield* auth.oauthClient(request.headers, params.oauthClientId);
-        }).pipe(Effect.catchTag("AuthError", invalid), Database.orDie),
+        }).pipe(Effect.catchTag(["AuthUnauthorized", "AuthForbidden", "AuthRejected"], invalid), Unexpected.orDie),
       )
       .handle("consent", ({ payload }) =>
         Effect.gen(function* () {
@@ -45,8 +43,8 @@ export const layer = HttpApiBuilder.group(HubApi.HubApi, "oauth", (handlers) =>
               accept: payload.accept,
               clientId: client?.id,
             })
-            .pipe(Effect.catchTag("AuthError", invalid));
-        }).pipe(Database.orDie),
+            .pipe(Effect.catchTag(["AuthUnauthorized", "AuthForbidden", "AuthRejected"], invalid));
+        }).pipe(Unexpected.orDie),
       );
   }),
 );

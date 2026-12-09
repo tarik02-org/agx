@@ -9,12 +9,14 @@ import * as Context from "effect/Context";
 import type * as Schema from "effect/Schema";
 import type * as Effect from "effect/Effect";
 import type * as Database from "./Database.ts";
+import type * as Encryption from "./Encryption.ts";
 import type * as EventBus from "./EventBus.ts";
 import type * as HarnessAuth from "./HarnessAuth.ts";
 import type * as UpstreamServing from "./UpstreamServing.ts";
 import type * as MemberAccess from "./MemberAccess.ts";
 
-type Failure = Database.DatabaseError | Schema.SchemaError;
+/** The hub's own failures: a query, decoding or encoding our values, sealing or opening a secret. */
+type Failure = Database.DatabaseError | Schema.SchemaError | Encryption.EncryptionFailed | Encryption.OpenFailure;
 
 export class UpstreamTools extends Context.Service<
   UpstreamTools,

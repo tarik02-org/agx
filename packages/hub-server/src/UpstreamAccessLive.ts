@@ -8,6 +8,7 @@ import * as HttpClient from "effect/http/HttpClient";
 import * as HttpClientError from "effect/http/HttpClientError";
 import * as HttpClientRequest from "effect/http/HttpClientRequest";
 import * as CredentialStore from "./CredentialStore.ts";
+import * as Unexpected from "./Unexpected.ts";
 import * as UpstreamSignIn from "./UpstreamSignIn.ts";
 import { Access, UpstreamAccess, sharedFor, statusOf } from "./UpstreamAccess.ts";
 import type { McpServerSpec, SharedPick, Target, Transform } from "./UpstreamAccess.ts";
@@ -89,13 +90,17 @@ export const makeUpstreamAccess = Effect.fn("makeUpstreamAccess")(function* () {
     });
   });
 
-  /** Sends the grant's access token, refreshing it when it expired or the server answers 401, and retries once. */
+  /**
+   * Sends the grant's access token, refreshing it when it expired or the server answers 401, and retries once. The
+   * middleware runs inside the MCP SDK's fetch, whose only failure is an `HttpClientError`: it is the edge of the
+   * hub's own failures (`Unexpected`), which cannot travel further typed.
+   */
   const oauthTransform =
     (credentialId: string): Transform =>
     (client) => {
       const withToken = HttpClient.mapRequestEffect(client, (request) =>
         Effect.map(signIn.token(credentialId), (token) => HttpClientRequest.bearerToken(request, token)).pipe(
-          Effect.catchTags({ DatabaseError: Effect.die, SchemaError: Effect.die }),
+          Unexpected.orDie,
           Effect.mapError(asTransportError(request)),
         ),
       );
@@ -105,7 +110,7 @@ export const makeUpstreamAccess = Effect.fn("makeUpstreamAccess")(function* () {
           (answered) => answered.status !== 401,
           () =>
             signIn.refresh(credentialId, bearerOf(request)).pipe(
-              Effect.catchTags({ DatabaseError: Effect.die, SchemaError: Effect.die }),
+              Unexpected.orDie,
               Effect.mapError(asTransportError(request)),
               Effect.flatMap((token) => client.execute(HttpClientRequest.bearerToken(request, token))),
             ),

@@ -22,6 +22,7 @@ import type * as Option from "effect/Option";
 import * as Schema from "effect/Schema";
 import type * as Git from "./Git.ts";
 import type * as Database from "./Database.ts";
+import type * as Encryption from "./Encryption.ts";
 
 /** The headers of a bearer token for Git over HTTP: Basic `x-access-token:<token>` (see the module docs). */
 export const bearerHeaders = (token: string): Git.Auth => ({
@@ -45,7 +46,7 @@ export class GitCredentials extends Context.Service<
       url: string,
       credentialId: string | null,
       sourceOwner: Session.UserId | null,
-    ) => Effect.Effect<Git.Auth | undefined, Skill.SkillImportFailed | Database.DatabaseError>;
+    ) => Effect.Effect<Git.Auth | undefined, Skill.SkillImportFailed | Database.DatabaseError | Encryption.OpenFailure>;
     /**
      * Whose the credential is: `User` (with the user) for a personal one, `Shared` for the organization's or a
      * team's; `None` when the organization has no such credential.

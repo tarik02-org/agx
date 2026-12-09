@@ -4,9 +4,12 @@ import type * as Session from "@agx-hub/domain/Session";
 import * as Context from "effect/Context";
 import * as Effect from "effect/Effect";
 import * as Schema from "effect/Schema";
+import type * as BlobStore from "./BlobStore.ts";
 import type * as Database from "./Database.ts";
+import type * as Encryption from "./Encryption.ts";
 
-type Failure = Database.DatabaseError | Schema.SchemaError;
+/** The hub's own failures: a query, decoding or encoding our values, a corrupted blob (see `SkillSources`). */
+type Failure = Database.DatabaseError | Schema.SchemaError | Encryption.OpenFailure | BlobStore.BlobIntegrityError;
 
 const YamlString = Schema.fromJsonString(Schema.String);
 
@@ -27,7 +30,7 @@ export const templateOf = (name: string, description: string) =>
         "When to use this skill, and the steps to follow.",
         "",
       ].join("\n"),
-  ).pipe(Effect.orDie);
+  );
 
 /** A new skill: where it goes, its name, the first version's message and files. */
 export interface NewSkill {

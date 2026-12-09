@@ -110,10 +110,9 @@ export const makeCredentialStore = Effect.fn("makeCredentialStore")(function* ()
         AND resource_id = ${resourceId} AND connection_name = ${connection}`,
     );
 
-  // A value that does not decrypt under the master key is a broken deployment, not a request error.
   const seal = Effect.fn("CredentialStore.seal")(function* (id: string, secret: Secret) {
     const json = yield* Schema.encodeEffect(SecretJson)(secret);
-    return yield* encryption.encryptString(json, credentialRecord(id)).pipe(Effect.orDie);
+    return yield* encryption.encryptString(json, credentialRecord(id));
   });
 
   const unseal = Effect.fn("CredentialStore.unseal")(

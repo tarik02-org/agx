@@ -22,7 +22,9 @@ export class SkillStore extends Context.Service<
   SkillStore,
   {
     /** Puts every file and then the version's manifest in the blob store; the manifest's hash names the version. */
-    readonly putFiles: (files: ReadonlyArray<File>) => Effect.Effect<string, Schema.SchemaError>;
+    readonly putFiles: (
+      files: ReadonlyArray<File>,
+    ) => Effect.Effect<string, Database.DatabaseError | Schema.SchemaError>;
     /**
      * Makes the skill resource of a source's skill, served under its own name: personal (`ownerId`) for a personal
      * source. Its ID is the skill's name, else made unique (`Resource.skillResourceId`).

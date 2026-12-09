@@ -25,6 +25,7 @@ import type * as Transactions from "./Transactions.ts";
 import type * as UpstreamCredentials from "./UpstreamCredentials.ts";
 import type * as UpstreamProbe from "./UpstreamProbe.ts";
 import type * as MemberAccess from "./MemberAccess.ts";
+import * as Unexpected from "./Unexpected.ts";
 
 /** The connection a management tool serves: the services it changes configuration through, as the caller. */
 export interface Context {
@@ -77,15 +78,15 @@ export interface Context {
     call: McpServer.ToolCall,
     what: ReadonlyArray<string>,
     finish: (outcome: Audit.Outcome) => Effect.Effect<void>,
-  ) => Effect.Effect<Option.Option<McpServer.InputRequired>, McpError.McpToolError>;
+  ) => Effect.Effect<Option.Option<McpServer.InputRequired>, McpError.McpToolError | Unexpected.Unexpected>;
 }
 
 export const answer = (value: Schema.JsonObject): Effect.Effect<McpSchema.CallToolResult> =>
-  McpServer.jsonResult(Schema.Json, value).pipe(Effect.orDie);
+  McpServer.jsonResult(Schema.Json, value).pipe(Unexpected.orDie);
 
 /**
- * A failure of the services the tools call: every one is tagged (domain errors, `DatabaseError`, `SchemaError`,
- * `McpToolError`) and has a message, possibly empty.
+ * A failure of the services the tools call: every one is tagged (domain errors, `Unexpected` ones, `McpToolError`)
+ * and has a message, possibly empty.
  */
 export interface Failure {
   readonly _tag: string;
@@ -106,24 +107,19 @@ const describe = (error: Failure): string => {
   return fields.length === 0 ? error._tag : `${error._tag} (${fields.join("; ")})`;
 };
 
-const isInfrastructure = (error: Failure): boolean =>
-  Predicate.isTagged(error, "DatabaseError") || Predicate.isTagged(error, "SchemaError");
-
 const isToolError = Schema.is(McpError.McpToolError);
 
 /**
- * Answers a tool's domain failures as tool errors, with `prefix` before the description; database and schema failures
- * stay defects, as in the HTTP handlers.
+ * The tool edge's policy: answers a tool's domain failures as tool errors, with `prefix` before the description;
+ * `Unexpected` failures become defects, as in the HTTP handlers.
  */
 export const asToolError =
   (tool: string, prefix = "") =>
   <A, E extends Failure, R>(effect: Effect.Effect<A, E, R>): Effect.Effect<A, McpError.McpToolError, R> =>
-    Effect.catch(effect, (error) =>
+    Effect.catch(Unexpected.orDie(effect), (error) =>
       isToolError(error)
         ? Effect.fail(prefix === "" ? error : McpError.toolError(tool, `${prefix}${toolErrorText(error)}`))
-        : isInfrastructure(error)
-          ? Effect.die(error)
-          : Effect.fail(McpError.toolError(tool, `${prefix}${describe(error)}`)),
+        : Effect.fail(McpError.toolError(tool, `${prefix}${describe(error)}`)),
     );
 
 const toolErrorText = (error: McpError.McpToolError): string =>

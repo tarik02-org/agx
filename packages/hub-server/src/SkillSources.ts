@@ -9,9 +9,15 @@ import type * as Option from "effect/Option";
 import type * as BlobStore from "./BlobStore.ts";
 import type * as SkillTree from "./SkillTree.ts";
 import type * as Database from "./Database.ts";
+import type * as Encryption from "./Encryption.ts";
 import type * as SkillVersionStore from "./SkillVersionStore.ts";
 
-type Failure = Database.DatabaseError | Schema.SchemaError;
+/** The hub's own failures: a query, decoding or encoding our values, opening a credential to fetch with, a corrupted blob. */
+export type Failure =
+  | Database.DatabaseError
+  | Schema.SchemaError
+  | Encryption.OpenFailure
+  | BlobStore.BlobIntegrityError;
 
 export const originOf = (row: SkillVersionStore.VersionRow): Skill.SkillOrigin | null =>
   row.origin_source_id === null || row.origin_skill_name === null || row.origin_commit === null
@@ -167,8 +173,8 @@ export class SkillSources extends Context.Service<
       refs: ReadonlyArray<SkillRef>,
     ) => Effect.Effect<ReadonlyArray<ServedSkill>, Failure>;
     /** A skill version's manifest, cached: manifests are immutable. */
-    readonly manifest: (hash: BlobStore.BlobHash) => Effect.Effect<SkillTree.Manifest>;
+    readonly manifest: (hash: BlobStore.BlobHash) => Effect.Effect<SkillTree.Manifest, Failure>;
     /** A stored file's bytes. */
-    readonly blob: (hash: BlobStore.BlobHash) => Effect.Effect<Option.Option<Uint8Array>>;
+    readonly blob: (hash: BlobStore.BlobHash) => Effect.Effect<Option.Option<Uint8Array>, Failure>;
   }
 >()("@agx-hub/server/SkillSources") {}

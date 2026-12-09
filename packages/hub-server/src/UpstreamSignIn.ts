@@ -6,25 +6,32 @@
 import type * as Credential from "@agx-hub/domain/Credential";
 import type * as Session from "@agx-hub/domain/Session";
 import type * as Resource from "@agx-hub/domain/Resource";
+import * as McpOAuth from "@agx-hub/mcp/McpOAuth";
 import * as Context from "effect/Context";
 import type * as Effect from "effect/Effect";
 import * as Schema from "effect/Schema";
-import type * as CredentialStore from "./CredentialStore.ts";
+import * as CredentialStore from "./CredentialStore.ts";
 import type * as Database from "./Database.ts";
+import type * as Encryption from "./Encryption.ts";
 
-/** A query failed, or a sealed sign-in or registration does not decode. */
-type Failure = Database.DatabaseError | Schema.SchemaError;
+/** A query failed, or a sealed sign-in, registration or secret does not seal, open or decode. */
+type Failure = Database.DatabaseError | Schema.SchemaError | Encryption.EncryptionFailed | Encryption.OpenFailure;
 
 /** Where agx hub's own OAuth redirect lands (`UpstreamHandlers.callback`). */
 export const callbackPath = "/oauth/upstream/callback";
 
-/** A request was refused before it was sent: the OAuth credential holds no usable token. */
+/**
+ * A request was refused before it was sent: the OAuth credential holds no usable token. `cause` is the token endpoint's
+ * refusal or the row lock that was not got, when one of those is why.
+ */
 export class UpstreamUnauthorized extends Schema.TaggedError<UpstreamUnauthorized>()("UpstreamUnauthorized", {
   credentialId: Schema.String,
+  /** Why, for people: what to do about it, or the authorization server's account. */
   description: Schema.String,
+  cause: Schema.optional(Schema.Union([McpOAuth.McpOAuthError, CredentialStore.CredentialLockTimeout])),
 }) {
   override get message(): string {
-    return this.description;
+    return `Credential ${this.credentialId} holds no usable token`;
   }
 }
 

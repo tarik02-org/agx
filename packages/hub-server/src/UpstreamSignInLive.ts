@@ -71,8 +71,11 @@ const utc = (millis: number): DateTime.Utc => DateTime.toUtc(DateTime.makeUnsafe
 
 const fail = (message: string) => Effect.fail(new Credential.OAuthFailed({ message }));
 
-const unauthorized = (credentialId: string, description: string) =>
-  new UpstreamUnauthorized({ credentialId, description });
+const unauthorized = (
+  credentialId: string,
+  description: string,
+  cause?: McpOAuth.McpOAuthError | CredentialStore.CredentialLockTimeout,
+) => new UpstreamUnauthorized({ credentialId, description, cause });
 
 const oauthFailed = (error: McpOAuth.McpOAuthError) => new Credential.OAuthFailed({ message: error.summary });
 
@@ -92,7 +95,7 @@ export const makeUpstreamSignIn = Effect.fn("makeUpstreamSignIn")(function* () {
   const now = Effect.map(Clock.currentTimeMillis, utc);
 
   const unsealClient = (sealed: Uint8Array, record: string) =>
-    encryption.decryptString(sealed, record).pipe(Effect.orDie, Effect.flatMap(Schema.decodeEffect(ClientJson)));
+    encryption.decryptString(sealed, record).pipe(Effect.flatMap(Schema.decodeEffect(ClientJson)));
 
   /**
    * Records that a personal connection's kept registration got tokens, so later sign-ins reuse it
@@ -162,7 +165,7 @@ export const makeUpstreamSignIn = Effect.fn("makeUpstreamSignIn")(function* () {
     }
     const client = yield* register;
     const json = yield* Schema.encodeEffect(ClientJson)(client);
-    const sealed = yield* encryption.encryptString(json, record).pipe(Effect.orDie);
+    const sealed = yield* encryption.encryptString(json, record);
     yield* oauthStore.putClient(key, { issuer, redirectUri, sealed });
     return client;
   });
@@ -194,7 +197,7 @@ export const makeUpstreamSignIn = Effect.fn("makeUpstreamSignIn")(function* () {
         discovery,
         returnTo: returnTo ?? null,
       });
-      const sealed = yield* encryption.encryptString(flow, flowRecord(state)).pipe(Effect.orDie);
+      const sealed = yield* encryption.encryptString(flow, flowRecord(state));
       const expiresAt = DateTime.add(yield* now, { milliseconds: flowLifetimeMillis });
       yield* oauthStore.insertFlow({ state, credentialId: row.id, userId, sealed, expiresAt });
       const authorization: Credential.Authorization = {
@@ -228,7 +231,7 @@ export const makeUpstreamSignIn = Effect.fn("makeUpstreamSignIn")(function* () {
     }
     const flow = yield* encryption
       .decryptString(flowRow.sealed, flowRecord(state))
-      .pipe(Effect.orDie, Effect.flatMap(Schema.decodeEffect(FlowJson)));
+      .pipe(Effect.flatMap(Schema.decodeEffect(FlowJson)));
     const row = yield* store.getRow(flowRow.credentialId);
     const current = row.oauth_state;
     const secret = yield* store.unseal(row);
@@ -418,7 +421,7 @@ export const makeUpstreamSignIn = Effect.fn("makeUpstreamSignIn")(function* () {
                     const refused: Refreshed = { refused: error.summary, tokens: null };
                     return refused;
                   }
-                  return yield* unauthorized(credentialId, error.summary);
+                  return yield* unauthorized(credentialId, error.summary, error);
                 }),
               ),
             );
@@ -442,8 +445,8 @@ export const makeUpstreamSignIn = Effect.fn("makeUpstreamSignIn")(function* () {
         )
         .pipe(
           // Another replica's refresh outlasted the lock wait: this request fails, the credential stays as it is.
-          Effect.catchTag("CredentialLockTimeout", () =>
-            Effect.fail(unauthorized(credentialId, "Another refresh of this credential is taking too long")),
+          Effect.catchTag("CredentialLockTimeout", (cause) =>
+            Effect.fail(unauthorized(credentialId, "Another refresh of this credential is taking too long", cause)),
           ),
         ),
     );

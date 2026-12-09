@@ -252,7 +252,7 @@ export const makeSkillSources = Effect.fn("makeSkillSources")(function* () {
       ? []
       : yield* git
           .lsRemote(spec.repositoryUrl, patterns.value, auth)
-          .pipe(Effect.mapError((error) => importFailed(error.message)));
+          .pipe(Effect.mapError((error) => importFailed(`git ${error.command} failed: ${error.description}`)));
     const target = SkillTree.resolveTarget(spec.policy, spec.ref, refs);
     return Result.isFailure(target) ? yield* importFailed(target.failure) : target.success;
   });
@@ -265,7 +265,7 @@ export const makeSkillSources = Effect.fn("makeSkillSources")(function* () {
   ) {
     const checkout = yield* git
       .checkout(spec.repositoryUrl, target.commit, auth)
-      .pipe(Effect.mapError((error) => importFailed(error.message)));
+      .pipe(Effect.mapError((error) => importFailed(`git ${error.command} failed: ${error.description}`)));
     const discovery = SkillTree.discover(checkout.entries, spec.subpath, SkillTree.repositoryName(spec.repositoryUrl));
     const problems: Array<Skill.ImportProblem> = [...discovery.problems];
     const skills: Array<ScannedSkill> = [];
@@ -285,7 +285,7 @@ export const makeSkillSources = Effect.fn("makeSkillSources")(function* () {
       if (Result.isFailure(parsed)) {
         problems.push({
           path: `${found.directory === "" ? "" : `${found.directory}/`}SKILL.md`,
-          message: `${parsed.failure.message}; skill ${found.name} skipped`,
+          message: `${parsed.failure.problems.join("; ")}; skill ${found.name} skipped`,
         });
         continue;
       }
@@ -417,7 +417,8 @@ export const makeSkillSources = Effect.fn("makeSkillSources")(function* () {
         }
       }),
     );
-    return yield* getSource(organizationId, id).pipe(Effect.orDie);
+    // Inserted just now.
+    return yield* getSource(organizationId, id).pipe(Effect.catchTag("SkillSourceNotFound", Effect.die));
   });
 
   const update = Effect.fn("SkillSources.update")(function* (
@@ -615,12 +616,12 @@ export const makeSkillSources = Effect.fn("makeSkillSources")(function* () {
           return yield* Effect.die(`Manifest ${hash} is missing from the blob store`);
         }
         return yield* Schema.decodeEffect(SkillTree.ManifestJson)(new TextDecoder().decode(bytes.value));
-      }).pipe(Effect.orDie),
+      }),
   });
 
   const manifest = (hash: BlobStore.BlobHash) => Cache.get(manifests, hash);
 
-  const blob = (hash: BlobStore.BlobHash) => Effect.orDie(blobs.get(hash));
+  const blob = (hash: BlobStore.BlobHash) => blobs.get(hash);
 
   const version = Effect.fn("SkillSources.version")(function* (
     organizationId: Session.OrganizationId,

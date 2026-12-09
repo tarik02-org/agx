@@ -12,13 +12,14 @@ import * as Layer from "effect/Layer";
 import * as MutableHashMap from "effect/MutableHashMap";
 import * as Option from "effect/Option";
 import * as RcMap from "effect/RcMap";
+import * as Schema from "effect/Schema";
 import type * as Scope from "effect/Scope";
 import * as HttpClient from "effect/http/HttpClient";
 import * as EventBus from "./EventBus.ts";
 import * as ServerConfig from "./ServerConfig.ts";
 import * as UpstreamCredentials from "./UpstreamCredentials.ts";
 import { UpstreamFailed, UpstreamPool } from "./UpstreamPool.ts";
-import type { ListCache, PoolKey } from "./UpstreamPool.ts";
+import type { AccessFailure, ListCache, PoolKey } from "./UpstreamPool.ts";
 
 /** How long a list is served without listing the server again. */
 const freshFor = Duration.minutes(5);
@@ -32,6 +33,11 @@ const retryAfter = Duration.seconds(30);
 const requestWait = Duration.seconds(3);
 /** How long a listing may take at all, in the background. */
 const listTimeout = Duration.seconds(20);
+
+/** Why a listing failed: the server, or the hub reading the credential to reach it with. */
+type ListingFailure = UpstreamFailed | AccessFailure;
+
+const isUpstreamFailed = Schema.is(UpstreamFailed);
 
 interface Listing<A> {
   readonly value: A;
@@ -48,7 +54,7 @@ interface Slot<A> {
   /** The last listing failed, when, and why. */
   readonly failure: Option.Option<{ readonly at: number; readonly description: string }>;
   /** The listing running now. */
-  readonly running: Option.Option<Deferred.Deferred<A, UpstreamFailed>>;
+  readonly running: Option.Option<Deferred.Deferred<A, ListingFailure>>;
   /** A request was answered without this list, since there was none. */
   readonly missed: boolean;
 }
@@ -65,7 +71,7 @@ const emptySlot = <A>(): Slot<A> => ({
 const makeListCache = <A>(options: {
   readonly what: string;
   readonly list: EventBus.UpstreamList;
-  readonly lookup: (key: PoolKey) => Effect.Effect<A, UpstreamFailed>;
+  readonly lookup: (key: PoolKey) => Effect.Effect<A, ListingFailure>;
   /** Runs when a background listing found the list changed. */
   readonly onChanged: (key: PoolKey) => Effect.Effect<void>;
   /** Where background listings run, so they outlive the request that started them. */
@@ -78,7 +84,7 @@ const makeListCache = <A>(options: {
     MutableHashMap.set(slots, key, change(slotOf(key)));
   };
 
-  const settle = (key: PoolKey, exit: Exit.Exit<A, UpstreamFailed>, announce: boolean, marks: number) =>
+  const settle = (key: PoolKey, exit: Exit.Exit<A, ListingFailure>, announce: boolean, marks: number) =>
     Effect.gen(function* () {
       const now = yield* Clock.currentTimeMillis;
       const before = slotOf(key);
@@ -102,7 +108,7 @@ const makeListCache = <A>(options: {
         return;
       }
       const description = Option.getOrUndefined(
-        Option.map(Cause.findErrorOption(exit.cause), (error) => error.description),
+        Option.map(Option.filter(Cause.findErrorOption(exit.cause), isUpstreamFailed), (error) => error.description),
       );
       update(key, (slot) => ({
         ...slot,
@@ -129,9 +135,9 @@ const makeListCache = <A>(options: {
           return slot.running;
         }
         if (!force && Option.isSome(slot.failure) && now - slot.failure.value.at < Duration.toMillis(retryAfter)) {
-          return Option.none<Deferred.Deferred<A, UpstreamFailed>>();
+          return Option.none<Deferred.Deferred<A, ListingFailure>>();
         }
-        const deferred = Deferred.makeUnsafe<A, UpstreamFailed>();
+        const deferred = Deferred.makeUnsafe<A, ListingFailure>();
         update(key, (current) => ({ ...current, running: Option.some(deferred) }));
         // A listing after an announced change is no news to announce again.
         const announce = !slot.changed;
@@ -161,7 +167,7 @@ const makeListCache = <A>(options: {
       );
     });
 
-  const get = (key: PoolKey): Effect.Effect<A, UpstreamFailed> =>
+  const get = (key: PoolKey): Effect.Effect<A, ListingFailure> =>
     Effect.gen(function* () {
       const now = yield* Clock.currentTimeMillis;
       const slot = slotOf(key);
@@ -184,12 +190,14 @@ const makeListCache = <A>(options: {
       return yield* Deferred.await(listing.value).pipe(
         Effect.timeoutOption(requestWait),
         Effect.matchEffect({
-          // Logged when the listing settled.
-          onFailure: (error) =>
-            Option.match(last, {
-              onSome: ({ value }) => Effect.succeed(value),
-              onNone: () => missed(key, error),
-            }),
+          // Logged when the listing settled. The hub's own failures are no answer to serve an older list for.
+          onFailure: (error): Effect.Effect<A, ListingFailure> =>
+            isUpstreamFailed(error)
+              ? Option.match(last, {
+                  onSome: ({ value }) => Effect.succeed(value),
+                  onNone: () => missed(key, error),
+                })
+              : Effect.fail(error),
           onSuccess: Option.match({
             onSome: Effect.succeed,
             onNone: () =>
@@ -255,7 +263,7 @@ export const makeUpstreamPool = Effect.fn("makeUpstreamPool")(function* () {
 
   const connect = (key: PoolKey) =>
     Effect.gen(function* () {
-      const transformClient = yield* credentials.transform(key.credentialId).pipe(Effect.orDie);
+      const transformClient = yield* credentials.transform(key.credentialId);
       return yield* makeMcpClient({
         url: key.url,
         transformClient,

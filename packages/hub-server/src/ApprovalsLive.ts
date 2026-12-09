@@ -73,16 +73,16 @@ export const makeApprovals = Effect.fn("makeApprovals")(function* () {
   /** Seals a preview under its approval's ID. */
   const seal = (id: string, shown: Approval.ArgumentsPreview) =>
     Effect.flatMap(Schema.encodeEffect(PreviewJson)(shown), (json) =>
-      encryption.encryptString(json, approvalRecord(id)).pipe(Effect.orDie),
+      encryption.encryptString(json, approvalRecord(id)),
     );
 
-  /** The preview a row keeps; a ciphertext that does not open under its row's ID is a defect, as for credentials. */
+  /** The preview a row keeps; a ciphertext that does not open under its row's ID fails as for credentials. */
   const unseal = (row: Stored) =>
     row.sealedArguments === null
       ? Effect.succeed(null)
       : encryption
           .decryptString(row.sealedArguments, approvalRecord(row.id))
-          .pipe(Effect.orDie, Effect.flatMap(Schema.decodeUnknownEffect(PreviewJson)));
+          .pipe(Effect.flatMap(Schema.decodeUnknownEffect(PreviewJson)));
 
   const now = Effect.map(Clock.currentTimeMillis, (millis) => DateTime.toUtc(DateTime.makeUnsafe(millis)));
 

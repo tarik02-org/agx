@@ -42,15 +42,12 @@ interface ParsedEnvelope {
 }
 
 const parseEnvelope = (envelope: Uint8Array): Effect.Effect<ParsedEnvelope, MalformedEnvelope> => {
-  if (envelope.length < headerLength + nonceLength + tagLength) {
-    return Effect.fail(
-      new MalformedEnvelope({
-        message: `An envelope has at least ${headerLength + nonceLength + tagLength} bytes, got ${envelope.length}`,
-      }),
-    );
+  const format = envelope[0];
+  if (format === undefined || envelope.length < headerLength + nonceLength + tagLength) {
+    return Effect.fail(new MalformedEnvelope({ reason: "TooShort", byteLength: envelope.length }));
   }
-  if (envelope[0] !== formatVersion) {
-    return Effect.fail(new MalformedEnvelope({ message: `Unknown envelope format ${envelope[0]}` }));
+  if (format !== formatVersion) {
+    return Effect.fail(new MalformedEnvelope({ reason: "UnknownFormat", byteLength: envelope.length, format }));
   }
   return Effect.succeed({
     header: envelope.subarray(0, headerLength),

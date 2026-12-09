@@ -19,10 +19,9 @@ import * as SelectionEngine from "./SelectionEngine.ts";
 export const toJson = <S extends Schema.Codec<unknown, unknown>>(
   schema: S,
   value: S["Type"],
-): Effect.Effect<Schema.Json> =>
+): Effect.Effect<Schema.Json, Schema.SchemaError> =>
   Schema.encodeUnknownEffect(Schema.fromJsonString(schema))(value).pipe(
     Effect.flatMap(Schema.decodeUnknownEffect(Schema.fromJsonString(Schema.Json))),
-    Effect.orDie,
   );
 
 /** A key in snake_case: `servedName` is `served_name`. */

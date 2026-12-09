@@ -38,9 +38,14 @@ import * as Schema from "effect/Schema";
 import type * as McpContexts from "./McpContexts.ts";
 import type * as AuditLog from "./AuditLog.ts";
 import type * as Database from "./Database.ts";
+import type * as Encryption from "./Encryption.ts";
 import type * as MemberAccess from "./MemberAccess.ts";
 
-export type Failure = Database.DatabaseError | Schema.SchemaError;
+export type Failure =
+  | Database.DatabaseError
+  | Schema.SchemaError
+  | Encryption.EncryptionFailed
+  | Encryption.OpenFailure;
 /** How long after approving the call may be retried. */
 export const approvedMillis = 5 * 60 * 1000;
 
@@ -241,7 +246,7 @@ export const waitForApproval = (
 export const ask = (
   approvals: Approvals["Service"],
   request: Ask,
-): Effect.Effect<Option.Option<McpServer.InputRequired>, McpError.McpToolError, never> =>
+): Effect.Effect<Option.Option<McpServer.InputRequired>, McpError.McpToolError | Failure> =>
   Effect.gen(function* () {
     const { call, args, toolCall, finish, session } = request;
     const tool = call.tool;
@@ -252,8 +257,7 @@ export const ask = (
     const remember = session !== undefined;
     const answer = toolCall.canElicit ? toolCall.elicited(approvalElicitation) : Option.none<McpServer.Elicited>();
     if (toolCall.canElicit && Option.isNone(answer)) {
-      const shown =
-        Object.keys(args).length === 0 ? null : yield* preview(args, messagePreviewChars).pipe(Effect.orDie);
+      const shown = Object.keys(args).length === 0 ? null : yield* preview(args, messagePreviewChars);
       return Option.some(
         new McpServer.InputRequired({
           elicitations: {
@@ -286,7 +290,7 @@ export const ask = (
       }
       return Option.none();
     }
-    const check = yield* approvals.check(call, args, session?.contextId ?? null).pipe(Effect.orDie);
+    const check = yield* approvals.check(call, args, session?.contextId ?? null);
     if (Check.guards.Approved(check)) {
       return Option.none();
     }
@@ -300,7 +304,7 @@ export const ask = (
         yield* finish("denied");
         return yield* refuse(`The user denied the call of ${tool}`);
       }
-      if (decision.status === "approved" && (yield* approvals.use(check.approvalId).pipe(Effect.orDie))) {
+      if (decision.status === "approved" && (yield* approvals.use(check.approvalId))) {
         return Option.none();
       }
     }

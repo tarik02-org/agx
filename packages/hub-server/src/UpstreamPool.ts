@@ -18,6 +18,8 @@ import type * as Effect from "effect/Effect";
 import type * as Option from "effect/Option";
 import * as Schema from "effect/Schema";
 import type * as Scope from "effect/Scope";
+import type * as Database from "./Database.ts";
+import type * as Encryption from "./Encryption.ts";
 import type * as EventBus from "./EventBus.ts";
 
 /** Reaching or listing an upstream server failed. */
@@ -36,6 +38,9 @@ export class UpstreamFailed extends Schema.TaggedError<UpstreamFailed>()("Upstre
     return this.description;
   }
 }
+
+/** Reading the credential to connect with failed: the hub's own failure, not the server's. */
+export type AccessFailure = Database.DatabaseError | Encryption.OpenFailure;
 
 /**
  * A pooled connection: one server URL reached with one credential, as it was when the connection was made; `personal`
@@ -68,18 +73,20 @@ export interface ResourceList {
  */
 export interface ListCache<A> {
   /** The list of `key`'s server; fails only when it was never listed and cannot be now. */
-  readonly get: (key: PoolKey) => Effect.Effect<A, UpstreamFailed>;
+  readonly get: (key: PoolKey) => Effect.Effect<A, UpstreamFailed | AccessFailure>;
   /** The last list of `key`'s server, if it was ever listed. */
   readonly cached: (key: PoolKey) => Effect.Effect<Option.Option<A>>;
   /** Lists `key`'s server now, waiting for the answer, whatever is cached. */
-  readonly fetch: (key: PoolKey) => Effect.Effect<A, UpstreamFailed>;
+  readonly fetch: (key: PoolKey) => Effect.Effect<A, UpstreamFailed | AccessFailure>;
 }
 
 export class UpstreamPool extends Context.Service<
   UpstreamPool,
   {
     /** The pooled connection for `key`, held until the scope closes. */
-    readonly client: (key: PoolKey) => Effect.Effect<McpClient.McpClient["Service"], UpstreamFailed, Scope.Scope>;
+    readonly client: (
+      key: PoolKey,
+    ) => Effect.Effect<McpClient.McpClient["Service"], UpstreamFailed | AccessFailure, Scope.Scope>;
     readonly tools: ListCache<ReadonlyArray<McpSchema.Tool>>;
     readonly prompts: ListCache<ReadonlyArray<McpSchema.Prompt>>;
     readonly resources: ListCache<ResourceList>;

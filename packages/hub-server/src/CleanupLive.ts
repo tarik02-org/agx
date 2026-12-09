@@ -6,6 +6,7 @@ import * as Layer from "effect/Layer";
 import * as Option from "effect/Option";
 import * as Schedule from "effect/Schedule";
 import * as Schema from "effect/Schema";
+import * as SchemaIssue from "effect/SchemaIssue";
 import * as Stream from "effect/Stream";
 import * as BlobStore from "./BlobStore.ts";
 import * as EventBus from "./EventBus.ts";
@@ -46,6 +47,14 @@ const since = (duration: Duration.Duration) =>
 const decodeManifest = Schema.decodeUnknownEffect(SkillTree.ManifestJson);
 const isBlobHash = Schema.is(BlobStore.BlobHash);
 
+const formatIssue = SchemaIssue.makeFormatterDefault();
+
+/** Why the sweep did not run, as a round's report says it. */
+const sweepAbortedText = (error: SweepAborted): string =>
+  error.reason === "Undecodable" && Schema.isSchemaError(error.cause)
+    ? formatIssue(error.cause.issue)
+    : "the manifest is missing or corrupt";
+
 export const makeCleanup = Effect.fn("makeCleanup")(function* (options: Options) {
   const blobs = yield* BlobStore.BlobStore;
   const transactions = yield* Transactions.Transactions;
@@ -67,13 +76,19 @@ export const makeCleanup = Effect.fn("makeCleanup")(function* (options: Options)
     for (const hash of yield* versionStore.manifestHashes) {
       keep.add(hash);
       const bytes = isBlobHash(hash)
-        ? yield* blobs.get(hash).pipe(Effect.catchTag("BlobIntegrityError", () => Effect.succeedNone))
+        ? yield* blobs
+            .get(hash)
+            .pipe(
+              Effect.catchTag("BlobIntegrityError", (cause) =>
+                Effect.fail(new SweepAborted({ manifestHash: hash, reason: "Corrupt", cause })),
+              ),
+            )
         : Option.none();
       if (Option.isNone(bytes)) {
-        return yield* new SweepAborted({ manifestHash: hash, description: "the manifest is missing or corrupt" });
+        return yield* new SweepAborted({ manifestHash: hash, reason: "Missing" });
       }
       const manifest = yield* decodeManifest(new TextDecoder().decode(bytes.value)).pipe(
-        Effect.mapError((error) => new SweepAborted({ manifestHash: hash, description: error.message })),
+        Effect.mapError((cause) => new SweepAborted({ manifestHash: hash, reason: "Undecodable", cause })),
       );
       for (const file of manifest.files) {
         keep.add(file.hash);
@@ -121,7 +136,7 @@ export const makeCleanup = Effect.fn("makeCleanup")(function* (options: Options)
       Effect.map((blobs) => ({ blobs, sweepFailure: null })),
       Effect.catchTags({
         SweepAborted: (error) =>
-          Effect.succeed({ blobs: 0, sweepFailure: `manifest ${error.manifestHash}: ${error.description}` }),
+          Effect.succeed({ blobs: 0, sweepFailure: `manifest ${error.manifestHash}: ${sweepAbortedText(error)}` }),
         DatabaseError: (error) => Effect.succeed({ blobs: 0, sweepFailure: error.message }),
       }),
     );
@@ -139,11 +154,8 @@ export const makeCleanup = Effect.fn("makeCleanup")(function* (options: Options)
     return report;
   });
 
-  const runOnce = transactions.run(round).pipe(
-    // A database failure is a broken deployment for this round; the worker logs it and tries again next time.
-    Effect.catchTag("DatabaseError", Effect.die),
-    Effect.withSpan("Cleanup.runOnce"),
-  );
+  // A database failure is a broken deployment for this round; the worker logs it and tries again next time (`run`).
+  const runOnce = transactions.run(round).pipe(Effect.withSpan("Cleanup.runOnce"));
 
   return Cleanup.of({ runOnce });
 });

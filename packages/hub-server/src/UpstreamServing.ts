@@ -140,6 +140,6 @@ export class UpstreamServing extends Context.Service<
       principal: HarnessAuth.Principal,
       selection: Selection.Selection,
       session: ContextGrants,
-    ) => Effect.Effect<Upstream, Database.DatabaseError | Schema.SchemaError>;
+    ) => Effect.Effect<Upstream, Database.DatabaseError | Schema.SchemaError | UpstreamPool.AccessFailure>;
   }
 >()("@agx-hub/server/UpstreamServing") {}

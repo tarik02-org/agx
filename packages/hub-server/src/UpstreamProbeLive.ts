@@ -117,7 +117,10 @@ export const makeUpstreamProbe = Effect.fn("makeUpstreamProbe")(function* () {
           onSome: Result.succeed,
         }),
       ),
-      Effect.catch((error) => Effect.succeed(Result.fail({ message: error.message, timedOut: false }))),
+      // What the HTTP client says went wrong is the probe's answer to the user.
+      Effect.catchTag("HttpClientError", (error) =>
+        Effect.succeed(Result.fail({ message: error.message, timedOut: false })),
+      ),
     );
     if (Result.isFailure(sent)) {
       return result(url, { timedOut: sent.failure.timedOut, error: `Could not reach ${url}: ${sent.failure.message}` });
@@ -148,7 +151,7 @@ export const makeUpstreamProbe = Effect.fn("makeUpstreamProbe")(function* () {
     }
     const sessionId = headers["mcp-session-id"];
     if (sessionId !== undefined) {
-      // Ends the session the probe opened; a server that keeps it anyway lets it expire.
+      // Ends the session the probe opened, best effort: a server that keeps it anyway lets it expire.
       yield* httpClient
         .execute(HttpClientRequest.delete(url).pipe(HttpClientRequest.setHeaders({ "mcp-session-id": sessionId })))
         .pipe(Effect.timeoutOption("3 seconds"), Effect.ignore);

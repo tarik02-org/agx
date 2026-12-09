@@ -234,9 +234,10 @@ export const makeUpstreamConnections = Effect.fn("makeUpstreamConnections")(func
     if (Option.isNone(found)) {
       return null;
     }
-    const secret: string | null = yield* encryption
-      .decryptString(found.value, serverSecretRecord(organizationId, resourceId))
-      .pipe(Effect.orDie);
+    const secret: string | null = yield* encryption.decryptString(
+      found.value,
+      serverSecretRecord(organizationId, resourceId),
+    );
     return secret;
   });
 
@@ -290,9 +291,7 @@ export const makeUpstreamConnections = Effect.fn("makeUpstreamConnections")(func
     if (clientSecret === null) {
       return yield* serverSecrets.remove(key);
     }
-    const sealed = yield* encryption
-      .encryptString(clientSecret, serverSecretRecord(organizationId, resourceId))
-      .pipe(Effect.orDie);
+    const sealed = yield* encryption.encryptString(clientSecret, serverSecretRecord(organizationId, resourceId));
     yield* serverSecrets.put(key, sealed);
   });
 

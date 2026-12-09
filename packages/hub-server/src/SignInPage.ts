@@ -38,7 +38,7 @@ const style = `
  */
 export const render = Effect.fn("SignInPage.render")(function* (ended: Credential.SignInEnded, back: string) {
   // `<` escaped keeps the JSON from ending the script element whatever the strings hold.
-  const json = (yield* encodeEnded(ended).pipe(Effect.orDie)).replaceAll("<", String.raw`\u003c`);
+  const json = (yield* encodeEnded(ended)).replaceAll("<", String.raw`\u003c`);
   const signedIn = Credential.SignInEnded.guards.SignedIn(ended);
   const { title, body } = Credential.SignInEnded.match(ended, {
     SignedIn: ({ name }) => ({ title: `Signed in to ${name}`, body: "<p>You can close this window.</p>" }),

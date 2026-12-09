@@ -16,9 +16,11 @@ import type * as Schema from "effect/Schema";
 import type * as Effect from "effect/Effect";
 import type * as UpstreamAccess from "./UpstreamAccess.ts";
 import type * as Database from "./Database.ts";
+import type * as Encryption from "./Encryption.ts";
 import type * as MemberAccess from "./MemberAccess.ts";
 
-type Failure = Database.DatabaseError | Schema.SchemaError;
+/** The hub's own failures: a query, decoding or encoding our values, sealing or opening a secret. */
+type Failure = Database.DatabaseError | Schema.SchemaError | Encryption.EncryptionFailed | Encryption.OpenFailure;
 
 /** A finished OAuth sign-in: the credential it filled, and the page it started from, if it said. */
 export interface Completed {
@@ -123,10 +125,10 @@ export class UpstreamCredentials extends Context.Service<
       server: UpstreamAccess.McpServerSpec,
       resource: Pick<Resource.Resource, "id" | "ownerId">,
       connection: Resource.ConnectionName,
-    ) => Effect.Effect<UpstreamAccess.Access, Failure>;
+    ) => Effect.Effect<UpstreamAccess.Access, Database.DatabaseError>;
     /** The middleware that authenticates requests with a credential (`Ready.credentialId`). */
     readonly transform: (
       credentialId: Credential.CredentialId | null,
-    ) => Effect.Effect<UpstreamAccess.Transform, Failure>;
+    ) => Effect.Effect<UpstreamAccess.Transform, Database.DatabaseError | Encryption.OpenFailure>;
   }
 >()("@agx-hub/server/UpstreamCredentials") {}

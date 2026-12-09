@@ -35,12 +35,10 @@ export const credentialRecord = (id: string) => `credential:${id}`;
 
 /**
  * A credential's secret, opened with the master key under its record. One that does not decrypt is a broken deployment,
- * not a request error.
+ * not a request error: the edges treat its failure as unexpected.
  */
 export const openSecret = (encryption: Encryption.Encryption["Service"], id: string, sealed: Uint8Array) =>
-  encryption
-    .decryptString(sealed, credentialRecord(id))
-    .pipe(Effect.orDie, Effect.flatMap(Schema.decodeEffect(SecretJson)));
+  encryption.decryptString(sealed, credentialRecord(id)).pipe(Effect.flatMap(Schema.decodeEffect(SecretJson)));
 
 export const Row = Schema.Struct({
   id: Credential.CredentialId,
@@ -162,7 +160,7 @@ export class CredentialStore extends Context.Service<
     readonly deleteById: (id: string) => Effect.Effect<ReadonlyArray<Row>, Database.DatabaseError>;
     readonly deletePersonal: (key: PersonalKey) => Effect.Effect<ReadonlyArray<Row>, Database.DatabaseError>;
     /** The row's secret, opened (`openSecret`); one that does not decode is a broken row. */
-    readonly unseal: (row: Row) => Effect.Effect<Secret, Database.DatabaseError>;
+    readonly unseal: (row: Row) => Effect.Effect<Secret, Database.DatabaseError | Encryption.OpenFailure>;
     /**
      * Locks a credential's row until the surrounding transaction ends, waiting at most `timeoutMillis` for another
      * transaction holding it; past that, `CredentialLockTimeout`, and the transaction can only roll back.
@@ -180,13 +178,13 @@ export class CredentialStore extends Context.Service<
       write: Write,
       method?: string | null,
       connection?: Resource.ConnectionName | null,
-    ) => Effect.Effect<Row, Database.DatabaseError>;
+    ) => Effect.Effect<Row, Database.DatabaseError | Encryption.EncryptionFailed>;
     readonly rewrite: (
       row: Row,
       name: string,
       write: Write,
       method?: string | null,
-    ) => Effect.Effect<Row, Database.DatabaseError>;
+    ) => Effect.Effect<Row, Database.DatabaseError | Encryption.EncryptionFailed>;
     readonly rename: (id: string, name: string) => Effect.Effect<Row, Database.DatabaseError>;
     /** Moves a connection to another name, renaming its credential to match. */
     readonly renameConnection: (
@@ -206,7 +204,7 @@ export class CredentialStore extends Context.Service<
       id: string,
       secret: Secret,
       state: Credential.OAuthState,
-    ) => Effect.Effect<void, Database.DatabaseError>;
+    ) => Effect.Effect<void, Database.DatabaseError | Encryption.EncryptionFailed>;
     /**
      * Changes an OAuth credential's secret and state from what is stored now, holding the row `FOR UPDATE` as
      * `refreshGrant` does: written from an earlier read, a refresh in between would be undone, its rotated refresh token
@@ -216,7 +214,7 @@ export class CredentialStore extends Context.Service<
       id: string,
       change: (secret: typeof Secret.cases.OAuth.Type) => Secret,
       patch: Partial<Credential.OAuthState>,
-    ) => Effect.Effect<boolean, Database.DatabaseError>;
+    ) => Effect.Effect<boolean, Database.DatabaseError | Encryption.EncryptionFailed | Encryption.OpenFailure>;
     /** Changes an OAuth credential's state from what is stored now, under the row lock (`updateOAuth`). */
     readonly changeOAuthState: (
       row: Row,

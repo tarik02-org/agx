@@ -15,6 +15,7 @@ import * as Layer from "effect/Layer";
 import * as Option from "effect/Option";
 import * as Order from "effect/Order";
 import * as Schema from "effect/Schema";
+import * as SchemaIssue from "effect/SchemaIssue";
 import { AuthStore } from "./AuthStore.ts";
 import { BundleStore } from "./BundleStore.ts";
 import { ClientStore } from "./ClientStore.ts";
@@ -38,6 +39,9 @@ const impossibleRuleErrors = {
   MemberNotFound: Effect.die,
   BundleNotFound: Effect.die,
 } as const;
+
+/** A schema issue as Effect words it (`SchemaError.message`). */
+const formatIssue = SchemaIssue.makeFormatterDefault();
 
 const isTag = Schema.is(Resource.Tag);
 const isSourceId = Schema.is(Skill.SkillSourceId);
@@ -224,6 +228,7 @@ export const makeConfiguration = Effect.fn("makeConfiguration")(function* () {
     if (!inserted) {
       return yield* new Resource.ResourceIdTaken({ resourceId: request.id });
     }
+    // Inserted just now.
     return yield* getResource(organizationId, request.id).pipe(Effect.catchTag("ResourceNotFound", Effect.die));
   });
 
@@ -500,6 +505,7 @@ export const makeConfiguration = Effect.fn("makeConfiguration")(function* () {
         yield* writeItems(organizationId, request.id, request.items);
       }),
     );
+    // Inserted just now.
     return yield* getBundle(organizationId, request.id).pipe(Effect.catchTag("BundleNotFound", Effect.die));
   });
 
@@ -850,6 +856,7 @@ export const makeConfiguration = Effect.fn("makeConfiguration")(function* () {
       );
       if (gone.length > 0) {
         yield* editRule(membership, userId, rule.id, { removeTargets: gone }).pipe(
+          // Listed just now, as the caller's own or one they manage.
           Effect.catchTag("RuleNotFound", Effect.die),
         );
         changed.push(rule.id);
@@ -928,7 +935,7 @@ export const makeConfiguration = Effect.fn("makeConfiguration")(function* () {
         return yield* new Session.Forbidden({ message: "Only a personal resource's owner keeps it for themselves" });
       }
       const when = yield* Schema.decodeEffect(Rule.Conditions)(share.when ?? {}).pipe(
-        Effect.mapError((error) => new Session.InvalidRequest({ message: error.message })),
+        Effect.mapError((error) => new Session.InvalidRequest({ message: formatIssue(error.issue) })),
       );
       yield* resources.finishDraft({ organizationId, resourceId });
       yield* setState(membership, userId, {

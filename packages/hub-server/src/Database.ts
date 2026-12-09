@@ -2,7 +2,6 @@ import * as PgClient from "@effect/sql-pg/PgClient";
 import * as Config from "effect/Config";
 import * as Effect from "effect/Effect";
 import type * as Layer from "effect/Layer";
-import * as Predicate from "effect/Predicate";
 import * as Migrator from "effect/sql/Migrator";
 import * as Schema from "effect/Schema";
 import type * as SqlClient from "effect/sql/SqlClient";
@@ -58,20 +57,3 @@ type QueryFailure = SqlError.SqlError | Schema.SchemaError;
 
 const isQueryFailure = (error: unknown): error is QueryFailure =>
   SqlError.isSqlError(error) || Schema.isSchemaError(error);
-
-/** Something went wrong in the database; handlers treat it as a defect. */
-export type Failure = SqlError.SqlError | Schema.SchemaError;
-
-const isFailure = (error: unknown): error is Failure | DatabaseError =>
-  isQueryFailure(error) || Predicate.isTagged(error, "DatabaseError");
-
-/** Turns database failures into defects, which the API answers with 500 and logs. */
-export const orDie = <A, E, R>(
-  effect: Effect.Effect<A, E, R>,
-): Effect.Effect<A, Exclude<E, Failure | DatabaseError>, R> =>
-  Effect.catch(effect, (error) =>
-    isFailure(error)
-      ? Effect.die(error)
-      : // SAFETY: every error that is not a `Failure` is one of `Exclude<E, Failure | DatabaseError>`.
-        Effect.fail(error as Exclude<E, Failure | DatabaseError>),
-  );

@@ -5,6 +5,7 @@ import * as FileSystem from "effect/FileSystem";
 import * as Layer from "effect/Layer";
 import * as Option from "effect/Option";
 import * as Path from "effect/Path";
+import type * as PlatformError from "effect/PlatformError";
 import * as Stream from "effect/Stream";
 import * as ChildProcess from "effect/process/ChildProcess";
 import * as ChildProcessSpawner from "effect/process/ChildProcessSpawner";
@@ -74,7 +75,7 @@ export const makeGit = Effect.fn("makeGit")(function* (options: Options) {
     ),
   );
   // An empty home, so git reads nothing of the host user's: `~/.gitconfig`, stored credentials, attributes.
-  const home = yield* fs.makeTempDirectoryScoped({ prefix: "agx-hub-git-home-" }).pipe(Effect.orDie);
+  const home = yield* fs.makeTempDirectoryScoped({ prefix: "agx-hub-git-home-" });
   const base = { ...Object.fromEntries(passed.flat()), ...environment, HOME: home };
 
   /** Fails unless git may fetch `url`; git would refuse it too, without saying why. */
@@ -83,15 +84,17 @@ export const makeGit = Effect.fn("makeGit")(function* (options: Options) {
     return protocols.some((candidate) => candidate === protocol)
       ? Effect.void
       : Effect.fail(
-          new GitError({ command, description: `agx hub fetches repositories over ${protocols.join(", ")} only` }),
+          new GitError({
+            command,
+            reason: "Refused",
+            description: `agx hub fetches repositories over ${protocols.join(", ")} only`,
+          }),
         );
   };
 
   /** Runs `git args` in `cwd` and answers its stdout, failing with its stderr when it exits non-zero. */
   const run = (args: ReadonlyArray<string>, cwd?: string, auth?: Auth): Effect.Effect<string, GitError> => {
     const command = args[0] ?? "";
-    const fail = (description: string, cause?: unknown) =>
-      new GitError({ command, description: redact(description, auth), cause });
     const url = args.find((arg) => /^https?:\/\//i.test(arg)) ?? "";
     const env = { ...base, ...Object.fromEntries(authEnvironment(url, auth)) };
     return Effect.scoped(
@@ -104,16 +107,29 @@ export const makeGit = Effect.fn("makeGit")(function* (options: Options) {
           { concurrency: "unbounded" },
         );
         if (exitCode !== 0) {
-          return yield* fail(stderr.trim().length === 0 ? `exit code ${exitCode}` : stderr.trim());
+          return yield* new GitError({
+            command,
+            reason: "Exited",
+            description: redact(stderr.trim().length === 0 ? `exit code ${exitCode}` : stderr.trim(), auth),
+            exitCode,
+          });
         }
         return stdout;
       }),
     ).pipe(
-      Effect.catchTag("PlatformError", (error) => Effect.fail(fail(error.message, error))),
+      Effect.catchTag("PlatformError", (cause) =>
+        Effect.fail(new GitError({ command, reason: "Platform", description: redact(cause.message, auth), cause })),
+      ),
       Effect.timeoutOrElse({
         duration: options.timeout,
         orElse: () =>
-          Effect.fail(fail(`timed out after ${Duration.format(Duration.fromInputUnsafe(options.timeout))}`)),
+          Effect.fail(
+            new GitError({
+              command,
+              reason: "TimedOut",
+              description: `timed out after ${Duration.format(Duration.fromInputUnsafe(options.timeout))}`,
+            }),
+          ),
       }),
       Effect.withSpan("Git.run", { attributes: { command } }),
     );
@@ -135,7 +151,11 @@ export const makeGit = Effect.fn("makeGit")(function* (options: Options) {
     yield* allowed("fetch", url);
     const directory = yield* fs
       .makeTempDirectoryScoped({ prefix: "agx-hub-git-" })
-      .pipe(Effect.mapError((error) => new GitError({ command: "init", description: error.message, cause: error })));
+      .pipe(
+        Effect.mapError(
+          (cause) => new GitError({ command: "init", reason: "Platform", description: cause.message, cause }),
+        ),
+      );
     const worktree = path.join(directory, "tree");
     // An empty template: no hooks or other files from the host's git installation.
     yield* run(["init", "--quiet", "--template=", worktree]);
@@ -165,7 +185,7 @@ export const makeGit = Effect.fn("makeGit")(function* (options: Options) {
  */
 export const GitLive: Layer.Layer<
   Git,
-  Config.ConfigError,
+  Config.ConfigError | PlatformError.PlatformError,
   ChildProcessSpawner.ChildProcessSpawner | FileSystem.FileSystem | Path.Path
 > = Layer.unwrap(
   Effect.map(

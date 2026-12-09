@@ -12,6 +12,7 @@ import * as Schema from "effect/Schema";
 import type * as HttpClient from "effect/http/HttpClient";
 import type * as CredentialStore from "./CredentialStore.ts";
 import type * as Database from "./Database.ts";
+import type * as Encryption from "./Encryption.ts";
 
 /** Who agx hub reaches an upstream server for: a user in an organization, with the teams they are in. */
 export interface Target {
@@ -114,6 +115,6 @@ export class UpstreamAccess extends Context.Service<
     /** The middleware that authenticates requests with a credential (`Ready.credentialId`). */
     readonly transform: (
       credentialId: Credential.CredentialId | null,
-    ) => Effect.Effect<Transform, Database.DatabaseError>;
+    ) => Effect.Effect<Transform, Database.DatabaseError | Encryption.OpenFailure>;
   }
 >()("@agx-hub/server/UpstreamAccess") {}

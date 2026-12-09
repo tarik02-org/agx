@@ -18,6 +18,7 @@ import * as McpContexts from "./McpContexts.ts";
 import * as SelectionEngine from "./SelectionEngine.ts";
 import * as Approvals from "./Approvals.ts";
 import * as Transactions from "./Transactions.ts";
+import * as Unexpected from "./Unexpected.ts";
 import type * as MemberAccess from "./MemberAccess.ts";
 import { AccessGrants, kindLabel, placeOf, requestableOf } from "./AccessGrants.ts";
 import type { Grant, RequestSession } from "./AccessGrants.ts";
@@ -109,21 +110,24 @@ export const makeAccessGrants = Effect.fn("makeAccessGrants")(function* () {
           tools: [],
         });
         if (grant.kind !== "session") {
-          yield* configuration
-            .setState(grant.member.membership, grant.member.userId, {
-              owner: Rule.Owner.cases.User.make({}),
-              when: grant.place,
-              action: "add",
-              targets: [
-                Bundle.Item.cases.Resource.make(
-                  grant.connection === Resource.defaultConnection
-                    ? { resourceId: grant.resourceId }
-                    : { resourceId: grant.resourceId, connection: grant.connection },
-                ),
-              ],
-              expiresAt,
-            })
-            .pipe(Effect.catchTag("ClientNotFound", Effect.die));
+          yield* (
+            configuration
+              .setState(grant.member.membership, grant.member.userId, {
+                owner: Rule.Owner.cases.User.make({}),
+                when: grant.place,
+                action: "add",
+                targets: [
+                  Bundle.Item.cases.Resource.make(
+                    grant.connection === Resource.defaultConnection
+                      ? { resourceId: grant.resourceId }
+                      : { resourceId: grant.resourceId, connection: grant.connection },
+                  ),
+                ],
+                expiresAt,
+              })
+              // The targets name a resource, no client.
+              .pipe(Effect.catchTag("ClientNotFound", Effect.die))
+          );
         }
       }),
     );
@@ -300,9 +304,9 @@ export const makeAccessGrants = Effect.fn("makeAccessGrants")(function* () {
               `; call hub_request_access again to see whether they have decided.`,
           );
         }).pipe(
+          // The member's own rule, for a resource their selection offers on request: the configuration's refusals are for
+          // rules a member may not write, which this is not.
           Effect.catchTags({
-            DatabaseError: Effect.die,
-            SchemaError: Effect.die,
             Forbidden: Effect.die,
             InvalidRequest: Effect.die,
             MemberNotFound: Effect.die,
@@ -310,6 +314,7 @@ export const makeAccessGrants = Effect.fn("makeAccessGrants")(function* () {
             BundleNotFound: Effect.die,
             TeamNotFound: Effect.die,
           }),
+          Unexpected.orDie,
         ),
     });
   };

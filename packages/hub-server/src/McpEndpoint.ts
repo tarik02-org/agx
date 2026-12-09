@@ -30,6 +30,7 @@ import * as ServerInstructions from "./ServerInstructions.ts";
 import * as SkillsServing from "./SkillsServing.ts";
 import * as UpstreamTools from "./UpstreamTools.ts";
 import * as UpstreamServing from "./UpstreamServing.ts";
+import * as Unexpected from "./Unexpected.ts";
 
 /** Where MCP clients find the authorization server for `/mcp` (RFC 9728), linked from every 401 challenge. */
 export const protectedResourceMetadataPath = `/.well-known/oauth-protected-resource${Auth.mcpPath}` as const;
@@ -102,7 +103,7 @@ export const whoami = McpServer.tool({
   handler: () =>
     Effect.gen(function* () {
       const principal = yield* HarnessAuth.CurrentPrincipal;
-      return yield* McpServer.jsonResult(WhoamiResult, whoamiOf(principal)).pipe(Effect.orDie);
+      return yield* McpServer.jsonResult(WhoamiResult, whoamiOf(principal)).pipe(Unexpected.orDie);
     }),
 });
 
@@ -282,7 +283,7 @@ const summary = (
   servers,
 });
 
-const summaryResult = (value: ContextSummary) => McpServer.jsonResult(ContextSummary, value).pipe(Effect.orDie);
+const summaryResult = (value: ContextSummary) => McpServer.jsonResult(ContextSummary, value).pipe(Unexpected.orDie);
 
 /** The instructions resources of a selection by order, then ID, each under its name. */
 export const instructionsOf = (selection: Selection.Selection): ReadonlyArray<ServerInstructions.Section> =>
@@ -578,7 +579,7 @@ export const routes = HttpRouter.use((router) =>
               });
               yield* events.publish(EventBus.Event.cases.ContextChanged.make({ context: key }));
               return yield* summaryResult(summary(next, principal, key, now, headers, harness, nextUpstream.servers));
-            }).pipe(Effect.catchTags({ SchemaError: Effect.die, DatabaseError: Effect.die })),
+            }).pipe(Unexpected.orDie),
         });
 
         const preparedSkills = yield* skillsServing.forSelection(principal.organization?.id ?? null, selection);
@@ -634,10 +635,7 @@ export const routes = HttpRouter.use((router) =>
           .pipe(Effect.provideService(HarnessAuth.CurrentPrincipal, principal));
       }).pipe(
         Effect.catchTag("Unauthenticated", (error) => Effect.succeed(challenge(error))),
-        Effect.catchTags({
-          DatabaseError: (error) => Effect.die(error),
-          SchemaError: (error) => Effect.die(error),
-        }),
+        Unexpected.orDie,
       ),
     );
   }),

@@ -16,8 +16,9 @@ import type * as McpSchema from "@agx-hub/mcp/McpSchema";
 import type * as McpServer from "@agx-hub/mcp/McpServer";
 import * as Context from "effect/Context";
 import type * as Effect from "effect/Effect";
-import type * as Database from "./Database.ts";
+import type * as Approvals from "./Approvals.ts";
 import type * as HarnessAuth from "./HarnessAuth.ts";
+import type * as UpstreamPool from "./UpstreamPool.ts";
 import type * as UpstreamServing from "./UpstreamServing.ts";
 
 export class UpstreamCall extends Context.Service<
@@ -32,6 +33,6 @@ export class UpstreamCall extends Context.Service<
       tool: string,
       args: McpSchema.ToolArguments,
       call: McpServer.ToolCall,
-    ) => Effect.Effect<McpServer.ToolAnswer, McpError.McpToolError | Database.DatabaseError>;
+    ) => Effect.Effect<McpServer.ToolAnswer, McpError.McpToolError | Approvals.Failure | UpstreamPool.AccessFailure>;
   }
 >()("@agx-hub/server/UpstreamCall") {}

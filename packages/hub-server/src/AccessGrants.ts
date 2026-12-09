@@ -28,6 +28,7 @@ import * as Context from "effect/Context";
 import type * as Schema from "effect/Schema";
 import type * as Effect from "effect/Effect";
 import * as Glob from "effect/Glob";
+import type * as Approvals from "./Approvals.ts";
 import type * as Configuration from "./Configuration.ts";
 import type * as HarnessAuth from "./HarnessAuth.ts";
 import type * as McpContexts from "./McpContexts.ts";
@@ -35,7 +36,8 @@ import * as SelectionEngine from "./SelectionEngine.ts";
 import type * as Database from "./Database.ts";
 import type * as MemberAccess from "./MemberAccess.ts";
 
-type Failure = Database.DatabaseError | Schema.SchemaError;
+/** The hub's own failures; deciding opens the approval's sealed arguments too (`Approvals.Failure`). */
+type Failure = Database.DatabaseError | Schema.SchemaError | Approvals.Failure;
 
 /**
  * The current place of a context, where `hours` and `always` grants turn something on: the same place My setup's

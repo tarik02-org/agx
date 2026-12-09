@@ -3,9 +3,8 @@ import type * as Session from "@agx-hub/domain/Session";
 import type * as McpServer from "@agx-hub/mcp/McpServer";
 import type * as McpSkills from "@agx-hub/mcp/McpSkills";
 import * as Context from "effect/Context";
-import type * as Schema from "effect/Schema";
 import type * as Effect from "effect/Effect";
-import type * as Database from "./Database.ts";
+import type * as SkillSources from "./SkillSources.ts";
 
 /** What the skills of a request add to it: the Skills extension and the fallback tools. */
 export interface Served {
@@ -70,6 +69,6 @@ export class SkillsServing extends Context.Service<
     readonly forSelection: (
       organizationId: Session.OrganizationId | null,
       selection: Selection.Selection,
-    ) => Effect.Effect<Prepared, Database.DatabaseError | Schema.SchemaError>;
+    ) => Effect.Effect<Prepared, SkillSources.Failure>;
   }
 >()("@agx-hub/server/SkillsServing") {}

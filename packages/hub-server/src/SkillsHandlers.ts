@@ -9,7 +9,7 @@ import * as Configuration from "./Configuration.ts";
 import * as ConfigurationHandlers from "./ConfigurationHandlers.ts";
 import * as LocalSkills from "./LocalSkills.ts";
 import * as SkillSources from "./SkillSources.ts";
-import * as Database from "./Database.ts";
+import * as Unexpected from "./Unexpected.ts";
 import * as MemberAccess from "./MemberAccess.ts";
 
 /**
@@ -39,7 +39,7 @@ export const layer = HttpApiBuilder.group(HubApi.HubApi, "skills", (handlers) =>
     return handlers
       .handle("list", () =>
         Effect.flatMap(asViewer, ({ organizationId, viewer }) => sources.list(organizationId, viewer)).pipe(
-          Database.orDie,
+          Unexpected.orDie,
         ),
       )
       .handle("preview", ({ payload }) =>
@@ -48,17 +48,17 @@ export const layer = HttpApiBuilder.group(HubApi.HubApi, "skills", (handlers) =>
             sources.mayUseCredential(organizationId, viewer, payload.credentialId),
             sources.preview(organizationId, payload, viewer.userId),
           ),
-        ).pipe(Database.orDie),
+        ).pipe(Unexpected.orDie),
       )
       .handle("create", ({ payload }) =>
         Effect.flatMap(asViewer, ({ organizationId, viewer }) => sources.create(organizationId, payload, viewer)).pipe(
-          Database.orDie,
+          Unexpected.orDie,
         ),
       )
       .handle("get", ({ params }) =>
         Effect.flatMap(seen(params.sourceId), ({ organizationId }) =>
           sources.get(organizationId, params.sourceId),
-        ).pipe(Database.orDie),
+        ).pipe(Unexpected.orDie),
       )
       .handle("update", ({ params, payload }) =>
         Effect.flatMap(on(params.sourceId, true), ({ organizationId, viewer }) =>
@@ -66,39 +66,39 @@ export const layer = HttpApiBuilder.group(HubApi.HubApi, "skills", (handlers) =>
             sources.mayUseCredential(organizationId, viewer, payload.credentialId ?? null),
             sources.update(organizationId, params.sourceId, payload),
           ),
-        ).pipe(Database.orDie),
+        ).pipe(Unexpected.orDie),
       )
       .handle("delete", ({ params }) =>
         Effect.flatMap(on(params.sourceId, true), ({ organizationId }) =>
           sources.remove(organizationId, params.sourceId),
-        ).pipe(Database.orDie),
+        ).pipe(Unexpected.orDie),
       )
       .handle("check", ({ params }) =>
         Effect.flatMap(on(params.sourceId, true), ({ organizationId }) =>
           sources.check(organizationId, params.sourceId),
-        ).pipe(Database.orDie),
+        ).pipe(Unexpected.orDie),
       )
       .handle("rollback", ({ params, payload }) =>
         Effect.flatMap(on(params.sourceId, true), ({ organizationId }) =>
           sources.rollback(organizationId, params.sourceId, payload.commit),
-        ).pipe(Database.orDie),
+        ).pipe(Unexpected.orDie),
       )
       .handle("contents", ({ params, query }) =>
         Effect.flatMap(seen(params.sourceId), ({ organizationId }) =>
           sources.contents(organizationId, params.sourceId, params.skillName, Option.fromUndefinedOr(query.commit)),
-        ).pipe(Database.orDie),
+        ).pipe(Unexpected.orDie),
       )
       .handle("history", ({ params }) =>
         Effect.flatMap(seen(params.sourceId), ({ organizationId }) =>
           sources.history(organizationId, params.sourceId, params.skillName),
-        ).pipe(Database.orDie),
+        ).pipe(Unexpected.orDie),
       )
       .handle("upstream", ({ params }) =>
         Effect.flatMap(seen(params.sourceId), ({ organizationId }) =>
           local.upstream(organizationId, params.sourceId, params.skillName),
-        ).pipe(Database.orDie),
+        ).pipe(Unexpected.orDie),
       )
-      .handle("validate", ({ payload }) => Effect.flatMap(member, () => local.validate(payload)).pipe(Database.orDie))
+      .handle("validate", ({ payload }) => Effect.flatMap(member, () => local.validate(payload)).pipe(Unexpected.orDie))
       .handle("createSkill", ({ payload }) =>
         Effect.gen(function* () {
           const { organizationId, viewer, author, membership } = yield* asViewer;
@@ -119,6 +119,7 @@ export const layer = HttpApiBuilder.group(HubApi.HubApi, "skills", (handlers) =>
                   mode: "default",
                 }),
               ).pipe(
+                // The writer's own rule, on the resource just made for them: nothing in it is refused or missing.
                 Effect.catchTags({
                   Forbidden: Effect.die,
                   MemberNotFound: Effect.die,
@@ -133,22 +134,22 @@ export const layer = HttpApiBuilder.group(HubApi.HubApi, "skills", (handlers) =>
           }
           const result: Skill.CreatedSkill = { ...created, resourceId: created.resourceId };
           return result;
-        }).pipe(Database.orDie),
+        }).pipe(Unexpected.orDie),
       )
       .handle("save", ({ params, payload }) =>
         Effect.flatMap(on(params.sourceId, true), ({ organizationId, author }) =>
           local.save(organizationId, author, params.sourceId, params.skillName, payload),
-        ).pipe(Database.orDie),
+        ).pipe(Unexpected.orDie),
       )
       .handle("restore", ({ params, payload }) =>
         Effect.flatMap(on(params.sourceId, true), ({ organizationId, author }) =>
           local.restore(organizationId, author, params.sourceId, params.skillName, payload),
-        ).pipe(Database.orDie),
+        ).pipe(Unexpected.orDie),
       )
       .handle("deleteSkill", ({ params }) =>
         Effect.flatMap(on(params.sourceId, true), ({ organizationId, author }) =>
           local.remove(organizationId, author, params.sourceId, params.skillName),
-        ).pipe(Database.orDie),
+        ).pipe(Unexpected.orDie),
       )
       .handle("fork", ({ params, payload }) =>
         Effect.flatMap(seen(params.sourceId), ({ organizationId, author, viewer }) =>
@@ -167,7 +168,7 @@ export const layer = HttpApiBuilder.group(HubApi.HubApi, "skills", (handlers) =>
               viewer.manager ? null : viewer.userId,
             ),
           ),
-        ).pipe(Database.orDie),
+        ).pipe(Unexpected.orDie),
       );
   }),
 );

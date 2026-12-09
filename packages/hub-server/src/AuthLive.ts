@@ -7,6 +7,7 @@ import { passkey } from "@better-auth/passkey";
 import type * as Client from "@agx-hub/domain/Client";
 import * as Resource from "@agx-hub/domain/Resource";
 import * as Session from "@agx-hub/domain/Session";
+import * as Team from "@agx-hub/domain/Team";
 import { betterAuth } from "better-auth";
 import { APIError, createAuthMiddleware, getSessionFromCtx } from "better-auth/api";
 import { getMigrations } from "better-auth/db/migration";
@@ -24,13 +25,25 @@ import * as SqlClient from "effect/sql/SqlClient";
 import type * as SqlError from "effect/sql/SqlError";
 import type * as Migrator from "effect/sql/Migrator";
 import type * as Headers from "effect/http/Headers";
+import type { AuthRefusal } from "./Auth.ts";
 import * as AuthConfig from "./AuthConfig.ts";
 import { AuthStore } from "./AuthStore.ts";
 import { AuthStoreLive } from "./AuthStoreLive.ts";
 import * as AuthTables from "./AuthTables.ts";
 import * as Database from "./Database.ts";
 import * as SqlKysely from "./SqlKysely.ts";
-import { Auth, AuthError, basePath, mcpPath, scopes, signUpPath, tokenMatches } from "./Auth.ts";
+import {
+  Auth,
+  AuthError,
+  AuthForbidden,
+  AuthRejected,
+  AuthUnauthorized,
+  basePath,
+  mcpPath,
+  scopes,
+  signUpPath,
+  tokenMatches,
+} from "./Auth.ts";
 
 /** The web pages the authorization server sends browsers to. */
 export const signInPage = "/sign-in";
@@ -61,7 +74,7 @@ const PublicClient = Schema.Struct({
 
 const InvitationResult = Schema.Struct({ id: Schema.String });
 
-const TeamResult = Schema.Struct({ id: Schema.String });
+const TeamResult = Schema.Struct({ id: Team.TeamId });
 
 const toWebHeaders = (headers: Headers.Headers): globalThis.Headers => {
   const web = new globalThis.Headers();
@@ -91,13 +104,31 @@ const describeApiError = (error: APIError): string => {
   return texts.find((text) => text !== undefined && text.length > 0) ?? String(error.status);
 };
 
-const toAuthError = (operation: string) => (cause: unknown) =>
-  cause instanceof APIError
-    ? new AuthError({ operation, status: cause.statusCode, description: describeApiError(cause), cause })
-    : new AuthError({ operation, description: "Better Auth failed", cause });
+/** What Better Auth threw: a refusal when it answered 4xx, else a failure nobody's request explains. */
+const toAuthFailure =
+  (operation: string) =>
+  (cause: unknown): AuthRefusal | AuthError => {
+    if (!(cause instanceof APIError)) {
+      return new AuthError({ operation, cause });
+    }
+    const status = cause.statusCode;
+    if (status < 400 || status >= 500) {
+      return new AuthError({ operation, status, cause });
+    }
+    const refusal = { operation, status, description: describeApiError(cause), cause };
+    return Match.value(status).pipe(
+      Match.when(401, (): AuthRefusal => new AuthUnauthorized(refusal)),
+      Match.when(403, () => new AuthForbidden(refusal)),
+      Match.orElse(() => new AuthRejected(refusal)),
+    );
+  };
 
 const call = <A>(operation: string, promise: () => Promise<A>) =>
-  Effect.tryPromise({ try: promise, catch: toAuthError(operation) });
+  Effect.tryPromise({ try: promise, catch: toAuthFailure(operation) });
+
+/** A refusal from an operation Better Auth has no reason to refuse. */
+const unexpectedRefusal = (refusal: AuthRefusal) =>
+  Effect.fail(new AuthError({ operation: refusal.operation, status: refusal.status, cause: refusal }));
 
 const countUsers = AuthStore.use((store) => store.countUsers);
 
@@ -443,7 +474,7 @@ export const makeAuth = Effect.fn("makeAuth")(function* () {
           auth.api.createOrganization({
             body: { name: config.organizationName, slug: Resource.slugify(config.organizationName) || "org", userId },
           }),
-        catch: toAuthError("createOrganization"),
+        catch: toAuthFailure("createOrganization"),
       }).pipe(
         Effect.tap(() => Effect.logInfo("Bootstrapped the first owner and their organization")),
         Effect.asVoid,
@@ -466,7 +497,14 @@ export const makeAuth = Effect.fn("makeAuth")(function* () {
   );
 
   const getSession = Effect.fn("Auth.getSession")(function* (headers: Headers.Headers) {
-    const result = yield* call("getSession", () => auth.api.getSession({ headers: toWebHeaders(headers) }));
+    // Better Auth answers no session rather than refusing; a refusal here is it failing.
+    const result = yield* call("getSession", () => auth.api.getSession({ headers: toWebHeaders(headers) })).pipe(
+      Effect.catchTags({
+        AuthUnauthorized: unexpectedRefusal,
+        AuthForbidden: unexpectedRefusal,
+        AuthRejected: unexpectedRefusal,
+      }),
+    );
     const decoded = yield* Schema.decodeEffect(SessionResult)(result);
     return Option.map(Option.fromNullishOr(decoded), ({ session, user }) => ({
       sessionId: session.id,
@@ -492,10 +530,11 @@ export const makeAuth = Effect.fn("makeAuth")(function* () {
         },
       }),
     );
-    const result = yield* decision.clientId === undefined
+    const { clientId } = decision;
+    const result = yield* clientId === undefined
       ? answer
       : Effect.acquireUseRelease(
-          Effect.sync(() => pendingClients.set(sessionId, decision.clientId ?? "")),
+          Effect.sync(() => pendingClients.set(sessionId, clientId)),
           () => answer,
           () => Effect.sync(() => pendingClients.delete(sessionId)),
         );
@@ -690,10 +729,10 @@ export const migrateTables = Effect.fn("Auth.migrateTables")(function* () {
       );
       yield* Effect.tryPromise({
         try: () => getMigrations(options).then((migrations) => migrations.runMigrations()),
-        catch: toAuthError("migrate"),
+        catch: (cause) => new AuthError({ operation: "migrate", cause }),
       });
     }),
-  ).pipe(Effect.catchTag("SqlError", (error) => Effect.fail(toAuthError("migrate")(error))));
+  );
 });
 
 /** Migrates the whole database: Better Auth's tables, then the Effect migrations, which reference them. */

@@ -24,9 +24,9 @@ export const makeSkillStore = Effect.fn("makeSkillStore")(function* () {
         size: file.bytes.byteLength,
         executable: file.executable,
       })),
-    ).pipe(Effect.orDie);
+    );
     const manifest = yield* Schema.encodeEffect(SkillTree.ManifestJson)(SkillTree.manifestOf(stored));
-    const hash: string = yield* blobs.put(new TextEncoder().encode(manifest)).pipe(Effect.orDie);
+    const hash: string = yield* blobs.put(new TextEncoder().encode(manifest));
     return hash;
   });
 

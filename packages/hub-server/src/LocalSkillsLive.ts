@@ -283,7 +283,10 @@ export const makeLocalSkills = Effect.fn("makeLocalSkills")(function* () {
       return yield* Effect.die("A personal source needs its owner");
     }
     yield* insertSource(organizationId, request, request.personal === true ? creator : null);
-    const found = yield* sources.get(organizationId, request.id).pipe(Effect.orDie);
+    // Inserted just now.
+    const found = yield* sources
+      .get(organizationId, request.id)
+      .pipe(Effect.catchTag("SkillSourceNotFound", Effect.die));
     return found.source;
   });
 

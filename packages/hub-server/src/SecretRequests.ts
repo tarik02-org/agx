@@ -15,9 +15,11 @@ import type * as Schema from "effect/Schema";
 import type * as DateTime from "effect/DateTime";
 import type * as Effect from "effect/Effect";
 import type * as Database from "./Database.ts";
+import type * as Encryption from "./Encryption.ts";
 import type * as MemberAccess from "./MemberAccess.ts";
 
-type Failure = Database.DatabaseError | Schema.SchemaError;
+/** The hub's own failures: a query, decoding or encoding our values, sealing a submitted secret. */
+type Failure = Database.DatabaseError | Schema.SchemaError | Encryption.EncryptionFailed | Encryption.OpenFailure;
 
 /** How long a link works after it was made. */
 export const lifetimeMillis = 15 * 60 * 1000;

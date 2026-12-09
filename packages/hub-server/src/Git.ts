@@ -1,18 +1,27 @@
 import * as Context from "effect/Context";
 import type * as Duration from "effect/Duration";
 import type * as Effect from "effect/Effect";
+import * as PlatformError from "effect/PlatformError";
 import * as Schema from "effect/Schema";
 import type * as Scope from "effect/Scope";
 
-/** A `git` command failed: it could not start, exited non-zero, or ran out of time. */
+/**
+ * A `git` command failed: its URL's transport is not allowed (`Refused`), it could not start or its temporary directory
+ * could not be made (`Platform`, with the platform's error as `cause`), it exited non-zero (`Exited`), or it ran out of
+ * time (`TimedOut`). Callers do not tell them apart; `description` is what to show a user.
+ */
 export class GitError extends Schema.TaggedError<GitError>()("GitError", {
   command: Schema.String,
-  /** What `git` wrote to stderr, or why it did not run. */
+  reason: Schema.Literals(["Refused", "Platform", "Exited", "TimedOut"]),
+  /** What `git` wrote to stderr (redacted of the auth headers), or why it did not run. */
   description: Schema.String,
-  cause: Schema.optional(Schema.Defect()),
+  exitCode: Schema.optional(Schema.Int),
+  cause: Schema.optional(Schema.instanceOf(PlatformError.PlatformError)),
 }) {
   override get message(): string {
-    return `git ${this.command} failed: ${this.description}`;
+    return this.exitCode === undefined
+      ? `git ${this.command} failed (${this.reason})`
+      : `git ${this.command} exited with code ${this.exitCode}`;
   }
 }
 

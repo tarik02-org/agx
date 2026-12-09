@@ -51,6 +51,7 @@
           "effect/cli/Command",
           "effect/cli/Flag",
           "effect/crypto/Aead",
+          "effect/crypto/CryptoError",
           "effect/crypto/Digest",
           "effect/crypto/Kdf",
           "effect/crypto/Mac",
