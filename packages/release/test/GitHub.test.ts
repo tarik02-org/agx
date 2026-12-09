@@ -5,6 +5,7 @@ import * as Layer from "effect/Layer";
 import * as HttpClient from "effect/http/HttpClient";
 import * as HttpClientResponse from "effect/http/HttpClientResponse";
 import * as GitHub from "../src/GitHub.ts";
+import { GitHubLive } from "../src/GitHubLive.ts";
 
 const api = "https://api.github.test";
 
@@ -29,7 +30,7 @@ const gitHubOver = (routes: Record<string, () => Response>) => {
       return HttpClientResponse.fromWeb(request, route === undefined ? new Response(null, { status: 404 }) : route());
     }),
   );
-  const layer = GitHub.layer.pipe(
+  const layer = GitHubLive.pipe(
     Layer.provide(Layer.succeed(HttpClient.HttpClient, client)),
     Layer.provide(
       ConfigProvider.layer(

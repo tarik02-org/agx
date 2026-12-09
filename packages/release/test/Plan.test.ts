@@ -6,6 +6,7 @@ import * as Layer from "effect/Layer";
 import * as Path from "effect/Path";
 import * as Plan from "../src/Plan.ts";
 import * as Process from "../src/Process.ts";
+import { ProcessLive } from "../src/ProcessLive.ts";
 
 /** A Git repository of its own in a temporary directory, with commits that set the project's version. */
 const repository = Effect.gen(function* () {
@@ -36,7 +37,7 @@ const repository = Effect.gen(function* () {
   return { directory, git, commit };
 });
 
-const layer = Layer.provideMerge(Process.layer, NodeServices.layer);
+const layer = Layer.provideMerge(ProcessLive, NodeServices.layer);
 
 describe("Plan.branch", () => {
   it.effect(
