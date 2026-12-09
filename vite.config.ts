@@ -353,8 +353,12 @@ export default defineConfig({
           "packages/hub-server/src/SecretRequestsLive.ts",
           "packages/hub-server/src/UpstreamServingLive.ts",
           "packages/hub-web/src/components/skill-diff.tsx",
-          "packages/release/src/GitHubLive.ts",
         ],
+        rules: { "no-restricted-globals": restrictedGlobals({ encodeURIComponent: true }) },
+      },
+      {
+        // UrlPath is where path segments are encoded, for everything else that builds a URL.
+        files: ["packages/release/src/UrlPath.ts"],
         rules: { "no-restricted-globals": restrictedGlobals({ encodeURIComponent: true }) },
       },
       {

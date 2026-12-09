@@ -4,8 +4,11 @@ import * as Effect from "effect/Effect";
 import * as Layer from "effect/Layer";
 import * as HttpClient from "effect/http/HttpClient";
 import * as HttpClientResponse from "effect/http/HttpClientResponse";
-import * as GitHub from "../src/GitHub.ts";
-import { GitHubLive } from "../src/GitHubLive.ts";
+import * as GitHubPackages from "../src/GitHubPackages.ts";
+import * as ImagePackage from "../src/ImagePackage.ts";
+import * as Responses from "../src/Responses.ts";
+import { PublishingLive } from "../src/runtime.ts";
+import { CurrentRepository } from "../src/CurrentRepository.ts";
 
 const api = "https://api.github.test";
 
@@ -30,7 +33,7 @@ const gitHubOver = (routes: Record<string, () => Response>) => {
       return HttpClientResponse.fromWeb(request, route === undefined ? new Response(null, { status: 404 }) : route());
     }),
   );
-  const layer = GitHubLive.pipe(
+  const layer = PublishingLive.pipe(
     Layer.provide(Layer.succeed(HttpClient.HttpClient, client)),
     Layer.provide(
       ConfigProvider.layer(
@@ -62,8 +65,8 @@ describe("GitHub", () => {
         }),
     });
     return Effect.gen(function* () {
-      const github = yield* GitHub.GitHub;
-      const found = yield* github.packageVersions;
+      const repository = yield* CurrentRepository;
+      const found = (yield* ImagePackage.versions(repository)).versions;
       expect(found.map((each) => each.id)).toEqual([1, 2, 3]);
       expect(requests).toEqual([
         `GET ${api}/users/acme`,
@@ -79,8 +82,8 @@ describe("GitHub", () => {
       [`DELETE ${api}/users/acme/packages/container/agx-hub/versions/7`]: () => new Response(null, { status: 204 }),
     });
     return Effect.gen(function* () {
-      const github = yield* GitHub.GitHub;
-      yield* github.deletePackageVersion(7);
+      const pkg = yield* ImagePackage.find(yield* CurrentRepository);
+      yield* GitHubPackages.deleteVersion(pkg, 7);
       expect(requests.at(-1)).toEqual(`DELETE ${api}/users/acme/packages/container/agx-hub/versions/7`);
     }).pipe(Effect.provide(layer));
   });
@@ -88,11 +91,14 @@ describe("GitHub", () => {
   it.effect("tells a package not pushed yet from a failure", () => {
     const { layer } = gitHubOver({ [`GET ${api}/users/acme`]: owner("Organization") });
     return Effect.gen(function* () {
-      const github = yield* GitHub.GitHub;
-      const error = yield* Effect.flip(github.packageVersions);
-      expect(error).toBeInstanceOf(GitHub.PackageNotFound);
-      const failed = yield* Effect.flip(github.deletePackageVersion(7));
-      expect(failed).toBeInstanceOf(GitHub.GitHubError);
+      const repository = yield* CurrentRepository;
+      const error = yield* Effect.flip(ImagePackage.versions(repository));
+      expect(error).toBeInstanceOf(ImagePackage.PackageNotFound);
+      const pkg = yield* ImagePackage.find(repository);
+      const failed = yield* Effect.flip(
+        GitHubPackages.deleteVersion(pkg, 7).pipe(Effect.catchTag("HttpClientError", Effect.die)),
+      );
+      expect(failed).toBeInstanceOf(Responses.UnexpectedStatus);
       expect(failed.status).toEqual(404);
     }).pipe(Effect.provide(layer));
   });

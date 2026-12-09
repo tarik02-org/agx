@@ -10,7 +10,6 @@ import * as Build from "./Build.ts";
 import * as Changesets from "./Changesets.ts";
 import * as Cleanup from "./Cleanup.ts";
 import * as Plan from "./Plan.ts";
-import { ProcessLive } from "./ProcessLive.ts";
 import * as Publish from "./Publish.ts";
 import * as Retention from "./Retention.ts";
 import { PublishingLive } from "./runtime.ts";
@@ -163,5 +162,4 @@ export const command = Command.make("release").pipe(
     versionPr.pipe(Command.provide(PublishingLive)),
     changeset,
   ]),
-  Command.provide(ProcessLive),
 );

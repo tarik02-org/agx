@@ -1,12 +1,14 @@
 import * as Effect from "effect/Effect";
 import * as Option from "effect/Option";
+import * as ChildProcess from "effect/process/ChildProcess";
 import * as Process from "./Process.ts";
 import * as Version from "./Version.ts";
 
 /** What a release run asks the checkout's Git about the history of the commit it builds; `directory` is the checkout. */
 
 const git = (directory: string, args: ReadonlyArray<string>) =>
-  Process.Process.use((process) => process.output("git", ["-C", directory, ...args])).pipe(
+  ChildProcess.make("git", ["-C", directory, ...args], { stdin: "ignore" }).pipe(
+    Process.outputOk,
     Effect.map((output) => output.trim()),
   );
 

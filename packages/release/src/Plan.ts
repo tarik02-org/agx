@@ -6,9 +6,10 @@ import * as Path from "effect/Path";
 import * as PlatformError from "effect/PlatformError";
 import * as Schema from "effect/Schema";
 import * as Git from "./Git.ts";
-import * as GitHub from "./GitHub.ts";
+import * as GitHubPulls from "./GitHubPulls.ts";
 import * as Repository from "./Repository.ts";
 import * as Version from "./Version.ts";
+import { CurrentRepository } from "./CurrentRepository.ts";
 
 export const Unreadable = Schema.TaggedStruct("Unreadable", {});
 export const Undecodable = Schema.TaggedStruct("Undecodable", {});
@@ -108,12 +109,12 @@ export const branch = Effect.fn("Plan.branch")(function* (directory: string, ref
  * this repository (a fork's code is never published with this repository's token), and the checkout is its head.
  */
 export const preview = Effect.fn("Plan.preview")(function* (directory: string, pullRequest: number, run: number) {
-  const github = yield* GitHub.GitHub;
-  const pull = yield* github.pullRequest(pullRequest);
+  const repository = yield* CurrentRepository;
+  const pull = yield* GitHubPulls.get(repository, pullRequest);
   if (pull.state !== "open") {
     return yield* new PreviewRefused({ pullRequest, reason: NotOpen.make({ state: pull.state }) });
   }
-  if (pull.head.repo?.full_name !== Repository.fullName(github.repository)) {
+  if (pull.head.repo?.full_name !== Repository.fullName(repository)) {
     return yield* new PreviewRefused({ pullRequest, reason: FromFork.make({}) });
   }
   const sha = yield* Git.resolve(directory, "HEAD");

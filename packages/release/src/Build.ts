@@ -3,6 +3,7 @@ import * as Effect from "effect/Effect";
 import * as FileSystem from "effect/FileSystem";
 import * as Path from "effect/Path";
 import * as Schema from "effect/Schema";
+import * as ChildProcess from "effect/process/ChildProcess";
 import * as Process from "./Process.ts";
 import * as Repository from "./Repository.ts";
 import * as Version from "./Version.ts";
@@ -36,11 +37,16 @@ export const goreleaserCommand = (plan: Version.Plan) => ({
 
 /** Builds the agx binaries' archives into `dist/` and checks every asset the release attaches is there. */
 export const binaries = Effect.fn("Build.binaries")(function* (plan: Version.Plan) {
-  const process = yield* Process.Process;
   const fs = yield* FileSystem.FileSystem;
   const path = yield* Path.Path;
   const command = goreleaserCommand(plan);
-  yield* process.run("goreleaser", command.args, { env: command.env });
+  yield* ChildProcess.make("goreleaser", command.args, {
+    env: command.env,
+    extendEnv: true,
+    stdin: "ignore",
+    stdout: "inherit",
+    stderr: "inherit",
+  }).pipe(Process.exitOk);
   const missing = yield* Effect.filter(Version.assetNames(plan.archiveVersion), (name) =>
     fs.exists(path.join(distDirectory, name)).pipe(
       Effect.map((exists) => !exists),
@@ -103,11 +109,10 @@ export const imageCommand = (
 
 /** Builds the hub's image for both platforms into an OCI archive. */
 export const image = Effect.fn("Build.image")(function* (plan: Version.Plan, options: ImageOptions) {
-  const process = yield* Process.Process;
   const repository = yield* Repository.config;
   const server = yield* Config.String("GITHUB_SERVER_URL").pipe(Config.withDefault("https://github.com"));
-  yield* process.run(
-    "docker",
-    imageCommand(plan, { ...options, source: `${server}/${Repository.fullName(repository)}` }),
+  const args = imageCommand(plan, { ...options, source: `${server}/${Repository.fullName(repository)}` });
+  yield* ChildProcess.make("docker", args, { stdin: "ignore", stdout: "inherit", stderr: "inherit" }).pipe(
+    Process.exitOk,
   );
 });

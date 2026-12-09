@@ -2,20 +2,18 @@ import * as NodeServices from "@effect/platform-node/NodeServices";
 import { describe, expect, it } from "@effect/vitest";
 import * as Effect from "effect/Effect";
 import * as FileSystem from "effect/FileSystem";
-import * as Layer from "effect/Layer";
 import * as Path from "effect/Path";
+import * as ChildProcess from "effect/process/ChildProcess";
 import * as Plan from "../src/Plan.ts";
 import * as Process from "../src/Process.ts";
-import { ProcessLive } from "../src/ProcessLive.ts";
 
 /** A Git repository of its own in a temporary directory, with commits that set the project's version. */
 const repository = Effect.gen(function* () {
   const fs = yield* FileSystem.FileSystem;
   const path = yield* Path.Path;
-  const process = yield* Process.Process;
   const directory = yield* fs.makeTempDirectoryScoped({ prefix: "agx-release-plan-" });
   const git = (...args: ReadonlyArray<string>) =>
-    process.output("git", ["-C", directory, ...args], {
+    ChildProcess.make("git", ["-C", directory, ...args], {
       env: {
         GIT_AUTHOR_NAME: "Olivia",
         GIT_AUTHOR_EMAIL: "olivia@example.com",
@@ -24,7 +22,9 @@ const repository = Effect.gen(function* () {
         GIT_CONFIG_GLOBAL: "/dev/null",
         GIT_CONFIG_NOSYSTEM: "1",
       },
-    });
+      extendEnv: true,
+      stdin: "ignore",
+    }).pipe(Process.outputOk);
   yield* git("init", "--quiet", "--initial-branch=master");
   const commit = Effect.fn(function* (version: string, message: string) {
     yield* fs.writeFileString(
@@ -37,7 +37,7 @@ const repository = Effect.gen(function* () {
   return { directory, git, commit };
 });
 
-const layer = Layer.provideMerge(ProcessLive, NodeServices.layer);
+const layer = NodeServices.layer;
 
 describe("Plan.branch", () => {
   it.effect(
