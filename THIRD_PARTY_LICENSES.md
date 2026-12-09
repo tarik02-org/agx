@@ -3,7 +3,7 @@
 This project includes third-party licenses.\
 Please see the details below.
 
-## @bufbuild/protobuf@2.16.0
+## @bufbuild/protobuf@2.17.0
 
 - License: (Apache-2.0 AND BSD-3-Clause)
 - Repository: https://github.com/bufbuild/protobuf-es

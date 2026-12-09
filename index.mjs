@@ -11,27 +11,25 @@ import * as Context from "effect/Context";
 import * as Config from "effect/Config";
 import * as PlatformError from "effect/PlatformError";
 import { BadArgument, badArgument, systemError } from "effect/PlatformError";
-import * as Cause from "effect/Cause";
-import * as Stream from "effect/Stream";
-import * as FileSystem from "effect/FileSystem";
-import * as ChildProcess from "effect/process/ChildProcess";
-import * as ChildProcessSpawner$1 from "effect/process/ChildProcessSpawner";
-import { ChildProcessSpawner, ExitCode, ProcessId, make as make$1, makeHandle } from "effect/process/ChildProcessSpawner";
 import * as Clock from "effect/Clock";
-import { Digest, SecureRandom } from "effect/crypto";
+import * as Digest from "effect/crypto/Digest";
 import * as Option$2 from "effect/Option";
 import * as Semaphore from "effect/Semaphore";
-import { DateTime, Effect, Option, Result, Schema, SchemaGetter, SchemaParser, SchemaTransformation, Struct } from "effect";
-import * as Scope from "effect/Scope";
+import * as Stream from "effect/Stream";
 import * as Deferred from "effect/Deferred";
 import * as Duration from "effect/Duration";
 import * as Exit from "effect/Exit";
+import * as FileSystem from "effect/FileSystem";
 import * as Predicate from "effect/Predicate";
+import * as ChildProcess from "effect/process/ChildProcess";
+import * as ChildProcessSpawner$1 from "effect/process/ChildProcessSpawner";
+import { ChildProcessSpawner, ExitCode, ProcessId, make as make$1, makeHandle } from "effect/process/ChildProcessSpawner";
 import * as CommandLine from "effect/process/CommandLine";
 import * as Redacted from "effect/Redacted";
 import * as Sink from "effect/Sink";
 import * as NodeChildProcess from "node:child_process";
 import { PassThrough, finished } from "node:stream";
+import * as Cause from "effect/Cause";
 import * as Channel from "effect/Channel";
 import { constVoid, identity, pipe } from "effect/Function";
 import * as Pull from "effect/Pull";
@@ -40,6 +38,7 @@ import * as ByteSize from "effect/ByteSize";
 import "effect/Fiber";
 import * as Latch from "effect/Latch";
 import * as MutableRef from "effect/MutableRef";
+import * as Scope from "effect/Scope";
 import * as BI from "effect/BigInt";
 import * as Queue from "effect/Queue";
 import * as Crypto from "node:crypto";
@@ -51,6 +50,8 @@ import * as Stdio from "effect/Stdio";
 import * as RcRef from "effect/RcRef";
 import * as Terminal from "effect/Terminal";
 import * as readline from "node:readline";
+import * as SecureRandom from "effect/crypto/SecureRandom";
+import { DateTime, Effect, Option, Result, Schema, SchemaGetter, SchemaParser, SchemaTransformation, Struct } from "effect";
 import { Base64Url } from "effect/encoding";
 import * as DateTime$1 from "effect/DateTime";
 import * as Match from "effect/Match";
@@ -85,7 +86,7 @@ var IntegrationError = class extends Schema$1.TaggedError()("IntegrationError", 
 		return `AGX ${this.operation} failed (${this.reason})`;
 	}
 };
-// ../../node_modules/.pnpm/@connectrpc+connect@2.3.0_@bufbuild+protobuf@2.16.0/node_modules/@connectrpc/connect/dist/esm/code.js
+// ../../node_modules/.pnpm/@connectrpc+connect@2.3.0_@bufbuild+protobuf@2.17.0/node_modules/@connectrpc/connect/dist/esm/code.js
 /**
 * Connect represents categories of errors as codes, and each code maps to a
 * specific HTTP status code. The codes and their semantics were chosen to
@@ -162,7 +163,7 @@ var Code;
 	*/
 	Code[Code["Unauthenticated"] = 16] = "Unauthenticated";
 })(Code || (Code = {}));
-// ../../node_modules/.pnpm/@bufbuild+protobuf@2.16.0/node_modules/@bufbuild/protobuf/dist/esm/is-message.js
+// ../../node_modules/.pnpm/@bufbuild+protobuf@2.17.0/node_modules/@bufbuild/protobuf/dist/esm/is-message.js
 /**
 * Determine whether the given `arg` is a message.
 * If `desc` is set, determine whether `arg` is this specific message.
@@ -172,7 +173,7 @@ function isMessage(arg, schema) {
 	if (schema === void 0) return true;
 	return schema.typeName === arg.$typeName;
 }
-// ../../node_modules/.pnpm/@bufbuild+protobuf@2.16.0/node_modules/@bufbuild/protobuf/dist/esm/descriptors.js
+// ../../node_modules/.pnpm/@bufbuild+protobuf@2.17.0/node_modules/@bufbuild/protobuf/dist/esm/descriptors.js
 /**
 * Scalar value types. This is a subset of field types declared by protobuf
 * enum google.protobuf.FieldDescriptorProto.Type The types GROUP and MESSAGE
@@ -196,7 +197,7 @@ var ScalarType;
 	ScalarType[ScalarType["SINT32"] = 17] = "SINT32";
 	ScalarType[ScalarType["SINT64"] = 18] = "SINT64";
 })(ScalarType || (ScalarType = {}));
-// ../../node_modules/.pnpm/@bufbuild+protobuf@2.16.0/node_modules/@bufbuild/protobuf/dist/esm/wire/varint.js
+// ../../node_modules/.pnpm/@bufbuild+protobuf@2.17.0/node_modules/@bufbuild/protobuf/dist/esm/wire/varint.js
 /**
 * Read a 64 bit varint as two JS numbers.
 *
@@ -409,7 +410,7 @@ function varint32read() {
 	this.assertBounds();
 	return result >>> 0;
 }
-// ../../node_modules/.pnpm/@bufbuild+protobuf@2.16.0/node_modules/@bufbuild/protobuf/dist/esm/proto-int64.js
+// ../../node_modules/.pnpm/@bufbuild+protobuf@2.17.0/node_modules/@bufbuild/protobuf/dist/esm/proto-int64.js
 /**
 * Int64Support for the current environment.
 */
@@ -497,7 +498,7 @@ function assertInt64String(value) {
 function assertUInt64String(value) {
 	if (!/^[0-9]+$/.test(value)) throw new Error("invalid uint64: " + value);
 }
-// ../../node_modules/.pnpm/@bufbuild+protobuf@2.16.0/node_modules/@bufbuild/protobuf/dist/esm/reflect/scalar.js
+// ../../node_modules/.pnpm/@bufbuild+protobuf@2.17.0/node_modules/@bufbuild/protobuf/dist/esm/reflect/scalar.js
 /**
 * Returns the zero value for the given scalar type, the value a field of this
 * type has when unset: 0 for numeric types, "" for strings, false for
@@ -547,7 +548,7 @@ function isScalarZeroValue(type, value) {
 		default: return value == 0;
 	}
 }
-// ../../node_modules/.pnpm/@bufbuild+protobuf@2.16.0/node_modules/@bufbuild/protobuf/dist/esm/reflect/unsafe.js
+// ../../node_modules/.pnpm/@bufbuild+protobuf@2.17.0/node_modules/@bufbuild/protobuf/dist/esm/reflect/unsafe.js
 const IMPLICIT$5 = 2;
 const unsafeLocal = Symbol.for("reflect unsafe local");
 /**
@@ -657,7 +658,7 @@ function unsafeClear(target, field) {
 		case "scalar": target[name] = scalarZeroValue(field.scalar, field.longAsString);
 	}
 }
-// ../../node_modules/.pnpm/@bufbuild+protobuf@2.16.0/node_modules/@bufbuild/protobuf/dist/esm/reflect/guard.js
+// ../../node_modules/.pnpm/@bufbuild+protobuf@2.17.0/node_modules/@bufbuild/protobuf/dist/esm/reflect/guard.js
 function isObject(arg) {
 	return arg !== null && typeof arg == "object" && !Array.isArray(arg);
 }
@@ -687,7 +688,7 @@ function isReflectMap(arg, field) {
 function isReflectMessage(arg, messageDesc) {
 	return isObject(arg) && unsafeLocal in arg && "desc" in arg && isObject(arg.desc) && arg.desc.kind === "message" && (messageDesc === void 0 || arg.desc.typeName == messageDesc.typeName);
 }
-// ../../node_modules/.pnpm/@bufbuild+protobuf@2.16.0/node_modules/@bufbuild/protobuf/dist/esm/wkt/wrappers.js
+// ../../node_modules/.pnpm/@bufbuild+protobuf@2.17.0/node_modules/@bufbuild/protobuf/dist/esm/wkt/wrappers.js
 function isWrapper(arg) {
 	return isWrapperTypeName(arg.$typeName);
 }
@@ -730,7 +731,7 @@ const wrapperTypeNames = /*@__PURE__*/ new Set([
 function isWrapperTypeName(name) {
 	return wrapperTypeNames.has(name);
 }
-// ../../node_modules/.pnpm/@bufbuild+protobuf@2.16.0/node_modules/@bufbuild/protobuf/dist/esm/create.js
+// ../../node_modules/.pnpm/@bufbuild+protobuf@2.17.0/node_modules/@bufbuild/protobuf/dist/esm/create.js
 const EDITION_PROTO3$1 = 999;
 const EDITION_PROTO2$1 = 998;
 const IMPLICIT$4 = 2;
@@ -927,7 +928,7 @@ function createZeroValue(field) {
 	if (defaultValue !== void 0) return field.fieldKind == "scalar" && field.longAsString ? defaultValue.toString() : defaultValue;
 	return field.fieldKind == "scalar" ? scalarZeroValue(field.scalar, field.longAsString) : field.enum.values[0].number;
 }
-// ../../node_modules/.pnpm/@bufbuild+protobuf@2.16.0/node_modules/@bufbuild/protobuf/dist/esm/reflect/error.js
+// ../../node_modules/.pnpm/@bufbuild+protobuf@2.17.0/node_modules/@bufbuild/protobuf/dist/esm/reflect/error.js
 const errorNames = [
 	"FieldValueInvalidError",
 	"FieldListRangeError",
@@ -943,7 +944,7 @@ var FieldError = class extends Error {
 function isFieldError(arg) {
 	return arg instanceof Error && errorNames.includes(arg.name) && "field" in arg && typeof arg.field == "function";
 }
-// ../../node_modules/.pnpm/@bufbuild+protobuf@2.16.0/node_modules/@bufbuild/protobuf/dist/esm/wire/text-encoding.js
+// ../../node_modules/.pnpm/@bufbuild+protobuf@2.17.0/node_modules/@bufbuild/protobuf/dist/esm/wire/text-encoding.js
 let te;
 /**
 * Protobuf-ES requires the Text Encoding API to convert UTF-8 from and to
@@ -954,8 +955,8 @@ let te;
 * It only configures the copy of the library it is imported from. To provide
 * the encoding API for every copy of Protobuf-ES in an isolate, install
 * `TextEncoder` (with the methods `encode` and optionally `encodeInto`) and
-* `TextDecoder` (with the `fatal: true` constructor argument and the `decode`
-* method) on `globalThis`.
+* `TextDecoder` (with the `fatal: true` and `ignoreBOM: true` constructor
+* arguments and the `decode` method) on `globalThis`.
 *
 * Providing `encodeUtf8Into` is optional for backwards compatibility. If it
 * is omitted, we emulate it with a wrapper that calls `encodeUtf8`.
@@ -975,7 +976,7 @@ function getTextEncoding() {
 		const globals = globalThis;
 		if (!globals.TextEncoder || !globals.TextDecoder) throw new Error("encoding API missing: install TextEncoder and TextDecoder on globalThis");
 		const textEncoder = new globals.TextEncoder();
-		const textDecoder = new globals.TextDecoder();
+		const textDecoder = new globals.TextDecoder("utf-8", { ignoreBOM: true });
 		let textDecoderStrict;
 		const config = {
 			encodeUtf8(text) {
@@ -983,7 +984,10 @@ function getTextEncoding() {
 			},
 			decodeUtf8(bytes, strict) {
 				if (strict) {
-					if (!textDecoderStrict) textDecoderStrict = new globals.TextDecoder("utf-8", { fatal: true });
+					if (!textDecoderStrict) textDecoderStrict = new globals.TextDecoder("utf-8", {
+						fatal: true,
+						ignoreBOM: true
+					});
 					return textDecoderStrict.decode(bytes);
 				}
 				return textDecoder.decode(bytes);
@@ -1017,7 +1021,7 @@ function emulateEncodeInto(encodeUtf8) {
 		return { written: bytes.byteLength };
 	};
 }
-// ../../node_modules/.pnpm/@bufbuild+protobuf@2.16.0/node_modules/@bufbuild/protobuf/dist/esm/wire/binary-encoding.js
+// ../../node_modules/.pnpm/@bufbuild+protobuf@2.17.0/node_modules/@bufbuild/protobuf/dist/esm/wire/binary-encoding.js
 /**
 * Protobuf binary format wire types.
 *
@@ -1573,18 +1577,21 @@ var BinaryReader = class {
 	* `strict` is true, throw on invalid UTF-8 instead of substituting U+FFFD.
 	*/
 	string(strict) {
-		const bytes = this.bytes();
-		const len = bytes.length;
+		const len = this.uint32();
+		const start = this.pos;
+		this.pos += len;
+		this.assertBounds();
+		const buf = this.buf;
 		if (len <= ASCII_MAX_LENGTH) {
 			const codes = new Array(len);
 			for (let i = 0; i < len; i++) {
-				const byte = bytes[i];
-				if (byte > 127) return this.decodeUtf8(bytes, strict);
+				const byte = buf[start + i];
+				if (byte > 127) return this.decodeUtf8(buf.subarray(start, this.pos), strict);
 				codes[i] = byte;
 			}
 			return String.fromCharCode.apply(String, codes);
 		}
-		return this.decodeUtf8(bytes, strict);
+		return this.decodeUtf8(buf.subarray(start, this.pos), strict);
 	}
 };
 /**
@@ -1614,7 +1621,7 @@ function assertFloat32(arg) {
 	} else if (typeof arg != "number") throw new Error("invalid float32: " + typeof arg);
 	if (!Number.isFinite(Math.fround(arg)) && Number.isFinite(arg)) throw new Error("invalid float32: " + arg);
 }
-// ../../node_modules/.pnpm/@bufbuild+protobuf@2.16.0/node_modules/@bufbuild/protobuf/dist/esm/reflect/reflect-check.js
+// ../../node_modules/.pnpm/@bufbuild+protobuf@2.17.0/node_modules/@bufbuild/protobuf/dist/esm/reflect/reflect-check.js
 /**
 * Check whether the given field value is valid for the reflect API.
 */
@@ -1777,7 +1784,7 @@ function scalarTypeDescription(scalar) {
 		case ScalarType.SINT32: return "number (int32)";
 	}
 }
-// ../../node_modules/.pnpm/@bufbuild+protobuf@2.16.0/node_modules/@bufbuild/protobuf/dist/esm/reflect/message.js
+// ../../node_modules/.pnpm/@bufbuild+protobuf@2.17.0/node_modules/@bufbuild/protobuf/dist/esm/reflect/message.js
 const NULL_VALUE = 0;
 /**
 * Return the conversions between the local representation of the field
@@ -1894,7 +1901,7 @@ function wktValueToReflect(json) {
 	}
 	return value;
 }
-// ../../node_modules/.pnpm/@bufbuild+protobuf@2.16.0/node_modules/@bufbuild/protobuf/dist/esm/reflect/reflect.js
+// ../../node_modules/.pnpm/@bufbuild+protobuf@2.17.0/node_modules/@bufbuild/protobuf/dist/esm/reflect/reflect.js
 /**
 * Create a ReflectMessage.
 */
@@ -2171,7 +2178,7 @@ function longToLocal(field, value) {
 	}
 	return value;
 }
-// ../../node_modules/.pnpm/@bufbuild+protobuf@2.16.0/node_modules/@bufbuild/protobuf/dist/esm/wire/base64-encoding.js
+// ../../node_modules/.pnpm/@bufbuild+protobuf@2.17.0/node_modules/@bufbuild/protobuf/dist/esm/wire/base64-encoding.js
 const nativeSetFromBase64 = Uint8Array.prototype.setFromBase64;
 /**
 * Decodes a base64 string to a byte array.
@@ -2312,7 +2319,7 @@ function getDecodeTable() {
 	}
 	return decodeTable;
 }
-// ../../node_modules/.pnpm/@bufbuild+protobuf@2.16.0/node_modules/@bufbuild/protobuf/dist/esm/reflect/names.js
+// ../../node_modules/.pnpm/@bufbuild+protobuf@2.17.0/node_modules/@bufbuild/protobuf/dist/esm/reflect/names.js
 /**
 * Converts snake_case to protoCamelCase according to the convention
 * used by protoc to convert a field name to a JSON name.
@@ -2380,7 +2387,7 @@ const reservedObjectProperties = /* @__PURE__ */ new Set([
 function safeObjectProperty(name) {
 	return reservedObjectProperties.has(name) ? name + "$" : name;
 }
-// ../../node_modules/.pnpm/@bufbuild+protobuf@2.16.0/node_modules/@bufbuild/protobuf/dist/esm/codegenv2/restore-json-names.js
+// ../../node_modules/.pnpm/@bufbuild+protobuf@2.17.0/node_modules/@bufbuild/protobuf/dist/esm/codegenv2/restore-json-names.js
 /**
 * @private
 */
@@ -2388,7 +2395,7 @@ function restoreJsonNames(message) {
 	for (const f of message.field) if (!unsafeIsSetExplicit(f, "jsonName")) f.jsonName = protoCamelCase(f.name);
 	message.nestedType.forEach(restoreJsonNames);
 }
-// ../../node_modules/.pnpm/@bufbuild+protobuf@2.16.0/node_modules/@bufbuild/protobuf/dist/esm/wire/text-format.js
+// ../../node_modules/.pnpm/@bufbuild+protobuf@2.17.0/node_modules/@bufbuild/protobuf/dist/esm/wire/text-format.js
 /**
 * Parse an enum value from the Protobuf text format.
 *
@@ -2533,7 +2540,7 @@ function unescapeBytesDefaultValue(str) {
 	}
 	return new Uint8Array(b);
 }
-// ../../node_modules/.pnpm/@bufbuild+protobuf@2.16.0/node_modules/@bufbuild/protobuf/dist/esm/reflect/nested-types.js
+// ../../node_modules/.pnpm/@bufbuild+protobuf@2.17.0/node_modules/@bufbuild/protobuf/dist/esm/reflect/nested-types.js
 /**
 * Iterate over all types - enumerations, extensions, services, messages -
 * and enumerations, extensions and messages nested in messages.
@@ -2558,12 +2565,25 @@ function* nestedTypes(desc) {
 			yield* desc.nestedExtensions;
 	}
 }
-// ../../node_modules/.pnpm/@bufbuild+protobuf@2.16.0/node_modules/@bufbuild/protobuf/dist/esm/registry.js
-function createFileRegistry(...args) {
+// ../../node_modules/.pnpm/@bufbuild+protobuf@2.17.0/node_modules/@bufbuild/protobuf/dist/esm/registry.js
+/**
+* Create a registry from an embedded file descriptor without validating it.
+* Embedded descriptors are validated when they are generated, so they are
+* trusted at runtime.
+*
+* @private
+*/
+function createEmbeddedFileRegistry(fileDescriptorProto, resolve) {
+	return buildFileRegistry([fileDescriptorProto, resolve]);
+}
+function buildFileRegistry(args, check) {
 	const registry = createBaseRegistry();
 	if (!args.length) return registry;
 	if ("$typeName" in args[0] && args[0].$typeName == "google.protobuf.FileDescriptorSet") {
-		for (const file of args[0].file) addFile(file, registry);
+		for (const file of args[0].file) {
+			check === null || check === void 0 || check(file);
+			addFile(file, registry);
+		}
 		return registry;
 	}
 	if ("$typeName" in args[0]) {
@@ -2585,7 +2605,10 @@ function createFileRegistry(...args) {
 			}
 			return deps.concat(...deps.map(recurseDeps));
 		}
-		for (const file of [input, ...recurseDeps(input)].reverse()) addFile(file, registry);
+		for (const file of [input, ...recurseDeps(input)].reverse()) {
+			check === null || check === void 0 || check(file);
+			addFile(file, registry);
+		}
 	} else for (const fileReg of args) for (const file of fileReg.files) registry.addFile(file);
 	return registry;
 }
@@ -2818,7 +2841,8 @@ function addFields(message, reg, mapEntries) {
 * parent type, if any.
 */
 function addEnum(proto, file, parent, reg) {
-	var _a, _b, _c, _d, _e, _f;
+	var _a, _b, _c, _d, _e, _f, _g;
+	var _h, _j;
 	const sharedPrefix = findEnumSharedPrefix(proto.name, proto.value);
 	const desc = {
 		kind: "enum",
@@ -2840,7 +2864,7 @@ function addEnum(proto, file, parent, reg) {
 	reg.add(desc);
 	for (const p of proto.value) {
 		const name = p.name;
-		desc.values.push(desc.value[p.number] = {
+		const value = {
 			kind: "enum_value",
 			proto: p,
 			deprecated: (_d = (_c = p.options) === null || _c === void 0 ? void 0 : _c.deprecated) !== null && _d !== void 0 ? _d : false,
@@ -2852,9 +2876,11 @@ function addEnum(proto, file, parent, reg) {
 			toString() {
 				return `enum value ${desc.typeName}.${name}`;
 			}
-		});
+		};
+		desc.values.push(value);
+		(_f = (_h = desc.value)[_j = p.number]) !== null && _f !== void 0 || (_h[_j] = value);
 	}
-	((_f = parent === null || parent === void 0 ? void 0 : parent.nestedEnums) !== null && _f !== void 0 ? _f : file.enums).push(desc);
+	((_g = parent === null || parent === void 0 ? void 0 : parent.nestedEnums) !== null && _g !== void 0 ? _g : file.enums).push(desc);
 }
 /**
 * Create a descriptor for a message, including nested types, and add it to our
@@ -3293,7 +3319,7 @@ function resolveFeature(name, ref) {
 function assert(condition, msg) {
 	if (!condition) throw new Error(msg);
 }
-// ../../node_modules/.pnpm/@bufbuild+protobuf@2.16.0/node_modules/@bufbuild/protobuf/dist/esm/codegenv2/boot.js
+// ../../node_modules/.pnpm/@bufbuild+protobuf@2.17.0/node_modules/@bufbuild/protobuf/dist/esm/codegenv2/boot.js
 /**
 * Hydrate a file descriptor for google/protobuf/descriptor.proto from a plain
 * object.
@@ -3305,7 +3331,7 @@ function assert(condition, msg) {
 function boot(boot) {
 	const root = bootFileDescriptorProto(boot);
 	root.messageType.forEach(restoreJsonNames);
-	return createFileRegistry(root, () => void 0).getFile(root.name);
+	return createEmbeddedFileRegistry(root, () => void 0).getFile(root.name);
 }
 /**
 * Creates the message google.protobuf.FileDescriptorProto from an object literal.
@@ -3384,7 +3410,7 @@ function bootEnumDescriptorProto(init) {
 		value: init.value.map((e) => Object.assign({ $typeName: "google.protobuf.EnumValueDescriptorProto" }, e))
 	});
 }
-// ../../node_modules/.pnpm/@bufbuild+protobuf@2.16.0/node_modules/@bufbuild/protobuf/dist/esm/codegenv2/message.js
+// ../../node_modules/.pnpm/@bufbuild+protobuf@2.17.0/node_modules/@bufbuild/protobuf/dist/esm/codegenv2/message.js
 /**
 * Hydrate a message descriptor.
 *
@@ -6102,7 +6128,7 @@ var SymbolVisibility;
 	*/
 	SymbolVisibility[SymbolVisibility["VISIBILITY_EXPORT"] = 2] = "VISIBILITY_EXPORT";
 })(SymbolVisibility || (SymbolVisibility = {}));
-// ../../node_modules/.pnpm/@bufbuild+protobuf@2.16.0/node_modules/@bufbuild/protobuf/dist/esm/from-binary.js
+// ../../node_modules/.pnpm/@bufbuild+protobuf@2.17.0/node_modules/@bufbuild/protobuf/dist/esm/from-binary.js
 /**
 * @private Only exported for getExtension()
 */
@@ -6369,12 +6395,15 @@ function compileMapFieldReader$1(field) {
 		const len = reader.uint32();
 		const end = reader.pos + len;
 		while (reader.pos < end) {
-			const [fieldNo] = reader.tag();
+			const [fieldNo, wireType] = reader.tag();
 			switch (fieldNo) {
 				case 1:
 					key = readKey(reader);
 					break;
-				case 2: val = readValue(reader, ctx, val);
+				case 2:
+					val = readValue(reader, ctx, val);
+					break;
+				default: reader.skip(wireType, fieldNo, ctx.recursionLimit - ctx.depth);
 			}
 		}
 		if (key === void 0) key = keyZero;
@@ -6416,7 +6445,7 @@ function compileScalarReader(type, utf8Validation, longAsString) {
 		case ScalarType.SINT32: return (reader) => reader.sint32();
 	}
 }
-// ../../node_modules/.pnpm/@bufbuild+protobuf@2.16.0/node_modules/@bufbuild/protobuf/dist/esm/codegenv2/file.js
+// ../../node_modules/.pnpm/@bufbuild+protobuf@2.17.0/node_modules/@bufbuild/protobuf/dist/esm/codegenv2/file.js
 /**
 * Hydrate a file descriptor.
 *
@@ -6427,14 +6456,14 @@ function fileDesc(b64, imports) {
 	const root = fromBinary(FileDescriptorProtoSchema, base64Decode(b64));
 	root.messageType.forEach(restoreJsonNames);
 	root.dependency = (_a = imports === null || imports === void 0 ? void 0 : imports.map((f) => f.proto.name)) !== null && _a !== void 0 ? _a : [];
-	return createFileRegistry(root, (protoFileName) => imports === null || imports === void 0 ? void 0 : imports.find((f) => f.proto.name === protoFileName)).getFile(root.name);
+	return createEmbeddedFileRegistry(root, (protoFileName) => imports === null || imports === void 0 ? void 0 : imports.find((f) => f.proto.name === protoFileName)).getFile(root.name);
 }
-// ../../node_modules/.pnpm/@bufbuild+protobuf@2.16.0/node_modules/@bufbuild/protobuf/dist/esm/wkt/google/protobuf/timestamp_pb.js
+// ../../node_modules/.pnpm/@bufbuild+protobuf@2.17.0/node_modules/@bufbuild/protobuf/dist/esm/wkt/google/protobuf/timestamp_pb.js
 /**
 * Describes the file google/protobuf/timestamp.proto.
 */
 const file_google_protobuf_timestamp = /*@__PURE__*/ fileDesc("Ch9nb29nbGUvcHJvdG9idWYvdGltZXN0YW1wLnByb3RvEg9nb29nbGUucHJvdG9idWYiKwoJVGltZXN0YW1wEg8KB3NlY29uZHMYASABKAMSDQoFbmFub3MYAiABKAVChQEKE2NvbS5nb29nbGUucHJvdG9idWZCDlRpbWVzdGFtcFByb3RvUAFaMmdvb2dsZS5nb2xhbmcub3JnL3Byb3RvYnVmL3R5cGVzL2tub3duL3RpbWVzdGFtcHBi+AEBogIDR1BCqgIeR29vZ2xlLlByb3RvYnVmLldlbGxLbm93blR5cGVzYgZwcm90bzM");
-// ../../node_modules/.pnpm/@bufbuild+protobuf@2.16.0/node_modules/@bufbuild/protobuf/dist/esm/wkt/google/protobuf/duration_pb.js
+// ../../node_modules/.pnpm/@bufbuild+protobuf@2.17.0/node_modules/@bufbuild/protobuf/dist/esm/wkt/google/protobuf/duration_pb.js
 /**
 * Describes the file google/protobuf/duration.proto.
 */
@@ -6444,7 +6473,7 @@ const file_google_protobuf_duration = /*@__PURE__*/ fileDesc("Ch5nb29nbGUvcHJvdG
 * Use `create(AnySchema)` to create a new message.
 */
 const AnySchema = /*@__PURE__*/ messageDesc(/* @__PURE__ */ fileDesc("Chlnb29nbGUvcHJvdG9idWYvYW55LnByb3RvEg9nb29nbGUucHJvdG9idWYiJgoDQW55EhAKCHR5cGVfdXJsGAEgASgJEg0KBXZhbHVlGAIgASgMQnYKE2NvbS5nb29nbGUucHJvdG9idWZCCEFueVByb3RvUAFaLGdvb2dsZS5nb2xhbmcub3JnL3Byb3RvYnVmL3R5cGVzL2tub3duL2FueXBiogIDR1BCqgIeR29vZ2xlLlByb3RvYnVmLldlbGxLbm93blR5cGVzYgZwcm90bzM"), 0);
-// ../../node_modules/.pnpm/@bufbuild+protobuf@2.16.0/node_modules/@bufbuild/protobuf/dist/esm/to-binary.js
+// ../../node_modules/.pnpm/@bufbuild+protobuf@2.17.0/node_modules/@bufbuild/protobuf/dist/esm/to-binary.js
 const IMPLICIT$2 = 2;
 const LEGACY_REQUIRED$1 = 3;
 const writeDefaults = { writeUnknownFields: true };
@@ -6762,7 +6791,7 @@ function writeTypeOfScalar(type) {
 		default: return WireType.Varint;
 	}
 }
-// ../../node_modules/.pnpm/@bufbuild+protobuf@2.16.0/node_modules/@bufbuild/protobuf/dist/esm/wkt/any.js
+// ../../node_modules/.pnpm/@bufbuild+protobuf@2.17.0/node_modules/@bufbuild/protobuf/dist/esm/wkt/any.js
 function anyPack(schema, message, into) {
 	let ret = false;
 	if (!into) {
@@ -6792,7 +6821,7 @@ function typeUrlToName(url) {
 	if (!name.length) throw new Error(`invalid type url: ${url}`);
 	return name;
 }
-// ../../node_modules/.pnpm/@bufbuild+protobuf@2.16.0/node_modules/@bufbuild/protobuf/dist/esm/wkt/google/protobuf/struct_pb.js
+// ../../node_modules/.pnpm/@bufbuild+protobuf@2.17.0/node_modules/@bufbuild/protobuf/dist/esm/wkt/google/protobuf/struct_pb.js
 /**
 * Describes the file google/protobuf/struct.proto.
 */
@@ -6834,7 +6863,7 @@ var NullValue;
 	*/
 	NullValue[NullValue["NULL_VALUE"] = 0] = "NULL_VALUE";
 })(NullValue || (NullValue = {}));
-// ../../node_modules/.pnpm/@bufbuild+protobuf@2.16.0/node_modules/@bufbuild/protobuf/dist/esm/extensions.js
+// ../../node_modules/.pnpm/@bufbuild+protobuf@2.17.0/node_modules/@bufbuild/protobuf/dist/esm/extensions.js
 /**
 * Retrieve an extension value from a message.
 *
@@ -6923,7 +6952,7 @@ function createExtensionContainer(extension, value) {
 function assertExtendee(extension, message) {
 	if (extension.extendee.typeName != message.$typeName) throw new Error(`extension ${extension.typeName} can only be applied to message ${extension.extendee.typeName}`);
 }
-// ../../node_modules/.pnpm/@bufbuild+protobuf@2.16.0/node_modules/@bufbuild/protobuf/dist/esm/wkt/json.js
+// ../../node_modules/.pnpm/@bufbuild+protobuf@2.17.0/node_modules/@bufbuild/protobuf/dist/esm/wkt/json.js
 /**
 * Minimum google.protobuf.Timestamp in milliseconds (inclusive).
 * Only enforced in ProtoJSON.
@@ -6938,7 +6967,7 @@ const timestampMsMin = /*@__PURE__*/ Date.parse("0001-01-01T00:00:00Z");
 * @private
 */
 const timestampMsMax = /*@__PURE__*/ Date.parse("9999-12-31T23:59:59Z");
-// ../../node_modules/.pnpm/@bufbuild+protobuf@2.16.0/node_modules/@bufbuild/protobuf/dist/esm/to-json.js
+// ../../node_modules/.pnpm/@bufbuild+protobuf@2.17.0/node_modules/@bufbuild/protobuf/dist/esm/to-json.js
 const LEGACY_REQUIRED = 3;
 const IMPLICIT$1 = 2;
 const jsonWriteDefaults = {
@@ -7347,7 +7376,7 @@ function timestampToJson(val) {
 	const ms = Number(val.seconds) * 1e3;
 	if (ms < timestampMsMin || ms > timestampMsMax) throw new Error(`cannot encode message ${val.$typeName} to JSON: must be from 0001-01-01T00:00:00Z to 9999-12-31T23:59:59Z inclusive`);
 	if (val.nanos < 0) throw new Error(`cannot encode message ${val.$typeName} to JSON: nanos must not be negative`);
-	if (val.nanos > 999999999) throw new Error(`cannot encode message ${val.$typeName} to JSON: nanos must not be greater than 99999999`);
+	if (val.nanos > 999999999) throw new Error(`cannot encode message ${val.$typeName} to JSON: nanos must not be greater than 999999999`);
 	let z = "Z";
 	if (val.nanos > 0) {
 		const nanosStr = (val.nanos + 1e9).toString().substring(1);
@@ -7357,7 +7386,7 @@ function timestampToJson(val) {
 	}
 	return new Date(ms).toISOString().replace(".000Z", z);
 }
-// ../../node_modules/.pnpm/@bufbuild+protobuf@2.16.0/node_modules/@bufbuild/protobuf/dist/esm/from-json.js
+// ../../node_modules/.pnpm/@bufbuild+protobuf@2.17.0/node_modules/@bufbuild/protobuf/dist/esm/from-json.js
 const IMPLICIT = 2;
 function makeReadContext(options) {
 	return Object.assign(Object.assign({
@@ -8079,7 +8108,7 @@ function listValueFromJson(listValue, json, ctx) {
 		listValue.values.push(value);
 	}
 }
-// ../../node_modules/.pnpm/@connectrpc+connect@2.3.0_@bufbuild+protobuf@2.16.0/node_modules/@connectrpc/connect/dist/esm/protocol-connect/code-string.js
+// ../../node_modules/.pnpm/@connectrpc+connect@2.3.0_@bufbuild+protobuf@2.17.0/node_modules/@connectrpc/connect/dist/esm/protocol-connect/code-string.js
 /**
 * codeToString returns the string representation of a Code.
 *
@@ -8109,7 +8138,7 @@ function codeFromString(value) {
 	}
 	return stringToCode[value];
 }
-// ../../node_modules/.pnpm/@connectrpc+connect@2.3.0_@bufbuild+protobuf@2.16.0/node_modules/@connectrpc/connect/dist/esm/connect-error.js
+// ../../node_modules/.pnpm/@connectrpc+connect@2.3.0_@bufbuild+protobuf@2.17.0/node_modules/@connectrpc/connect/dist/esm/connect-error.js
 /**
 * ConnectError captures four pieces of information: a Code, an error
 * message, an optional cause of the error, and an optional collection of
@@ -8195,7 +8224,7 @@ var ConnectError = class ConnectError extends Error {
 function createMessage(message, code) {
 	return message.length ? `[${codeToString(code)}] ${message}` : `[${codeToString(code)}]`;
 }
-// ../../node_modules/.pnpm/@connectrpc+connect@2.3.0_@bufbuild+protobuf@2.16.0/node_modules/@connectrpc/connect/dist/esm/http-headers.js
+// ../../node_modules/.pnpm/@connectrpc+connect@2.3.0_@bufbuild+protobuf@2.17.0/node_modules/@connectrpc/connect/dist/esm/http-headers.js
 /**
 * Merge two or more Headers objects by appending all fields from
 * all inputs to a new Headers object.
@@ -8207,7 +8236,7 @@ function appendHeaders(...headers) {
 	});
 	return h;
 }
-// ../../node_modules/.pnpm/@connectrpc+connect@2.3.0_@bufbuild+protobuf@2.16.0/node_modules/@connectrpc/connect/dist/esm/any-client.js
+// ../../node_modules/.pnpm/@connectrpc+connect@2.3.0_@bufbuild+protobuf@2.17.0/node_modules/@connectrpc/connect/dist/esm/any-client.js
 /**
 * Create any client for the given service.
 *
@@ -8223,7 +8252,7 @@ function makeAnyClient(service, createMethod) {
 	}
 	return client;
 }
-// ../../node_modules/.pnpm/@connectrpc+connect@2.3.0_@bufbuild+protobuf@2.16.0/node_modules/@connectrpc/connect/dist/esm/protocol/limit-io.js
+// ../../node_modules/.pnpm/@connectrpc+connect@2.3.0_@bufbuild+protobuf@2.17.0/node_modules/@connectrpc/connect/dist/esm/protocol/limit-io.js
 /**
 * Raise an error ResourceExhausted if more than readMaxBytes are read.
 *
@@ -8236,7 +8265,7 @@ function assertReadMaxBytes(readMaxBytes, bytesRead, totalSizeKnown = false) {
 		throw new ConnectError(message, Code.ResourceExhausted);
 	}
 }
-// ../../node_modules/.pnpm/@connectrpc+connect@2.3.0_@bufbuild+protobuf@2.16.0/node_modules/@connectrpc/connect/dist/esm/protocol/envelope.js
+// ../../node_modules/.pnpm/@connectrpc+connect@2.3.0_@bufbuild+protobuf@2.17.0/node_modules/@connectrpc/connect/dist/esm/protocol/envelope.js
 /**
 * Create an EnvelopeDecoder. The `readMaxBytes` argument limits the maximum
 * size for individual messages.
@@ -8349,7 +8378,7 @@ function encodeEnvelope(flags, data) {
 	v.setUint32(1, data.length);
 	return bytes;
 }
-// ../../node_modules/.pnpm/@connectrpc+connect@2.3.0_@bufbuild+protobuf@2.16.0/node_modules/@connectrpc/connect/dist/esm/protocol/async-iterable.js
+// ../../node_modules/.pnpm/@connectrpc+connect@2.3.0_@bufbuild+protobuf@2.17.0/node_modules/@connectrpc/connect/dist/esm/protocol/async-iterable.js
 var __asyncValues$1 = function(o) {
 	if (!Symbol.asyncIterator) throw new TypeError("Symbol.asyncIterator is not defined.");
 	var m = o[Symbol.asyncIterator], i;
@@ -8447,7 +8476,7 @@ function createAsyncIterable(items) {
 		yield __await$2(yield* __asyncDelegator$1(__asyncValues$1(items)));
 	});
 }
-// ../../node_modules/.pnpm/@connectrpc+connect@2.3.0_@bufbuild+protobuf@2.16.0/node_modules/@connectrpc/connect/dist/esm/promise-client.js
+// ../../node_modules/.pnpm/@connectrpc+connect@2.3.0_@bufbuild+protobuf@2.17.0/node_modules/@connectrpc/connect/dist/esm/promise-client.js
 var __asyncValues = function(o) {
 	if (!Symbol.asyncIterator) throw new TypeError("Symbol.asyncIterator is not defined.");
 	var m = o[Symbol.asyncIterator], i;
@@ -8606,7 +8635,7 @@ function handleStreamResponse(stream, options) {
 		});
 	})();
 }
-// ../../node_modules/.pnpm/@connectrpc+connect@2.3.0_@bufbuild+protobuf@2.16.0/node_modules/@connectrpc/connect/dist/esm/protocol/signals.js
+// ../../node_modules/.pnpm/@connectrpc+connect@2.3.0_@bufbuild+protobuf@2.17.0/node_modules/@connectrpc/connect/dist/esm/protocol/signals.js
 /**
 * Create an AbortController that is automatically aborted if one of the given
 * signals is aborted.
@@ -8675,7 +8704,7 @@ function getAbortSignalReason(signal) {
 	e.name = "AbortError";
 	return e;
 }
-// ../../node_modules/.pnpm/@connectrpc+connect@2.3.0_@bufbuild+protobuf@2.16.0/node_modules/@connectrpc/connect/dist/esm/context-values.js
+// ../../node_modules/.pnpm/@connectrpc+connect@2.3.0_@bufbuild+protobuf@2.17.0/node_modules/@connectrpc/connect/dist/esm/context-values.js
 /**
 * createContextValues creates a new ContextValues.
 */
@@ -8694,7 +8723,7 @@ function createContextValues() {
 		}
 	};
 }
-// ../../node_modules/.pnpm/@bufbuild+protobuf@2.16.0/node_modules/@bufbuild/protobuf/dist/esm/codegenv2/service.js
+// ../../node_modules/.pnpm/@bufbuild+protobuf@2.17.0/node_modules/@bufbuild/protobuf/dist/esm/codegenv2/service.js
 /**
 * Hydrate a service descriptor.
 *
@@ -8704,7 +8733,7 @@ function serviceDesc(file, path, ...paths) {
 	if (paths.length > 0) throw new Error();
 	return file.services[path];
 }
-// ../../node_modules/.pnpm/@connectrpc+connect@2.3.0_@bufbuild+protobuf@2.16.0/node_modules/@connectrpc/connect/dist/esm/protocol-connect/headers.js
+// ../../node_modules/.pnpm/@connectrpc+connect@2.3.0_@bufbuild+protobuf@2.17.0/node_modules/@connectrpc/connect/dist/esm/protocol-connect/headers.js
 /**
 * @private Internal code, does not follow semantic versioning.
 */
@@ -8715,7 +8744,7 @@ const headerUnaryAcceptEncoding = "Accept-Encoding";
 const headerTimeout = "Connect-Timeout-Ms";
 const headerProtocolVersion = "Connect-Protocol-Version";
 const headerUserAgent = "User-Agent";
-// ../../node_modules/.pnpm/@connectrpc+connect@2.3.0_@bufbuild+protobuf@2.16.0/node_modules/@connectrpc/connect/dist/esm/protocol/create-method-url.js
+// ../../node_modules/.pnpm/@connectrpc+connect@2.3.0_@bufbuild+protobuf@2.17.0/node_modules/@connectrpc/connect/dist/esm/protocol/create-method-url.js
 /**
 * Create a URL for the given RPC. This simply adds the qualified
 * service name, a slash, and the method name to the path of the given
@@ -8734,7 +8763,7 @@ const headerUserAgent = "User-Agent";
 function createMethodUrl(baseUrl, method) {
 	return baseUrl.toString().replace(/\/?$/, `/${method.parent.typeName}/${method.name}`);
 }
-// ../../node_modules/.pnpm/@connectrpc+connect@2.3.0_@bufbuild+protobuf@2.16.0/node_modules/@connectrpc/connect/dist/esm/protocol/normalize.js
+// ../../node_modules/.pnpm/@connectrpc+connect@2.3.0_@bufbuild+protobuf@2.17.0/node_modules/@connectrpc/connect/dist/esm/protocol/normalize.js
 /**
 *  Takes a partial protobuf messages of the
 *  specified message type as input, and returns full instances.
@@ -8762,7 +8791,7 @@ function normalizeIterable(desc, input) {
 		return res;
 	} };
 }
-// ../../node_modules/.pnpm/@connectrpc+connect@2.3.0_@bufbuild+protobuf@2.16.0/node_modules/@connectrpc/connect/dist/esm/interceptor.js
+// ../../node_modules/.pnpm/@connectrpc+connect@2.3.0_@bufbuild+protobuf@2.17.0/node_modules/@connectrpc/connect/dist/esm/interceptor.js
 /**
 * applyInterceptors takes the given UnaryFn or ServerStreamingFn, and wraps
 * it with each of the given interceptors, returning a new UnaryFn or
@@ -8773,7 +8802,7 @@ function applyInterceptors(next, interceptors) {
 	for (const i of interceptors.concat().reverse()) next = i(next);
 	return next;
 }
-// ../../node_modules/.pnpm/@connectrpc+connect@2.3.0_@bufbuild+protobuf@2.16.0/node_modules/@connectrpc/connect/dist/esm/protocol/serialization.js
+// ../../node_modules/.pnpm/@connectrpc+connect@2.3.0_@bufbuild+protobuf@2.17.0/node_modules/@connectrpc/connect/dist/esm/protocol/serialization.js
 /**
 * Sets default JSON serialization options for connect-es.
 *
@@ -8851,7 +8880,7 @@ function createJsonSerialization(desc, options) {
 		}
 	};
 }
-// ../../node_modules/.pnpm/@connectrpc+connect@2.3.0_@bufbuild+protobuf@2.16.0/node_modules/@connectrpc/connect/dist/esm/protocol-connect/content-type.js
+// ../../node_modules/.pnpm/@connectrpc+connect@2.3.0_@bufbuild+protobuf@2.17.0/node_modules/@connectrpc/connect/dist/esm/protocol-connect/content-type.js
 /**
 * Regular Expression that matches any valid Connect Content-Type header value.
 *
@@ -8905,7 +8934,7 @@ function errorFromJson(jsonValue, metadata, fallback) {
 	}
 	return error;
 }
-// ../../node_modules/.pnpm/@connectrpc+connect@2.3.0_@bufbuild+protobuf@2.16.0/node_modules/@connectrpc/connect/dist/esm/protocol-connect/end-stream.js
+// ../../node_modules/.pnpm/@connectrpc+connect@2.3.0_@bufbuild+protobuf@2.17.0/node_modules/@connectrpc/connect/dist/esm/protocol-connect/end-stream.js
 /**
 * Parse an EndStreamResponse of the Connect protocol.
 * Throws a ConnectError on malformed input.
@@ -8934,7 +8963,7 @@ function endStreamFromJson(data) {
 		error: "error" in jsonValue && jsonValue.error != null ? errorFromJson(jsonValue.error, metadata, parseErr) : void 0
 	};
 }
-// ../../node_modules/.pnpm/@connectrpc+connect@2.3.0_@bufbuild+protobuf@2.16.0/node_modules/@connectrpc/connect/dist/esm/protocol-connect/http-status.js
+// ../../node_modules/.pnpm/@connectrpc+connect@2.3.0_@bufbuild+protobuf@2.17.0/node_modules/@connectrpc/connect/dist/esm/protocol-connect/http-status.js
 /**
 * Determine the Connect error code for the given HTTP status code.
 * See https://connectrpc.com/docs/protocol/#http-to-error-code
@@ -8954,7 +8983,7 @@ function codeFromHttpStatus(httpStatus) {
 		default: return Code.Unknown;
 	}
 }
-// ../../node_modules/.pnpm/@connectrpc+connect@2.3.0_@bufbuild+protobuf@2.16.0/node_modules/@connectrpc/connect/dist/esm/protocol-connect/trailer-mux.js
+// ../../node_modules/.pnpm/@connectrpc+connect@2.3.0_@bufbuild+protobuf@2.17.0/node_modules/@connectrpc/connect/dist/esm/protocol-connect/trailer-mux.js
 /**
 * In unary RPCs, Connect transports trailing metadata as response header
 * fields, prefixed with "trailer-".
@@ -8972,7 +9001,7 @@ function trailerDemux(header) {
 	});
 	return [h, t];
 }
-// ../../node_modules/.pnpm/@connectrpc+connect@2.3.0_@bufbuild+protobuf@2.16.0/node_modules/@connectrpc/connect/dist/esm/protocol-connect/request-header.js
+// ../../node_modules/.pnpm/@connectrpc+connect@2.3.0_@bufbuild+protobuf@2.17.0/node_modules/@connectrpc/connect/dist/esm/protocol-connect/request-header.js
 /**
 * Creates headers for a Connect request.
 *
@@ -8986,7 +9015,7 @@ function requestHeader(methodKind, useBinaryFormat, timeoutMs, userProvidedHeade
 	if (!result.has("User-Agent") && setUserAgent) result.set(headerUserAgent, "connect-es/2.3.0");
 	return result;
 }
-// ../../node_modules/.pnpm/@connectrpc+connect@2.3.0_@bufbuild+protobuf@2.16.0/node_modules/@connectrpc/connect/dist/esm/protocol-connect/validate-response.js
+// ../../node_modules/.pnpm/@connectrpc+connect@2.3.0_@bufbuild+protobuf@2.17.0/node_modules/@connectrpc/connect/dist/esm/protocol-connect/validate-response.js
 /**
 * Validates response status and header for the Connect protocol.
 * Throws a ConnectError if the header indicates an error, or if
@@ -9015,7 +9044,7 @@ function validateResponse(methodKind, useBinaryFormat, status, headers) {
 	if ((parsedType === null || parsedType === void 0 ? void 0 : parsedType.binary) !== allowedContentType.binary || parsedType.stream !== allowedContentType.stream) throw new ConnectError(`unsupported content type ${mimeType}`, parsedType === void 0 ? Code.Unknown : Code.Internal, headers);
 	return { isUnaryError: false };
 }
-// ../../node_modules/.pnpm/@connectrpc+connect@2.3.0_@bufbuild+protobuf@2.16.0/node_modules/@connectrpc/connect/dist/esm/protocol-connect/get-request.js
+// ../../node_modules/.pnpm/@connectrpc+connect@2.3.0_@bufbuild+protobuf@2.17.0/node_modules/@connectrpc/connect/dist/esm/protocol-connect/get-request.js
 const contentTypePrefix = "application/";
 function encodeMessageForUrl(message, useBase64) {
 	if (useBase64) return base64Encode(message, "url");
@@ -9052,7 +9081,7 @@ function transformConnectPostToGetRequest(request, message, useBase64) {
 		header
 	});
 }
-// ../../node_modules/.pnpm/@connectrpc+connect@2.3.0_@bufbuild+protobuf@2.16.0/node_modules/@connectrpc/connect/dist/esm/protocol/run-call.js
+// ../../node_modules/.pnpm/@connectrpc+connect@2.3.0_@bufbuild+protobuf@2.17.0/node_modules/@connectrpc/connect/dist/esm/protocol/run-call.js
 /**
 * Runs a unary method with the given interceptors. Note that this function
 * is only used when implementing a Transport.
@@ -9186,6 +9215,10 @@ function setupSignal(opt) {
 		}
 	];
 }
+// ../client/dist/AgxClient-BA4aQrH_.mjs
+var AgxClient = class extends Context.Service()("agx-client/AgxClient") {};
+// ../client/dist/AgxConnection-DjM3TN_h.mjs
+var AgxConnection = class extends Context.Service()("agx-client/AgxConnection") {};
 // ../client/dist/agx_pb-BfvNjcp_.mjs
 /**
 * Describes the file agx/v1/agx.proto.
@@ -9229,7 +9262,1793 @@ const ResourceService = /*@__PURE__*/ serviceDesc(file_agx_v1_agx, 3);
 * @generated from service agx.v1.SessionProviderService
 */
 const SessionProviderService = /*@__PURE__*/ serviceDesc(file_agx_v1_agx, 4);
-// ../client/dist/error-CgJbvlzR.mjs
+// ../client/dist/schema-RKaMTZTp.mjs
+const ConnectionOptions = Schema$1.Struct({
+	executable: Schema$1.optionalKey(Schema$1.NonEmptyString),
+	config: Schema$1.optionalKey(Schema$1.String),
+	discovery: Schema$1.optionalKey(Schema$1.String)
+});
+const LifecycleToken = Schema$1.NonEmptyString.pipe(Schema$1.brand("agx/LifecycleToken"));
+const McpGrant = Schema$1.NonEmptyString.pipe(Schema$1.brand("agx/McpGrant"));
+const ManagementToken = Schema$1.NonEmptyString.pipe(Schema$1.brand("agx/ManagementToken"));
+const Bootstrap = Schema$1.Struct({
+	version: Schema$1.Literal(1),
+	data: Schema$1.Struct({ discovery: Schema$1.String })
+});
+const BootstrapFailure = Schema$1.Struct({ message: Schema$1.String });
+const Discovery = Schema$1.Struct({
+	url: Schema$1.URLFromString.check(Schema$1.makeFilter((url) => url.protocol === "http:" && url.hostname === "127.0.0.1" && url.port !== "" && url.username === "" && url.password === "" && url.pathname === "/" && url.search === "" && url.hash === "")),
+	token: ManagementToken,
+	instance_id: Schema$1.NonEmptyString,
+	config: Schema$1.NonEmptyString
+});
+// src/schema.ts
+const Options = Schema$1.Struct({
+	...ConnectionOptions.fields,
+	harness: Schema$1.optionalKey(Schema$1.String),
+	scopeDirectory: Schema$1.optionalKey(Schema$1.String),
+	mcpDirectory: Schema$1.optionalKey(Schema$1.String),
+	codemode: Schema$1.optionalKey(Schema$1.Boolean)
+});
+const ResourcePath = Schema$1.String.check(Schema$1.makeFilter((value) => value.length > 0 && !value.includes("\\") && !value.includes(":") && !value.includes("\0") && value.split("/").every((part) => part !== "" && part !== "." && part !== "..")));
+const SkillTree = Schema$1.Struct({
+	id: Schema$1.NonEmptyString,
+	name: Schema$1.NonEmptyString,
+	digest: Schema$1.String.check(Schema$1.isPattern(/^[a-f0-9]{64}$/)),
+	files: Schema$1.Array(Schema$1.Struct({
+		path: ResourcePath,
+		content: Schema$1.Uint8Array,
+		executable: Schema$1.Boolean
+	})),
+	directories: Schema$1.Array(ResourcePath)
+});
+const Frontmatter = Schema$1.Struct({
+	description: Schema$1.optionalKey(Schema$1.String),
+	"disable-model-invocation": Schema$1.optionalKey(Schema$1.Boolean)
+});
+const Snapshot$1 = Schema$1.Struct({
+	id: Schema$1.NonEmptyString,
+	directory: Schema$1.NonEmptyString,
+	harness: Schema$1.String,
+	requiredEnvironment: Schema$1.Array(Schema$1.NonEmptyString)
+});
+const LeaseEnvelope = Schema$1.Struct({
+	launch: Schema$1.Struct({
+		id: Schema$1.NonEmptyString,
+		snapshotId: Schema$1.NonEmptyString,
+		directory: Schema$1.NonEmptyString,
+		harness: Schema$1.String,
+		kind: Schema$1.Literal(Launch_Kind.RESOURCES)
+	}),
+	lifecycleToken: LifecycleToken
+});
+const LeaseResources = Schema$1.Struct({
+	snapshot: Snapshot$1,
+	content: Schema$1.Struct({
+		skills: Schema$1.Array(SkillTree),
+		instructions: Schema$1.String
+	}),
+	mcp: Schema$1.Array(Schema$1.Struct({
+		id: Schema$1.NonEmptyString,
+		url: Schema$1.URLFromString
+	})),
+	mcpRevision: Schema$1.NonEmptyString,
+	settings: Schema$1.Array(Schema$1.Struct({ path: Schema$1.Array(Schema$1.String) }))
+});
+const ResourceWatchEvent = Schema$1.Struct({ state: Schema$1.Union([Schema$1.Struct({
+	case: Schema$1.Literal("resources"),
+	value: LeaseResources
+}), Schema$1.Struct({
+	case: Schema$1.Literal("invalid"),
+	value: Schema$1.Struct({ diagnostics: Schema$1.Array(Schema$1.Struct({
+		code: Schema$1.String,
+		summary: Schema$1.String
+	})) })
+})]) });
+const Prepared = Schema$1.Struct({
+	...LeaseEnvelope.fields,
+	resources: LeaseResources,
+	grant: McpGrant,
+	renewAfterSeconds: Schema$1.Int.check(Schema$1.isGreaterThan(0)),
+	mcpDirectory: Schema$1.String
+});
+// src/SkillDeployer.ts
+var SkillDeployer = class extends Context.Service()("agx-opencode/SkillDeployer") {};
+// src/lease.ts
+const decodeSnapshot = Schema$1.decodeUnknownEffect(Snapshot$1);
+const decodeLeaseEnvelope = Schema$1.decodeUnknownEffect(LeaseEnvelope);
+const decodePrepared = Schema$1.decodeUnknownEffect(Prepared);
+const decodeResourceWatchEvent = Schema$1.decodeUnknownEffect(ResourceWatchEvent);
+const skillsOf = (skills) => skills.map((skill) => `${skill.id}:${skill.digest}`).join("\n");
+const urlsOf = (applied) => applied.endpoints.map((endpoint) => `${endpoint.name}:${endpoint.url.href}`).join("\n");
+const acquireLease = Effect$2.fn("acquireLease")(function* (onChange) {
+	const client = yield* AgxClient;
+	const connection = yield* AgxConnection;
+	const configuration = yield* Configuration;
+	const deployer = yield* SkillDeployer;
+	const digest = yield* Digest.Digest;
+	const lock = Semaphore.makeUnsafe(1);
+	const environmentFor = Effect$2.fn("lease.environmentFor")(function* (names) {
+		const inputs = {};
+		for (const name of names) {
+			const value = yield* Config.option(Config.String(name)).pipe(Effect$2.catchTag("ConfigError", (cause) => Effect$2.fail(new IntegrationError({
+				operation: "resource environment",
+				reason: "options",
+				cause
+			}))));
+			if (Option$2.isSome(value)) inputs[name] = value.value;
+		}
+		return inputs;
+	});
+	const apply = Effect$2.fn("lease.apply")(function* (target, resources) {
+		if (resources.settings.length > 0) return yield* new IntegrationError({
+			operation: "native settings are unsupported",
+			reason: "settings"
+		});
+		if (resources.mcp.some((endpoint) => endpoint.url.origin !== target.url.origin)) return yield* new IntegrationError({
+			operation: "MCP endpoint origin",
+			reason: "content"
+		});
+		return {
+			resources,
+			skills: yield* Effect$2.forEach(resources.content.skills, (tree) => deployer.prepare(tree)),
+			endpoints: yield* Effect$2.forEach(resources.mcp, Effect$2.fn("lease.endpoint")(function* (endpoint) {
+				const hash = yield* digest.digestHex(Digest.sha256, new TextEncoder().encode(endpoint.id));
+				return {
+					name: `agx-${endpoint.id.replace(/[^a-zA-Z0-9_-]/g, "-").slice(0, 15)}-${hash.slice(0, 12)}`,
+					url: endpoint.url
+				};
+			}))
+		};
+	});
+	const initial = yield* connection.discover();
+	const resolve = yield* client.resolve(initial, {
+		directory: configuration.scopeDirectory,
+		harness: configuration.harness
+	});
+	const environmentInputs = yield* environmentFor((yield* decodeSnapshot(resolve.snapshot).pipe(Effect$2.catchTag("SchemaError", (cause) => Effect$2.fail(new IntegrationError({
+		operation: "resolved snapshot",
+		reason: "content",
+		cause
+	}))))).requiredEnvironment);
+	const raw = yield* client.prepare(initial, {
+		directory: configuration.scopeDirectory,
+		harness: configuration.harness,
+		environmentInputs,
+		mcpDirectory: configuration.mcpDirectory
+	});
+	const envelope = yield* decodeLeaseEnvelope(raw).pipe(Effect$2.catchTag("SchemaError", (cause) => Effect$2.fail(new IntegrationError({
+		operation: "resource lease credentials",
+		reason: "content",
+		cause
+	}))));
+	yield* Effect$2.addFinalizer(() => connection.poll().pipe(Effect$2.flatMap((current) => client.release(current, envelope.launch.id, envelope.lifecycleToken)), Effect$2.catchTags({
+		ConnectionError: (error) => Effect$2.logWarning(error.message),
+		DaemonError: (error) => Effect$2.logWarning(error.message)
+	})));
+	const prepared = yield* decodePrepared(raw).pipe(Effect$2.catchTag("SchemaError", (cause) => Effect$2.fail(new IntegrationError({
+		operation: "prepared resources",
+		reason: "content",
+		cause
+	}))));
+	const active = {
+		...yield* apply(initial, prepared.resources),
+		prepared,
+		configuration: initial.config,
+		environmentInputs,
+		origin: initial.url.origin,
+		instance: initial.instance_id,
+		renewAt: (yield* Clock.currentTimeMillis) + prepared.renewAfterSeconds * 1e3
+	};
+	let pending = {
+		skills: false,
+		mcp: false
+	};
+	const receive = Effect$2.fn("lease.receive")(function* (target, resources) {
+		const next = yield* apply(target, resources);
+		const changes = {
+			skills: pending.skills || skillsOf(active.resources.content.skills) !== skillsOf(next.resources.content.skills),
+			mcp: pending.mcp || active.resources.mcpRevision !== next.resources.mcpRevision || urlsOf(active) !== urlsOf(next)
+		};
+		Object.assign(active, next, { origin: target.url.origin });
+		if (changes.skills || changes.mcp) {
+			pending = changes;
+			yield* onChange(changes);
+			pending = {
+				skills: false,
+				mcp: false
+			};
+		}
+	});
+	const restore = Effect$2.fn("lease.restore")(function* (target) {
+		yield* client.attach(target, {
+			launch: prepared.launch,
+			grant: prepared.grant,
+			lifecycleToken: prepared.lifecycleToken,
+			environmentInputs: active.environmentInputs,
+			mcpDirectory: prepared.mcpDirectory
+		});
+		active.instance = target.instance_id;
+		active.renewAt = (yield* Clock.currentTimeMillis) + prepared.renewAfterSeconds * 1e3;
+	});
+	const synchronize = Effect$2.fn("lease.synchronize")(function* () {
+		const target = yield* connection.poll();
+		if (active.instance !== target.instance_id) return yield* restore(target);
+		const now = yield* Clock.currentTimeMillis;
+		if (now < active.renewAt) return;
+		yield* client.renew(target, prepared.launch.id, prepared.lifecycleToken).pipe(Effect$2.catchTag("DaemonError", (error) => error.code === Code.NotFound || error.ended === "expired" ? restore(target) : Effect$2.fail(error)));
+		active.renewAt = now + prepared.renewAfterSeconds * 1e3;
+	});
+	let terminal = null;
+	const refused = (error) => error.ended === "revoked" || error.ended === "finished" ? Effect$2.sync(() => {
+		terminal = error;
+	}).pipe(Effect$2.andThen(Effect$2.fail(error))) : Effect$2.fail(error);
+	const ensure = Effect$2.suspend(() => terminal === null ? synchronize() : Effect$2.fail(terminal)).pipe(Effect$2.catchTag("DaemonError", (error) => error.code === Code.Unavailable || error.code === Code.Unknown || error.code === Code.DeadlineExceeded ? connection.reconnect(active.instance).pipe(Effect$2.andThen(synchronize())) : refused(error)), lock.withPermits(1));
+	let invalid = false;
+	const consume = Effect$2.fn("lease.consume")(function* (target, message) {
+		const event = yield* decodeResourceWatchEvent(message).pipe(Effect$2.catchTag("SchemaError", (cause) => Effect$2.fail(new IntegrationError({
+			operation: "resource watch event",
+			reason: "content",
+			cause
+		}))));
+		if (event.state.case === "invalid") {
+			if (!invalid) {
+				invalid = true;
+				yield* Effect$2.logWarning("AGX resources are invalid; keeping the last valid resources");
+			}
+			return true;
+		}
+		if (invalid) {
+			invalid = false;
+			yield* Effect$2.logInfo("AGX resources are valid again");
+		}
+		const resources = event.state.value;
+		const wanted = yield* environmentFor(resources.snapshot.requiredEnvironment);
+		const sent = active.environmentInputs;
+		if (Object.keys(wanted).length !== Object.keys(sent).length || Object.entries(wanted).some(([name, value]) => sent[name] !== value)) {
+			active.environmentInputs = wanted;
+			return false;
+		}
+		yield* receive(target, resources);
+		return true;
+	}, lock.withPermits(1));
+	const watch = Effect$2.gen(function* () {
+		yield* ensure;
+		const target = yield* connection.poll();
+		yield* client.watch(target, prepared.launch.id, active.environmentInputs, prepared.lifecycleToken).pipe(Stream.runForEachWhile((message) => consume(target, message)));
+	}).pipe(Effect$2.catchTag("DaemonError", refused));
+	yield* Effect$2.suspend(() => terminal === null ? watch : Effect$2.never).pipe(Effect$2.catchTags({
+		ConnectionError: (error) => Effect$2.logWarning(error.message),
+		DaemonError: (error) => Effect$2.logWarning(error.message),
+		IntegrationError: (error) => Effect$2.logWarning(error.message)
+	}), Effect$2.repeat(Schedule.spaced("1 second")), Effect$2.forkScoped);
+	return {
+		current: () => active,
+		ensure
+	};
+});
+// ../../node_modules/.pnpm/@effect+platform-node-shared@4.1.0_effect@4.1.0/node_modules/@effect/platform-node-shared/dist/internal/nodeChildProcessSpawner.js
+const buildSpawnOptions = (options, base, platform) => {
+	const detached = options.detached ?? platform !== "win32";
+	return {
+		...base,
+		detached,
+		shell: options.shell,
+		windowsHide: options.windowsHide ?? !detached
+	};
+};
+// ../../node_modules/.pnpm/@effect+platform-node-shared@4.1.0_effect@4.1.0/node_modules/@effect/platform-node-shared/dist/internal/utils.js
+/** @internal */
+const handleErrnoException = (module, method) => (err, [path]) => {
+	let reason = "Unknown";
+	switch (err.code) {
+		case "ENOENT":
+			reason = "NotFound";
+			break;
+		case "EACCES":
+		case "EPERM":
+			reason = "PermissionDenied";
+			break;
+		case "EEXIST":
+			reason = "AlreadyExists";
+			break;
+		case "EISDIR":
+			reason = "BadResource";
+			break;
+		case "ENOTDIR":
+			reason = "BadResource";
+			break;
+		case "EBUSY":
+			reason = "Busy";
+			break;
+		case "ELOOP": reason = "BadResource";
+	}
+	return PlatformError.systemError({
+		_tag: reason,
+		module,
+		method,
+		pathOrDescriptor: path,
+		syscall: err.syscall,
+		cause: err
+	});
+};
+// ../../node_modules/.pnpm/@effect+platform-node-shared@4.1.0_effect@4.1.0/node_modules/@effect/platform-node-shared/dist/internal/stream.js
+const destroyStream = (stream, cleanup, onDestroyed) => {
+	if (!("closed" in stream)) {
+		cleanup();
+		onDestroyed?.();
+		return;
+	}
+	const onDone = () => {
+		clearImmediate(immediate);
+		stream.off("error", onDone);
+		stream.off("close", onDone);
+		onDestroyed?.();
+	};
+	const onClosed = () => {
+		if (stream.closed) onDone();
+		else {
+			immediate = setImmediate(onClosed);
+			if (!onDestroyed) immediate.unref();
+		}
+	};
+	let immediate = setImmediate(onClosed);
+	if (!onDestroyed) immediate.unref();
+	stream.once("error", onDone);
+	stream.once("close", onDone);
+	cleanup();
+	if (!stream.closed) stream.destroy();
+};
+// ../../node_modules/.pnpm/@effect+platform-node-shared@4.1.0_effect@4.1.0/node_modules/@effect/platform-node-shared/dist/NodeSink.js
+/**
+* Creates a `Sink` that writes chunks to a Node writable stream, respecting
+* backpressure and mapping writable errors with `onError`. Unless `endOnDone`
+* is `false`, the writable is ended on completion and destroyed on upstream
+* failure or interruption.
+*
+* @stability unstable
+* @category constructors
+* @since 4.0.0
+*/
+const fromWritable = (options) => Sink.fromChannel(Channel.mapDone(fromWritableChannel(options), (_) => [_]));
+/**
+* Creates a `Channel` that pulls chunks from upstream and writes them to a
+* Node writable stream, respecting backpressure. Unless `endOnDone` is
+* `false`, the writable is ended when upstream is done and destroyed on
+* upstream failure or interruption.
+*
+* @stability unstable
+* @category constructors
+* @since 4.0.0
+*/
+const fromWritableChannel = (options) => Channel.fromTransform((pull) => {
+	const writable = options.evaluate();
+	const write = pullIntoWritable({
+		...options,
+		writable,
+		pull
+	});
+	return Effect$2.succeed(options.endOnDone === false ? write : Effect$2.onError(write, (cause) => Pull.isDoneCause(cause) ? Effect$2.void : releaseWritable(writable)));
+});
+const releaseWritable = (writable) => Effect$2.callback((resume) => {
+	const onDestroyed = () => resume(Effect$2.void);
+	if (writable.closed) {
+		const cleanup = finished(writable, { readable: false }, () => {
+			cleanup();
+			onDestroyed();
+		});
+	} else destroyStream(writable, constVoid, onDestroyed);
+});
+/**
+* Writes Effect chunks into a Node writable stream.
+*
+* **When to use**
+*
+* Use to implement custom Node stream adapters that already have an upstream
+* pull and need direct control over a writable stream.
+*
+* **Details**
+*
+* The loop waits for `drain` when needed, fails on writable errors, and ends
+* the writable on upstream completion unless `endOnDone` is `false`.
+*
+* @stability unstable
+* @category converting
+* @since 4.0.0
+*/
+const pullIntoWritable = (options) => Effect$2.withFiber((fiber) => {
+	const dispatcher = fiber.currentDispatcher;
+	const completion = Deferred.makeUnsafe();
+	const failure = Deferred.makeUnsafe();
+	const onError = (error) => Deferred.doneUnsafe(failure, Effect$2.failSync(() => options.onError(error)));
+	let errorEmitted = false;
+	const onStreamError = (error) => {
+		errorEmitted = true;
+		onError(error);
+	};
+	options.writable.on("error", onStreamError);
+	const cleanup = finished(options.writable, { readable: false }, (error) => {
+		if (error) onError(error);
+		else Deferred.doneUnsafe(completion, Effect$2.void);
+	});
+	return options.pull.pipe(Effect$2.flatMap((chunk) => {
+		let i = 0;
+		return Effect$2.callback((resume) => {
+			let cancelled = false;
+			const onFinish = () => dispatcher.scheduleTask(loop, 0);
+			const loop = () => {
+				options.writable.off("drain", loop);
+				options.writable.off("finish", onFinish);
+				for (; i < chunk.length;) {
+					if (cancelled) return;
+					if (!options.writable.write(chunk[i++], options.encoding, (error) => {
+						if (!error) return;
+						if (options.writable.closed) onError(error);
+						else dispatcher.scheduleTask(() => onError(error), 0);
+					})) {
+						if (!cancelled) {
+							options.writable.once("drain", loop);
+							options.writable.once("finish", onFinish);
+						}
+						return;
+					}
+				}
+				if (!cancelled) resume(Effect$2.void);
+			};
+			loop();
+			return Effect$2.sync(() => {
+				cancelled = true;
+				options.writable.off("drain", loop);
+				options.writable.off("finish", onFinish);
+			});
+		});
+	}), Effect$2.forever({ disableYield: true }), options.endOnDone !== false ? Pull.catchDone((_) => {
+		options.writable.end();
+		return Effect$2.andThen(Deferred.await(completion), Cause.done(_));
+	}) : identity, Effect$2.raceFirst(Deferred.await(failure)), Effect$2.ensuring(Effect$2.sync(() => {
+		cleanup();
+		const removeErrorListener = () => {
+			options.writable.off("error", onStreamError);
+			options.writable.off("error", removeErrorListener);
+			options.writable.off("close", removeErrorListener);
+		};
+		if (options.writable.errored && !options.writable.closed && !errorEmitted) {
+			options.writable.once("error", removeErrorListener);
+			options.writable.once("close", removeErrorListener);
+		} else removeErrorListener();
+	})));
+});
+// ../../node_modules/.pnpm/@effect+platform-node-shared@4.1.0_effect@4.1.0/node_modules/@effect/platform-node-shared/dist/NodeStream.js
+/**
+* Adapters between Node streams and Effect streams, channels, and readables.
+*
+* This module is the stream boundary for Node APIs. It wraps `Readable` and
+* `Duplex` values as Effect `Stream`s and `Channel`s, pipes Effect streams
+* through Node duplex streams, exposes an Effect `Stream` back to Node as a
+* `Readable`, and collects readable payloads into strings, array buffers, or
+* `Uint8Array`s with optional byte limits.
+*
+* @stability unstable
+* @since 4.0.0
+*/
+/**
+* Converts a Node readable stream into an Effect `Stream`, reading chunks with
+* independent read sizes and batch limits, mapping stream errors with `onError`,
+* and destroying the readable on completion unless `closeOnDone` is `false`.
+*
+* @stability unstable
+* @category constructors
+* @since 4.0.0
+*/
+const fromReadable = (options) => Stream.fromChannel(fromReadableChannel(options));
+/**
+* Creates a `Channel` that pulls chunks from a Node readable stream, mapping
+* errors with `onError` and destroying the readable on completion unless
+* `closeOnDone` is `false`.
+*
+* @stability unstable
+* @category constructors
+* @since 4.0.0
+*/
+const fromReadableChannel = (options) => Channel.fromTransform((_, scope) => readableToPullUnsafe({
+	scope,
+	readable: options.evaluate(),
+	onError: options.onError ?? defaultOnError,
+	chunkSize: options.chunkSize,
+	readSize: options.readSize,
+	closeOnDone: options.closeOnDone
+}));
+const readableToPullUnsafe = (options) => {
+	const readable = options.readable;
+	const chunkSize = options.chunkSize ?? 4096;
+	const closeOnDone = options.closeOnDone ?? true;
+	const exit = options.exit ?? MutableRef.make(void 0);
+	const latch = options.latch ?? Latch.makeUnsafe(false);
+	function onReadable() {
+		latch.openUnsafe();
+	}
+	readable.on("readable", onReadable);
+	const cleanup = finished(readable, {
+		readable: true,
+		writable: false
+	}, (error) => {
+		exit.current ??= Exit.fail(error ? options.onError(error) : Cause.Done());
+		latch.openUnsafe();
+	});
+	const pull = Effect$2.suspend(function loop() {
+		let item = options.readable.read(options.readSize);
+		if (item === null) {
+			if (exit.current) return exit.current;
+			if (readable.readableEnded) return Effect$2.fail(Cause.Done());
+			latch.closeUnsafe();
+			return Effect$2.flatMap(latch.await, loop);
+		}
+		const chunk = Arr.of(item);
+		while (chunk.length < chunkSize) {
+			item = options.readable.read(options.readSize);
+			if (item === null) break;
+			chunk.push(item);
+		}
+		return Effect$2.succeed(chunk);
+	});
+	return Effect$2.as(Scope.addFinalizer(options.scope, Effect$2.sync(() => {
+		readable.off("readable", onReadable);
+		if (closeOnDone) destroyStream(readable, cleanup);
+		else cleanup();
+	})), pull);
+};
+const defaultOnError = (error) => new Cause.UnknownError(error);
+// ../../node_modules/.pnpm/@effect+platform-node-shared@4.1.0_effect@4.1.0/node_modules/@effect/platform-node-shared/dist/NodeChildProcessSpawner.js
+const toError = (error) => error instanceof globalThis.Error ? error : new globalThis.Error(String(error));
+const toPlatformError = (method, error, command) => {
+	const { commands } = flattenCommand(command);
+	const format = globalThis.process.platform === "win32" ? "windows" : "posix";
+	const commandStr = commands.map((cmd) => CommandLine.display([cmd.command, ...cmd.args], { format })).join(" | ");
+	return handleErrnoException("ChildProcess", method)(error, [commandStr]);
+};
+const unwrap = (value) => Redacted.isRedacted(value) ? Redacted.value(value) : value;
+const findNulCharacter = (command) => {
+	if (command.command.includes("\0")) return "The command contains a NUL character";
+	const index = command.args.findIndex((arg) => unwrap(arg).includes("\0"));
+	if (index !== -1) return `Argument ${index + 1} contains a NUL character`;
+	for (const [name, value] of Object.entries(command.options.env ?? {})) if (value !== void 0 && unwrap(value).includes("\0")) return `The environment variable ${name} contains a NUL character`;
+};
+const processGroupGraceMillis = 1e3;
+const processGroupPollIntervalMillis = 10;
+const handleInputErrors = (writable) => {
+	const onError = () => {};
+	writable.on("error", onError);
+	writable.once("close", () => writable.off("error", onError));
+};
+/** Node has recorded the leader's exit, after which its PID may be reused by an unrelated process. */
+const hasExited = (childProcess) => childProcess.exitCode !== null || childProcess.signalCode !== null;
+/**
+* A non-detached leader shares its parent's process group, so once it has
+* exited there is no group of its own left to signal or poll.
+*/
+const ownsProcessGroup = (command, childProcess) => command.options.detached !== false || !hasExited(childProcess);
+/**
+* The process group exists but has no member that can be signalled, such as
+* on macOS when its remaining members are zombies.
+*/
+const isUnsignallableProcessGroup = (error) => error?.code === "EPERM";
+/** The leader has not exited, or a member of its process group still exists. */
+const isProcessAlive = (command, childProcess) => {
+	if (!hasExited(childProcess)) return true;
+	if (globalThis.process.platform === "win32" || !ownsProcessGroup(command, childProcess)) return false;
+	try {
+		globalThis.process.kill(-childProcess.pid, 0);
+		return true;
+	} catch (error) {
+		return isUnsignallableProcessGroup(error);
+	}
+};
+const taskkill = (childProcess, onExit = () => {}) => {
+	if (hasExited(childProcess)) {
+		onExit(null);
+		return;
+	}
+	NodeChildProcess.execFile("taskkill", [
+		"/pid",
+		String(childProcess.pid),
+		"/T",
+		"/F"
+	], { windowsHide: true }, onExit);
+};
+const make$3 = /*#__PURE__*/ Effect$2.gen(function* () {
+	const fs = yield* FileSystem.FileSystem;
+	const path = yield* Path$2.Path;
+	const resolveWorkingDirectory = Effect$2.fnUntraced(function* (options) {
+		if (Predicate.isUndefined(options.cwd)) return void 0;
+		yield* fs.access(options.cwd);
+		return path.resolve(options.cwd);
+	});
+	const resolveEnvironment = (options) => {
+		if (options.env === void 0) return void 0;
+		const env = options.extendEnv === true ? { ...globalThis.process.env } : {};
+		for (const [key, value] of Object.entries(options.env)) if (value === void 0) delete env[key];
+		else env[key] = unwrap(value);
+		return env;
+	};
+	const inputToStdioOption = (input) => Stream.isStream(input) ? "pipe" : input;
+	const outputToStdioOption = (input) => Sink.isSink(input) ? "pipe" : input;
+	const resolveStdinOption = (options) => {
+		const defaultConfig = {
+			stream: "pipe",
+			encoding: "utf-8",
+			endOnDone: true
+		};
+		if (Predicate.isUndefined(options.stdin)) return defaultConfig;
+		if (typeof options.stdin === "string") return {
+			...defaultConfig,
+			stream: options.stdin
+		};
+		if (Stream.isStream(options.stdin)) return {
+			...defaultConfig,
+			stream: options.stdin
+		};
+		return {
+			stream: options.stdin.stream,
+			encoding: options.stdin.encoding ?? defaultConfig.encoding,
+			endOnDone: options.stdin.endOnDone ?? defaultConfig.endOnDone
+		};
+	};
+	const resolveOutputOption = (options, streamName) => {
+		const option = options[streamName];
+		if (Predicate.isUndefined(option)) return { stream: "pipe" };
+		if (typeof option === "string") return { stream: option };
+		if (Sink.isSink(option)) return { stream: option };
+		return { stream: option.stream };
+	};
+	const resolveAdditionalFds = (options) => {
+		if (Predicate.isUndefined(options.additionalFds)) return [];
+		const result = [];
+		for (const [name, config] of Object.entries(options.additionalFds)) {
+			const fd = ChildProcess.parseFdName(name);
+			if (Predicate.isNotUndefined(fd)) result.push({
+				fd,
+				config
+			});
+		}
+		return result.sort((a, b) => a.fd - b.fd);
+	};
+	const buildStdioArray = (stdinConfig, stdoutConfig, stderrConfig, additionalFds) => {
+		const stdio = [
+			inputToStdioOption(stdinConfig.stream),
+			outputToStdioOption(stdoutConfig.stream),
+			outputToStdioOption(stderrConfig.stream)
+		];
+		if (additionalFds.length === 0) return stdio;
+		const maxFd = additionalFds.reduce((max, { fd }) => Math.max(max, fd), 2);
+		for (let i = 3; i <= maxFd; i++) stdio[i] = "ignore";
+		for (const { fd } of additionalFds) stdio[fd] = "pipe";
+		return stdio;
+	};
+	const runInputStream = (stream, sink, inputFailure) => Effect$2.forkScoped(Stream.run(Stream.tapError(stream, (error) => Deferred.fail(inputFailure, error)), sink));
+	const setupAdditionalFds = Effect$2.fnUntraced(function* (command, childProcess, additionalFds, inputFailure) {
+		if (additionalFds.length === 0) return {
+			getInputFd: () => Sink.drain,
+			getOutputFd: () => Stream.empty
+		};
+		const inputSinks = /* @__PURE__ */ new Map();
+		const outputStreams = /* @__PURE__ */ new Map();
+		const setupInput = (fd, nodeStream, stream) => Effect$2.suspend(() => {
+			let sink = Sink.drain;
+			if (nodeStream && "write" in nodeStream) {
+				handleInputErrors(nodeStream);
+				sink = fromWritable({
+					evaluate: () => nodeStream,
+					onError: (error) => toPlatformError(`fromWritable(fd${fd})`, toError(error), command)
+				});
+			}
+			if (stream) return Effect$2.map(runInputStream(stream, sink, inputFailure), () => {
+				inputSinks.set(fd, sink);
+			});
+			inputSinks.set(fd, sink);
+			return Effect$2.void;
+		});
+		const setupOutput = (fd, nodeStream, sink) => {
+			let stream = Stream.empty;
+			if (nodeStream && "read" in nodeStream) {
+				const passThrough = new PassThrough();
+				let error = void 0;
+				passThrough.on("error", (cause) => {
+					error ??= cause;
+				});
+				nodeStream.on("error", (cause) => passThrough.destroy(cause));
+				nodeStream.pipe(passThrough);
+				const onError = (cause) => toPlatformError(`fromReadable(fd${fd})`, toError(cause), command);
+				stream = Stream.suspend(() => error === void 0 ? fromReadable({
+					evaluate: () => passThrough,
+					onError
+				}) : Stream.fail(onError(error)));
+			}
+			if (sink) stream = Stream.transduce(stream, sink);
+			outputStreams.set(fd, stream);
+		};
+		for (const { config, fd } of additionalFds) {
+			const nodeStream = childProcess.stdio[fd];
+			switch (config.type) {
+				case "input":
+					yield* setupInput(fd, nodeStream, config.stream);
+					break;
+				case "output":
+					setupOutput(fd, nodeStream, config.sink);
+					break;
+				case "duplex":
+					if (nodeStream && "allowHalfOpen" in nodeStream) nodeStream.allowHalfOpen = true;
+					setupOutput(fd, nodeStream, config.sink);
+					yield* setupInput(fd, nodeStream, config.stream);
+			}
+		}
+		return {
+			getInputFd: (fd) => inputSinks.get(fd) ?? Sink.drain,
+			getOutputFd: (fd) => outputStreams.get(fd) ?? Stream.empty
+		};
+	});
+	const setupChildStdin = (command, childProcess, config, inputFailure) => Effect$2.suspend(() => {
+		let sink = Sink.drain;
+		if (Predicate.isNotNull(childProcess.stdin)) {
+			handleInputErrors(childProcess.stdin);
+			sink = fromWritable({
+				evaluate: () => childProcess.stdin,
+				onError: (error) => toPlatformError("fromWritable(stdin)", toError(error), command),
+				endOnDone: config.endOnDone,
+				encoding: config.encoding
+			});
+		}
+		if (Stream.isStream(config.stream)) return Effect$2.as(runInputStream(config.stream, sink, inputFailure), sink);
+		return Effect$2.succeed(sink);
+	});
+	const setupChildOutputStreams = (command, childProcess, stdoutConfig, stderrConfig) => {
+		let stdout = childProcess.stdout ? (() => {
+			const passThrough = new PassThrough();
+			childProcess.stdout.on("error", (error) => passThrough.destroy(error));
+			childProcess.stdout.pipe(passThrough);
+			return fromReadable({
+				evaluate: () => passThrough,
+				onError: (error) => toPlatformError("fromReadable(stdout)", toError(error), command)
+			});
+		})() : Stream.empty;
+		let stderr = childProcess.stderr ? (() => {
+			const passThrough = new PassThrough();
+			childProcess.stderr.on("error", (error) => passThrough.destroy(error));
+			childProcess.stderr.pipe(passThrough);
+			return fromReadable({
+				evaluate: () => passThrough,
+				onError: (error) => toPlatformError("fromReadable(stderr)", toError(error), command)
+			});
+		})() : Stream.empty;
+		if (Sink.isSink(stdoutConfig.stream)) stdout = Stream.transduce(stdout, stdoutConfig.stream);
+		if (Sink.isSink(stderrConfig.stream)) stderr = Stream.transduce(stderr, stderrConfig.stream);
+		const all = Stream.merge(stdout, stderr);
+		return {
+			stdout,
+			stderr,
+			all
+		};
+	};
+	const spawn = (command, spawnOptions) => Effect$2.callback((resume) => {
+		const deferred = Deferred.makeUnsafe();
+		const handle = NodeChildProcess.spawn(command.command, command.args.map(unwrap), spawnOptions);
+		handle.on("error", (error) => {
+			if (command.args.some(Redacted.isRedacted)) Object.assign(error, { spawnargs: [command.command, ...command.args.map((arg) => Redacted.isRedacted(arg) ? "<redacted>" : arg)] });
+			resume(Effect$2.fail(toPlatformError("spawn", error, command)));
+		});
+		handle.on("exit", (...args) => {
+			Deferred.doneUnsafe(deferred, Exit.succeed(args));
+		});
+		handle.on("spawn", () => {
+			resume(Effect$2.succeed([handle, deferred]));
+		});
+		return Effect$2.sync(() => {
+			handle.kill("SIGTERM");
+		});
+	});
+	const killProcessGroup = (command, childProcess, signal) => {
+		if (globalThis.process.platform === "win32") return Effect$2.callback((resume) => {
+			taskkill(childProcess, (error) => {
+				if (error) resume(Effect$2.fail(toPlatformError("kill", toError(error), command)));
+				else resume(Effect$2.void);
+			});
+		});
+		return Effect$2.try({
+			try: () => {
+				globalThis.process.kill(-childProcess.pid, signal);
+			},
+			catch: (error) => toPlatformError("kill", toError(error), command)
+		});
+	};
+	const killProcessGroupOnExit = (childProcess, signal) => {
+		if (globalThis.process.platform === "win32") {
+			taskkill(childProcess);
+			return;
+		}
+		try {
+			globalThis.process.kill(-childProcess.pid, signal);
+		} catch {}
+	};
+	const killProcess = (command, childProcess, signal) => Effect$2.suspend(() => {
+		if (!childProcess.kill(signal)) {
+			const error = new globalThis.Error("Failed to kill child process");
+			return Effect$2.fail(toPlatformError("kill", error, command));
+		}
+		return Effect$2.void;
+	});
+	/** Waits for the leader and its process group, bounded by native time. */
+	const awaitProcessExit = (command, childProcess, timeoutMillis) => Effect$2.callback((resume) => {
+		const deadline = Date.now() + timeoutMillis;
+		let timer;
+		const stop = () => {
+			clearTimeout(timer);
+			childProcess.removeListener("exit", poll);
+		};
+		const poll = () => {
+			clearTimeout(timer);
+			if (Date.now() >= deadline || !isProcessAlive(command, childProcess)) {
+				stop();
+				resume(Effect$2.void);
+				return;
+			}
+			timer = setTimeout(poll, processGroupPollIntervalMillis);
+		};
+		childProcess.on("exit", poll);
+		poll();
+		return Effect$2.sync(stop);
+	});
+	const terminateProcessGroup = Effect$2.fnUntraced(function* (command, childProcess, exitSignal, options) {
+		const signalGroup = (signal) => ownsProcessGroup(command, childProcess) ? killProcessGroup(command, childProcess, signal).pipe(Effect$2.catch((error) => hasExited(childProcess) && isUnsignallableProcessGroup(error.cause) ? Effect$2.void : killProcess(command, childProcess, signal))) : killProcess(command, childProcess, signal);
+		yield* signalGroup(options?.killSignal ?? "SIGTERM");
+		if (Predicate.isUndefined(options?.forceKillAfter)) {
+			yield* Deferred.await(exitSignal);
+			yield* awaitProcessExit(command, childProcess, processGroupGraceMillis);
+		} else {
+			yield* awaitProcessExit(command, childProcess, Duration.toMillis(options.forceKillAfter));
+			if (isProcessAlive(command, childProcess)) {
+				yield* signalGroup("SIGKILL");
+				yield* awaitProcessExit(command, childProcess, processGroupGraceMillis);
+			}
+		}
+		yield* Deferred.await(exitSignal);
+	});
+	/**
+	* Get the appropriate source stream from a process handle based on the
+	* `from` pipe option.
+	*/
+	const getSourceStream = (handle, from) => {
+		const fromOption = from ?? "stdout";
+		switch (fromOption) {
+			case "stdout": return handle.stdout;
+			case "stderr": return handle.stderr;
+			case "all": return handle.all;
+			default: {
+				const fd = ChildProcess.parseFdName(fromOption);
+				if (Predicate.isNotUndefined(fd)) return handle.getOutputFd(fd);
+				return handle.stdout;
+			}
+		}
+	};
+	const spawnCommand = Effect$2.fnUntraced(function* (cmd) {
+		switch (cmd._tag) {
+			case "StandardCommand": {
+				if (cmd.options.shell !== void 0 && cmd.options.shell !== false && cmd.args.length > 0) return yield* Effect$2.fail(PlatformError.badArgument({
+					module: "ChildProcess",
+					method: "spawn",
+					description: "The shell option cannot be combined with arguments; pass the whole script as the command"
+				}));
+				const nulCharacter = findNulCharacter(cmd);
+				if (nulCharacter !== void 0) return yield* Effect$2.fail(PlatformError.badArgument({
+					module: "ChildProcess",
+					method: "spawn",
+					description: nulCharacter
+				}));
+				const stdinConfig = resolveStdinOption(cmd.options);
+				const stdoutConfig = resolveOutputOption(cmd.options, "stdout");
+				const stderrConfig = resolveOutputOption(cmd.options, "stderr");
+				const resolvedAdditionalFds = resolveAdditionalFds(cmd.options);
+				let isReferenced = true;
+				const cwd = yield* resolveWorkingDirectory(cmd.options);
+				const env = resolveEnvironment(cmd.options);
+				const stdio = buildStdioArray(stdinConfig, stdoutConfig, stderrConfig, resolvedAdditionalFds);
+				const [childProcess, exitSignal] = yield* Effect$2.acquireRelease(spawn(cmd, buildSpawnOptions(cmd.options, {
+					cwd,
+					env,
+					stdio
+				}, process.platform)), Effect$2.fnUntraced(function* ([childProcess, exitSignal]) {
+					if (yield* Deferred.isDone(exitSignal)) {
+						const [code] = yield* Deferred.await(exitSignal);
+						if (code !== 0 && Predicate.isNotNull(code)) yield* Effect$2.ignore(terminateProcessGroup(cmd, childProcess, exitSignal, cmd.options));
+						else if (isReferenced && process.platform !== "win32" && cmd.options.detached !== false) yield* Effect$2.ignore(terminateProcessGroup(cmd, childProcess, exitSignal, cmd.options));
+						return;
+					}
+					if (!isReferenced) return;
+					yield* Effect$2.ignore(terminateProcessGroup(cmd, childProcess, exitSignal, cmd.options));
+				}));
+				const pid = ProcessId(childProcess.pid);
+				if (cmd.options.detached !== false) childProcess.on("exit", (code) => {
+					if (code !== 0 && Predicate.isNotNull(code)) killProcessGroupOnExit(childProcess, cmd.options.killSignal ?? "SIGTERM");
+				});
+				const reref = Effect$2.sync(() => {
+					if (!isReferenced) {
+						childProcess.ref();
+						isReferenced = true;
+					}
+				});
+				const unref = Effect$2.sync(() => {
+					if (isReferenced) {
+						childProcess.unref();
+						isReferenced = false;
+					}
+					return reref;
+				});
+				const inputFailure = Deferred.makeUnsafe();
+				const stdin = yield* setupChildStdin(cmd, childProcess, stdinConfig, inputFailure);
+				const { all, stderr, stdout } = setupChildOutputStreams(cmd, childProcess, stdoutConfig, stderrConfig);
+				const { getInputFd, getOutputFd } = yield* setupAdditionalFds(cmd, childProcess, resolvedAdditionalFds, inputFailure);
+				const isRunning = Effect$2.map(Deferred.isDone(exitSignal), (done) => !done);
+				const exitCode = Effect$2.flatMap(Effect$2.raceFirst(Deferred.await(exitSignal), Deferred.await(inputFailure)), ([code, signal]) => {
+					if (Deferred.isDoneUnsafe(inputFailure)) return Deferred.await(inputFailure);
+					if (Predicate.isNotNull(code)) return Effect$2.succeed(ExitCode(code));
+					const error = new globalThis.Error(`Process interrupted due to receipt of signal: '${signal}'`);
+					return Effect$2.fail(toPlatformError("exitCode", error, cmd));
+				});
+				const kill = (options) => terminateProcessGroup(cmd, childProcess, exitSignal, options);
+				return makeHandle({
+					pid,
+					exitCode,
+					isRunning,
+					kill,
+					stdin,
+					stdout,
+					stderr,
+					all,
+					getInputFd,
+					getOutputFd,
+					unref
+				});
+			}
+			case "PipedCommand": {
+				const { commands, pipeOptions } = flattenCommand(cmd);
+				const [root, ...pipeline] = commands;
+				const handles = [yield* spawnCommand(root)];
+				for (let i = 0; i < pipeline.length; i++) {
+					const command = pipeline[i];
+					const options = pipeOptions[i] ?? {};
+					const stdinConfig = resolveStdinOption(command.options);
+					const sourceStream = Stream.unwrap(Effect$2.succeed(getSourceStream(handles[handles.length - 1], options.from)));
+					const toOption = options.to ?? "stdin";
+					if (toOption === "stdin") handles.push(yield* spawnCommand(ChildProcess.make(command.command, command.args, {
+						...command.options,
+						stdin: {
+							...stdinConfig,
+							stream: sourceStream
+						}
+					})));
+					else {
+						const fd = ChildProcess.parseFdName(toOption);
+						if (Predicate.isNotUndefined(fd)) {
+							const fdName = ChildProcess.fdName(fd);
+							const existingFds = command.options.additionalFds ?? {};
+							const existingFd = existingFds[fdName];
+							const fdConfig = existingFd?.type === "duplex" ? {
+								...existingFd,
+								stream: sourceStream
+							} : {
+								type: "input",
+								stream: sourceStream
+							};
+							handles.push(yield* spawnCommand(ChildProcess.make(command.command, command.args, {
+								...command.options,
+								additionalFds: {
+									...existingFds,
+									[fdName]: fdConfig
+								}
+							})));
+						} else handles.push(yield* spawnCommand(ChildProcess.make(command.command, command.args, {
+							...command.options,
+							stdin: {
+								...stdinConfig,
+								stream: sourceStream
+							}
+						})));
+					}
+				}
+				const handle = handles[handles.length - 1];
+				const kill = (options) => Effect$2.forEach([...handles].reverse(), (handle) => Effect$2.ignore(handle.kill(options)), { discard: true });
+				const unref = Effect$2.gen(function* () {
+					const rerefs = [];
+					for (const handle of handles) rerefs.push(yield* handle.unref);
+					return Effect$2.forEach([...rerefs].reverse(), (reref) => reref, { discard: true });
+				});
+				return makeHandle({
+					pid: handle.pid,
+					exitCode: handle.exitCode,
+					isRunning: handle.isRunning,
+					kill,
+					stdin: handles[0].stdin,
+					stdout: handle.stdout,
+					stderr: handle.stderr,
+					all: handle.all,
+					getInputFd: handle.getInputFd,
+					getOutputFd: handle.getOutputFd,
+					unref
+				});
+			}
+		}
+	});
+	return make$1(spawnCommand);
+});
+/**
+* Layer that provides the `NodeChildProcessSpawner` implementation.
+*
+* @stability unstable
+* @category layers
+* @since 4.0.0
+*/
+const layer$9 = /*#__PURE__*/ Layer.effect(ChildProcessSpawner, make$3);
+/**
+* Flattens a `Command` into an array of `StandardCommand`s along with pipe
+* options for each connection.
+*
+* @stability unstable
+* @category transforming
+* @since 4.0.0
+*/
+const flattenCommand = (command) => {
+	const commands = [];
+	const pipeOptions = [];
+	const flatten = (cmd) => {
+		switch (cmd._tag) {
+			case "StandardCommand":
+				commands.push(cmd);
+				break;
+			case "PipedCommand":
+				flatten(cmd.left);
+				pipeOptions.push(cmd.options);
+				flatten(cmd.right);
+		}
+	};
+	flatten(command);
+	if (commands.length === 0) throw new Error("flattenCommand produced empty commands array");
+	const [first, ...rest] = commands;
+	return {
+		commands: [first, ...rest],
+		pipeOptions
+	};
+};
+// ../../node_modules/.pnpm/@effect+platform-node-shared@4.1.0_effect@4.1.0/node_modules/@effect/platform-node-shared/dist/NodeFileSystem.js
+/**
+* Shared Node-compatible implementation of Effect's `FileSystem` service.
+*
+* This module adapts Node's `node:fs`, `node:os`, and `node:path` APIs into a
+* `FileSystem` layer for Effect programs running on Node-compatible runtimes.
+* Platform packages use it to provide file and directory I/O, permissions,
+* links, metadata, temporary files and directories, and file watching through
+* the shared `FileSystem` service.
+*
+* @stability unstable
+* @since 4.0.0
+*/
+const handleBadArgument = (method) => (err) => PlatformError.badArgument({
+	module: "FileSystem",
+	method,
+	description: err.message ?? String(err)
+});
+const bigintToNumber = (value, field) => {
+	const number = Number(value);
+	if (!Number.isSafeInteger(number)) throw new RangeError(`${field} exceeds the safe integer range: ${value}`);
+	return number;
+};
+const bigintToNumberOption = (value) => Option$2.flatMap(Option$2.fromNullishOr(value), BI.toNumber);
+const toUint64 = (value) => BigInt.asUintN(64, value);
+const toUint64Option = (value) => Option$2.map(Option$2.fromNullishOr(value), toUint64);
+const positionToNumber = (position, method) => Effect$2.try({
+	try: () => bigintToNumber(position, "position"),
+	catch: handleBadArgument(method)
+});
+const access = /*#__PURE__*/ (() => {
+	const nodeAccess = /*#__PURE__*/ effectify(NFS.access, /*#__PURE__*/ handleErrnoException("FileSystem", "access"), /*#__PURE__*/ handleBadArgument("access"));
+	return (path, options) => {
+		let mode = NFS.constants.F_OK;
+		if (options?.readable) mode |= NFS.constants.R_OK;
+		if (options?.writable) mode |= NFS.constants.W_OK;
+		return nodeAccess(path, mode);
+	};
+})();
+const copy = /*#__PURE__*/ (() => {
+	const nodeCp = /*#__PURE__*/ effectify(NFS.cp, /*#__PURE__*/ handleErrnoException("FileSystem", "copy"), /*#__PURE__*/ handleBadArgument("copy"));
+	return (fromPath, toPath, options) => nodeCp(fromPath, toPath, {
+		force: options?.overwrite ?? false,
+		preserveTimestamps: options?.preserveTimestamps ?? false,
+		recursive: true
+	});
+})();
+const copyFile = /*#__PURE__*/ (() => {
+	const nodeCopyFile = /*#__PURE__*/ effectify(NFS.copyFile, /*#__PURE__*/ handleErrnoException("FileSystem", "copyFile"), /*#__PURE__*/ handleBadArgument("copyFile"));
+	return (fromPath, toPath) => nodeCopyFile(fromPath, toPath);
+})();
+const chmod = /*#__PURE__*/ (() => {
+	const nodeChmod = /*#__PURE__*/ effectify(NFS.chmod, /*#__PURE__*/ handleErrnoException("FileSystem", "chmod"), /*#__PURE__*/ handleBadArgument("chmod"));
+	return (path, mode) => nodeChmod(path, mode);
+})();
+const chown = /*#__PURE__*/ (() => {
+	const nodeChown = /*#__PURE__*/ effectify(NFS.chown, /*#__PURE__*/ handleErrnoException("FileSystem", "chown"), /*#__PURE__*/ handleBadArgument("chown"));
+	return (path, uid, gid) => nodeChown(path, uid, gid);
+})();
+const link = /*#__PURE__*/ (() => {
+	const nodeLink = /*#__PURE__*/ effectify(NFS.link, /*#__PURE__*/ handleErrnoException("FileSystem", "link"), /*#__PURE__*/ handleBadArgument("link"));
+	return (existingPath, newPath) => nodeLink(existingPath, newPath);
+})();
+const makeDirectory = /*#__PURE__*/ (() => {
+	const nodeMkdir = /*#__PURE__*/ effectify(NFS.mkdir, /*#__PURE__*/ handleErrnoException("FileSystem", "makeDirectory"), /*#__PURE__*/ handleBadArgument("makeDirectory"));
+	return (path, options) => nodeMkdir(path, {
+		recursive: options?.recursive ?? false,
+		mode: options?.mode
+	});
+})();
+const makeTempDirectoryFactory = (method) => {
+	const nodeMkdtemp = effectify(NFS.mkdtemp, handleErrnoException("FileSystem", method), handleBadArgument(method));
+	return (options) => Effect$2.suspend(() => {
+		const prefix = options?.prefix ?? "";
+		const directory = typeof options?.directory === "string" ? Path$1.join(options.directory, ".") : OS.tmpdir();
+		return nodeMkdtemp(prefix ? Path$1.join(directory, prefix) : directory + "/");
+	});
+};
+const makeTempDirectory = /*#__PURE__*/ makeTempDirectoryFactory("makeTempDirectory");
+const removeFactory = (method) => {
+	const nodeRm = effectify(NFS.rm, handleErrnoException("FileSystem", method), handleBadArgument(method));
+	return (path, options) => nodeRm(path, {
+		recursive: options?.recursive ?? false,
+		force: options?.force ?? false
+	});
+};
+const remove = /*#__PURE__*/ removeFactory("remove");
+const makeTempDirectoryScoped = /*#__PURE__*/ (() => {
+	const makeDirectory = /*#__PURE__*/ makeTempDirectoryFactory("makeTempDirectoryScoped");
+	const removeDirectory = /*#__PURE__*/ removeFactory("makeTempDirectoryScoped");
+	return (options) => Effect$2.acquireRelease(makeDirectory(options), (directory) => Effect$2.orDie(removeDirectory(directory, {
+		recursive: true,
+		force: true
+	})));
+})();
+const openFlagBits = (flag) => {
+	const { O_APPEND, O_CREAT, O_EXCL, O_RDONLY, O_RDWR, O_TRUNC, O_WRONLY } = NFS.constants;
+	switch (flag) {
+		case "r": return O_RDONLY;
+		case "r+": return O_RDWR;
+		case "w": return O_TRUNC | O_CREAT | O_WRONLY;
+		case "wx": return O_TRUNC | O_CREAT | O_WRONLY | O_EXCL;
+		case "w+": return O_TRUNC | O_CREAT | O_RDWR;
+		case "wx+": return O_TRUNC | O_CREAT | O_RDWR | O_EXCL;
+		case "a": return O_APPEND | O_CREAT | O_WRONLY;
+		case "ax": return O_APPEND | O_CREAT | O_WRONLY | O_EXCL;
+		case "a+": return O_APPEND | O_CREAT | O_RDWR;
+		case "ax+": return O_APPEND | O_CREAT | O_RDWR | O_EXCL;
+	}
+};
+const noFollowFlags = (method, flag) => Effect$2.suspend(() => {
+	const { O_NOFOLLOW } = NFS.constants;
+	if (process.platform === "win32" || typeof O_NOFOLLOW !== "number" || O_NOFOLLOW === 0) return Effect$2.fail(PlatformError.badArgument({
+		module: "FileSystem",
+		method,
+		description: "noFollow is not supported on this platform"
+	}));
+	return Effect$2.succeed(openFlagBits(flag) | O_NOFOLLOW);
+});
+const openFactory = (method) => {
+	const nodeOpen = effectify(NFS.open, handleErrnoException("FileSystem", method), handleBadArgument(method));
+	const nodeClose = effectify(NFS.close, handleErrnoException("FileSystem", method), handleBadArgument(method));
+	return (path, options) => pipe(Effect$2.acquireRelease(options?.noFollow === true ? Effect$2.flatMap(noFollowFlags(method, options.flag ?? "r"), (flags) => nodeOpen(path, flags, options.mode)) : nodeOpen(path, options?.flag ?? "r", options?.mode), (fd) => Effect$2.orDie(nodeClose(fd))), Effect$2.map((fd) => makeFile(fd, options?.flag?.startsWith("a") ?? false)));
+};
+const open = /*#__PURE__*/ openFactory("open");
+const negativePosition = (method) => PlatformError.badArgument({
+	module: "FileSystem",
+	method,
+	description: "Cannot read before the start of the file"
+});
+const makeFile = /*#__PURE__*/ (() => {
+	const nodeReadFactory = (method) => effectify(NFS.read, handleErrnoException("FileSystem", method), handleBadArgument(method));
+	const nodeRead = /*#__PURE__*/ nodeReadFactory("read");
+	const nodeReadAlloc = /*#__PURE__*/ nodeReadFactory("readAlloc");
+	const nodeStat = /*#__PURE__*/ effectify(NFS.fstat, /*#__PURE__*/ handleErrnoException("FileSystem", "stat"), /*#__PURE__*/ handleBadArgument("stat"));
+	const nodeTruncate = /*#__PURE__*/ effectify(NFS.ftruncate, /*#__PURE__*/ handleErrnoException("FileSystem", "truncate"), /*#__PURE__*/ handleBadArgument("truncate"));
+	const nodeSync = /*#__PURE__*/ effectify(NFS.fsync, /*#__PURE__*/ handleErrnoException("FileSystem", "sync"), /*#__PURE__*/ handleBadArgument("sync"));
+	const nodeWriteFactory = (method) => effectify(NFS.write, handleErrnoException("FileSystem", method), handleBadArgument(method));
+	const nodeWrite = /*#__PURE__*/ nodeWriteFactory("write");
+	const nodeWriteAll = /*#__PURE__*/ nodeWriteFactory("writeAll");
+	class FileImpl {
+		[FileSystem.FileTypeId];
+		fd;
+		append;
+		position = /*#__PURE__*/ BigInt(0);
+		constructor(fd, append) {
+			this[FileSystem.FileTypeId] = FileSystem.FileTypeId;
+			this.fd = fd;
+			this.append = append;
+		}
+		get stat() {
+			return Effect$2.flatMap(nodeStat(this.fd, { bigint: true }), makeFileInfo);
+		}
+		get sync() {
+			return nodeSync(this.fd);
+		}
+		seek(offset, from) {
+			return Effect$2.suspend(() => {
+				const position = from === "start" ? offset : this.position + offset;
+				if (position < BigInt(0)) return Effect$2.fail(PlatformError.badArgument({
+					module: "FileSystem",
+					method: "seek",
+					description: "Cannot seek before the start of the file"
+				}));
+				this.position = position;
+				return Effect$2.succeed(position);
+			});
+		}
+		read(buffer, options) {
+			return Effect$2.suspend(() => {
+				const explicit = options?.position;
+				if (explicit !== void 0) return explicit < BigInt(0) ? Effect$2.fail(negativePosition("read")) : nodeRead(this.fd, {
+					buffer,
+					position: explicit
+				});
+				const position = this.position;
+				return Effect$2.map(nodeRead(this.fd, {
+					buffer,
+					position
+				}), (bytesRead) => {
+					this.position = position + BigInt(bytesRead);
+					return bytesRead;
+				});
+			});
+		}
+		readAlloc(size, options) {
+			return Effect$2.suspend(() => {
+				try {
+					if (!Number.isInteger(size) || size < 0) throw new RangeError("size must be a non-negative integer");
+					const explicit = options?.position;
+					if (explicit !== void 0 && explicit < BigInt(0)) return Effect$2.fail(negativePosition("readAlloc"));
+					const buffer = Buffer.allocUnsafeSlow(size);
+					const position = explicit ?? this.position;
+					return Effect$2.map(nodeReadAlloc(this.fd, {
+						buffer,
+						position
+					}), (bytesRead) => {
+						if (bytesRead === 0) return Option$2.none();
+						if (explicit === void 0) this.position = position + BigInt(bytesRead);
+						if (bytesRead === size) return Option$2.some(buffer);
+						const dst = Buffer.allocUnsafeSlow(bytesRead);
+						buffer.copy(dst, 0, 0, bytesRead);
+						return Option$2.some(dst);
+					});
+				} catch (cause) {
+					return Effect$2.fail(handleBadArgument("readAlloc")(cause));
+				}
+			});
+		}
+		truncate(length) {
+			return Effect$2.map(nodeTruncate(this.fd, length || void 0), () => {
+				if (!this.append) {
+					const len = BigInt(length ?? 0);
+					if (this.position > len) this.position = len;
+				}
+			});
+		}
+		write(buffer) {
+			return Effect$2.suspend(() => {
+				const position = this.position;
+				return Effect$2.flatMap(this.append ? Effect$2.succeed(void 0) : positionToNumber(position, "write"), (nodePosition) => Effect$2.map(nodeWrite(this.fd, buffer, void 0, void 0, nodePosition), (bytesWritten) => {
+					if (!this.append) this.position = position + BigInt(bytesWritten);
+					return bytesWritten;
+				}));
+			});
+		}
+		writeAllChunk(buffer) {
+			return Effect$2.suspend(() => {
+				const position = this.position;
+				return Effect$2.flatMap(this.append ? Effect$2.succeed(void 0) : positionToNumber(position, "writeAll"), (nodePosition) => Effect$2.flatMap(nodeWriteAll(this.fd, buffer, void 0, void 0, nodePosition), (bytesWritten) => {
+					if (bytesWritten === 0) return Effect$2.fail(PlatformError.systemError({
+						module: "FileSystem",
+						method: "writeAll",
+						_tag: "WriteZero",
+						pathOrDescriptor: this.fd,
+						description: "write returned 0 bytes written"
+					}));
+					if (!this.append) this.position = position + BigInt(bytesWritten);
+					return bytesWritten < buffer.length ? this.writeAllChunk(buffer.subarray(bytesWritten)) : Effect$2.void;
+				}));
+			});
+		}
+		writeAll(buffer) {
+			return buffer.length === 0 ? Effect$2.void : this.writeAllChunk(buffer);
+		}
+	}
+	return (fd, append) => new FileImpl(fd, append);
+})();
+const makeTempFileFactory = (method) => {
+	const makeDirectory = makeTempDirectoryFactory(method);
+	return Effect$2.fnUntraced(function* (options) {
+		const directory = yield* makeDirectory(options);
+		const random = Crypto.randomBytes(6).toString("hex");
+		const name = Path$1.join(directory, options?.suffix ? `${random}${options.suffix}` : random);
+		yield* writeFile(name, /* @__PURE__ */ new Uint8Array(0));
+		return name;
+	});
+};
+const makeTempFile = /*#__PURE__*/ makeTempFileFactory("makeTempFile");
+const makeTempFileScoped = /*#__PURE__*/ (() => {
+	const makeFile = /*#__PURE__*/ makeTempFileFactory("makeTempFileScoped");
+	const removeDirectory = /*#__PURE__*/ removeFactory("makeTempFileScoped");
+	return (options) => Effect$2.acquireRelease(makeFile(options), (file) => Effect$2.orDie(removeDirectory(Path$1.dirname(file), {
+		recursive: true,
+		force: true
+	})));
+})();
+const readDirectory = (path, options) => Effect$2.tryPromise({
+	try: () => NFS.promises.readdir(path, options),
+	catch: (err) => handleErrnoException("FileSystem", "readDirectory")(err, [path])
+});
+const readDirectoryEntries = (path) => Effect$2.tryPromise({
+	try: () => NFS.promises.readdir(path, { withFileTypes: true }),
+	catch: (err) => handleErrnoException("FileSystem", "readDirectoryEntries")(err, [path])
+}).pipe(Effect$2.map((entries) => entries.map((entry) => ({
+	name: entry.name,
+	type: fileType(entry)
+}))));
+const readFile = (path) => Effect$2.callback((resume, signal) => {
+	try {
+		NFS.readFile(path, { signal }, (err, data) => {
+			if (err) resume(Effect$2.fail(handleErrnoException("FileSystem", "readFile")(err, [path])));
+			else resume(Effect$2.succeed(data));
+		});
+	} catch (err) {
+		resume(Effect$2.fail(handleBadArgument("readFile")(err)));
+	}
+});
+const readLink = /*#__PURE__*/ (() => {
+	const nodeReadLink = /*#__PURE__*/ effectify(NFS.readlink, /*#__PURE__*/ handleErrnoException("FileSystem", "readLink"), /*#__PURE__*/ handleBadArgument("readLink"));
+	return (path) => nodeReadLink(path);
+})();
+const realPath = /*#__PURE__*/ (() => {
+	const nodeRealPath = /*#__PURE__*/ effectify(process.platform === "win32" ? NFS.realpath.native : NFS.realpath, /*#__PURE__*/ handleErrnoException("FileSystem", "realPath"), /*#__PURE__*/ handleBadArgument("realPath"));
+	return (path) => nodeRealPath(path);
+})();
+const rename = /*#__PURE__*/ (() => {
+	const nodeRename = /*#__PURE__*/ effectify(NFS.rename, /*#__PURE__*/ handleErrnoException("FileSystem", "rename"), /*#__PURE__*/ handleBadArgument("rename"));
+	return (oldPath, newPath) => nodeRename(oldPath, newPath);
+})();
+const fileType = (stat) => stat.isFile() ? "File" : stat.isDirectory() ? "Directory" : stat.isSymbolicLink() ? "SymbolicLink" : stat.isBlockDevice() ? "BlockDevice" : stat.isCharacterDevice() ? "CharacterDevice" : stat.isFIFO() ? "FIFO" : stat.isSocket() ? "Socket" : "Unknown";
+const makeFileInfo = (stat, method = "stat") => Effect$2.try({
+	try: () => ({
+		type: fileType(stat),
+		mtime: Option$2.fromNullishOr(stat.mtime),
+		atime: Option$2.fromNullishOr(stat.atime),
+		birthtime: Option$2.fromNullishOr(stat.birthtime),
+		dev: toUint64(stat.dev),
+		rdev: toUint64Option(stat.rdev),
+		ino: toUint64Option(stat.ino),
+		mode: bigintToNumber(stat.mode, "mode"),
+		nlink: toUint64Option(stat.nlink),
+		uid: bigintToNumberOption(stat.uid),
+		gid: bigintToNumberOption(stat.gid),
+		size: ByteSize.bytes(stat.size),
+		blksize: stat.blksize !== void 0 ? Option$2.some(ByteSize.bytes(stat.blksize)) : Option$2.none(),
+		blocks: Option$2.fromNullishOr(stat.blocks)
+	}),
+	catch: handleBadArgument(method)
+});
+const statFactory = (method, nodeStatFn) => {
+	const nodeStat = effectify(nodeStatFn, handleErrnoException("FileSystem", method), handleBadArgument(method));
+	return (path) => Effect$2.flatMap(nodeStat(path, { bigint: true }), (stat) => makeFileInfo(stat, method));
+};
+const stat = /*#__PURE__*/ statFactory("stat", NFS.stat);
+const lstat = /*#__PURE__*/ statFactory("lstat", NFS.lstat);
+const symlink = /*#__PURE__*/ (() => {
+	const nodeSymlink = /*#__PURE__*/ effectify(NFS.symlink, /*#__PURE__*/ handleErrnoException("FileSystem", "symlink"), /*#__PURE__*/ handleBadArgument("symlink"));
+	return (target, path) => nodeSymlink(target, path);
+})();
+const truncate = /*#__PURE__*/ (() => {
+	const nodeTruncate = /*#__PURE__*/ effectify(NFS.truncate, /*#__PURE__*/ handleErrnoException("FileSystem", "truncate"), /*#__PURE__*/ handleBadArgument("truncate"));
+	return (path, length) => nodeTruncate(path, length);
+})();
+const utimes = /*#__PURE__*/ (() => {
+	const nodeUtimes = /*#__PURE__*/ effectify(NFS.utimes, /*#__PURE__*/ handleErrnoException("FileSystem", "utime"), /*#__PURE__*/ handleBadArgument("utime"));
+	return (path, atime, mtime) => nodeUtimes(path, atime, mtime);
+})();
+const watchNode = (path, info, options) => Stream.callback((queue) => Effect$2.acquireRelease(Effect$2.sync(() => {
+	const directory = info.type === "Directory" ? path : Path$1.dirname(path);
+	const watcher = NFS.watch(path, { recursive: options?.recursive ?? false }, (event, path) => {
+		if (!path) return;
+		switch (event) {
+			case "rename":
+				Effect$2.runFork(Effect$2.matchEffect(stat(Path$1.resolve(directory, path)), {
+					onSuccess: (_) => Queue.offer(queue, {
+						_tag: "Create",
+						path
+					}),
+					onFailure: (_) => Queue.offer(queue, {
+						_tag: "Remove",
+						path
+					})
+				}));
+				return;
+			case "change":
+				Queue.offerUnsafe(queue, {
+					_tag: "Update",
+					path
+				});
+				return;
+		}
+	});
+	watcher.on("error", (error) => {
+		Queue.failCauseUnsafe(queue, Cause.fail(PlatformError.systemError({
+			module: "FileSystem",
+			_tag: "Unknown",
+			method: "watch",
+			pathOrDescriptor: path,
+			cause: error
+		})));
+	});
+	watcher.on("close", () => {
+		Queue.endUnsafe(queue);
+	});
+	return watcher;
+}), (watcher) => Effect$2.sync(() => watcher.close())).pipe(Effect$2.tap(() => Effect$2.sync(() => options?.onReady?.()))));
+const watch$1 = (backend, path, options) => Effect$2.all([stat(path), Effect$2.serviceOption(FileSystem.WatchBackend)]).pipe(Effect$2.map(([stat, callerBackend]) => Option$2.orElse(callerBackend, () => backend).pipe(Option$2.flatMap((_) => _.register(path, stat, options)), Option$2.getOrElse(() => watchNode(path, stat, options)))), Stream.unwrap);
+const writeFile = (path, data, options) => Effect$2.callback((resume, signal) => {
+	try {
+		NFS.writeFile(path, data, {
+			signal,
+			flag: options?.flag,
+			mode: options?.mode
+		}, (err) => {
+			if (err) resume(Effect$2.fail(handleErrnoException("FileSystem", "writeFile")(err, [path])));
+			else resume(Effect$2.void);
+		});
+	} catch (err) {
+		resume(Effect$2.fail(handleBadArgument("writeFile")(err)));
+	}
+});
+const makeFileSystem = /*#__PURE__*/ Effect$2.map(/*#__PURE__*/ Effect$2.serviceOption(FileSystem.WatchBackend), (backend) => FileSystem.make({
+	access,
+	chmod,
+	chown,
+	copy,
+	copyFile,
+	link,
+	lstat,
+	makeDirectory,
+	makeTempDirectory,
+	makeTempDirectoryScoped,
+	makeTempFile,
+	makeTempFileScoped,
+	open,
+	readDirectory,
+	readDirectoryEntries,
+	readFile,
+	readLink,
+	realPath,
+	remove,
+	rename,
+	stat,
+	symlink,
+	truncate,
+	utimes,
+	watch(path, options) {
+		return watch$1(backend, path, options);
+	},
+	writeFile
+}));
+// ../../node_modules/.pnpm/@effect+platform-node@4.1.0_effect@4.1.0_redis@6.4.0/node_modules/@effect/platform-node/dist/NodeFileSystem.js
+/**
+* Node.js `FileSystem` layer for programs that perform real filesystem I/O.
+*
+* The exported layer satisfies the platform-independent `FileSystem` service
+* with Node-backed operations for files, directories, metadata, permissions,
+* links, temporary paths, and path watching. Effects still call the service from
+* `effect/FileSystem`; this module only chooses the Node implementation.
+*
+* @stability unstable
+* @since 4.0.0
+*/
+/**
+* Provides the `FileSystem` service backed by Node filesystem APIs.
+*
+* @stability unstable
+* @category layers
+* @since 4.0.0
+*/
+const layer$7 = /* @__PURE__ */ Layer.effect(FileSystem.FileSystem)(makeFileSystem);
+// ../../node_modules/.pnpm/@effect+platform-node-shared@4.1.0_effect@4.1.0/node_modules/@effect/platform-node-shared/dist/NodePath.js
+/**
+* Node-backed provider for Effect's `Path` service.
+*
+* This module turns Node's `node:path` and `node:url` APIs into `Path` layers.
+* `layer` uses the host platform path implementation, while `layerPosix` and
+* `layerWin32` provide fixed POSIX and Windows variants. All three layers also
+* include helpers for converting between file paths and file URLs.
+*
+* @stability unstable
+* @since 4.0.0
+*/
+const fileUrlOps = (windows) => ({
+	fromFileUrl: (url) => Effect$2.try({
+		try: () => NodeUrl.fileURLToPath(url, { windows }),
+		catch: (cause) => new BadArgument({
+			module: "Path",
+			method: "fromFileUrl",
+			cause
+		})
+	}),
+	toFileUrl: (path) => Effect$2.try({
+		try: () => NodeUrl.pathToFileURL(path, { windows }),
+		catch: (cause) => new BadArgument({
+			module: "Path",
+			method: "toFileUrl",
+			cause
+		})
+	})
+});
+({
+	...Path$1.posix,
+	.../*#__PURE__*/ fileUrlOps(false)
+});
+({
+	...Path$1.win32,
+	.../*#__PURE__*/ fileUrlOps(true)
+});
+// ../../node_modules/.pnpm/@effect+platform-node@4.1.0_effect@4.1.0_redis@6.4.0/node_modules/@effect/platform-node/dist/NodePath.js
+/**
+* Node.js layers for Effect's `Path` service.
+*
+* This module provides the default, POSIX, and Windows variants of the
+* platform-independent `Path` service by reusing the shared Node path
+* implementation. The provided path services include Node file URL conversion
+* behavior.
+*
+* @stability unstable
+* @since 4.0.0
+*/
+/**
+* Provides the default Node `Path` service using the platform's `node:path`
+* implementation.
+*
+* @stability unstable
+* @category layers
+* @since 4.0.0
+*/
+const layer$5 = /* @__PURE__ */ Layer.succeed(Path)(/*#__PURE__*/ make({
+	...Path$1,
+	.../*#__PURE__*/ fileUrlOps(void 0)
+}));
+// ../../node_modules/.pnpm/@effect+platform-node@4.1.0_effect@4.1.0_redis@6.4.0/node_modules/@effect/platform-node/dist/NodeStdio.js
+/**
+* Node.js `Stdio` layer for the current process.
+*
+* The exported layer reuses the shared Node stdio implementation. It satisfies
+* the platform-independent `Stdio` service by reading command-line arguments
+* from `process.argv`, consuming input from `process.stdin`, and writing output
+* streams to `process.stdout` and `process.stderr`.
+*
+* @stability unstable
+* @since 4.0.0
+*/
+/**
+* Provides the `Stdio` service backed by the current process arguments,
+* stdin, stdout, and stderr streams.
+*
+* @stability unstable
+* @category layers
+* @since 4.0.0
+*/
+const layer$3 = /* @__PURE__ */ Layer.succeed(Stdio.Stdio, /*#__PURE__*/ Stdio.make({
+	args: /*#__PURE__*/ Effect$2.sync(() => process.argv.slice(2)),
+	stdinIsTerminal: /*#__PURE__*/ Effect$2.sync(() => process.stdin.isTTY === true),
+	stdoutIsTerminal: /*#__PURE__*/ Effect$2.sync(() => process.stdout.isTTY === true),
+	stderrIsTerminal: /*#__PURE__*/ Effect$2.sync(() => process.stderr.isTTY === true),
+	stdout: (options) => fromWritable({
+		evaluate: () => process.stdout,
+		onError: (cause) => systemError({
+			module: "Stdio",
+			method: "stdout",
+			_tag: "Unknown",
+			cause
+		}),
+		endOnDone: options?.endOnDone ?? false
+	}),
+	stderr: (options) => fromWritable({
+		evaluate: () => process.stderr,
+		onError: (cause) => systemError({
+			module: "Stdio",
+			method: "stderr",
+			_tag: "Unknown",
+			cause
+		}),
+		endOnDone: options?.endOnDone ?? false
+	}),
+	stdin: /*#__PURE__*/ fromReadable({
+		evaluate: () => process.stdin,
+		onError: (cause) => systemError({
+			module: "Stdio",
+			method: "stdin",
+			_tag: "Unknown",
+			cause
+		}),
+		closeOnDone: false
+	})
+}));
+// ../../node_modules/.pnpm/@effect+platform-node-shared@4.1.0_effect@4.1.0/node_modules/@effect/platform-node-shared/dist/NodeTerminal.js
+/**
+* Creates a scoped process-backed `Terminal` using Node `readline`, enabling
+* TTY raw mode while key input is read. By default, Esc, Ctrl+C, and Ctrl+D
+* end key input. Supply `shouldQuit` to override these quit keys.
+*
+* @stability unstable
+* @category constructors
+* @since 4.0.0
+*/
+const make$2 = /*#__PURE__*/ Effect$2.fnUntraced(function* (shouldQuit = defaultShouldQuit) {
+	const stdin = process.stdin;
+	const stdout = process.stdout;
+	const lines = yield* Queue.make();
+	let inputEnded = stdin.readableEnded;
+	let readlineActive = false;
+	const onStdinEnd = () => {
+		inputEnded = true;
+		if (!readlineActive) Queue.endUnsafe(lines);
+	};
+	stdin.once("end", onStdinEnd);
+	yield* Effect$2.addFinalizer(() => Effect$2.sync(() => stdin.off("end", onStdinEnd)));
+	const rlRef = yield* RcRef.make({
+		acquire: Effect$2.acquireRelease(Effect$2.sync(() => {
+			const rl = readline.createInterface({
+				input: stdin,
+				escapeCodeTimeout: 50
+			});
+			const onLine = (line) => Queue.offerUnsafe(lines, line);
+			const onClose = () => {
+				readlineActive = false;
+				Queue.endUnsafe(lines);
+			};
+			readlineActive = true;
+			readline.emitKeypressEvents(stdin, rl);
+			rl.on("line", onLine);
+			rl.once("close", onClose);
+			return {
+				rl,
+				onClose,
+				onLine
+			};
+		}), ({ rl, onClose, onLine }) => Effect$2.sync(() => {
+			readlineActive = false;
+			rl.off("line", onLine);
+			rl.off("close", onClose);
+			rl.close();
+			if (inputEnded) Queue.endUnsafe(lines);
+		})),
+		idleTimeToLive: "10 millis"
+	});
+	const setRawMode = (enabled) => Effect$2.sync(() => {
+		if (stdin.isTTY) stdin.setRawMode(enabled);
+	});
+	const rawModeRef = yield* RcRef.make({
+		acquire: Effect$2.acquireRelease(setRawMode(true), () => setRawMode(false)),
+		idleTimeToLive: "10 millis"
+	});
+	const columns = Effect$2.sync(() => stdout.columns ?? 0);
+	const rows = Effect$2.sync(() => stdout.rows ?? 0);
+	const size = Effect$2.gen(function* () {
+		const queue = yield* Queue.sliding(1);
+		const onResize = () => Queue.offerUnsafe(queue, {
+			columns: stdout.columns ?? 0,
+			rows: stdout.rows ?? 0
+		});
+		yield* Effect$2.addFinalizer(() => Effect$2.sync(() => {
+			stdout.off("resize", onResize);
+			Queue.endUnsafe(queue);
+		}));
+		stdout.on("resize", onResize);
+		onResize();
+		return queue;
+	});
+	const readInput = Effect$2.gen(function* () {
+		const queue = yield* Queue.make();
+		const handleKeypress = (s, k) => {
+			const userInput = {
+				input: Option$2.fromUndefinedOr(s),
+				key: {
+					name: k.name ?? "",
+					ctrl: !!k.ctrl,
+					meta: !!k.meta,
+					shift: !!k.shift
+				}
+			};
+			Queue.offerUnsafe(queue, userInput);
+			if (shouldQuit(userInput)) Queue.endUnsafe(queue);
+		};
+		const keepAlive = setInterval(() => {}, 2147483647);
+		const handleEnd = () => {
+			clearInterval(keepAlive);
+			Queue.endUnsafe(queue);
+		};
+		yield* Effect$2.addFinalizer(() => Effect$2.sync(() => {
+			clearInterval(keepAlive);
+			stdin.off("keypress", handleKeypress);
+			stdin.off("end", handleEnd);
+		}));
+		stdin.on("keypress", handleKeypress);
+		if (inputEnded) handleEnd();
+		else {
+			yield* RcRef.get(rlRef);
+			yield* RcRef.get(rawModeRef);
+			stdin.once("end", handleEnd);
+		}
+		return queue;
+	});
+	const readLine = Effect$2.suspend(() => Queue.poll(lines).pipe(Effect$2.flatMap(Option$2.match({
+		onNone: () => Effect$2.scoped(Effect$2.andThen(RcRef.get(rlRef), Queue.take(lines))),
+		onSome: Effect$2.succeed
+	})), Effect$2.mapError(() => new Terminal.QuitError({}))));
+	const display = (prompt) => Effect$2.uninterruptible(Effect$2.callback((resume) => {
+		stdout.write(prompt, (err) => Predicate.isNullish(err) ? resume(Effect$2.void) : resume(Effect$2.fail(badArgument({
+			module: "Terminal",
+			method: "display",
+			description: "Failed to write prompt to stdout",
+			cause: err
+		}))));
+	}));
+	return Terminal.make({
+		columns,
+		rows,
+		size,
+		readInput,
+		readLine,
+		display
+	});
+});
+/**
+* Provides the default process-backed `Terminal` service, ending key input on
+* bare Esc, Ctrl+C, or Ctrl+D.
+*
+* @stability unstable
+* @category layers
+* @since 4.0.0
+*/
+const layer$2 = /*#__PURE__*/ Layer.effect(Terminal.Terminal, /*#__PURE__*/ make$2(defaultShouldQuit));
+function defaultShouldQuit(input) {
+	const key = input.key;
+	return key.name === "escape" || key.ctrl && (key.name === "c" || key.name === "d");
+}
+// ../../node_modules/.pnpm/@effect+platform-node@4.1.0_effect@4.1.0_redis@6.4.0/node_modules/@effect/platform-node/dist/NodeTerminal.js
+/**
+* Node.js implementation of the Effect `Terminal` service.
+*
+* This module reuses the shared Node terminal implementation. `make` creates a
+* scoped process-backed `Terminal` service, and `layer` provides the default
+* service with the standard quit behavior for key input.
+*
+* @stability unstable
+* @since 4.0.0
+*/
+/**
+* Provides the default process-backed `Terminal` service, ending key input on
+* bare Esc, Ctrl+C, or Ctrl+D.
+*
+* @stability unstable
+* @category layers
+* @since 4.0.0
+*/
+const layer$1 = layer$2;
+// ../../node_modules/.pnpm/@effect+platform-node@4.1.0_effect@4.1.0_redis@6.4.0/node_modules/@effect/platform-node/dist/NodeServices.js
+/**
+* Provides the default Node implementations for child process spawning,
+* filesystem, path, stdio, and terminal services.
+*
+* @stability unstable
+* @category layers
+* @since 4.0.0
+*/
+const layer = /*#__PURE__*/ Layer.provideMerge(layer$9, /*#__PURE__*/ Layer.mergeAll(layer$7, layer$5, layer$3, layer$1));
+// ../client/dist/error-BTM89ZXR.mjs
 var ConnectionError = class extends Schema$1.TaggedError()("ConnectionError", {
 	operation: Schema$1.String,
 	reason: Schema$1.Literals([
@@ -9249,17 +11068,20 @@ const EndState = Schema$1.NullOr(Schema$1.Literals([
 	"revoked",
 	"finished"
 ]));
+const isEndState = Schema$1.is(EndState);
+const DaemonCause = Schema$1.instanceOf(ConnectError);
+const isConnectError = Schema$1.is(DaemonCause);
 var DaemonError = class extends Schema$1.TaggedError()("DaemonError", {
 	operation: Schema$1.String,
 	code: Schema$1.Enum(Code),
 	ended: EndState,
-	cause: Schema$1.instanceOf(ConnectError)
+	cause: DaemonCause
 }) {
 	get message() {
 		return `AGX ${this.operation} failed (RPC code ${this.code}${this.ended === null ? "" : `, ${this.ended}`})`;
 	}
 };
-// ../../node_modules/.pnpm/@connectrpc+connect-web@2.3.0_@bufbuild+protobuf@2.16.0_@connectrpc+connect@2.3.0_@bufbuild+protobuf@2.16.0_/node_modules/@connectrpc/connect-web/dist/esm/assert-fetch-api.js
+// ../../node_modules/.pnpm/@connectrpc+connect-web@2.3.0_@bufbuild+protobuf@2.17.0_@connectrpc+connect@2.3.0_@bufbuild+protobuf@2.17.0_/node_modules/@connectrpc/connect-web/dist/esm/assert-fetch-api.js
 /**
 * Asserts that the fetch API is available.
 */
@@ -9270,7 +11092,7 @@ function assertFetchApi() {
 		throw new Error("connect-web requires the fetch API. Are you running on an old version of Node.js?");
 	}
 }
-// ../../node_modules/.pnpm/@connectrpc+connect-web@2.3.0_@bufbuild+protobuf@2.16.0_@connectrpc+connect@2.3.0_@bufbuild+protobuf@2.16.0_/node_modules/@connectrpc/connect-web/dist/esm/connect-transport.js
+// ../../node_modules/.pnpm/@connectrpc+connect-web@2.3.0_@bufbuild+protobuf@2.17.0_@connectrpc+connect@2.3.0_@bufbuild+protobuf@2.17.0_/node_modules/@connectrpc/connect-web/dist/esm/connect-transport.js
 var __await = function(v) {
 	return this instanceof __await ? (this.v = v, this) : new __await(v);
 };
@@ -9445,23 +11267,22 @@ function createConnectTransport(options) {
 		}
 	};
 }
-// ../client/dist/AgxClient-C9kNCd6Z.mjs
-var AgxClient = class extends Context.Service()("agx-client/AgxClient") {};
+// ../client/dist/AgxClientLive-RCZhXDtx.mjs
 const call$1 = (target, operation, token, request) => Effect$2.tryPromise((signal) => request(createConnectTransport({ baseUrl: target.url.origin }), {
 	signal,
 	timeoutMs: 1e4,
 	headers: { Authorization: `Bearer ${token}` }
-})).pipe(Effect$2.catchTag("UnknownError", (error) => Schema$1.is(Schema$1.instanceOf(ConnectError))(error.cause) ? Effect$2.fail(daemonError(operation, error.cause)) : Effect$2.die(error.cause)));
+})).pipe(Effect$2.catchTag("UnknownError", (error) => isConnectError(error.cause) ? Effect$2.fail(daemonError(operation, error.cause)) : Effect$2.die(error.cause)));
 const daemonError = (operation, cause) => {
 	const ended = cause.metadata.get("Agx-Launch-Ended");
 	return new DaemonError({
 		operation,
 		code: cause.code,
-		ended: Schema$1.is(EndState)(ended) ? ended : null,
+		ended: isEndState(ended) ? ended : null,
 		cause
 	});
 };
-const watch$1 = (target, launchId, environmentInputs, token) => Stream.unwrap(Effect$2.fn("AgxClient.watch")(function* () {
+const watch = (target, launchId, environmentInputs, token) => Stream.unwrap(Effect$2.fn("AgxClient.watch")(function* () {
 	const controller = new AbortController();
 	yield* Effect$2.addFinalizer(() => Effect$2.sync(() => controller.abort()));
 	const responses = createClient(ResourceService, createConnectTransport({ baseUrl: target.url.origin })).watchResources({
@@ -9471,7 +11292,7 @@ const watch$1 = (target, launchId, environmentInputs, token) => Stream.unwrap(Ef
 		signal: controller.signal,
 		headers: { Authorization: `Bearer ${token}` }
 	});
-	return Stream.fromAsyncIterable(responses, (cause) => new Cause.UnknownError(cause)).pipe(Stream.catchTag("UnknownError", (error) => Schema$1.is(Schema$1.instanceOf(ConnectError))(error.cause) ? Stream.fail(daemonError("watch resources", error.cause)) : Stream.die(error.cause)));
+	return Stream.fromAsyncIterable(responses, (cause) => new Cause.UnknownError(cause)).pipe(Stream.catchTag("UnknownError", (error) => isConnectError(error.cause) ? Stream.fail(daemonError("watch resources", error.cause)) : Stream.die(error.cause)));
 })());
 const makeAgxClient = Effect$2.fn("makeAgxClient")(() => Effect$2.sync(() => {
 	const resolve = Effect$2.fn("AgxClient.resolve")((target, input) => call$1(target, "resolve resources", target.token, (transport, options) => createClient(ResourceService, transport).resolveResources(input, options)));
@@ -9488,37 +11309,20 @@ const makeAgxClient = Effect$2.fn("makeAgxClient")(() => Effect$2.sync(() => {
 	return AgxClient.of({
 		resolve,
 		prepare,
-		watch: watch$1,
+		watch,
 		renew,
 		attach,
 		release
 	});
 }));
 const AgxClientLive = Layer.effect(AgxClient, makeAgxClient());
-// ../client/dist/schema-RKaMTZTp.mjs
-const ConnectionOptions = Schema$1.Struct({
-	executable: Schema$1.optionalKey(Schema$1.NonEmptyString),
-	config: Schema$1.optionalKey(Schema$1.String),
-	discovery: Schema$1.optionalKey(Schema$1.String)
-});
-const LifecycleToken = Schema$1.NonEmptyString.pipe(Schema$1.brand("agx/LifecycleToken"));
-const McpGrant = Schema$1.NonEmptyString.pipe(Schema$1.brand("agx/McpGrant"));
-const ManagementToken = Schema$1.NonEmptyString.pipe(Schema$1.brand("agx/ManagementToken"));
-const Bootstrap = Schema$1.Struct({
-	version: Schema$1.Literal(1),
-	data: Schema$1.Struct({ discovery: Schema$1.String })
-});
-const BootstrapFailure = Schema$1.Struct({ message: Schema$1.String });
-const Discovery = Schema$1.Struct({
-	url: Schema$1.URLFromString.check(Schema$1.makeFilter((url) => url.protocol === "http:" && url.hostname === "127.0.0.1" && url.port !== "" && url.username === "" && url.password === "" && url.pathname === "/" && url.search === "" && url.hash === "")),
-	token: ManagementToken,
-	instance_id: Schema$1.NonEmptyString,
-	config: Schema$1.NonEmptyString
-});
-// ../client/dist/AgxConnection-BTBG03or.mjs
-var AgxConnection = class extends Context.Service()("agx-client/AgxConnection") {};
+// ../client/dist/AgxConnectionLive-Doy-_lue.mjs
+const decodeConnectionOptions = Schema$1.decodeUnknownEffect(ConnectionOptions);
+const decodeBootstrapJson = Schema$1.decodeUnknownEffect(Schema$1.fromJsonString(Bootstrap));
+const decodeBootstrapFailureJson = Schema$1.decodeUnknownEffect(Schema$1.fromJsonString(BootstrapFailure));
+const decodeDiscoveryJson = Schema$1.decodeUnknownEffect(Schema$1.fromJsonString(Discovery));
 const makeAgxConnection = Effect$2.fn("makeAgxConnection")(function* (input = {}) {
-	const options = yield* Schema$1.decodeUnknownEffect(ConnectionOptions)(input).pipe(Effect$2.catchTag("SchemaError", (cause) => Effect$2.fail(new ConnectionError({
+	const options = yield* decodeConnectionOptions(input).pipe(Effect$2.catchTag("SchemaError", (cause) => Effect$2.fail(new ConnectionError({
 		operation: "connection options",
 		reason: "options",
 		cause
@@ -9538,7 +11342,7 @@ const makeAgxConnection = Effect$2.fn("makeAgxConnection")(function* (input = {}
 			reason: "bootstrap",
 			cause
 		}))));
-		const result = yield* Schema$1.decodeUnknownEffect(Schema$1.fromJsonString(Bootstrap))(output).pipe(Effect$2.catchTag("SchemaError", (cause) => Schema$1.decodeUnknownEffect(Schema$1.fromJsonString(BootstrapFailure))(output).pipe(Effect$2.matchEffect({
+		const result = yield* decodeBootstrapJson(output).pipe(Effect$2.catchTag("SchemaError", (cause) => decodeBootstrapFailureJson(output).pipe(Effect$2.matchEffect({
 			onFailure: () => Effect$2.fail(new ConnectionError({
 				operation: "daemon bootstrap response",
 				reason: "bootstrap",
@@ -9568,7 +11372,7 @@ const makeAgxConnection = Effect$2.fn("makeAgxConnection")(function* (input = {}
 			reason: "discovery",
 			cause
 		}))));
-		return yield* Schema$1.decodeUnknownEffect(Schema$1.fromJsonString(Discovery))(text).pipe(Effect$2.catchTag("SchemaError", (cause) => Effect$2.fail(new ConnectionError({
+		return yield* decodeDiscoveryJson(text).pipe(Effect$2.catchTag("SchemaError", (cause) => Effect$2.fail(new ConnectionError({
 			operation: "daemon discovery document",
 			reason: "discovery",
 			cause
@@ -9584,76 +11388,34 @@ const makeAgxConnection = Effect$2.fn("makeAgxConnection")(function* (input = {}
 	});
 });
 const AgxConnectionLive = (options = {}) => Layer.effect(AgxConnection, makeAgxConnection(options));
-// src/schema.ts
-const Options = Schema$1.Struct({
-	...ConnectionOptions.fields,
-	harness: Schema$1.optionalKey(Schema$1.String),
-	scopeDirectory: Schema$1.optionalKey(Schema$1.String),
-	mcpDirectory: Schema$1.optionalKey(Schema$1.String),
-	codemode: Schema$1.optionalKey(Schema$1.Boolean)
-});
-const ResourcePath = Schema$1.String.check(Schema$1.makeFilter((value) => value.length > 0 && !value.includes("\\") && !value.includes(":") && !value.includes("\0") && value.split("/").every((part) => part !== "" && part !== "." && part !== "..")));
-const SkillTree = Schema$1.Struct({
-	id: Schema$1.NonEmptyString,
-	name: Schema$1.NonEmptyString,
-	digest: Schema$1.String.check(Schema$1.isPattern(/^[a-f0-9]{64}$/)),
-	files: Schema$1.Array(Schema$1.Struct({
-		path: ResourcePath,
-		content: Schema$1.Uint8Array,
-		executable: Schema$1.Boolean
-	})),
-	directories: Schema$1.Array(ResourcePath)
-});
-const Frontmatter = Schema$1.Struct({
-	description: Schema$1.optionalKey(Schema$1.String),
-	"disable-model-invocation": Schema$1.optionalKey(Schema$1.Boolean)
-});
-const Snapshot$1 = Schema$1.Struct({
-	id: Schema$1.NonEmptyString,
-	directory: Schema$1.NonEmptyString,
-	harness: Schema$1.String,
-	requiredEnvironment: Schema$1.Array(Schema$1.NonEmptyString)
-});
-const LeaseEnvelope = Schema$1.Struct({
-	launch: Schema$1.Struct({
-		id: Schema$1.NonEmptyString,
-		snapshotId: Schema$1.NonEmptyString,
-		directory: Schema$1.NonEmptyString,
-		harness: Schema$1.String,
-		kind: Schema$1.Literal(Launch_Kind.RESOURCES)
-	}),
-	lifecycleToken: LifecycleToken
-});
-const LeaseResources = Schema$1.Struct({
-	snapshot: Snapshot$1,
-	content: Schema$1.Struct({
-		skills: Schema$1.Array(SkillTree),
-		instructions: Schema$1.String
-	}),
-	mcp: Schema$1.Array(Schema$1.Struct({
-		id: Schema$1.NonEmptyString,
-		url: Schema$1.URLFromString
-	})),
-	mcpRevision: Schema$1.NonEmptyString,
-	settings: Schema$1.Array(Schema$1.Struct({ path: Schema$1.Array(Schema$1.String) }))
-});
-const ResourceWatchEvent = Schema$1.Struct({ state: Schema$1.Union([Schema$1.Struct({
-	case: Schema$1.Literal("resources"),
-	value: LeaseResources
-}), Schema$1.Struct({
-	case: Schema$1.Literal("invalid"),
-	value: Schema$1.Struct({ diagnostics: Schema$1.Array(Schema$1.Struct({
-		code: Schema$1.String,
-		summary: Schema$1.String
-	})) })
-})]) });
-const Prepared = Schema$1.Struct({
-	...LeaseEnvelope.fields,
-	resources: LeaseResources,
-	grant: McpGrant,
-	renewAfterSeconds: Schema$1.Int.check(Schema$1.isGreaterThan(0)),
-	mcpDirectory: Schema$1.String
-});
+// ../client/dist/SessionProviderClient-BZ4XM6k-.mjs
+var SessionProviderClient = class extends Context.Service()("agx-client/SessionProviderClient") {};
+// ../client/dist/SessionProviderClientLive-DOqG6aPf.mjs
+const failure = (operation, cause) => {
+	return new DaemonError({
+		operation,
+		code: cause.code,
+		ended: null,
+		cause
+	});
+};
+const call = (target, operation, request) => Effect$2.tryPromise((signal) => request(createConnectTransport({ baseUrl: target.url.origin }), {
+	signal,
+	timeoutMs: 1e4,
+	headers: { Authorization: `Bearer ${target.token}` }
+})).pipe(Effect$2.catchTag("UnknownError", (error) => isConnectError(error.cause) ? Effect$2.fail(failure(operation, error.cause)) : Effect$2.die(error.cause)));
+const makeSessionProviderClient = Effect$2.fn("makeSessionProviderClient")(() => Effect$2.sync(() => SessionProviderClient.of({
+	publish: Effect$2.fn("SessionProviderClient.publish")((target, input) => call(target, "publish sessions", (transport, options) => createClient(SessionProviderService, transport).publishSessions(input, options)), Effect$2.asVoid),
+	connect: (target, input) => Stream.unwrap(Effect$2.gen(function* () {
+		const controller = yield* Effect$2.acquireRelease(Effect$2.sync(() => new AbortController()), (active) => Effect$2.sync(() => active.abort()));
+		const client = createClient(SessionProviderService, createConnectTransport({ baseUrl: target.url.origin }));
+		return Stream.fromAsyncIterable(client.connectSessionSource(input, {
+			signal: controller.signal,
+			headers: { Authorization: `Bearer ${target.token}` }
+		}), (cause) => new Cause.UnknownError(cause)).pipe(Stream.catchTag("UnknownError", (error) => isConnectError(error.cause) ? Stream.fail(failure("connect session source", error.cause)) : Stream.die(error.cause)));
+	}))
+})));
+const SessionProviderClientLive = Layer.effect(SessionProviderClient, makeSessionProviderClient());
 // ../../node_modules/.pnpm/@opencode+schema@2.4.4/node_modules/@opencode/schema/dist/schema.js
 const PositiveInt = Schema.Int.check(Schema.isGreaterThan(0));
 const NonNegativeInt = Schema.Int.check(Schema.isGreaterThanOrEqualTo(0));
@@ -16356,7 +18118,7 @@ var require_public_api = /* @__PURE__ */ __commonJSMin(((exports) => {
 	exports.parseDocument = parseDocument;
 	exports.stringify = stringify;
 }));
-// src/SkillDeployer.ts
+// src/SkillDeployerLive.ts
 var import_dist = (/* @__PURE__ */ __commonJSMin(((exports) => {
 	var composer = require_composer();
 	var Document = require_Document();
@@ -16403,7 +18165,9 @@ var import_dist = (/* @__PURE__ */ __commonJSMin(((exports) => {
 	exports.visit = visit.visit;
 	exports.visitAsync = visit.visitAsync;
 })))();
-var SkillDeployer = class extends Context.Service()("agx-opencode/SkillDeployer") {};
+const isYamlParseError = Schema$1.is(Schema$1.instanceOf(import_dist.YAMLParseError));
+const isReferenceError = Schema$1.is(Schema$1.instanceOf(ReferenceError));
+const decodeFrontmatter = Schema$1.decodeUnknownEffect(Frontmatter);
 const makeSkillDeployer = Effect$2.fn("makeSkillDeployer")(function* () {
 	const fs = yield* FileSystem.FileSystem;
 	const path = yield* Path$2.Path;
@@ -16459,7 +18223,7 @@ const makeSkillDeployer = Effect$2.fn("makeSkillDeployer")(function* () {
 			});
 			frontmatter = yield* Effect$2.try(() => (0, import_dist.parse)(text.slice(4, end.index)) ?? {}).pipe(Effect$2.catchTag("UnknownError", (error) => {
 				const cause = error.cause;
-				const code = Schema$1.is(Schema$1.instanceOf(import_dist.YAMLParseError))(cause) ? cause.code : Schema$1.is(Schema$1.instanceOf(ReferenceError))(cause) && cause.message === "Excessive alias count indicates a resource exhaustion attack" ? "EXCESSIVE_ALIASES" : null;
+				const code = isYamlParseError(cause) ? cause.code : isReferenceError(cause) && cause.message === "Excessive alias count indicates a resource exhaustion attack" ? "EXCESSIVE_ALIASES" : null;
 				return code === null ? Effect$2.die(cause) : Effect$2.fail(new IntegrationError({
 					operation: "skill frontmatter",
 					reason: "content",
@@ -16471,7 +18235,7 @@ const makeSkillDeployer = Effect$2.fn("makeSkillDeployer")(function* () {
 			}));
 			content = text.slice(end.index + end[0].length).replace(/^\n/, "");
 		}
-		const metadata = yield* Schema$1.decodeUnknownEffect(Frontmatter)(frontmatter).pipe(Effect$2.catchTag("SchemaError", (cause) => Effect$2.fail(new IntegrationError({
+		const metadata = yield* decodeFrontmatter(frontmatter).pipe(Effect$2.catchTag("SchemaError", (cause) => Effect$2.fail(new IntegrationError({
 			operation: "skill metadata",
 			reason: "content",
 			cause
@@ -16491,1723 +18255,6 @@ const makeSkillDeployer = Effect$2.fn("makeSkillDeployer")(function* () {
 	return SkillDeployer.of({ prepare });
 });
 const SkillDeployerLive = Layer.effect(SkillDeployer, makeSkillDeployer());
-// src/lease.ts
-const skillsOf = (skills) => skills.map((skill) => `${skill.id}:${skill.digest}`).join("\n");
-const urlsOf = (applied) => applied.endpoints.map((endpoint) => `${endpoint.name}:${endpoint.url.href}`).join("\n");
-const acquireLease = Effect$2.fn("acquireLease")(function* (onChange) {
-	const client = yield* AgxClient;
-	const connection = yield* AgxConnection;
-	const configuration = yield* Configuration;
-	const deployer = yield* SkillDeployer;
-	const digest = yield* Digest.Digest;
-	const lock = Semaphore.makeUnsafe(1);
-	const environmentFor = Effect$2.fn("lease.environmentFor")(function* (names) {
-		const inputs = {};
-		for (const name of names) {
-			const value = yield* Config.option(Config.String(name)).pipe(Effect$2.catchTag("ConfigError", (cause) => Effect$2.fail(new IntegrationError({
-				operation: "resource environment",
-				reason: "options",
-				cause
-			}))));
-			if (Option$2.isSome(value)) inputs[name] = value.value;
-		}
-		return inputs;
-	});
-	const apply = Effect$2.fn("lease.apply")(function* (target, resources) {
-		if (resources.settings.length > 0) return yield* new IntegrationError({
-			operation: "native settings are unsupported",
-			reason: "settings"
-		});
-		if (resources.mcp.some((endpoint) => endpoint.url.origin !== target.url.origin)) return yield* new IntegrationError({
-			operation: "MCP endpoint origin",
-			reason: "content"
-		});
-		return {
-			resources,
-			skills: yield* Effect$2.forEach(resources.content.skills, (tree) => deployer.prepare(tree)),
-			endpoints: yield* Effect$2.forEach(resources.mcp, Effect$2.fn("lease.endpoint")(function* (endpoint) {
-				const hash = yield* digest.digestHex(Digest.sha256, new TextEncoder().encode(endpoint.id));
-				return {
-					name: `agx-${endpoint.id.replace(/[^a-zA-Z0-9_-]/g, "-").slice(0, 15)}-${hash.slice(0, 12)}`,
-					url: endpoint.url
-				};
-			}))
-		};
-	});
-	const initial = yield* connection.discover();
-	const resolve = yield* client.resolve(initial, {
-		directory: configuration.scopeDirectory,
-		harness: configuration.harness
-	});
-	const environmentInputs = yield* environmentFor((yield* Schema$1.decodeUnknownEffect(Snapshot$1)(resolve.snapshot).pipe(Effect$2.catchTag("SchemaError", (cause) => Effect$2.fail(new IntegrationError({
-		operation: "resolved snapshot",
-		reason: "content",
-		cause
-	}))))).requiredEnvironment);
-	const raw = yield* client.prepare(initial, {
-		directory: configuration.scopeDirectory,
-		harness: configuration.harness,
-		environmentInputs,
-		mcpDirectory: configuration.mcpDirectory
-	});
-	const envelope = yield* Schema$1.decodeUnknownEffect(LeaseEnvelope)(raw).pipe(Effect$2.catchTag("SchemaError", (cause) => Effect$2.fail(new IntegrationError({
-		operation: "resource lease credentials",
-		reason: "content",
-		cause
-	}))));
-	yield* Effect$2.addFinalizer(() => connection.poll().pipe(Effect$2.flatMap((current) => client.release(current, envelope.launch.id, envelope.lifecycleToken)), Effect$2.catchTags({
-		ConnectionError: (error) => Effect$2.logWarning(error.message),
-		DaemonError: (error) => Effect$2.logWarning(error.message)
-	})));
-	const prepared = yield* Schema$1.decodeUnknownEffect(Prepared)(raw).pipe(Effect$2.catchTag("SchemaError", (cause) => Effect$2.fail(new IntegrationError({
-		operation: "prepared resources",
-		reason: "content",
-		cause
-	}))));
-	const active = {
-		...yield* apply(initial, prepared.resources),
-		prepared,
-		configuration: initial.config,
-		environmentInputs,
-		origin: initial.url.origin,
-		instance: initial.instance_id,
-		renewAt: (yield* Clock.currentTimeMillis) + prepared.renewAfterSeconds * 1e3
-	};
-	let pending = {
-		skills: false,
-		mcp: false
-	};
-	const receive = Effect$2.fn("lease.receive")(function* (target, resources) {
-		const next = yield* apply(target, resources);
-		const changes = {
-			skills: pending.skills || skillsOf(active.resources.content.skills) !== skillsOf(next.resources.content.skills),
-			mcp: pending.mcp || active.resources.mcpRevision !== next.resources.mcpRevision || urlsOf(active) !== urlsOf(next)
-		};
-		Object.assign(active, next, { origin: target.url.origin });
-		if (changes.skills || changes.mcp) {
-			pending = changes;
-			yield* onChange(changes);
-			pending = {
-				skills: false,
-				mcp: false
-			};
-		}
-	});
-	const restore = Effect$2.fn("lease.restore")(function* (target) {
-		yield* client.attach(target, {
-			launch: prepared.launch,
-			grant: prepared.grant,
-			lifecycleToken: prepared.lifecycleToken,
-			environmentInputs: active.environmentInputs,
-			mcpDirectory: prepared.mcpDirectory
-		});
-		active.instance = target.instance_id;
-		active.renewAt = (yield* Clock.currentTimeMillis) + prepared.renewAfterSeconds * 1e3;
-	});
-	const synchronize = Effect$2.fn("lease.synchronize")(function* () {
-		const target = yield* connection.poll();
-		if (active.instance !== target.instance_id) return yield* restore(target);
-		const now = yield* Clock.currentTimeMillis;
-		if (now < active.renewAt) return;
-		yield* client.renew(target, prepared.launch.id, prepared.lifecycleToken).pipe(Effect$2.catchTag("DaemonError", (error) => error.code === Code.NotFound || error.ended === "expired" ? restore(target) : Effect$2.fail(error)));
-		active.renewAt = now + prepared.renewAfterSeconds * 1e3;
-	});
-	let terminal = null;
-	const refused = (error) => error.ended === "revoked" || error.ended === "finished" ? Effect$2.sync(() => {
-		terminal = error;
-	}).pipe(Effect$2.andThen(Effect$2.fail(error))) : Effect$2.fail(error);
-	const ensure = Effect$2.suspend(() => terminal === null ? synchronize() : Effect$2.fail(terminal)).pipe(Effect$2.catchTag("DaemonError", (error) => error.code === Code.Unavailable || error.code === Code.Unknown || error.code === Code.DeadlineExceeded ? connection.reconnect(active.instance).pipe(Effect$2.andThen(synchronize())) : refused(error)), lock.withPermits(1));
-	let invalid = false;
-	const consume = Effect$2.fn("lease.consume")(function* (target, message) {
-		const event = yield* Schema$1.decodeUnknownEffect(ResourceWatchEvent)(message).pipe(Effect$2.catchTag("SchemaError", (cause) => Effect$2.fail(new IntegrationError({
-			operation: "resource watch event",
-			reason: "content",
-			cause
-		}))));
-		if (event.state.case === "invalid") {
-			if (!invalid) {
-				invalid = true;
-				yield* Effect$2.logWarning("AGX resources are invalid; keeping the last valid resources");
-			}
-			return true;
-		}
-		if (invalid) {
-			invalid = false;
-			yield* Effect$2.logInfo("AGX resources are valid again");
-		}
-		const resources = event.state.value;
-		const wanted = yield* environmentFor(resources.snapshot.requiredEnvironment);
-		const sent = active.environmentInputs;
-		if (Object.keys(wanted).length !== Object.keys(sent).length || Object.entries(wanted).some(([name, value]) => sent[name] !== value)) {
-			active.environmentInputs = wanted;
-			return false;
-		}
-		yield* receive(target, resources);
-		return true;
-	}, lock.withPermits(1));
-	const watch = Effect$2.gen(function* () {
-		yield* ensure;
-		const target = yield* connection.poll();
-		yield* client.watch(target, prepared.launch.id, active.environmentInputs, prepared.lifecycleToken).pipe(Stream.runForEachWhile((message) => consume(target, message)));
-	}).pipe(Effect$2.catchTag("DaemonError", refused));
-	yield* Effect$2.suspend(() => terminal === null ? watch : Effect$2.never).pipe(Effect$2.catchTags({
-		ConnectionError: (error) => Effect$2.logWarning(error.message),
-		DaemonError: (error) => Effect$2.logWarning(error.message),
-		IntegrationError: (error) => Effect$2.logWarning(error.message)
-	}), Effect$2.repeat(Schedule.spaced("1 second")), Effect$2.forkScoped);
-	return {
-		current: () => active,
-		ensure
-	};
-});
-// ../../node_modules/.pnpm/@effect+platform-node-shared@4.1.0_effect@4.1.0/node_modules/@effect/platform-node-shared/dist/internal/nodeChildProcessSpawner.js
-const buildSpawnOptions = (options, base, platform) => {
-	const detached = options.detached ?? platform !== "win32";
-	return {
-		...base,
-		detached,
-		shell: options.shell,
-		windowsHide: options.windowsHide ?? !detached
-	};
-};
-// ../../node_modules/.pnpm/@effect+platform-node-shared@4.1.0_effect@4.1.0/node_modules/@effect/platform-node-shared/dist/internal/utils.js
-/** @internal */
-const handleErrnoException = (module, method) => (err, [path]) => {
-	let reason = "Unknown";
-	switch (err.code) {
-		case "ENOENT":
-			reason = "NotFound";
-			break;
-		case "EACCES":
-		case "EPERM":
-			reason = "PermissionDenied";
-			break;
-		case "EEXIST":
-			reason = "AlreadyExists";
-			break;
-		case "EISDIR":
-			reason = "BadResource";
-			break;
-		case "ENOTDIR":
-			reason = "BadResource";
-			break;
-		case "EBUSY":
-			reason = "Busy";
-			break;
-		case "ELOOP": reason = "BadResource";
-	}
-	return PlatformError.systemError({
-		_tag: reason,
-		module,
-		method,
-		pathOrDescriptor: path,
-		syscall: err.syscall,
-		cause: err
-	});
-};
-// ../../node_modules/.pnpm/@effect+platform-node-shared@4.1.0_effect@4.1.0/node_modules/@effect/platform-node-shared/dist/internal/stream.js
-const destroyStream = (stream, cleanup, onDestroyed) => {
-	if (!("closed" in stream)) {
-		cleanup();
-		onDestroyed?.();
-		return;
-	}
-	const onDone = () => {
-		clearImmediate(immediate);
-		stream.off("error", onDone);
-		stream.off("close", onDone);
-		onDestroyed?.();
-	};
-	const onClosed = () => {
-		if (stream.closed) onDone();
-		else {
-			immediate = setImmediate(onClosed);
-			if (!onDestroyed) immediate.unref();
-		}
-	};
-	let immediate = setImmediate(onClosed);
-	if (!onDestroyed) immediate.unref();
-	stream.once("error", onDone);
-	stream.once("close", onDone);
-	cleanup();
-	if (!stream.closed) stream.destroy();
-};
-// ../../node_modules/.pnpm/@effect+platform-node-shared@4.1.0_effect@4.1.0/node_modules/@effect/platform-node-shared/dist/NodeSink.js
-/**
-* Creates a `Sink` that writes chunks to a Node writable stream, respecting
-* backpressure and mapping writable errors with `onError`. Unless `endOnDone`
-* is `false`, the writable is ended on completion and destroyed on upstream
-* failure or interruption.
-*
-* @stability unstable
-* @category constructors
-* @since 4.0.0
-*/
-const fromWritable = (options) => Sink.fromChannel(Channel.mapDone(fromWritableChannel(options), (_) => [_]));
-/**
-* Creates a `Channel` that pulls chunks from upstream and writes them to a
-* Node writable stream, respecting backpressure. Unless `endOnDone` is
-* `false`, the writable is ended when upstream is done and destroyed on
-* upstream failure or interruption.
-*
-* @stability unstable
-* @category constructors
-* @since 4.0.0
-*/
-const fromWritableChannel = (options) => Channel.fromTransform((pull) => {
-	const writable = options.evaluate();
-	const write = pullIntoWritable({
-		...options,
-		writable,
-		pull
-	});
-	return Effect$2.succeed(options.endOnDone === false ? write : Effect$2.onError(write, (cause) => Pull.isDoneCause(cause) ? Effect$2.void : releaseWritable(writable)));
-});
-const releaseWritable = (writable) => Effect$2.callback((resume) => {
-	const onDestroyed = () => resume(Effect$2.void);
-	if (writable.closed) {
-		const cleanup = finished(writable, { readable: false }, () => {
-			cleanup();
-			onDestroyed();
-		});
-	} else destroyStream(writable, constVoid, onDestroyed);
-});
-/**
-* Writes Effect chunks into a Node writable stream.
-*
-* **When to use**
-*
-* Use to implement custom Node stream adapters that already have an upstream
-* pull and need direct control over a writable stream.
-*
-* **Details**
-*
-* The loop waits for `drain` when needed, fails on writable errors, and ends
-* the writable on upstream completion unless `endOnDone` is `false`.
-*
-* @stability unstable
-* @category converting
-* @since 4.0.0
-*/
-const pullIntoWritable = (options) => Effect$2.withFiber((fiber) => {
-	const dispatcher = fiber.currentDispatcher;
-	const completion = Deferred.makeUnsafe();
-	const failure = Deferred.makeUnsafe();
-	const onError = (error) => Deferred.doneUnsafe(failure, Effect$2.failSync(() => options.onError(error)));
-	let errorEmitted = false;
-	const onStreamError = (error) => {
-		errorEmitted = true;
-		onError(error);
-	};
-	options.writable.on("error", onStreamError);
-	const cleanup = finished(options.writable, { readable: false }, (error) => {
-		if (error) onError(error);
-		else Deferred.doneUnsafe(completion, Effect$2.void);
-	});
-	return options.pull.pipe(Effect$2.flatMap((chunk) => {
-		let i = 0;
-		return Effect$2.callback((resume) => {
-			let cancelled = false;
-			const onFinish = () => dispatcher.scheduleTask(loop, 0);
-			const loop = () => {
-				options.writable.off("drain", loop);
-				options.writable.off("finish", onFinish);
-				for (; i < chunk.length;) {
-					if (cancelled) return;
-					if (!options.writable.write(chunk[i++], options.encoding, (error) => {
-						if (!error) return;
-						if (options.writable.closed) onError(error);
-						else dispatcher.scheduleTask(() => onError(error), 0);
-					})) {
-						if (!cancelled) {
-							options.writable.once("drain", loop);
-							options.writable.once("finish", onFinish);
-						}
-						return;
-					}
-				}
-				if (!cancelled) resume(Effect$2.void);
-			};
-			loop();
-			return Effect$2.sync(() => {
-				cancelled = true;
-				options.writable.off("drain", loop);
-				options.writable.off("finish", onFinish);
-			});
-		});
-	}), Effect$2.forever({ disableYield: true }), options.endOnDone !== false ? Pull.catchDone((_) => {
-		options.writable.end();
-		return Effect$2.andThen(Deferred.await(completion), Cause.done(_));
-	}) : identity, Effect$2.raceFirst(Deferred.await(failure)), Effect$2.ensuring(Effect$2.sync(() => {
-		cleanup();
-		const removeErrorListener = () => {
-			options.writable.off("error", onStreamError);
-			options.writable.off("error", removeErrorListener);
-			options.writable.off("close", removeErrorListener);
-		};
-		if (options.writable.errored && !options.writable.closed && !errorEmitted) {
-			options.writable.once("error", removeErrorListener);
-			options.writable.once("close", removeErrorListener);
-		} else removeErrorListener();
-	})));
-});
-// ../../node_modules/.pnpm/@effect+platform-node-shared@4.1.0_effect@4.1.0/node_modules/@effect/platform-node-shared/dist/NodeStream.js
-/**
-* Adapters between Node streams and Effect streams, channels, and readables.
-*
-* This module is the stream boundary for Node APIs. It wraps `Readable` and
-* `Duplex` values as Effect `Stream`s and `Channel`s, pipes Effect streams
-* through Node duplex streams, exposes an Effect `Stream` back to Node as a
-* `Readable`, and collects readable payloads into strings, array buffers, or
-* `Uint8Array`s with optional byte limits.
-*
-* @stability unstable
-* @since 4.0.0
-*/
-/**
-* Converts a Node readable stream into an Effect `Stream`, reading chunks with
-* independent read sizes and batch limits, mapping stream errors with `onError`,
-* and destroying the readable on completion unless `closeOnDone` is `false`.
-*
-* @stability unstable
-* @category constructors
-* @since 4.0.0
-*/
-const fromReadable = (options) => Stream.fromChannel(fromReadableChannel(options));
-/**
-* Creates a `Channel` that pulls chunks from a Node readable stream, mapping
-* errors with `onError` and destroying the readable on completion unless
-* `closeOnDone` is `false`.
-*
-* @stability unstable
-* @category constructors
-* @since 4.0.0
-*/
-const fromReadableChannel = (options) => Channel.fromTransform((_, scope) => readableToPullUnsafe({
-	scope,
-	readable: options.evaluate(),
-	onError: options.onError ?? defaultOnError,
-	chunkSize: options.chunkSize,
-	readSize: options.readSize,
-	closeOnDone: options.closeOnDone
-}));
-const readableToPullUnsafe = (options) => {
-	const readable = options.readable;
-	const chunkSize = options.chunkSize ?? 4096;
-	const closeOnDone = options.closeOnDone ?? true;
-	const exit = options.exit ?? MutableRef.make(void 0);
-	const latch = options.latch ?? Latch.makeUnsafe(false);
-	function onReadable() {
-		latch.openUnsafe();
-	}
-	readable.on("readable", onReadable);
-	const cleanup = finished(readable, {
-		readable: true,
-		writable: false
-	}, (error) => {
-		exit.current ??= Exit.fail(error ? options.onError(error) : Cause.Done());
-		latch.openUnsafe();
-	});
-	const pull = Effect$2.suspend(function loop() {
-		let item = options.readable.read(options.readSize);
-		if (item === null) {
-			if (exit.current) return exit.current;
-			if (readable.readableEnded) return Effect$2.fail(Cause.Done());
-			latch.closeUnsafe();
-			return Effect$2.flatMap(latch.await, loop);
-		}
-		const chunk = Arr.of(item);
-		while (chunk.length < chunkSize) {
-			item = options.readable.read(options.readSize);
-			if (item === null) break;
-			chunk.push(item);
-		}
-		return Effect$2.succeed(chunk);
-	});
-	return Effect$2.as(Scope.addFinalizer(options.scope, Effect$2.sync(() => {
-		readable.off("readable", onReadable);
-		if (closeOnDone) destroyStream(readable, cleanup);
-		else cleanup();
-	})), pull);
-};
-const defaultOnError = (error) => new Cause.UnknownError(error);
-// ../../node_modules/.pnpm/@effect+platform-node-shared@4.1.0_effect@4.1.0/node_modules/@effect/platform-node-shared/dist/NodeChildProcessSpawner.js
-const toError = (error) => error instanceof globalThis.Error ? error : new globalThis.Error(String(error));
-const toPlatformError = (method, error, command) => {
-	const { commands } = flattenCommand(command);
-	const format = globalThis.process.platform === "win32" ? "windows" : "posix";
-	const commandStr = commands.map((cmd) => CommandLine.display([cmd.command, ...cmd.args], { format })).join(" | ");
-	return handleErrnoException("ChildProcess", method)(error, [commandStr]);
-};
-const unwrap = (value) => Redacted.isRedacted(value) ? Redacted.value(value) : value;
-const findNulCharacter = (command) => {
-	if (command.command.includes("\0")) return "The command contains a NUL character";
-	const index = command.args.findIndex((arg) => unwrap(arg).includes("\0"));
-	if (index !== -1) return `Argument ${index + 1} contains a NUL character`;
-	for (const [name, value] of Object.entries(command.options.env ?? {})) if (value !== void 0 && unwrap(value).includes("\0")) return `The environment variable ${name} contains a NUL character`;
-};
-const processGroupGraceMillis = 1e3;
-const processGroupPollIntervalMillis = 10;
-const handleInputErrors = (writable) => {
-	const onError = () => {};
-	writable.on("error", onError);
-	writable.once("close", () => writable.off("error", onError));
-};
-/** Node has recorded the leader's exit, after which its PID may be reused by an unrelated process. */
-const hasExited = (childProcess) => childProcess.exitCode !== null || childProcess.signalCode !== null;
-/**
-* A non-detached leader shares its parent's process group, so once it has
-* exited there is no group of its own left to signal or poll.
-*/
-const ownsProcessGroup = (command, childProcess) => command.options.detached !== false || !hasExited(childProcess);
-/**
-* The process group exists but has no member that can be signalled, such as
-* on macOS when its remaining members are zombies.
-*/
-const isUnsignallableProcessGroup = (error) => error?.code === "EPERM";
-/** The leader has not exited, or a member of its process group still exists. */
-const isProcessAlive = (command, childProcess) => {
-	if (!hasExited(childProcess)) return true;
-	if (globalThis.process.platform === "win32" || !ownsProcessGroup(command, childProcess)) return false;
-	try {
-		globalThis.process.kill(-childProcess.pid, 0);
-		return true;
-	} catch (error) {
-		return isUnsignallableProcessGroup(error);
-	}
-};
-const taskkill = (childProcess, onExit = () => {}) => {
-	if (hasExited(childProcess)) {
-		onExit(null);
-		return;
-	}
-	NodeChildProcess.execFile("taskkill", [
-		"/pid",
-		String(childProcess.pid),
-		"/T",
-		"/F"
-	], { windowsHide: true }, onExit);
-};
-const make$3 = /*#__PURE__*/ Effect$2.gen(function* () {
-	const fs = yield* FileSystem.FileSystem;
-	const path = yield* Path$2.Path;
-	const resolveWorkingDirectory = Effect$2.fnUntraced(function* (options) {
-		if (Predicate.isUndefined(options.cwd)) return void 0;
-		yield* fs.access(options.cwd);
-		return path.resolve(options.cwd);
-	});
-	const resolveEnvironment = (options) => {
-		if (options.env === void 0) return void 0;
-		const env = options.extendEnv === true ? { ...globalThis.process.env } : {};
-		for (const [key, value] of Object.entries(options.env)) if (value === void 0) delete env[key];
-		else env[key] = unwrap(value);
-		return env;
-	};
-	const inputToStdioOption = (input) => Stream.isStream(input) ? "pipe" : input;
-	const outputToStdioOption = (input) => Sink.isSink(input) ? "pipe" : input;
-	const resolveStdinOption = (options) => {
-		const defaultConfig = {
-			stream: "pipe",
-			encoding: "utf-8",
-			endOnDone: true
-		};
-		if (Predicate.isUndefined(options.stdin)) return defaultConfig;
-		if (typeof options.stdin === "string") return {
-			...defaultConfig,
-			stream: options.stdin
-		};
-		if (Stream.isStream(options.stdin)) return {
-			...defaultConfig,
-			stream: options.stdin
-		};
-		return {
-			stream: options.stdin.stream,
-			encoding: options.stdin.encoding ?? defaultConfig.encoding,
-			endOnDone: options.stdin.endOnDone ?? defaultConfig.endOnDone
-		};
-	};
-	const resolveOutputOption = (options, streamName) => {
-		const option = options[streamName];
-		if (Predicate.isUndefined(option)) return { stream: "pipe" };
-		if (typeof option === "string") return { stream: option };
-		if (Sink.isSink(option)) return { stream: option };
-		return { stream: option.stream };
-	};
-	const resolveAdditionalFds = (options) => {
-		if (Predicate.isUndefined(options.additionalFds)) return [];
-		const result = [];
-		for (const [name, config] of Object.entries(options.additionalFds)) {
-			const fd = ChildProcess.parseFdName(name);
-			if (Predicate.isNotUndefined(fd)) result.push({
-				fd,
-				config
-			});
-		}
-		return result.sort((a, b) => a.fd - b.fd);
-	};
-	const buildStdioArray = (stdinConfig, stdoutConfig, stderrConfig, additionalFds) => {
-		const stdio = [
-			inputToStdioOption(stdinConfig.stream),
-			outputToStdioOption(stdoutConfig.stream),
-			outputToStdioOption(stderrConfig.stream)
-		];
-		if (additionalFds.length === 0) return stdio;
-		const maxFd = additionalFds.reduce((max, { fd }) => Math.max(max, fd), 2);
-		for (let i = 3; i <= maxFd; i++) stdio[i] = "ignore";
-		for (const { fd } of additionalFds) stdio[fd] = "pipe";
-		return stdio;
-	};
-	const runInputStream = (stream, sink, inputFailure) => Effect$2.forkScoped(Stream.run(Stream.tapError(stream, (error) => Deferred.fail(inputFailure, error)), sink));
-	const setupAdditionalFds = Effect$2.fnUntraced(function* (command, childProcess, additionalFds, inputFailure) {
-		if (additionalFds.length === 0) return {
-			getInputFd: () => Sink.drain,
-			getOutputFd: () => Stream.empty
-		};
-		const inputSinks = /* @__PURE__ */ new Map();
-		const outputStreams = /* @__PURE__ */ new Map();
-		const setupInput = (fd, nodeStream, stream) => Effect$2.suspend(() => {
-			let sink = Sink.drain;
-			if (nodeStream && "write" in nodeStream) {
-				handleInputErrors(nodeStream);
-				sink = fromWritable({
-					evaluate: () => nodeStream,
-					onError: (error) => toPlatformError(`fromWritable(fd${fd})`, toError(error), command)
-				});
-			}
-			if (stream) return Effect$2.map(runInputStream(stream, sink, inputFailure), () => {
-				inputSinks.set(fd, sink);
-			});
-			inputSinks.set(fd, sink);
-			return Effect$2.void;
-		});
-		const setupOutput = (fd, nodeStream, sink) => {
-			let stream = Stream.empty;
-			if (nodeStream && "read" in nodeStream) {
-				const passThrough = new PassThrough();
-				let error = void 0;
-				passThrough.on("error", (cause) => {
-					error ??= cause;
-				});
-				nodeStream.on("error", (cause) => passThrough.destroy(cause));
-				nodeStream.pipe(passThrough);
-				const onError = (cause) => toPlatformError(`fromReadable(fd${fd})`, toError(cause), command);
-				stream = Stream.suspend(() => error === void 0 ? fromReadable({
-					evaluate: () => passThrough,
-					onError
-				}) : Stream.fail(onError(error)));
-			}
-			if (sink) stream = Stream.transduce(stream, sink);
-			outputStreams.set(fd, stream);
-		};
-		for (const { config, fd } of additionalFds) {
-			const nodeStream = childProcess.stdio[fd];
-			switch (config.type) {
-				case "input":
-					yield* setupInput(fd, nodeStream, config.stream);
-					break;
-				case "output":
-					setupOutput(fd, nodeStream, config.sink);
-					break;
-				case "duplex":
-					if (nodeStream && "allowHalfOpen" in nodeStream) nodeStream.allowHalfOpen = true;
-					setupOutput(fd, nodeStream, config.sink);
-					yield* setupInput(fd, nodeStream, config.stream);
-			}
-		}
-		return {
-			getInputFd: (fd) => inputSinks.get(fd) ?? Sink.drain,
-			getOutputFd: (fd) => outputStreams.get(fd) ?? Stream.empty
-		};
-	});
-	const setupChildStdin = (command, childProcess, config, inputFailure) => Effect$2.suspend(() => {
-		let sink = Sink.drain;
-		if (Predicate.isNotNull(childProcess.stdin)) {
-			handleInputErrors(childProcess.stdin);
-			sink = fromWritable({
-				evaluate: () => childProcess.stdin,
-				onError: (error) => toPlatformError("fromWritable(stdin)", toError(error), command),
-				endOnDone: config.endOnDone,
-				encoding: config.encoding
-			});
-		}
-		if (Stream.isStream(config.stream)) return Effect$2.as(runInputStream(config.stream, sink, inputFailure), sink);
-		return Effect$2.succeed(sink);
-	});
-	const setupChildOutputStreams = (command, childProcess, stdoutConfig, stderrConfig) => {
-		let stdout = childProcess.stdout ? (() => {
-			const passThrough = new PassThrough();
-			childProcess.stdout.on("error", (error) => passThrough.destroy(error));
-			childProcess.stdout.pipe(passThrough);
-			return fromReadable({
-				evaluate: () => passThrough,
-				onError: (error) => toPlatformError("fromReadable(stdout)", toError(error), command)
-			});
-		})() : Stream.empty;
-		let stderr = childProcess.stderr ? (() => {
-			const passThrough = new PassThrough();
-			childProcess.stderr.on("error", (error) => passThrough.destroy(error));
-			childProcess.stderr.pipe(passThrough);
-			return fromReadable({
-				evaluate: () => passThrough,
-				onError: (error) => toPlatformError("fromReadable(stderr)", toError(error), command)
-			});
-		})() : Stream.empty;
-		if (Sink.isSink(stdoutConfig.stream)) stdout = Stream.transduce(stdout, stdoutConfig.stream);
-		if (Sink.isSink(stderrConfig.stream)) stderr = Stream.transduce(stderr, stderrConfig.stream);
-		const all = Stream.merge(stdout, stderr);
-		return {
-			stdout,
-			stderr,
-			all
-		};
-	};
-	const spawn = (command, spawnOptions) => Effect$2.callback((resume) => {
-		const deferred = Deferred.makeUnsafe();
-		const handle = NodeChildProcess.spawn(command.command, command.args.map(unwrap), spawnOptions);
-		handle.on("error", (error) => {
-			if (command.args.some(Redacted.isRedacted)) Object.assign(error, { spawnargs: [command.command, ...command.args.map((arg) => Redacted.isRedacted(arg) ? "<redacted>" : arg)] });
-			resume(Effect$2.fail(toPlatformError("spawn", error, command)));
-		});
-		handle.on("exit", (...args) => {
-			Deferred.doneUnsafe(deferred, Exit.succeed(args));
-		});
-		handle.on("spawn", () => {
-			resume(Effect$2.succeed([handle, deferred]));
-		});
-		return Effect$2.sync(() => {
-			handle.kill("SIGTERM");
-		});
-	});
-	const killProcessGroup = (command, childProcess, signal) => {
-		if (globalThis.process.platform === "win32") return Effect$2.callback((resume) => {
-			taskkill(childProcess, (error) => {
-				if (error) resume(Effect$2.fail(toPlatformError("kill", toError(error), command)));
-				else resume(Effect$2.void);
-			});
-		});
-		return Effect$2.try({
-			try: () => {
-				globalThis.process.kill(-childProcess.pid, signal);
-			},
-			catch: (error) => toPlatformError("kill", toError(error), command)
-		});
-	};
-	const killProcessGroupOnExit = (childProcess, signal) => {
-		if (globalThis.process.platform === "win32") {
-			taskkill(childProcess);
-			return;
-		}
-		try {
-			globalThis.process.kill(-childProcess.pid, signal);
-		} catch {}
-	};
-	const killProcess = (command, childProcess, signal) => Effect$2.suspend(() => {
-		if (!childProcess.kill(signal)) {
-			const error = new globalThis.Error("Failed to kill child process");
-			return Effect$2.fail(toPlatformError("kill", error, command));
-		}
-		return Effect$2.void;
-	});
-	/** Waits for the leader and its process group, bounded by native time. */
-	const awaitProcessExit = (command, childProcess, timeoutMillis) => Effect$2.callback((resume) => {
-		const deadline = Date.now() + timeoutMillis;
-		let timer;
-		const stop = () => {
-			clearTimeout(timer);
-			childProcess.removeListener("exit", poll);
-		};
-		const poll = () => {
-			clearTimeout(timer);
-			if (Date.now() >= deadline || !isProcessAlive(command, childProcess)) {
-				stop();
-				resume(Effect$2.void);
-				return;
-			}
-			timer = setTimeout(poll, processGroupPollIntervalMillis);
-		};
-		childProcess.on("exit", poll);
-		poll();
-		return Effect$2.sync(stop);
-	});
-	const terminateProcessGroup = Effect$2.fnUntraced(function* (command, childProcess, exitSignal, options) {
-		const signalGroup = (signal) => ownsProcessGroup(command, childProcess) ? killProcessGroup(command, childProcess, signal).pipe(Effect$2.catch((error) => hasExited(childProcess) && isUnsignallableProcessGroup(error.cause) ? Effect$2.void : killProcess(command, childProcess, signal))) : killProcess(command, childProcess, signal);
-		yield* signalGroup(options?.killSignal ?? "SIGTERM");
-		if (Predicate.isUndefined(options?.forceKillAfter)) {
-			yield* Deferred.await(exitSignal);
-			yield* awaitProcessExit(command, childProcess, processGroupGraceMillis);
-		} else {
-			yield* awaitProcessExit(command, childProcess, Duration.toMillis(options.forceKillAfter));
-			if (isProcessAlive(command, childProcess)) {
-				yield* signalGroup("SIGKILL");
-				yield* awaitProcessExit(command, childProcess, processGroupGraceMillis);
-			}
-		}
-		yield* Deferred.await(exitSignal);
-	});
-	/**
-	* Get the appropriate source stream from a process handle based on the
-	* `from` pipe option.
-	*/
-	const getSourceStream = (handle, from) => {
-		const fromOption = from ?? "stdout";
-		switch (fromOption) {
-			case "stdout": return handle.stdout;
-			case "stderr": return handle.stderr;
-			case "all": return handle.all;
-			default: {
-				const fd = ChildProcess.parseFdName(fromOption);
-				if (Predicate.isNotUndefined(fd)) return handle.getOutputFd(fd);
-				return handle.stdout;
-			}
-		}
-	};
-	const spawnCommand = Effect$2.fnUntraced(function* (cmd) {
-		switch (cmd._tag) {
-			case "StandardCommand": {
-				if (cmd.options.shell !== void 0 && cmd.options.shell !== false && cmd.args.length > 0) return yield* Effect$2.fail(PlatformError.badArgument({
-					module: "ChildProcess",
-					method: "spawn",
-					description: "The shell option cannot be combined with arguments; pass the whole script as the command"
-				}));
-				const nulCharacter = findNulCharacter(cmd);
-				if (nulCharacter !== void 0) return yield* Effect$2.fail(PlatformError.badArgument({
-					module: "ChildProcess",
-					method: "spawn",
-					description: nulCharacter
-				}));
-				const stdinConfig = resolveStdinOption(cmd.options);
-				const stdoutConfig = resolveOutputOption(cmd.options, "stdout");
-				const stderrConfig = resolveOutputOption(cmd.options, "stderr");
-				const resolvedAdditionalFds = resolveAdditionalFds(cmd.options);
-				let isReferenced = true;
-				const cwd = yield* resolveWorkingDirectory(cmd.options);
-				const env = resolveEnvironment(cmd.options);
-				const stdio = buildStdioArray(stdinConfig, stdoutConfig, stderrConfig, resolvedAdditionalFds);
-				const [childProcess, exitSignal] = yield* Effect$2.acquireRelease(spawn(cmd, buildSpawnOptions(cmd.options, {
-					cwd,
-					env,
-					stdio
-				}, process.platform)), Effect$2.fnUntraced(function* ([childProcess, exitSignal]) {
-					if (yield* Deferred.isDone(exitSignal)) {
-						const [code] = yield* Deferred.await(exitSignal);
-						if (code !== 0 && Predicate.isNotNull(code)) yield* Effect$2.ignore(terminateProcessGroup(cmd, childProcess, exitSignal, cmd.options));
-						else if (isReferenced && process.platform !== "win32" && cmd.options.detached !== false) yield* Effect$2.ignore(terminateProcessGroup(cmd, childProcess, exitSignal, cmd.options));
-						return;
-					}
-					if (!isReferenced) return;
-					yield* Effect$2.ignore(terminateProcessGroup(cmd, childProcess, exitSignal, cmd.options));
-				}));
-				const pid = ProcessId(childProcess.pid);
-				if (cmd.options.detached !== false) childProcess.on("exit", (code) => {
-					if (code !== 0 && Predicate.isNotNull(code)) killProcessGroupOnExit(childProcess, cmd.options.killSignal ?? "SIGTERM");
-				});
-				const reref = Effect$2.sync(() => {
-					if (!isReferenced) {
-						childProcess.ref();
-						isReferenced = true;
-					}
-				});
-				const unref = Effect$2.sync(() => {
-					if (isReferenced) {
-						childProcess.unref();
-						isReferenced = false;
-					}
-					return reref;
-				});
-				const inputFailure = Deferred.makeUnsafe();
-				const stdin = yield* setupChildStdin(cmd, childProcess, stdinConfig, inputFailure);
-				const { all, stderr, stdout } = setupChildOutputStreams(cmd, childProcess, stdoutConfig, stderrConfig);
-				const { getInputFd, getOutputFd } = yield* setupAdditionalFds(cmd, childProcess, resolvedAdditionalFds, inputFailure);
-				const isRunning = Effect$2.map(Deferred.isDone(exitSignal), (done) => !done);
-				const exitCode = Effect$2.flatMap(Effect$2.raceFirst(Deferred.await(exitSignal), Deferred.await(inputFailure)), ([code, signal]) => {
-					if (Deferred.isDoneUnsafe(inputFailure)) return Deferred.await(inputFailure);
-					if (Predicate.isNotNull(code)) return Effect$2.succeed(ExitCode(code));
-					const error = new globalThis.Error(`Process interrupted due to receipt of signal: '${signal}'`);
-					return Effect$2.fail(toPlatformError("exitCode", error, cmd));
-				});
-				const kill = (options) => terminateProcessGroup(cmd, childProcess, exitSignal, options);
-				return makeHandle({
-					pid,
-					exitCode,
-					isRunning,
-					kill,
-					stdin,
-					stdout,
-					stderr,
-					all,
-					getInputFd,
-					getOutputFd,
-					unref
-				});
-			}
-			case "PipedCommand": {
-				const { commands, pipeOptions } = flattenCommand(cmd);
-				const [root, ...pipeline] = commands;
-				const handles = [yield* spawnCommand(root)];
-				for (let i = 0; i < pipeline.length; i++) {
-					const command = pipeline[i];
-					const options = pipeOptions[i] ?? {};
-					const stdinConfig = resolveStdinOption(command.options);
-					const sourceStream = Stream.unwrap(Effect$2.succeed(getSourceStream(handles[handles.length - 1], options.from)));
-					const toOption = options.to ?? "stdin";
-					if (toOption === "stdin") handles.push(yield* spawnCommand(ChildProcess.make(command.command, command.args, {
-						...command.options,
-						stdin: {
-							...stdinConfig,
-							stream: sourceStream
-						}
-					})));
-					else {
-						const fd = ChildProcess.parseFdName(toOption);
-						if (Predicate.isNotUndefined(fd)) {
-							const fdName = ChildProcess.fdName(fd);
-							const existingFds = command.options.additionalFds ?? {};
-							const existingFd = existingFds[fdName];
-							const fdConfig = existingFd?.type === "duplex" ? {
-								...existingFd,
-								stream: sourceStream
-							} : {
-								type: "input",
-								stream: sourceStream
-							};
-							handles.push(yield* spawnCommand(ChildProcess.make(command.command, command.args, {
-								...command.options,
-								additionalFds: {
-									...existingFds,
-									[fdName]: fdConfig
-								}
-							})));
-						} else handles.push(yield* spawnCommand(ChildProcess.make(command.command, command.args, {
-							...command.options,
-							stdin: {
-								...stdinConfig,
-								stream: sourceStream
-							}
-						})));
-					}
-				}
-				const handle = handles[handles.length - 1];
-				const kill = (options) => Effect$2.forEach([...handles].reverse(), (handle) => Effect$2.ignore(handle.kill(options)), { discard: true });
-				const unref = Effect$2.gen(function* () {
-					const rerefs = [];
-					for (const handle of handles) rerefs.push(yield* handle.unref);
-					return Effect$2.forEach([...rerefs].reverse(), (reref) => reref, { discard: true });
-				});
-				return makeHandle({
-					pid: handle.pid,
-					exitCode: handle.exitCode,
-					isRunning: handle.isRunning,
-					kill,
-					stdin: handles[0].stdin,
-					stdout: handle.stdout,
-					stderr: handle.stderr,
-					all: handle.all,
-					getInputFd: handle.getInputFd,
-					getOutputFd: handle.getOutputFd,
-					unref
-				});
-			}
-		}
-	});
-	return make$1(spawnCommand);
-});
-/**
-* Layer that provides the `NodeChildProcessSpawner` implementation.
-*
-* @stability unstable
-* @category layers
-* @since 4.0.0
-*/
-const layer$9 = /*#__PURE__*/ Layer.effect(ChildProcessSpawner, make$3);
-/**
-* Flattens a `Command` into an array of `StandardCommand`s along with pipe
-* options for each connection.
-*
-* @stability unstable
-* @category transforming
-* @since 4.0.0
-*/
-const flattenCommand = (command) => {
-	const commands = [];
-	const pipeOptions = [];
-	const flatten = (cmd) => {
-		switch (cmd._tag) {
-			case "StandardCommand":
-				commands.push(cmd);
-				break;
-			case "PipedCommand":
-				flatten(cmd.left);
-				pipeOptions.push(cmd.options);
-				flatten(cmd.right);
-		}
-	};
-	flatten(command);
-	if (commands.length === 0) throw new Error("flattenCommand produced empty commands array");
-	const [first, ...rest] = commands;
-	return {
-		commands: [first, ...rest],
-		pipeOptions
-	};
-};
-// ../../node_modules/.pnpm/@effect+platform-node-shared@4.1.0_effect@4.1.0/node_modules/@effect/platform-node-shared/dist/NodeFileSystem.js
-/**
-* Shared Node-compatible implementation of Effect's `FileSystem` service.
-*
-* This module adapts Node's `node:fs`, `node:os`, and `node:path` APIs into a
-* `FileSystem` layer for Effect programs running on Node-compatible runtimes.
-* Platform packages use it to provide file and directory I/O, permissions,
-* links, metadata, temporary files and directories, and file watching through
-* the shared `FileSystem` service.
-*
-* @stability unstable
-* @since 4.0.0
-*/
-const handleBadArgument = (method) => (err) => PlatformError.badArgument({
-	module: "FileSystem",
-	method,
-	description: err.message ?? String(err)
-});
-const bigintToNumber = (value, field) => {
-	const number = Number(value);
-	if (!Number.isSafeInteger(number)) throw new RangeError(`${field} exceeds the safe integer range: ${value}`);
-	return number;
-};
-const bigintToNumberOption = (value) => Option$2.flatMap(Option$2.fromNullishOr(value), BI.toNumber);
-const toUint64 = (value) => BigInt.asUintN(64, value);
-const toUint64Option = (value) => Option$2.map(Option$2.fromNullishOr(value), toUint64);
-const positionToNumber = (position, method) => Effect$2.try({
-	try: () => bigintToNumber(position, "position"),
-	catch: handleBadArgument(method)
-});
-const access = /*#__PURE__*/ (() => {
-	const nodeAccess = /*#__PURE__*/ effectify(NFS.access, /*#__PURE__*/ handleErrnoException("FileSystem", "access"), /*#__PURE__*/ handleBadArgument("access"));
-	return (path, options) => {
-		let mode = NFS.constants.F_OK;
-		if (options?.readable) mode |= NFS.constants.R_OK;
-		if (options?.writable) mode |= NFS.constants.W_OK;
-		return nodeAccess(path, mode);
-	};
-})();
-const copy = /*#__PURE__*/ (() => {
-	const nodeCp = /*#__PURE__*/ effectify(NFS.cp, /*#__PURE__*/ handleErrnoException("FileSystem", "copy"), /*#__PURE__*/ handleBadArgument("copy"));
-	return (fromPath, toPath, options) => nodeCp(fromPath, toPath, {
-		force: options?.overwrite ?? false,
-		preserveTimestamps: options?.preserveTimestamps ?? false,
-		recursive: true
-	});
-})();
-const copyFile = /*#__PURE__*/ (() => {
-	const nodeCopyFile = /*#__PURE__*/ effectify(NFS.copyFile, /*#__PURE__*/ handleErrnoException("FileSystem", "copyFile"), /*#__PURE__*/ handleBadArgument("copyFile"));
-	return (fromPath, toPath) => nodeCopyFile(fromPath, toPath);
-})();
-const chmod = /*#__PURE__*/ (() => {
-	const nodeChmod = /*#__PURE__*/ effectify(NFS.chmod, /*#__PURE__*/ handleErrnoException("FileSystem", "chmod"), /*#__PURE__*/ handleBadArgument("chmod"));
-	return (path, mode) => nodeChmod(path, mode);
-})();
-const chown = /*#__PURE__*/ (() => {
-	const nodeChown = /*#__PURE__*/ effectify(NFS.chown, /*#__PURE__*/ handleErrnoException("FileSystem", "chown"), /*#__PURE__*/ handleBadArgument("chown"));
-	return (path, uid, gid) => nodeChown(path, uid, gid);
-})();
-const link = /*#__PURE__*/ (() => {
-	const nodeLink = /*#__PURE__*/ effectify(NFS.link, /*#__PURE__*/ handleErrnoException("FileSystem", "link"), /*#__PURE__*/ handleBadArgument("link"));
-	return (existingPath, newPath) => nodeLink(existingPath, newPath);
-})();
-const makeDirectory = /*#__PURE__*/ (() => {
-	const nodeMkdir = /*#__PURE__*/ effectify(NFS.mkdir, /*#__PURE__*/ handleErrnoException("FileSystem", "makeDirectory"), /*#__PURE__*/ handleBadArgument("makeDirectory"));
-	return (path, options) => nodeMkdir(path, {
-		recursive: options?.recursive ?? false,
-		mode: options?.mode
-	});
-})();
-const makeTempDirectoryFactory = (method) => {
-	const nodeMkdtemp = effectify(NFS.mkdtemp, handleErrnoException("FileSystem", method), handleBadArgument(method));
-	return (options) => Effect$2.suspend(() => {
-		const prefix = options?.prefix ?? "";
-		const directory = typeof options?.directory === "string" ? Path$1.join(options.directory, ".") : OS.tmpdir();
-		return nodeMkdtemp(prefix ? Path$1.join(directory, prefix) : directory + "/");
-	});
-};
-const makeTempDirectory = /*#__PURE__*/ makeTempDirectoryFactory("makeTempDirectory");
-const removeFactory = (method) => {
-	const nodeRm = effectify(NFS.rm, handleErrnoException("FileSystem", method), handleBadArgument(method));
-	return (path, options) => nodeRm(path, {
-		recursive: options?.recursive ?? false,
-		force: options?.force ?? false
-	});
-};
-const remove = /*#__PURE__*/ removeFactory("remove");
-const makeTempDirectoryScoped = /*#__PURE__*/ (() => {
-	const makeDirectory = /*#__PURE__*/ makeTempDirectoryFactory("makeTempDirectoryScoped");
-	const removeDirectory = /*#__PURE__*/ removeFactory("makeTempDirectoryScoped");
-	return (options) => Effect$2.acquireRelease(makeDirectory(options), (directory) => Effect$2.orDie(removeDirectory(directory, {
-		recursive: true,
-		force: true
-	})));
-})();
-const openFlagBits = (flag) => {
-	const { O_APPEND, O_CREAT, O_EXCL, O_RDONLY, O_RDWR, O_TRUNC, O_WRONLY } = NFS.constants;
-	switch (flag) {
-		case "r": return O_RDONLY;
-		case "r+": return O_RDWR;
-		case "w": return O_TRUNC | O_CREAT | O_WRONLY;
-		case "wx": return O_TRUNC | O_CREAT | O_WRONLY | O_EXCL;
-		case "w+": return O_TRUNC | O_CREAT | O_RDWR;
-		case "wx+": return O_TRUNC | O_CREAT | O_RDWR | O_EXCL;
-		case "a": return O_APPEND | O_CREAT | O_WRONLY;
-		case "ax": return O_APPEND | O_CREAT | O_WRONLY | O_EXCL;
-		case "a+": return O_APPEND | O_CREAT | O_RDWR;
-		case "ax+": return O_APPEND | O_CREAT | O_RDWR | O_EXCL;
-	}
-};
-const noFollowFlags = (method, flag) => Effect$2.suspend(() => {
-	const { O_NOFOLLOW } = NFS.constants;
-	if (process.platform === "win32" || typeof O_NOFOLLOW !== "number" || O_NOFOLLOW === 0) return Effect$2.fail(PlatformError.badArgument({
-		module: "FileSystem",
-		method,
-		description: "noFollow is not supported on this platform"
-	}));
-	return Effect$2.succeed(openFlagBits(flag) | O_NOFOLLOW);
-});
-const openFactory = (method) => {
-	const nodeOpen = effectify(NFS.open, handleErrnoException("FileSystem", method), handleBadArgument(method));
-	const nodeClose = effectify(NFS.close, handleErrnoException("FileSystem", method), handleBadArgument(method));
-	return (path, options) => pipe(Effect$2.acquireRelease(options?.noFollow === true ? Effect$2.flatMap(noFollowFlags(method, options.flag ?? "r"), (flags) => nodeOpen(path, flags, options.mode)) : nodeOpen(path, options?.flag ?? "r", options?.mode), (fd) => Effect$2.orDie(nodeClose(fd))), Effect$2.map((fd) => makeFile(fd, options?.flag?.startsWith("a") ?? false)));
-};
-const open = /*#__PURE__*/ openFactory("open");
-const negativePosition = (method) => PlatformError.badArgument({
-	module: "FileSystem",
-	method,
-	description: "Cannot read before the start of the file"
-});
-const makeFile = /*#__PURE__*/ (() => {
-	const nodeReadFactory = (method) => effectify(NFS.read, handleErrnoException("FileSystem", method), handleBadArgument(method));
-	const nodeRead = /*#__PURE__*/ nodeReadFactory("read");
-	const nodeReadAlloc = /*#__PURE__*/ nodeReadFactory("readAlloc");
-	const nodeStat = /*#__PURE__*/ effectify(NFS.fstat, /*#__PURE__*/ handleErrnoException("FileSystem", "stat"), /*#__PURE__*/ handleBadArgument("stat"));
-	const nodeTruncate = /*#__PURE__*/ effectify(NFS.ftruncate, /*#__PURE__*/ handleErrnoException("FileSystem", "truncate"), /*#__PURE__*/ handleBadArgument("truncate"));
-	const nodeSync = /*#__PURE__*/ effectify(NFS.fsync, /*#__PURE__*/ handleErrnoException("FileSystem", "sync"), /*#__PURE__*/ handleBadArgument("sync"));
-	const nodeWriteFactory = (method) => effectify(NFS.write, handleErrnoException("FileSystem", method), handleBadArgument(method));
-	const nodeWrite = /*#__PURE__*/ nodeWriteFactory("write");
-	const nodeWriteAll = /*#__PURE__*/ nodeWriteFactory("writeAll");
-	class FileImpl {
-		[FileSystem.FileTypeId];
-		fd;
-		append;
-		position = /*#__PURE__*/ BigInt(0);
-		constructor(fd, append) {
-			this[FileSystem.FileTypeId] = FileSystem.FileTypeId;
-			this.fd = fd;
-			this.append = append;
-		}
-		get stat() {
-			return Effect$2.flatMap(nodeStat(this.fd, { bigint: true }), makeFileInfo);
-		}
-		get sync() {
-			return nodeSync(this.fd);
-		}
-		seek(offset, from) {
-			return Effect$2.suspend(() => {
-				const position = from === "start" ? offset : this.position + offset;
-				if (position < BigInt(0)) return Effect$2.fail(PlatformError.badArgument({
-					module: "FileSystem",
-					method: "seek",
-					description: "Cannot seek before the start of the file"
-				}));
-				this.position = position;
-				return Effect$2.succeed(position);
-			});
-		}
-		read(buffer, options) {
-			return Effect$2.suspend(() => {
-				const explicit = options?.position;
-				if (explicit !== void 0) return explicit < BigInt(0) ? Effect$2.fail(negativePosition("read")) : nodeRead(this.fd, {
-					buffer,
-					position: explicit
-				});
-				const position = this.position;
-				return Effect$2.map(nodeRead(this.fd, {
-					buffer,
-					position
-				}), (bytesRead) => {
-					this.position = position + BigInt(bytesRead);
-					return bytesRead;
-				});
-			});
-		}
-		readAlloc(size, options) {
-			return Effect$2.suspend(() => {
-				try {
-					if (!Number.isInteger(size) || size < 0) throw new RangeError("size must be a non-negative integer");
-					const explicit = options?.position;
-					if (explicit !== void 0 && explicit < BigInt(0)) return Effect$2.fail(negativePosition("readAlloc"));
-					const buffer = Buffer.allocUnsafeSlow(size);
-					const position = explicit ?? this.position;
-					return Effect$2.map(nodeReadAlloc(this.fd, {
-						buffer,
-						position
-					}), (bytesRead) => {
-						if (bytesRead === 0) return Option$2.none();
-						if (explicit === void 0) this.position = position + BigInt(bytesRead);
-						if (bytesRead === size) return Option$2.some(buffer);
-						const dst = Buffer.allocUnsafeSlow(bytesRead);
-						buffer.copy(dst, 0, 0, bytesRead);
-						return Option$2.some(dst);
-					});
-				} catch (cause) {
-					return Effect$2.fail(handleBadArgument("readAlloc")(cause));
-				}
-			});
-		}
-		truncate(length) {
-			return Effect$2.map(nodeTruncate(this.fd, length || void 0), () => {
-				if (!this.append) {
-					const len = BigInt(length ?? 0);
-					if (this.position > len) this.position = len;
-				}
-			});
-		}
-		write(buffer) {
-			return Effect$2.suspend(() => {
-				const position = this.position;
-				return Effect$2.flatMap(this.append ? Effect$2.succeed(void 0) : positionToNumber(position, "write"), (nodePosition) => Effect$2.map(nodeWrite(this.fd, buffer, void 0, void 0, nodePosition), (bytesWritten) => {
-					if (!this.append) this.position = position + BigInt(bytesWritten);
-					return bytesWritten;
-				}));
-			});
-		}
-		writeAllChunk(buffer) {
-			return Effect$2.suspend(() => {
-				const position = this.position;
-				return Effect$2.flatMap(this.append ? Effect$2.succeed(void 0) : positionToNumber(position, "writeAll"), (nodePosition) => Effect$2.flatMap(nodeWriteAll(this.fd, buffer, void 0, void 0, nodePosition), (bytesWritten) => {
-					if (bytesWritten === 0) return Effect$2.fail(PlatformError.systemError({
-						module: "FileSystem",
-						method: "writeAll",
-						_tag: "WriteZero",
-						pathOrDescriptor: this.fd,
-						description: "write returned 0 bytes written"
-					}));
-					if (!this.append) this.position = position + BigInt(bytesWritten);
-					return bytesWritten < buffer.length ? this.writeAllChunk(buffer.subarray(bytesWritten)) : Effect$2.void;
-				}));
-			});
-		}
-		writeAll(buffer) {
-			return buffer.length === 0 ? Effect$2.void : this.writeAllChunk(buffer);
-		}
-	}
-	return (fd, append) => new FileImpl(fd, append);
-})();
-const makeTempFileFactory = (method) => {
-	const makeDirectory = makeTempDirectoryFactory(method);
-	return Effect$2.fnUntraced(function* (options) {
-		const directory = yield* makeDirectory(options);
-		const random = Crypto.randomBytes(6).toString("hex");
-		const name = Path$1.join(directory, options?.suffix ? `${random}${options.suffix}` : random);
-		yield* writeFile(name, /* @__PURE__ */ new Uint8Array(0));
-		return name;
-	});
-};
-const makeTempFile = /*#__PURE__*/ makeTempFileFactory("makeTempFile");
-const makeTempFileScoped = /*#__PURE__*/ (() => {
-	const makeFile = /*#__PURE__*/ makeTempFileFactory("makeTempFileScoped");
-	const removeDirectory = /*#__PURE__*/ removeFactory("makeTempFileScoped");
-	return (options) => Effect$2.acquireRelease(makeFile(options), (file) => Effect$2.orDie(removeDirectory(Path$1.dirname(file), {
-		recursive: true,
-		force: true
-	})));
-})();
-const readDirectory = (path, options) => Effect$2.tryPromise({
-	try: () => NFS.promises.readdir(path, options),
-	catch: (err) => handleErrnoException("FileSystem", "readDirectory")(err, [path])
-});
-const readDirectoryEntries = (path) => Effect$2.tryPromise({
-	try: () => NFS.promises.readdir(path, { withFileTypes: true }),
-	catch: (err) => handleErrnoException("FileSystem", "readDirectoryEntries")(err, [path])
-}).pipe(Effect$2.map((entries) => entries.map((entry) => ({
-	name: entry.name,
-	type: fileType(entry)
-}))));
-const readFile = (path) => Effect$2.callback((resume, signal) => {
-	try {
-		NFS.readFile(path, { signal }, (err, data) => {
-			if (err) resume(Effect$2.fail(handleErrnoException("FileSystem", "readFile")(err, [path])));
-			else resume(Effect$2.succeed(data));
-		});
-	} catch (err) {
-		resume(Effect$2.fail(handleBadArgument("readFile")(err)));
-	}
-});
-const readLink = /*#__PURE__*/ (() => {
-	const nodeReadLink = /*#__PURE__*/ effectify(NFS.readlink, /*#__PURE__*/ handleErrnoException("FileSystem", "readLink"), /*#__PURE__*/ handleBadArgument("readLink"));
-	return (path) => nodeReadLink(path);
-})();
-const realPath = /*#__PURE__*/ (() => {
-	const nodeRealPath = /*#__PURE__*/ effectify(process.platform === "win32" ? NFS.realpath.native : NFS.realpath, /*#__PURE__*/ handleErrnoException("FileSystem", "realPath"), /*#__PURE__*/ handleBadArgument("realPath"));
-	return (path) => nodeRealPath(path);
-})();
-const rename = /*#__PURE__*/ (() => {
-	const nodeRename = /*#__PURE__*/ effectify(NFS.rename, /*#__PURE__*/ handleErrnoException("FileSystem", "rename"), /*#__PURE__*/ handleBadArgument("rename"));
-	return (oldPath, newPath) => nodeRename(oldPath, newPath);
-})();
-const fileType = (stat) => stat.isFile() ? "File" : stat.isDirectory() ? "Directory" : stat.isSymbolicLink() ? "SymbolicLink" : stat.isBlockDevice() ? "BlockDevice" : stat.isCharacterDevice() ? "CharacterDevice" : stat.isFIFO() ? "FIFO" : stat.isSocket() ? "Socket" : "Unknown";
-const makeFileInfo = (stat, method = "stat") => Effect$2.try({
-	try: () => ({
-		type: fileType(stat),
-		mtime: Option$2.fromNullishOr(stat.mtime),
-		atime: Option$2.fromNullishOr(stat.atime),
-		birthtime: Option$2.fromNullishOr(stat.birthtime),
-		dev: toUint64(stat.dev),
-		rdev: toUint64Option(stat.rdev),
-		ino: toUint64Option(stat.ino),
-		mode: bigintToNumber(stat.mode, "mode"),
-		nlink: toUint64Option(stat.nlink),
-		uid: bigintToNumberOption(stat.uid),
-		gid: bigintToNumberOption(stat.gid),
-		size: ByteSize.bytes(stat.size),
-		blksize: stat.blksize !== void 0 ? Option$2.some(ByteSize.bytes(stat.blksize)) : Option$2.none(),
-		blocks: Option$2.fromNullishOr(stat.blocks)
-	}),
-	catch: handleBadArgument(method)
-});
-const statFactory = (method, nodeStatFn) => {
-	const nodeStat = effectify(nodeStatFn, handleErrnoException("FileSystem", method), handleBadArgument(method));
-	return (path) => Effect$2.flatMap(nodeStat(path, { bigint: true }), (stat) => makeFileInfo(stat, method));
-};
-const stat = /*#__PURE__*/ statFactory("stat", NFS.stat);
-const lstat = /*#__PURE__*/ statFactory("lstat", NFS.lstat);
-const symlink = /*#__PURE__*/ (() => {
-	const nodeSymlink = /*#__PURE__*/ effectify(NFS.symlink, /*#__PURE__*/ handleErrnoException("FileSystem", "symlink"), /*#__PURE__*/ handleBadArgument("symlink"));
-	return (target, path) => nodeSymlink(target, path);
-})();
-const truncate = /*#__PURE__*/ (() => {
-	const nodeTruncate = /*#__PURE__*/ effectify(NFS.truncate, /*#__PURE__*/ handleErrnoException("FileSystem", "truncate"), /*#__PURE__*/ handleBadArgument("truncate"));
-	return (path, length) => nodeTruncate(path, length);
-})();
-const utimes = /*#__PURE__*/ (() => {
-	const nodeUtimes = /*#__PURE__*/ effectify(NFS.utimes, /*#__PURE__*/ handleErrnoException("FileSystem", "utime"), /*#__PURE__*/ handleBadArgument("utime"));
-	return (path, atime, mtime) => nodeUtimes(path, atime, mtime);
-})();
-const watchNode = (path, info, options) => Stream.callback((queue) => Effect$2.acquireRelease(Effect$2.sync(() => {
-	const directory = info.type === "Directory" ? path : Path$1.dirname(path);
-	const watcher = NFS.watch(path, { recursive: options?.recursive ?? false }, (event, path) => {
-		if (!path) return;
-		switch (event) {
-			case "rename":
-				Effect$2.runFork(Effect$2.matchEffect(stat(Path$1.resolve(directory, path)), {
-					onSuccess: (_) => Queue.offer(queue, {
-						_tag: "Create",
-						path
-					}),
-					onFailure: (_) => Queue.offer(queue, {
-						_tag: "Remove",
-						path
-					})
-				}));
-				return;
-			case "change":
-				Queue.offerUnsafe(queue, {
-					_tag: "Update",
-					path
-				});
-				return;
-		}
-	});
-	watcher.on("error", (error) => {
-		Queue.failCauseUnsafe(queue, Cause.fail(PlatformError.systemError({
-			module: "FileSystem",
-			_tag: "Unknown",
-			method: "watch",
-			pathOrDescriptor: path,
-			cause: error
-		})));
-	});
-	watcher.on("close", () => {
-		Queue.endUnsafe(queue);
-	});
-	return watcher;
-}), (watcher) => Effect$2.sync(() => watcher.close())).pipe(Effect$2.tap(() => Effect$2.sync(() => options?.onReady?.()))));
-const watch = (backend, path, options) => Effect$2.all([stat(path), Effect$2.serviceOption(FileSystem.WatchBackend)]).pipe(Effect$2.map(([stat, callerBackend]) => Option$2.orElse(callerBackend, () => backend).pipe(Option$2.flatMap((_) => _.register(path, stat, options)), Option$2.getOrElse(() => watchNode(path, stat, options)))), Stream.unwrap);
-const writeFile = (path, data, options) => Effect$2.callback((resume, signal) => {
-	try {
-		NFS.writeFile(path, data, {
-			signal,
-			flag: options?.flag,
-			mode: options?.mode
-		}, (err) => {
-			if (err) resume(Effect$2.fail(handleErrnoException("FileSystem", "writeFile")(err, [path])));
-			else resume(Effect$2.void);
-		});
-	} catch (err) {
-		resume(Effect$2.fail(handleBadArgument("writeFile")(err)));
-	}
-});
-const makeFileSystem = /*#__PURE__*/ Effect$2.map(/*#__PURE__*/ Effect$2.serviceOption(FileSystem.WatchBackend), (backend) => FileSystem.make({
-	access,
-	chmod,
-	chown,
-	copy,
-	copyFile,
-	link,
-	lstat,
-	makeDirectory,
-	makeTempDirectory,
-	makeTempDirectoryScoped,
-	makeTempFile,
-	makeTempFileScoped,
-	open,
-	readDirectory,
-	readDirectoryEntries,
-	readFile,
-	readLink,
-	realPath,
-	remove,
-	rename,
-	stat,
-	symlink,
-	truncate,
-	utimes,
-	watch(path, options) {
-		return watch(backend, path, options);
-	},
-	writeFile
-}));
-// ../../node_modules/.pnpm/@effect+platform-node@4.1.0_effect@4.1.0/node_modules/@effect/platform-node/dist/NodeFileSystem.js
-/**
-* Node.js `FileSystem` layer for programs that perform real filesystem I/O.
-*
-* The exported layer satisfies the platform-independent `FileSystem` service
-* with Node-backed operations for files, directories, metadata, permissions,
-* links, temporary paths, and path watching. Effects still call the service from
-* `effect/FileSystem`; this module only chooses the Node implementation.
-*
-* @stability unstable
-* @since 4.0.0
-*/
-/**
-* Provides the `FileSystem` service backed by Node filesystem APIs.
-*
-* @stability unstable
-* @category layers
-* @since 4.0.0
-*/
-const layer$7 = /* @__PURE__ */ Layer.effect(FileSystem.FileSystem)(makeFileSystem);
-// ../../node_modules/.pnpm/@effect+platform-node-shared@4.1.0_effect@4.1.0/node_modules/@effect/platform-node-shared/dist/NodePath.js
-/**
-* Node-backed provider for Effect's `Path` service.
-*
-* This module turns Node's `node:path` and `node:url` APIs into `Path` layers.
-* `layer` uses the host platform path implementation, while `layerPosix` and
-* `layerWin32` provide fixed POSIX and Windows variants. All three layers also
-* include helpers for converting between file paths and file URLs.
-*
-* @stability unstable
-* @since 4.0.0
-*/
-const fileUrlOps = (windows) => ({
-	fromFileUrl: (url) => Effect$2.try({
-		try: () => NodeUrl.fileURLToPath(url, { windows }),
-		catch: (cause) => new BadArgument({
-			module: "Path",
-			method: "fromFileUrl",
-			cause
-		})
-	}),
-	toFileUrl: (path) => Effect$2.try({
-		try: () => NodeUrl.pathToFileURL(path, { windows }),
-		catch: (cause) => new BadArgument({
-			module: "Path",
-			method: "toFileUrl",
-			cause
-		})
-	})
-});
-({
-	...Path$1.posix,
-	.../*#__PURE__*/ fileUrlOps(false)
-});
-({
-	...Path$1.win32,
-	.../*#__PURE__*/ fileUrlOps(true)
-});
-// ../../node_modules/.pnpm/@effect+platform-node@4.1.0_effect@4.1.0/node_modules/@effect/platform-node/dist/NodePath.js
-/**
-* Node.js layers for Effect's `Path` service.
-*
-* This module provides the default, POSIX, and Windows variants of the
-* platform-independent `Path` service by reusing the shared Node path
-* implementation. The provided path services include Node file URL conversion
-* behavior.
-*
-* @stability unstable
-* @since 4.0.0
-*/
-/**
-* Provides the default Node `Path` service using the platform's `node:path`
-* implementation.
-*
-* @stability unstable
-* @category layers
-* @since 4.0.0
-*/
-const layer$5 = /* @__PURE__ */ Layer.succeed(Path)(/*#__PURE__*/ make({
-	...Path$1,
-	.../*#__PURE__*/ fileUrlOps(void 0)
-}));
-// ../../node_modules/.pnpm/@effect+platform-node@4.1.0_effect@4.1.0/node_modules/@effect/platform-node/dist/NodeStdio.js
-/**
-* Node.js `Stdio` layer for the current process.
-*
-* The exported layer reuses the shared Node stdio implementation. It satisfies
-* the platform-independent `Stdio` service by reading command-line arguments
-* from `process.argv`, consuming input from `process.stdin`, and writing output
-* streams to `process.stdout` and `process.stderr`.
-*
-* @stability unstable
-* @since 4.0.0
-*/
-/**
-* Provides the `Stdio` service backed by the current process arguments,
-* stdin, stdout, and stderr streams.
-*
-* @stability unstable
-* @category layers
-* @since 4.0.0
-*/
-const layer$3 = /* @__PURE__ */ Layer.succeed(Stdio.Stdio, /*#__PURE__*/ Stdio.make({
-	args: /*#__PURE__*/ Effect$2.sync(() => process.argv.slice(2)),
-	stdinIsTerminal: /*#__PURE__*/ Effect$2.sync(() => process.stdin.isTTY === true),
-	stdoutIsTerminal: /*#__PURE__*/ Effect$2.sync(() => process.stdout.isTTY === true),
-	stderrIsTerminal: /*#__PURE__*/ Effect$2.sync(() => process.stderr.isTTY === true),
-	stdout: (options) => fromWritable({
-		evaluate: () => process.stdout,
-		onError: (cause) => systemError({
-			module: "Stdio",
-			method: "stdout",
-			_tag: "Unknown",
-			cause
-		}),
-		endOnDone: options?.endOnDone ?? false
-	}),
-	stderr: (options) => fromWritable({
-		evaluate: () => process.stderr,
-		onError: (cause) => systemError({
-			module: "Stdio",
-			method: "stderr",
-			_tag: "Unknown",
-			cause
-		}),
-		endOnDone: options?.endOnDone ?? false
-	}),
-	stdin: /*#__PURE__*/ fromReadable({
-		evaluate: () => process.stdin,
-		onError: (cause) => systemError({
-			module: "Stdio",
-			method: "stdin",
-			_tag: "Unknown",
-			cause
-		}),
-		closeOnDone: false
-	})
-}));
-// ../../node_modules/.pnpm/@effect+platform-node-shared@4.1.0_effect@4.1.0/node_modules/@effect/platform-node-shared/dist/NodeTerminal.js
-/**
-* Creates a scoped process-backed `Terminal` using Node `readline`, enabling
-* TTY raw mode while key input is read. By default, Esc, Ctrl+C, and Ctrl+D
-* end key input. Supply `shouldQuit` to override these quit keys.
-*
-* @stability unstable
-* @category constructors
-* @since 4.0.0
-*/
-const make$2 = /*#__PURE__*/ Effect$2.fnUntraced(function* (shouldQuit = defaultShouldQuit) {
-	const stdin = process.stdin;
-	const stdout = process.stdout;
-	const lines = yield* Queue.make();
-	let inputEnded = stdin.readableEnded;
-	let readlineActive = false;
-	const onStdinEnd = () => {
-		inputEnded = true;
-		if (!readlineActive) Queue.endUnsafe(lines);
-	};
-	stdin.once("end", onStdinEnd);
-	yield* Effect$2.addFinalizer(() => Effect$2.sync(() => stdin.off("end", onStdinEnd)));
-	const rlRef = yield* RcRef.make({
-		acquire: Effect$2.acquireRelease(Effect$2.sync(() => {
-			const rl = readline.createInterface({
-				input: stdin,
-				escapeCodeTimeout: 50
-			});
-			const onLine = (line) => Queue.offerUnsafe(lines, line);
-			const onClose = () => {
-				readlineActive = false;
-				Queue.endUnsafe(lines);
-			};
-			readlineActive = true;
-			readline.emitKeypressEvents(stdin, rl);
-			rl.on("line", onLine);
-			rl.once("close", onClose);
-			return {
-				rl,
-				onClose,
-				onLine
-			};
-		}), ({ rl, onClose, onLine }) => Effect$2.sync(() => {
-			readlineActive = false;
-			rl.off("line", onLine);
-			rl.off("close", onClose);
-			rl.close();
-			if (inputEnded) Queue.endUnsafe(lines);
-		})),
-		idleTimeToLive: "10 millis"
-	});
-	const setRawMode = (enabled) => Effect$2.sync(() => {
-		if (stdin.isTTY) stdin.setRawMode(enabled);
-	});
-	const rawModeRef = yield* RcRef.make({
-		acquire: Effect$2.acquireRelease(setRawMode(true), () => setRawMode(false)),
-		idleTimeToLive: "10 millis"
-	});
-	const columns = Effect$2.sync(() => stdout.columns ?? 0);
-	const rows = Effect$2.sync(() => stdout.rows ?? 0);
-	const size = Effect$2.gen(function* () {
-		const queue = yield* Queue.sliding(1);
-		const onResize = () => Queue.offerUnsafe(queue, {
-			columns: stdout.columns ?? 0,
-			rows: stdout.rows ?? 0
-		});
-		yield* Effect$2.addFinalizer(() => Effect$2.sync(() => {
-			stdout.off("resize", onResize);
-			Queue.endUnsafe(queue);
-		}));
-		stdout.on("resize", onResize);
-		onResize();
-		return queue;
-	});
-	const readInput = Effect$2.gen(function* () {
-		const queue = yield* Queue.make();
-		const handleKeypress = (s, k) => {
-			const userInput = {
-				input: Option$2.fromUndefinedOr(s),
-				key: {
-					name: k.name ?? "",
-					ctrl: !!k.ctrl,
-					meta: !!k.meta,
-					shift: !!k.shift
-				}
-			};
-			Queue.offerUnsafe(queue, userInput);
-			if (shouldQuit(userInput)) Queue.endUnsafe(queue);
-		};
-		const keepAlive = setInterval(() => {}, 2147483647);
-		const handleEnd = () => {
-			clearInterval(keepAlive);
-			Queue.endUnsafe(queue);
-		};
-		yield* Effect$2.addFinalizer(() => Effect$2.sync(() => {
-			clearInterval(keepAlive);
-			stdin.off("keypress", handleKeypress);
-			stdin.off("end", handleEnd);
-		}));
-		stdin.on("keypress", handleKeypress);
-		if (inputEnded) handleEnd();
-		else {
-			yield* RcRef.get(rlRef);
-			yield* RcRef.get(rawModeRef);
-			stdin.once("end", handleEnd);
-		}
-		return queue;
-	});
-	const readLine = Effect$2.suspend(() => Queue.poll(lines).pipe(Effect$2.flatMap(Option$2.match({
-		onNone: () => Effect$2.scoped(Effect$2.andThen(RcRef.get(rlRef), Queue.take(lines))),
-		onSome: Effect$2.succeed
-	})), Effect$2.mapError(() => new Terminal.QuitError({}))));
-	const display = (prompt) => Effect$2.uninterruptible(Effect$2.callback((resume) => {
-		stdout.write(prompt, (err) => Predicate.isNullish(err) ? resume(Effect$2.void) : resume(Effect$2.fail(badArgument({
-			module: "Terminal",
-			method: "display",
-			description: "Failed to write prompt to stdout",
-			cause: err
-		}))));
-	}));
-	return Terminal.make({
-		columns,
-		rows,
-		size,
-		readInput,
-		readLine,
-		display
-	});
-});
-/**
-* Provides the default process-backed `Terminal` service, ending key input on
-* bare Esc, Ctrl+C, or Ctrl+D.
-*
-* @stability unstable
-* @category layers
-* @since 4.0.0
-*/
-const layer$2 = /*#__PURE__*/ Layer.effect(Terminal.Terminal, /*#__PURE__*/ make$2(defaultShouldQuit));
-function defaultShouldQuit(input) {
-	const key = input.key;
-	return key.name === "escape" || key.ctrl && (key.name === "c" || key.name === "d");
-}
-// ../../node_modules/.pnpm/@effect+platform-node@4.1.0_effect@4.1.0/node_modules/@effect/platform-node/dist/NodeTerminal.js
-/**
-* Node.js implementation of the Effect `Terminal` service.
-*
-* This module reuses the shared Node terminal implementation. `make` creates a
-* scoped process-backed `Terminal` service, and `layer` provides the default
-* service with the standard quit behavior for key input.
-*
-* @stability unstable
-* @since 4.0.0
-*/
-/**
-* Provides the default process-backed `Terminal` service, ending key input on
-* bare Esc, Ctrl+C, or Ctrl+D.
-*
-* @stability unstable
-* @category layers
-* @since 4.0.0
-*/
-const layer$1 = layer$2;
-// ../../node_modules/.pnpm/@effect+platform-node@4.1.0_effect@4.1.0/node_modules/@effect/platform-node/dist/NodeServices.js
-/**
-* Provides the default Node implementations for child process spawning,
-* filesystem, path, stdio, and terminal services.
-*
-* @stability unstable
-* @category layers
-* @since 4.0.0
-*/
-const layer = /*#__PURE__*/ Layer.provideMerge(layer$9, /*#__PURE__*/ Layer.mergeAll(layer$7, layer$5, layer$3, layer$1));
-// ../client/dist/SessionProviderClient-DkqwiFAt.mjs
-var SessionProviderClient = class extends Context.Service()("agx-client/SessionProviderClient") {};
-const failure = (operation, cause) => {
-	return new DaemonError({
-		operation,
-		code: cause.code,
-		ended: null,
-		cause
-	});
-};
-const call = (target, operation, request) => Effect$2.tryPromise((signal) => request(createConnectTransport({ baseUrl: target.url.origin }), {
-	signal,
-	timeoutMs: 1e4,
-	headers: { Authorization: `Bearer ${target.token}` }
-})).pipe(Effect$2.catchTag("UnknownError", (error) => Schema$1.is(Schema$1.instanceOf(ConnectError))(error.cause) ? Effect$2.fail(failure(operation, error.cause)) : Effect$2.die(error.cause)));
-const makeSessionProviderClient = Effect$2.fn("makeSessionProviderClient")(() => Effect$2.sync(() => SessionProviderClient.of({
-	publish: Effect$2.fn("SessionProviderClient.publish")((target, input) => call(target, "publish sessions", (transport, options) => createClient(SessionProviderService, transport).publishSessions(input, options)), Effect$2.asVoid),
-	connect: (target, input) => Stream.unwrap(Effect$2.gen(function* () {
-		const controller = yield* Effect$2.acquireRelease(Effect$2.sync(() => new AbortController()), (active) => Effect$2.sync(() => active.abort()));
-		const client = createClient(SessionProviderService, createConnectTransport({ baseUrl: target.url.origin }));
-		return Stream.fromAsyncIterable(client.connectSessionSource(input, {
-			signal: controller.signal,
-			headers: { Authorization: `Bearer ${target.token}` }
-		}), (cause) => new Cause.UnknownError(cause)).pipe(Stream.catchTag("UnknownError", (error) => Schema$1.is(Schema$1.instanceOf(ConnectError))(error.cause) ? Stream.fail(failure("connect session source", error.cause)) : Stream.die(error.cause)));
-	}))
-})));
-const SessionProviderClientLive = Layer.effect(SessionProviderClient, makeSessionProviderClient());
 // src/runtime.ts
 const runtime = (configuration) => Layer.mergeAll(AgxClientLive, SessionProviderClientLive, AgxConnectionLive(configuration.connection), SkillDeployerLive).pipe(Layer.provideMerge(Layer.mergeAll(layer, Digest.layerWebCrypto, SecureRandom.layerWebCrypto, Layer.succeed(Configuration, configuration))));
 // ../../node_modules/.pnpm/@opencode+protocol@2.4.4/node_modules/@opencode/protocol/dist/errors.js
@@ -20511,6 +20558,9 @@ var NativeSessionError = class extends Schema$1.TaggedError()("NativeSessionErro
 };
 const sourceIdentityGate = Semaphore.makeUnsafe(1);
 const SessionOptions = Schema$1.Struct({ sessionSourceId: Schema$1.optionalKey(Schema$1.NonEmptyString.check(Schema$1.isMaxLength(256))) });
+const decodeSessionOptions = Schema$1.decodeUnknownEffect(SessionOptions);
+const decodeSourceId = Schema$1.decodeUnknownEffect(Schema$1.NonEmptyString);
+const decodeSessionInfo = Schema$1.decodeUnknownEffect(Schema$1.toType(Info));
 const NativeFailure = Schema$1.Union([
 	Schema$1.Struct({
 		_tag: Schema$1.Literal("Session.NotFoundError"),
@@ -20522,8 +20572,9 @@ const NativeFailure = Schema$1.Union([
 	UnauthorizedError,
 	InvalidRequestError
 ]);
+const decodeNativeFailure = Schema$1.decodeUnknownOption(NativeFailure);
 const failNative = Effect$2.fn("sessions.failNative")(function* (operation, failure) {
-	const parsed = Schema$1.decodeUnknownOption(NativeFailure)(failure);
+	const parsed = decodeNativeFailure(failure);
 	if (Option$2.isNone(parsed)) return yield* Effect$2.die(failure);
 	return yield* Match.value(parsed.value).pipe(Match.tagsExhaustive({
 		"Session.NotFoundError": () => new NativeSessionError({
@@ -20578,11 +20629,11 @@ const registerSessions = Effect$2.fn("registerSessions")(function* (ctx) {
 	const client = yield* SessionProviderClient;
 	const digest = yield* Digest.Digest;
 	const random = yield* SecureRandom.SecureRandom;
-	const options = yield* Schema$1.decodeUnknownEffect(SessionOptions)(ctx.options);
+	const options = yield* decodeSessionOptions(ctx.options);
 	const sourceId = yield* Effect$2.gen(function* () {
 		if (options.sessionSourceId !== void 0) return options.sessionSourceId;
 		const storedSource = yield* ctx.storage.get("agx.session-source-id");
-		if (storedSource !== void 0) return yield* Schema$1.decodeUnknownEffect(Schema$1.NonEmptyString)(storedSource);
+		if (storedSource !== void 0) return yield* decodeSourceId(storedSource);
 		const created = yield* random.uuidV4();
 		yield* ctx.storage.set("agx.session-source-id", created);
 		return created;
@@ -20606,7 +20657,7 @@ const registerSessions = Effect$2.fn("registerSessions")(function* (ctx) {
 			if (Result$1.isFailure(response)) return yield* failNative("session list", response.failure);
 			const page = response.success;
 			for (const value of page.data) {
-				const session = yield* Schema$1.decodeUnknownEffect(Schema$1.toType(Info))(value);
+				const session = yield* decodeSessionInfo(value);
 				if (session.location.directory === ctx.location.directory && session.location.workspaceID === ctx.location.workspaceID && session.parentID === void 0 && session.time.archived === void 0) sessions.push(session);
 			}
 			cursor = page.cursor.next;
@@ -20675,6 +20726,7 @@ const registerSessions = Effect$2.fn("registerSessions")(function* (ctx) {
 	yield* Deferred.await(initialized).pipe(Effect$2.timeoutOption("5 seconds"));
 });
 // src/index.ts
+const decodeOptions = Schema$1.decodeUnknownEffect(Options);
 const register = Effect$2.fn("register")(function* (ctx) {
 	const configuration = yield* Configuration;
 	const path = yield* Path$2.Path;
@@ -20757,7 +20809,7 @@ const register = Effect$2.fn("register")(function* (ctx) {
 var src_default = define({
 	id: "agx",
 	effect: Effect$2.fn("agx.plugin")(function* (ctx) {
-		const { harness, scopeDirectory, mcpDirectory, codemode, ...connection } = yield* Schema$1.decodeUnknownEffect(Options)(ctx.options).pipe(Effect$2.catchTag("SchemaError", (cause) => Effect$2.fail(new IntegrationError({
+		const { harness, scopeDirectory, mcpDirectory, codemode, ...connection } = yield* decodeOptions(ctx.options).pipe(Effect$2.catchTag("SchemaError", (cause) => Effect$2.fail(new IntegrationError({
 			operation: "plugin options",
 			reason: "options",
 			cause
