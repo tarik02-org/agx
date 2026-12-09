@@ -2,19 +2,23 @@ import * as Context from "effect/Context";
 import type * as Effect from "effect/Effect";
 import type * as Option from "effect/Option";
 import * as Schema from "effect/Schema";
+import * as HttpClientError from "effect/http/HttpClientError";
 import type * as Repository from "./Repository.ts";
 import * as Retention from "./Retention.ts";
 
 /** A GitHub REST API request failed: unreachable, a status other than 2xx, or a body that does not decode. */
 export class GitHubError extends Schema.TaggedError<GitHubError>()("GitHubError", {
   request: Schema.String,
-  status: Schema.optional(Schema.Finite),
-  description: Schema.String,
-  cause: Schema.Defect(),
+  status: Schema.optionalKey(Schema.Finite),
+  /** What GitHub answered a status other than 2xx with. */
+  body: Schema.optionalKey(Schema.String),
+  cause: Schema.optionalKey(
+    Schema.Union([Schema.instanceOf(HttpClientError.HttpClientError), Schema.instanceOf(Schema.SchemaError)]),
+  ),
 }) {
   override get message(): string {
     const status = this.status === undefined ? "" : ` (HTTP ${this.status})`;
-    return `GitHub ${this.request} failed${status}: ${this.description}`;
+    return `GitHub ${this.request} failed${status}`;
   }
 }
 

@@ -30,7 +30,7 @@ export const lastRelease = Effect.fn("Git.lastRelease")(function* (directory: st
   ]).pipe(
     Effect.asSome,
     // `git describe` fails when no tag matches.
-    Effect.catchTag("ProcessError", () => Effect.succeedNone),
+    Effect.catchTag("ProcessExitError", () => Effect.succeedNone),
   );
   return Option.flatMap(tag, (each) => Option.map(Version.fromTag(each), (version) => ({ tag: each, version })));
 });

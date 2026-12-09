@@ -9,10 +9,11 @@ import * as Version from "./Version.ts";
 
 /** A build finished without what it should have made. */
 export class BuildError extends Schema.TaggedError<BuildError>()("BuildError", {
-  description: Schema.String,
+  /** The release assets GoReleaser did not write into `dist/`. */
+  missing: Schema.Array(Schema.String),
 }) {
   override get message(): string {
-    return this.description;
+    return `GoReleaser made no ${this.missing.join(", ")}`;
   }
 }
 
@@ -47,7 +48,7 @@ export const binaries = Effect.fn("Build.binaries")(function* (plan: Version.Pla
     ),
   );
   if (missing.length > 0) {
-    return yield* new BuildError({ description: `GoReleaser made no ${missing.join(", ")}` });
+    return yield* new BuildError({ missing });
   }
 });
 

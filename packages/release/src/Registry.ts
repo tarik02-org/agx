@@ -1,15 +1,15 @@
 import * as Context from "effect/Context";
 import type * as Effect from "effect/Effect";
 import * as Schema from "effect/Schema";
+import * as HttpClientError from "effect/http/HttpClientError";
 
 /** Reading a manifest from the registry failed: no pull token, or a manifest that cannot be read. */
 export class RegistryError extends Schema.TaggedError<RegistryError>()("RegistryError", {
   reference: Schema.String,
-  description: Schema.String,
-  cause: Schema.Defect(),
+  cause: Schema.Union([Schema.instanceOf(HttpClientError.HttpClientError), Schema.instanceOf(Schema.SchemaError)]),
 }) {
   override get message(): string {
-    return `Cannot read ${this.reference}: ${this.description}`;
+    return `Cannot read ${this.reference}`;
   }
 }
 

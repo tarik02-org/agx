@@ -3,7 +3,7 @@ import * as Layer from "effect/Layer";
 import * as Stream from "effect/Stream";
 import * as ChildProcess from "effect/process/ChildProcess";
 import * as ChildProcessSpawner from "effect/process/ChildProcessSpawner";
-import { Process, ProcessError } from "./Process.ts";
+import { Process, ProcessExitError, ProcessSpawnError } from "./Process.ts";
 import type { Options } from "./Process.ts";
 
 const collect = <E>(stream: Stream.Stream<Uint8Array, E>) => Stream.mkString(Stream.decodeText(stream));
@@ -29,14 +29,12 @@ export const makeProcess = Effect.fn("makeProcess")(function* () {
           { concurrency: "unbounded" },
         );
         if (exitCode !== 0) {
-          return yield* new ProcessError({ command, exitCode, description: stderr.trim() });
+          return yield* new ProcessExitError({ command, exitCode, stderr: stderr.trim() });
         }
         return stdout;
       }),
     ).pipe(
-      Effect.catchTag("PlatformError", (error) =>
-        Effect.fail(new ProcessError({ command, description: error.message })),
-      ),
+      Effect.catchTag("PlatformError", (cause) => Effect.fail(new ProcessSpawnError({ command, cause }))),
       Effect.withSpan("Process.output", { attributes: { command } }),
     );
 
@@ -46,13 +44,11 @@ export const makeProcess = Effect.fn("makeProcess")(function* () {
         const handle = yield* spawner.spawn(spawn(command, args, options, true));
         const exitCode = yield* handle.exitCode;
         if (exitCode !== 0) {
-          return yield* new ProcessError({ command, exitCode, description: "" });
+          return yield* new ProcessExitError({ command, exitCode });
         }
       }),
     ).pipe(
-      Effect.catchTag("PlatformError", (error) =>
-        Effect.fail(new ProcessError({ command, description: error.message })),
-      ),
+      Effect.catchTag("PlatformError", (cause) => Effect.fail(new ProcessSpawnError({ command, cause }))),
       Effect.withSpan("Process.run", { attributes: { command } }),
     );
 

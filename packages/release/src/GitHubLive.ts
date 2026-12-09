@@ -24,7 +24,9 @@ const decode =
   <A, I>(request: HttpClientRequest.HttpClientRequest, schema: Schema.Codec<A, I>) =>
   (response: HttpClientResponse.HttpClientResponse) =>
     HttpClientResponse.schemaBodyJson(schema)(response).pipe(
-      Effect.mapError((cause) => new GitHubError({ request: describe(request), description: cause.message, cause })),
+      Effect.catchTag(["HttpClientError", "SchemaError"], (cause) =>
+        Effect.fail(new GitHubError({ request: describe(request), cause })),
+      ),
     );
 
 const releaseBody = (input: ReleaseInput) => ({
@@ -54,10 +56,10 @@ export const makeGitHub = Effect.fn("makeGitHub")(function* () {
   const url = (path: string) => `${apiUrl}/${path}`;
   const repo = `repos/${repository.owner}/${repository.name}`;
 
-  /** Sends the request and succeeds with a 2xx response; any other status fails with the body as description. */
+  /** Sends the request and succeeds with a 2xx response; any other status fails with its status and body. */
   const send = (request: HttpClientRequest.HttpClientRequest) =>
     http.execute(request).pipe(
-      Effect.mapError((cause) => new GitHubError({ request: describe(request), description: cause.message, cause })),
+      Effect.mapError((cause) => new GitHubError({ request: describe(request), cause })),
       Effect.filterOrElse(
         (response) => response.status >= 200 && response.status < 300,
         (response) =>
@@ -68,8 +70,7 @@ export const makeGitHub = Effect.fn("makeGitHub")(function* () {
                 new GitHubError({
                   request: describe(request),
                   status: response.status,
-                  description: body,
-                  cause: undefined,
+                  body,
                 }),
               ),
             ),

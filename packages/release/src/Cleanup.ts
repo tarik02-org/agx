@@ -21,15 +21,12 @@ export interface Options {
 }
 
 /** Whether `remove` went through (or would have); a failure is reported here and counted by the caller. */
-const attempt = <E extends { readonly message: string }>(
-  options: Options,
-  remove: Effect.Effect<void, E>,
-): Effect.Effect<boolean> =>
+const attempt = (options: Options, remove: Effect.Effect<void, GitHub.GitHubError>): Effect.Effect<boolean> =>
   options.dryRun
     ? Effect.succeed(true)
     : remove.pipe(
         Effect.as(true),
-        Effect.catch((error) => Console.error(`  ${error.message}`).pipe(Effect.as(false))),
+        Effect.catchTag("GitHubError", (error) => Console.error(`  ${error.message}`).pipe(Effect.as(false))),
       );
 
 /**

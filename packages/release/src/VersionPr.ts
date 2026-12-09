@@ -83,7 +83,7 @@ export const sync = Effect.fn("VersionPr.sync")(function* (options: Options) {
   const changelog = Changesets.insertEntry(yield* fs.readFileString("CHANGELOG.md"), entry);
   const packageJson = yield* Effect.fromOption(
     Changesets.setPackageVersion(yield* fs.readFileString("package.json"), next),
-    () => new Plan.PlanError({ description: "package.json has no top-level version" }),
+    () => new Plan.ProjectVersionError({ path: "package.json", reason: Plan.NoVersion.make({}) }),
   );
 
   const version = Version.format(next);

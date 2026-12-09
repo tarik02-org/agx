@@ -2,6 +2,7 @@ import * as Config from "effect/Config";
 import * as Console from "effect/Console";
 import * as Effect from "effect/Effect";
 import * as FileSystem from "effect/FileSystem";
+import * as Match from "effect/Match";
 import * as Path from "effect/Path";
 import * as Redacted from "effect/Redacted";
 import * as Schema from "effect/Schema";
@@ -14,19 +15,23 @@ import * as Repository from "./Repository.ts";
 import * as Retention from "./Retention.ts";
 import * as Version from "./Version.ts";
 
-/** Publishing could not go on: an archive or digest missing, a release in a state it cannot take over. */
+export const NoImageTag = Schema.TaggedStruct("NoImageTag", { kind: Version.Kind });
+export const InvalidDigest = Schema.TaggedStruct("InvalidDigest", { image: Schema.String, digest: Schema.String });
+
+/** Publishing could not go on: a plan without an image tag, or a push that reported no digest. */
 export class PublishError extends Schema.TaggedError<PublishError>()("PublishError", {
-  description: Schema.String,
+  reason: Schema.Union([NoImageTag, InvalidDigest]),
 }) {
   override get message(): string {
-    return this.description;
+    return Match.valueTags(this.reason, {
+      NoImageTag: (reason) => `the ${reason.kind} has no image tag`,
+      InvalidDigest: (reason) => `skopeo reported no sha256 digest for ${reason.image}`,
+    });
   }
 }
 
 /** The branch nightlies are built from; `:nightly` follows its head. */
 const branch = Config.String("RELEASE_BRANCH").pipe(Config.withDefault("master"));
-
-const platformFailure = (error: { readonly message: string }) => new PublishError({ description: error.message });
 
 /**
  * Pushes the OCI archive of the hub's image under the plan's tags, with skopeo: the archive once, under its first tag,
@@ -42,7 +47,7 @@ export const pushImage = Effect.fn("Publish.pushImage")(function* (plan: Version
   const image = Repository.imageName(github.repository);
   const [first, ...rest] = plan.imageTags;
   if (first === undefined) {
-    return yield* new PublishError({ description: `the ${plan.kind} has no image tag` });
+    return yield* new PublishError({ reason: NoImageTag.make({ kind: plan.kind }) });
   }
   const atHead = plan.headTags.length > 0 && (yield* github.branchHead(yield* branch)) === plan.sha;
   const tags = [first, ...rest, ...(atHead ? plan.headTags : [])];
@@ -50,9 +55,7 @@ export const pushImage = Effect.fn("Publish.pushImage")(function* (plan: Version
   yield* process.run("skopeo", ["login", Repository.registry, "--username", actor, "--password-stdin"], {
     stdin: Redacted.value(token),
   });
-  const directory = yield* fs
-    .makeTempDirectoryScoped()
-    .pipe(Effect.catchTag("PlatformError", (e) => Effect.fail(platformFailure(e))));
+  const directory = yield* fs.makeTempDirectoryScoped();
   const digestFile = `${directory}/digest`;
   yield* process.run("skopeo", [
     "copy",
@@ -63,11 +66,9 @@ export const pushImage = Effect.fn("Publish.pushImage")(function* (plan: Version
     `oci-archive:${archive}`,
     `docker://${image}:${first}`,
   ]);
-  const digest = (yield* fs
-    .readFileString(digestFile)
-    .pipe(Effect.catchTag("PlatformError", (e) => Effect.fail(platformFailure(e))))).trim();
+  const digest = (yield* fs.readFileString(digestFile)).trim();
   if (!digest.startsWith("sha256:")) {
-    return yield* new PublishError({ description: `skopeo reported the digest ${digest}` });
+    return yield* new PublishError({ reason: InvalidDigest.make({ image: `${image}:${first}`, digest }) });
   }
   for (const tag of tags.slice(1)) {
     yield* process.run("skopeo", [
@@ -106,9 +107,7 @@ export const release = Effect.fn("Publish.release")(function* (
   const draft =
     existing === undefined ? yield* github.createDraftRelease(input) : yield* github.updateRelease(existing.id, input);
   for (const name of Version.assetNames(plan.archiveVersion)) {
-    const content = yield* fs
-      .readFile(path.join(dist, name))
-      .pipe(Effect.catchTag("PlatformError", (e) => Effect.fail(platformFailure(e))));
+    const content = yield* fs.readFile(path.join(dist, name));
     for (const asset of draft.assets.filter((each) => each.name === name)) {
       yield* github.deleteAsset(asset.id);
     }
@@ -128,12 +127,7 @@ export const release = Effect.fn("Publish.release")(function* (
 export const publish = Effect.fn("Publish.publish")(function* (plan: Version.Plan, archive: string) {
   const fs = yield* FileSystem.FileSystem;
   const image = yield* pushImage(plan, archive);
-  const changelog =
-    plan.kind === "release"
-      ? yield* fs
-          .readFileString("CHANGELOG.md")
-          .pipe(Effect.catchTag("PlatformError", (e) => Effect.fail(platformFailure(e))))
-      : "";
+  const changelog = plan.kind === "release" ? yield* fs.readFileString("CHANGELOG.md") : "";
   yield* release(plan, ReleaseNotes.render(plan, changelog, image));
   const options = { dryRun: false };
   switch (plan.kind) {

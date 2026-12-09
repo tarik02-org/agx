@@ -1,18 +1,31 @@
 import * as Context from "effect/Context";
 import type * as Effect from "effect/Effect";
+import * as PlatformError from "effect/PlatformError";
 import * as Schema from "effect/Schema";
 
-/** A command could not start or exited with a status other than 0. */
-export class ProcessError extends Schema.TaggedError<ProcessError>()("ProcessError", {
+/** A command could not be started, or its output or exit status could not be read. */
+export class ProcessSpawnError extends Schema.TaggedError<ProcessSpawnError>()("ProcessSpawnError", {
   command: Schema.String,
-  exitCode: Schema.optional(Schema.Int),
-  description: Schema.String,
+  cause: Schema.instanceOf(PlatformError.PlatformError),
 }) {
   override get message(): string {
-    const status = this.exitCode === undefined ? "" : ` (exit code ${this.exitCode})`;
-    return `${this.command} failed${status}${this.description.length === 0 ? "" : `: ${this.description}`}`;
+    return `${this.command} could not run`;
   }
 }
+
+/** A command exited with a status other than 0. */
+export class ProcessExitError extends Schema.TaggedError<ProcessExitError>()("ProcessExitError", {
+  command: Schema.String,
+  exitCode: Schema.Int,
+  /** What the command wrote to standard error; absent when it went to this process's terminal. */
+  stderr: Schema.optionalKey(Schema.String),
+}) {
+  override get message(): string {
+    return `${this.command} failed (exit code ${this.exitCode})`;
+  }
+}
+
+export type ProcessError = ProcessSpawnError | ProcessExitError;
 
 export interface Options {
   /** Variables added to the inherited environment. */
