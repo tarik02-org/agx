@@ -12,7 +12,7 @@ import { runtime } from "#/api/runtime.ts";
 
 import { useMine, sharingChanges, useTurnOnForMe } from "#/components/sharing.tsx";
 import { Button, buttonVariants } from "#/components/ui/button.tsx";
-import { cn } from "#/lib/utils.ts";
+import { cn } from "cn";
 
 function TurnOn({ resource }: { readonly resource: Resource.Resource }) {
   const mine = useMine(resource);

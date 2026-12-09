@@ -15,7 +15,7 @@ import { EmptyState, ListSkeleton, SearchBox } from "#/components/list.tsx";
 import { hasTag, TagBadges, TagFilter } from "#/components/tags.tsx";
 import { Badge } from "#/components/ui/badge.tsx";
 import { Card } from "#/components/ui/card.tsx";
-import { cn } from "#/lib/utils.ts";
+import { cn } from "cn";
 
 const byName = (a: Resource.Resource, b: Resource.Resource): number =>
   a.name.localeCompare(b.name, undefined, { sensitivity: "base" });

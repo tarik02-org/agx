@@ -11,7 +11,7 @@ import { Empty, EmptyContent, EmptyDescription, EmptyHeader, EmptyMedia, EmptyTi
 import { Input } from "#/components/ui/input.tsx";
 import { Skeleton } from "#/components/ui/skeleton.tsx";
 import { Tooltip, TooltipContent, TooltipTrigger } from "#/components/ui/tooltip.tsx";
-import { cn } from "#/lib/utils.ts";
+import { cn } from "cn";
 
 /**
  * A search box over a search parameter. It keeps what is typed itself, so the caret does not wait for the URL, and

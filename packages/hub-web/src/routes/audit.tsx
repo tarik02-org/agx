@@ -32,7 +32,7 @@ import { Card } from "#/components/ui/card.tsx";
 import { Table, TableBody, TableCell, TableHead, TableHeader, TableRow } from "#/components/ui/table.tsx";
 import { Tooltip, TooltipContent, TooltipTrigger } from "#/components/ui/tooltip.tsx";
 import { formatMillis, Row, rowsOf, summaryOf } from "#/lib/audit-runs.ts";
-import { cn } from "#/lib/utils.ts";
+import { cn } from "cn";
 
 const isOutcome = Schema.is(Audit.Outcome);
 

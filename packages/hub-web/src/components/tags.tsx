@@ -7,7 +7,7 @@ import { Sparkles } from "lucide-react";
 import { ComboboxControl } from "#/components/choice.tsx";
 import { tagsOf } from "#/components/config.tsx";
 import { Badge } from "#/components/ui/badge.tsx";
-import { cn } from "#/lib/utils.ts";
+import { cn } from "cn";
 
 /** A resource's tags: people's, then agx hub's own (marked with a spark, explained on hover). */
 export function TagBadges({

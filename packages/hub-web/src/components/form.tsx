@@ -30,7 +30,7 @@ import { InputGroup, InputGroupAddon, InputGroupButton, InputGroupInput } from "
 import { Switch } from "#/components/ui/switch.tsx";
 import { TagInput } from "#/components/tag-input.tsx";
 import { Textarea } from "#/components/ui/textarea.tsx";
-import { cn } from "#/lib/utils.ts";
+import { cn } from "cn";
 
 /** A form schema as TanStack Form's validator; it validates the values as edited (the schema's encoded side). */
 const standard = Schema.toStandardSchemaV1;

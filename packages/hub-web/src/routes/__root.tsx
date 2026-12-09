@@ -5,7 +5,7 @@ import type { ReactNode } from "react";
 import { AppShell, isPublicPath, PublicShell } from "#/components/app-shell.tsx";
 import { buttonVariants } from "#/components/ui/button.tsx";
 import { Toaster } from "#/components/ui/toast.tsx";
-import { cn } from "#/lib/utils.ts";
+import { cn } from "cn";
 import appCss from "#/styles.css?url";
 
 export const Route = createRootRouteWithContext<{ readonly queryClient: QueryClient }>()({

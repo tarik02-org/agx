@@ -10,7 +10,7 @@ import * as Match from "effect/Match";
 import * as Api from "#/api/Api.ts";
 import { MiddleTruncate } from "#/components/middle-truncate.tsx";
 import { Badge } from "#/components/ui/badge.tsx";
-import { cn } from "#/lib/utils.ts";
+import { cn } from "cn";
 import { ResourceName, resourceLabel } from "#/components/skill-name.tsx";
 
 /** Every tag the resources have, people's and agx hub's, with how many resources have it and whether only agx hub gave it. */

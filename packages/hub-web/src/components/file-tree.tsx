@@ -9,7 +9,7 @@ import { useTheme } from "next-themes";
 import { useEffect, useImperativeHandle, useLayoutEffect, useRef, useState } from "react";
 import type { CSSProperties, ReactNode, Ref } from "react";
 import { DropdownMenu, DropdownMenuContent } from "#/components/ui/dropdown-menu.tsx";
-import { cn } from "#/lib/utils.ts";
+import { cn } from "cn";
 
 /** The tree's look inside its shadow root, from the app's colours and fonts. */
 const treeCss = `

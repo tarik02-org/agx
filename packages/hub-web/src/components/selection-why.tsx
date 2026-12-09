@@ -19,7 +19,7 @@ import type { Names } from "#/components/config.tsx";
 import { skillLabel } from "#/components/skill-name.tsx";
 import { Badge } from "#/components/ui/badge.tsx";
 import { Popover, PopoverContent, PopoverTrigger } from "#/components/ui/popover.tsx";
-import { cn } from "#/lib/utils.ts";
+import { cn } from "cn";
 
 /** Where a resource ended up: served, on request, or off. */
 export type State = "on" | "request" | "off";

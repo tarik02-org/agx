@@ -27,7 +27,7 @@ import {
   ComboboxList,
 } from "#/components/ui/combobox.tsx";
 import { InputGroupAddon } from "#/components/ui/input-group.tsx";
-import { cn } from "#/lib/utils.ts";
+import { cn } from "cn";
 
 /**
  * What the popup offers: every item, and with `servers` each server again for each of the user's other connections.

@@ -1,4 +1,4 @@
-import { cn } from "#/lib/utils.ts";
+import { cn } from "cn";
 
 /**
  * agx hub's mark: a bookmark (a place kept for you) with a hub point in it, on a rounded tile. It draws with the

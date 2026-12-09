@@ -16,7 +16,7 @@ import { Alert, AlertAction, AlertDescription, AlertTitle } from "#/components/u
 import { Button, buttonVariants } from "#/components/ui/button.tsx";
 import { DialogBody, DialogDescription, DialogHeader, DialogTitle } from "#/components/ui/dialog.tsx";
 import { toasts } from "#/components/ui/toast.tsx";
-import { cn } from "#/lib/utils.ts";
+import { cn } from "cn";
 
 /** What a connection change affects: the connections, their credentials, and every server's tools. */
 export const connectionChanges = [Api.keys.connections, Api.keys.credentials, Api.keys.serverTools];

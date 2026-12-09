@@ -24,7 +24,7 @@ import { Badge } from "#/components/ui/badge.tsx";
 import { Button, buttonVariants } from "#/components/ui/button.tsx";
 import { Card, CardContent, CardDescription, CardHeader, CardTitle } from "#/components/ui/card.tsx";
 import { DialogBody, DialogHeader, DialogTitle } from "#/components/ui/dialog.tsx";
-import { cn } from "#/lib/utils.ts";
+import { cn } from "cn";
 
 const CredentialsDialogs = Schema.Struct({
   /** The new shared credential dialog is open. */

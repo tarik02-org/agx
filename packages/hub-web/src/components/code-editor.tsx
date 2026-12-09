@@ -37,7 +37,7 @@ import {
 } from "@codemirror/view";
 import { useTheme } from "next-themes";
 import { useEffect, useLayoutEffect, useRef } from "react";
-import { cn } from "#/lib/utils.ts";
+import { cn } from "cn";
 
 const extensionOf = (path: string): string => {
   const name = path.slice(path.lastIndexOf("/") + 1);

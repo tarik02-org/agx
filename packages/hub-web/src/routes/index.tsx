@@ -14,7 +14,7 @@ import { buttonVariants } from "#/components/ui/button.tsx";
 import { Card, CardContent, CardDescription, CardHeader, CardTitle } from "#/components/ui/card.tsx";
 import { Progress } from "#/components/ui/progress.tsx";
 import { readStored, seenSetup } from "#/lib/local-storage.ts";
-import { cn } from "#/lib/utils.ts";
+import { cn } from "cn";
 
 export const Route = createFileRoute("/")({
   head: () => ({ meta: [{ title: pageTitle("Home") }] }),

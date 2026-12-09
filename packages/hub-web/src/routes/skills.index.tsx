@@ -25,7 +25,7 @@ import { Button } from "#/components/ui/button.tsx";
 import { Card } from "#/components/ui/card.tsx";
 import { Collapsible, CollapsibleContent, CollapsibleTrigger } from "#/components/ui/collapsible.tsx";
 import { DialogBody, DialogFooter, DialogHeader, DialogTitle } from "#/components/ui/dialog.tsx";
-import { cn } from "#/lib/utils.ts";
+import { cn } from "cn";
 
 const SkillsDialogs = Schema.Struct({
   /** The add-source dialog (a Git source) is open. */

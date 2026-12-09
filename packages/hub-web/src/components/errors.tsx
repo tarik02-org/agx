@@ -5,7 +5,7 @@ import type { ReactNode } from "react";
 import { Alert, AlertAction, AlertDescription, AlertTitle } from "#/components/ui/alert.tsx";
 import { Button } from "#/components/ui/button.tsx";
 import type { toasts } from "#/components/ui/toast.tsx";
-import { cn } from "#/lib/utils.ts";
+import { cn } from "cn";
 
 /** A failure of the HTTP transport itself: the browser never got an answer it could read. */
 const Unreachable = Schema.TaggedStruct("HttpClientError", {

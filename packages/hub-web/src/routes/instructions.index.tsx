@@ -14,7 +14,7 @@ import { PageHeader, pageTitle } from "#/components/page.tsx";
 import { MarkdownExcerpt } from "#/components/skills.tsx";
 import { Badge } from "#/components/ui/badge.tsx";
 import { buttonVariants } from "#/components/ui/button.tsx";
-import { cn } from "#/lib/utils.ts";
+import { cn } from "cn";
 
 const ListSearch = Schema.Struct({
   q: Schema.optional(Schema.String),

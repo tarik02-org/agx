@@ -23,7 +23,7 @@ import { Button } from "#/components/ui/button.tsx";
 import { DropdownMenuCheckboxItem, DropdownMenuItem, DropdownMenuSeparator } from "#/components/ui/dropdown-menu.tsx";
 import { renamed, withFile, withText } from "#/lib/skill-files.ts";
 import { useFillHeight } from "#/lib/fill-height.ts";
-import { cn } from "#/lib/utils.ts";
+import { cn } from "cn";
 import type { Files, FileState } from "#/lib/skill-files.ts";
 
 /** Every path of the draft and of the version it started from, deleted ones included, sorted. */

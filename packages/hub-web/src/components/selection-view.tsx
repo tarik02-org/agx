@@ -24,7 +24,7 @@ import { Alert, AlertDescription, AlertTitle } from "#/components/ui/alert.tsx";
 import { Badge } from "#/components/ui/badge.tsx";
 import { Card } from "#/components/ui/card.tsx";
 import { Collapsible, CollapsibleContent, CollapsibleTrigger } from "#/components/ui/collapsible.tsx";
-import { cn } from "#/lib/utils.ts";
+import { cn } from "cn";
 import { issueKey, issueText, Why, whyText } from "#/components/selection-why.tsx";
 import type { State } from "#/components/selection-why.tsx";
 

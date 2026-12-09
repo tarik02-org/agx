@@ -15,7 +15,7 @@ import { PageHeader, pageTitle } from "#/components/page.tsx";
 import { buttonVariants } from "#/components/ui/button.tsx";
 import { Card, CardAction, CardContent, CardDescription, CardHeader, CardTitle } from "#/components/ui/card.tsx";
 import { Table, TableBody, TableCell, TableHead, TableHeader, TableRow } from "#/components/ui/table.tsx";
-import { cn } from "#/lib/utils.ts";
+import { cn } from "cn";
 
 export const Route = createFileRoute("/settings")({
   head: () => ({ meta: [{ title: pageTitle("Settings") }] }),

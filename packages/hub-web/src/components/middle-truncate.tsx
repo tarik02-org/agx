@@ -1,4 +1,4 @@
-import { cn } from "#/lib/utils.ts";
+import { cn } from "cn";
 
 /**
  * One line that, when too long, cuts its middle rather than its end: the tail, where paths and remotes say which

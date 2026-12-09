@@ -17,7 +17,7 @@ import { RouteDialog, useSearchDialogs } from "#/components/route-dialog.tsx";
 import { Button, buttonVariants } from "#/components/ui/button.tsx";
 import { Card } from "#/components/ui/card.tsx";
 import { DialogHeader, DialogTitle } from "#/components/ui/dialog.tsx";
-import { cn } from "#/lib/utils.ts";
+import { cn } from "cn";
 
 const BundlesDialogs = Schema.Struct({
   /** The new-bundle dialog is open. */

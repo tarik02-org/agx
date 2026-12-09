@@ -28,7 +28,7 @@ import {
   SelectTrigger,
   SelectValue,
 } from "#/components/ui/select.tsx";
-import { cn } from "#/lib/utils.ts";
+import { cn } from "cn";
 
 export interface Choice {
   readonly value: string;

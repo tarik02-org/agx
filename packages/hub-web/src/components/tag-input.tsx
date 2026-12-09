@@ -20,7 +20,7 @@ import {
   ComboboxList,
 } from "#/components/ui/combobox.tsx";
 import { InputGroupAddon } from "#/components/ui/input-group.tsx";
-import { cn } from "#/lib/utils.ts";
+import { cn } from "cn";
 
 export function TagInput({
   id,

@@ -58,7 +58,7 @@ import { Card, CardContent, CardDescription, CardHeader, CardTitle } from "#/com
 import { Input } from "#/components/ui/input.tsx";
 import { Collapsible, CollapsibleContent, CollapsibleTrigger } from "#/components/ui/collapsible.tsx";
 import { keepForMe, TurnOnSearch } from "#/components/turn-on.ts";
-import { cn } from "#/lib/utils.ts";
+import { cn } from "cn";
 
 const Step = Schema.Literals(["server", "auth", "connect", "finish", "done"]);
 type Step = typeof Step.Type;

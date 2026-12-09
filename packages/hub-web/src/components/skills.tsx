@@ -4,7 +4,7 @@ import Markdown from "react-markdown";
 import remarkGfm from "remark-gfm";
 import { skillLabel } from "#/components/skill-name.tsx";
 import { Badge } from "#/components/ui/badge.tsx";
-import { cn } from "#/lib/utils.ts";
+import { cn } from "cn";
 
 /** A commit as its first 12 hex digits, the full hash on hover. */
 export function CommitLabel({ commit }: { readonly commit: string | null }) {

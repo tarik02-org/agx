@@ -20,7 +20,7 @@ import { Button, buttonVariants } from "#/components/ui/button.tsx";
 import { Card, CardContent, CardDescription, CardHeader, CardTitle } from "#/components/ui/card.tsx";
 import { SelectControl } from "#/components/choice.tsx";
 import { DialogBody, DialogDescription, DialogFooter, DialogHeader, DialogTitle } from "#/components/ui/dialog.tsx";
-import { cn } from "#/lib/utils.ts";
+import { cn } from "cn";
 
 const MembersSearch = Schema.Struct({
   /** The invite dialog is open. */

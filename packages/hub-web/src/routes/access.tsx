@@ -14,7 +14,7 @@ import { SelectionView } from "#/components/selection-view.tsx";
 import { Button, buttonVariants } from "#/components/ui/button.tsx";
 import { Card, CardContent, CardDescription, CardHeader, CardTitle } from "#/components/ui/card.tsx";
 import { Tabs, TabsContent, TabsList, TabsTrigger } from "#/components/ui/tabs.tsx";
-import { cn } from "#/lib/utils.ts";
+import { cn } from "cn";
 
 const AccessSearch = Schema.Struct({
   /** `person`: what one member gets (owners and admins); the organization's assignments when absent. */

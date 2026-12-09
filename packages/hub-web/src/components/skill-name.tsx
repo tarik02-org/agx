@@ -3,7 +3,7 @@
  * a skill resource, what harnesses get, shows the name it is served under.
  */
 import * as Resource from "@agx-hub/domain/Resource";
-import { cn } from "#/lib/utils.ts";
+import { cn } from "cn";
 
 export const skillLabel = (name: string): string => `$${name}`;
 

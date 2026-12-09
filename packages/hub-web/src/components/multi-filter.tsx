@@ -17,7 +17,7 @@ import {
   ComboboxList,
 } from "#/components/ui/combobox.tsx";
 import { InputGroupAddon } from "#/components/ui/input-group.tsx";
-import { cn } from "#/lib/utils.ts";
+import { cn } from "cn";
 
 /** How many chosen values the button names before it counts the rest. */
 const named = 2;

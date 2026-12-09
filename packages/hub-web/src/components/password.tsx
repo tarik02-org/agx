@@ -12,7 +12,7 @@ import { runtime } from "#/api/runtime.ts";
 import type { AuthClient } from "#/api/AuthClient.ts";
 import { filled, formSchema, submitHandler, useAppForm } from "#/components/form.tsx";
 import type { Rule } from "#/components/form.tsx";
-import { cn } from "#/lib/utils.ts";
+import { cn } from "cn";
 
 /** Whether a typed text looks like an email address; the server checks it properly. */
 const isEmail = (value: string) => /^[^\s@]+@[^\s@]+$/.test(value.trim());
