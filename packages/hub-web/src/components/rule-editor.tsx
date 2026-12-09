@@ -762,9 +762,7 @@ function ToolPatternPicker({
             <Search />
           </InputGroupAddon>
         </ComboboxInput>
-        <ComboboxEmpty>
-          {draft !== "" && !usable ? "Only * is a wildcard." : empty}
-        </ComboboxEmpty>
+        <ComboboxEmpty>{draft !== "" && !usable ? "Only * is a wildcard." : empty}</ComboboxEmpty>
         <ComboboxList>
           {(item: string) => (
             <ComboboxItem key={item} value={item}>
