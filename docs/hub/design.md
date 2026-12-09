@@ -39,7 +39,7 @@ Every **resource** goes through three layers: what it is, how agx hub reaches it
 | ------------- | -------------------------- | ------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------ |
 | Definition    | What is it?                | `Resource`: ID, kind (`mcp_server`, `skill`, `instructions`, `prompt`), the organization's or personal (`ownerId`; a `draft` goes to nobody), **tags** (people's plus agx hub's `host:`, `repo:`, `source:`), an MCP server's **tool policy**: the only place it is loosened, and its `block` is final |
 | Configuration | How does agx hub reach it? | An MCP server's **auth methods**; each user's **connections** (which account, nothing about access); shared **credentials** of the org or a team. A skill's **skill source**, its update policy and the credential it is fetched with                                                                  |
-| Inclusion     | Who gets it, and where?    | **Rules** (owner, conditions, action `add` / `request` / `remove`, mode, expiry, targets, **tightenings**), **bundles**, tags as targets, **cascade modes**; per session, **grants**                                                                                                                   |
+| Inclusion     | Who gets it, and where?    | **Rules** (owner, conditions, mode, expiry, target lists `on` / `offer` / `off`, **tightenings**), **bundles**, tags as targets, **cascade modes**; per session, **grants**                                                                                                                            |
 
 ```mermaid
 erDiagram
@@ -58,7 +58,7 @@ erDiagram
   RESOURCE }o--o| SKILL_SOURCE : "Skill: source + skill name"
   SKILL_SOURCE }o--o| CREDENTIAL : "private repo (shared or personal Git)"
   RULE }o--|| OWNER : "org / team / me"
-  RULE ||--|{ TARGET : "batch"
+  RULE ||--|{ TARGET : "batch: on / offer / off"
   TARGET }o--o| RESOURCE : "resource (+ connection)"
   TARGET }o--o| BUNDLE : bundle
   TARGET }o--o| TAG : tag
@@ -68,7 +68,7 @@ erDiagram
 
 - **Definition.** A member's own resource is personal: only they get it until an owner or admin shares it with a team or everyone, which makes it the organization's and adds it with a cascade mode (`ShareResource`). The tool policy is `{ default, tools: { <tool>: policy } }`.
 - **Configuration.** An MCP server lists one or more auth methods: `None`, `OAuth` (several, by key), `Bearer`, `Headers`, `Shared` (names a credential). A call uses the user's own connection first, else the first shared credential that applies to them (a team's only for its members), else none if `None` is allowed; otherwise the user is asked to connect. A non-`default` connection named by a rule must be the user's own; no shared credential stands in.
-- **Inclusion.** An owner has one rule per (conditions, action, mode, expiry); turning something on where that rule exists adds a target to its batch. My setup's switches, the management tools, sharing and access grants all set a state through one transaction (`Configuration.setState`): the targets leave the owner's lasting rules with the same conditions that do otherwise, then join the rule for the new state (an expiring rule leaves the lasting ones alone); given the place it acts for, it adds no rule where the state already holds. The API offers it as `POST /api/rules/state` rather than as a change to one rule: it is a command that may touch several of the owner's rules at once. A target is a resource (an MCP server optionally with a connection), a bundle (expanded recursively) or a tag (every resource with it at resolve time, including ones tagged later). An `add` or `request` rule may tighten the tool policy of MCP servers it names as targets (`tighten`: by resource, a floor and per-tool policies), never loosen it: a tightening rides on the rule's batch rather than being a fourth action, so it applies exactly where the rule does, and a pure tightening is an `add` of what is on there anyway.
+- **Inclusion.** An owner has one rule per (conditions, mode, expiry), with three lists of targets: `on`, `offer` and `off`, each target in one of them; turning something on where that rule exists puts the target in its `on` list, out of another list of it. My setup's switches, the management tools, sharing and access grants all set a state through one transaction (`Configuration.setState`): the targets leave the lists of the owner's lasting rules with the same conditions that do otherwise, then join the list for the new state (an expiring rule leaves the lasting ones alone); given the place it acts for, it adds no rule where the state already holds. The API offers it as `POST /api/rules/state` rather than as a change to one rule: it is a command that may touch several of the owner's rules at once. A target is a resource (an MCP server optionally with a connection), a bundle (expanded recursively) or a tag (every resource with it at resolve time, including ones tagged later). A rule may tighten the tool policy of MCP servers it turns on or offers (`tighten`: by resource, a floor and policies per tool name or pattern, where `*` matches any characters), never loosen it: a tightening rides on the rule's batch rather than being a fourth list, so it applies exactly where the rule does, and a pure tightening turns on what is on there anyway. For a tool, a tightening's entry of its name wins over its patterns, then its longest pattern (most literal characters), then the stricter of patterns as long; a call gets the strictest of what the server's own policy and every applying tightening give it, each resolved on its own.
 
 ## 3. Computing a selection
 
@@ -78,8 +78,8 @@ flowchart TD
   A --> C["Context tags:<br/>harness: harness:#lt;name#gt; (X-Agx-Harness, else clientInfo) · harness-def:#lt;definition#gt;<br/>· client: client:#lt;slug#gt; + the client's tags<br/>· request: X-Agx-Tags, hub_set_context, _meta agx-hub/tags"]
   B & C --> D["Matching rules:<br/>every tag group (by key) has a hit,<br/>any path glob matches path or an ancestor,<br/>any remote glob matches host/owner/repo"]
   D --> E["Order:<br/>owner tier (org → teams by name → me)<br/>→ fewer conditions first<br/>→ shallower matched pattern first<br/>→ older first"]
-  E --> F["Apply in order, target by target:<br/>add (default / enforce / optional) · request · remove<br/>request or remove of an enforced one → blocked"]
-  F --> F2["Session grants turn what ended on request on;<br/>policy = strictest of the server's and every applying rule's tightening"]
+  E --> F["Apply in order, list by list (on, offer, off), target by target:<br/>add (default / enforce / optional) · request · remove<br/>request or remove of an enforced one → blocked"]
+  F --> F2["Session grants turn what ended on request on;<br/>policy per tool = strictest of the server's and every applying rule's tightening"]
   F2 --> G["Selection: selected + requestable + excluded,<br/>each with its steps (provenance), issues"]
   G --> H["Served"]
   H --> H1["MCP servers: tools #lt;id#gt;__tool or hub_search_tools/hub_call_tool,<br/>second connection as #lt;id#gt;-#lt;connection#gt;__tool"]
@@ -91,7 +91,7 @@ flowchart TD
 
 A rule's conditions are `tags` (context tags), `path` (globs matched against the context's path and its ancestors) and `gitRemote` (globs over `host/owner/repo`; a path context matches them with the remote of its repository, when the harness sent one). Tags group by their key, the part before the first `:`; tags without a key form one group. A group holds when the context has any of its tags, and every group must hold, so `[harness:codex, harness:opencode, work]` means "from Codex or OpenCode, on a client tagged work". Any path or remote pattern may match. A rule without conditions always applies. For ordering, each tag group, the path and the remote count as one condition.
 
-Later rules win, so the order above is precedence from weakest to strongest (`SelectionEngine.placeRules`); rules past their expiry do not take part. The cascade mode counts only on org and team additions; a person's own rules and every removal are `default`. Each step records the owner, the condition values that matched, the bundles and tag it came through, the connection, and the outcome (`included`, `enforced`, `offered`, `removed`, `blocked`). Explain, My setup and `hub_get_context` show these steps.
+Later rules win, so the order above is precedence from weakest to strongest (`SelectionEngine.placeRules`); rules past their expiry do not take part. The cascade mode counts only on what org and team rules turn on; a person's own rules, and what any rule offers or turns off, are `default`. Within one rule the lists apply in order (`on`, `offer`, `off`), so a rule turning a bundle on and one resource of it off leaves that one off. Each step records the owner, the condition values that matched, the bundles and tag it came through, the connection, and the outcome (`included`, `enforced`, `offered`, `removed`, `blocked`). Explain, My setup and `hub_get_context` show these steps.
 
 My setup's switches add a resource to, or take it out of, the person's rule for one place: everywhere, this client, clients with a tag, this project or a context tag (a harness, say). A rule names a client by its slug (`client:work-laptop`), which renaming the client keeps, so no rule changes; deleting the client drops its tag from its owner's rules, and a rule whose client group held only it.
 
@@ -101,13 +101,13 @@ What is served then depends on the client's **tool loading** (`native` or `searc
 
 Olivia runs Codex on her client `Work Laptop` (tags: `work`) in `/work/acme/api`. Context tags: `client:work-laptop`, `harness:codex`, `work`. She is in team Backend.
 
-| #   | Owner        | Conditions                         | Action (mode) | Targets                            |
-| --- | ------------ | ---------------------------------- | ------------- | ---------------------------------- |
-| r1  | org          | none                               | add (default) | bundle `base` = `github`, `linear` |
-| r2  | team Backend | path `/work/acme/*`                | add (enforce) | `sentry`                           |
-| r3  | me           | none                               | remove        | `sentry`                           |
-| r4  | me           | tags `harness:codex`               | remove        | `linear`                           |
-| r5  | me           | tags `work`, path `/work/acme/api` | add           | `github` with connection `work`    |
+| #   | Owner        | Conditions                         | List (mode)  | Targets                            |
+| --- | ------------ | ---------------------------------- | ------------ | ---------------------------------- |
+| r1  | org          | none                               | on (default) | bundle `base` = `github`, `linear` |
+| r2  | team Backend | path `/work/acme/*`                | on (enforce) | `sentry`                           |
+| r3  | me           | none                               | off          | `sentry`                           |
+| r4  | me           | tags `harness:codex`               | off          | `linear`                           |
+| r5  | me           | tags `work`, path `/work/acme/api` | on           | `github` with connection `work`    |
 
 All five match (`/work/acme/*` matches the ancestor `/work/acme/api`). Order: r1, r2 (tiers), then Olivia's own by number of conditions: r3 (0), r4 (1), r5 (2).
 

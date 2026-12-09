@@ -43,11 +43,11 @@ _Avoid_: Backend, provider
 
 **Auth method**: One way agx hub may authenticate to an upstream server: none, an OAuth configuration, a personal token or headers, or a shared credential. A server allows several.
 
-**Tool policy**: What agx hub does with a call to an upstream tool: `allow`, `ask` (the user approves first) or `block` (the tool is hidden). Set on the server (its definition) as a default and per tool; rules may only tighten it. A call gets the strictest of the server's own and every applying tightening (`block` > `ask` > `allow`), so a `block` on the server always holds, and loosening means changing the server.
+**Tool policy**: What agx hub does with a call to an upstream tool: `allow`, `ask` (the user approves first) or `block` (the tool is hidden). Set on the server (its definition) as a default and per tool; rules may only tighten it. A call gets the strictest of what the server's own policy and every applying tightening give the tool (`block` > `ask` > `allow`), so a `block` on the server always holds, and loosening means changing the server.
 
-**Tightening**: A stricter tool policy a rule sets for an MCP server among its targets, where the rule applies: a floor for every tool of it and per-tool `ask` or `block`. Only rules that turn something on or put it on request carry them; any number apply at once, whatever later rules turn on or off.
+**Tightening**: A stricter tool policy a rule sets for an MCP server it turns on or offers, where the rule applies: a floor for every tool of it and `ask` or `block` per tool name or per **tool pattern** (`delete_*`, `*_write`, `*`: `*` matches any characters, the only wildcard). For a tool, its own name wins over patterns, then the pattern with the most literal characters, then, between patterns as long, the stricter policy. Any number apply at once, whatever later rules turn on or off.
 
-**On request**: The third effect a rule has on its targets, besides on and off (action `request`). The harness sees the resource exists and what it is for (in the server instructions), but none of its tools or content, until the user grants it. It follows the same precedence as on and off; an enforced resource stays on.
+**On request**: The third effect a rule has on its targets, besides on and off (its `offer` list, action `request`). The harness sees the resource exists and what it is for (in the server instructions), but none of its tools or content, until the user grants it. It follows the same precedence as on and off; an enforced resource stays on.
 
 **Approval**: A user's decision on an `ask` call, a destructive management change or an access request, made in the web app when the harness cannot ask itself. An approved call lets the same call (same user, client, server, tool and arguments) through once, shortly after, or the tool for the session.
 
@@ -70,17 +70,17 @@ _Avoid_: Backend, provider
 **Bundle**: A named selection of resources, which may include other bundles and tags.
 _Avoid_: Preset, profile
 
-**Rule**: Turns its targets (resources, bundles and tags) on, puts them on request or turns them off for its owner when its conditions hold, and may tighten the tool policy of MCP servers among them. Owner, conditions, action, mode and expiry are what a rule is: an owner has one rule for each, holding a batch of targets, so turning something on where such a rule exists adds it to that rule.
+**Rule**: Turns targets (resources, bundles and tags) on, puts them on request and turns them off for its owner when its conditions hold, and may tighten the tool policy of MCP servers it turns on or offers. It holds three lists of targets: `on` (action `add`), `offer` (on request, action `request`) and `off` (action `remove`), a target in one of them at most, and applies them in that order, so turning a bundle on and one resource of it off leaves that one off. Owner, conditions, mode and expiry are what a rule is: an owner has one rule for each, holding a batch of targets, so turning something on where such a rule exists puts it in that rule's `on` list, out of another of its lists.
 _Avoid_: Scope rule, level
 
 **Owner**: Whom a rule belongs to, and so its tier: the organization, a team, or one person ("me"); stored as `org`, `team`, `user`. Org rules apply first, then team rules, then a person's own, which therefore win. Teams apply among themselves by name, then ID.
 
-**Target**: One thing a rule adds or removes: a resource (an MCP server with a connection, optionally), a bundle or a resource tag.
+**Target**: One thing in a rule's list (`on`, `offer`, `off`): a resource (an MCP server with a connection, optionally), a bundle or a resource tag.
 
 **Condition**: When a rule applies: `tags` (context tags), `path` (globs over the context's path and its ancestors) or `gitRemote` (globs over `host/owner/repo`). Tags group by key, the part before the first `:`; each group, and every other condition, must hold, and any value of one may match; none means always. Among one owner's rules, more conditions (each tag group one) win, then the deeper pattern, then the newer rule.
 Grouping by key rather than writing groups out: one flat tag list is all a picker edits and all a rule shows, yet it says "codex or opencode, on a work client" (`harness:codex`, `harness:opencode`, `work`); explain steps show the tags that held each group. Tags of different meanings get different keys, so "any of" falls to tags of one kind; requiring two keyless tags at once is the one thing it cannot say, and a key (`env:work`, `role:ci`) says it.
 
-**Cascade mode**: How an organization's or team's addition reaches members: `enforce`, `default` or `optional`. A person's own rules and every removal count as `default`.
+**Cascade mode**: How what an organization's or team's rule turns on reaches members: `enforce`, `default` or `optional`. A person's own rules, and what a rule offers or turns off, count as `default`.
 
 **Selection**: The resources a session gets for its context, with the provenance of each. An MCP server in it lists the connections it is used with; on with two, each is served under its own tool namespace (`<serverId>__<tool>` for the first, `<serverId>-<connection>__<tool>` for the other).
 
