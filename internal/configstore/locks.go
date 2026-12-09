@@ -8,8 +8,8 @@ import (
 	"github.com/tarik02-org/agx/internal/storage/statedb"
 )
 
-func readLocalLocks(ctx context.Context, q *statedb.Queries, root string, out *config.Local) error {
-	locks, err := q.ListLocalPackageLocks(ctx, root)
+func readLocalLocks(ctx context.Context, q *statedb.Queries, out *config.Local) error {
+	locks, err := q.ListLocalPackageLocks(ctx)
 	if err != nil {
 		return err
 	}
@@ -20,7 +20,7 @@ func readLocalLocks(ctx context.Context, q *statedb.Queries, root string, out *c
 			Hash:     r.Hash,
 		}
 	}
-	deps, err := q.ListLocalPackageDependencies(ctx, root)
+	deps, err := q.ListLocalPackageDependencies(ctx)
 	if err != nil {
 		return err
 	}
@@ -35,7 +35,6 @@ func readLocalLocks(ctx context.Context, q *statedb.Queries, root string, out *c
 func writeLocalLocks(
 	ctx context.Context,
 	q *statedb.Queries,
-	root string,
 	previous, next map[config.ID]config.LockedPackage,
 ) error {
 	for id, old := range previous {
@@ -44,7 +43,7 @@ func writeLocalLocks(
 		}
 		if err := q.DeleteLocalPackageLock(
 			ctx,
-			statedb.DeleteLocalPackageLockParams{Root: root, ID: string(id)},
+			string(id),
 		); err != nil {
 			return err
 		}
@@ -56,7 +55,6 @@ func writeLocalLocks(
 		if err := q.InsertLocalPackageLock(
 			ctx,
 			statedb.InsertLocalPackageLockParams{
-				Root:       root,
 				ID:         string(id),
 				Path:       lock.Source.Path,
 				Git:        lock.Source.Git,
@@ -73,7 +71,6 @@ func writeLocalLocks(
 			if err := q.InsertLocalPackageDependency(
 				ctx,
 				statedb.InsertLocalPackageDependencyParams{
-					Root:       root,
 					Package:    string(id),
 					Position:   int64(i),
 					Dependency: string(dependency),

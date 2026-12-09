@@ -16,7 +16,10 @@ in configuration. Help, login and other passthrough invocations have no launch o
 built-in server.
 
 Its tool list stays small; upstream servers and tool schemas are discovered only
-when requested. Startup does not wait for discovery.
+when requested. Startup does not wait for discovery. Tool names carry no prefix:
+harnesses already show them under the server `agx` (`mcp__agx__get_context`),
+and agx hub prefixes its own with `hub_`. Argument and result keys are
+snake_case.
 
 | Tool                   | Purpose                                                                                                                                                                                         |
 | ---------------------- | ----------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
@@ -77,7 +80,7 @@ launch starts with its configured selection again.
 
 Persistent edits are separate. `update_configuration` accepts the same semantic
 changes as the management API: `define`, `undefine`, `enable`, `disable`, and
-`addPackage`. For example:
+`add_package`. For example:
 
 ```json
 {
@@ -373,8 +376,8 @@ scopes:
 
 ## Sharing a local server
 
-Each harness session normally starts its own copy of a local server, and so does
-`agx mcp call` from a shell. For servers whose value is warm state, such as a
+Each MCP session a harness opens normally starts its own copy of a local
+server, and so does `agx mcp call` from a shell. For servers whose value is warm state, such as a
 file search server that indexes the project, one process per project serves
 better:
 
@@ -387,7 +390,7 @@ mcp:
 
 | `share`          | One process for                                                                                                                                                  |
 | ---------------- | ---------------------------------------------------------------------------------------------------------------------------------------------------------------- |
-| `none` (default) | each harness session and each `agx mcp call` session                                                                                                             |
+| `none` (default) | each MCP session of a harness and each `agx mcp call` session                                                                                                    |
 | `directory`      | every launch in the same directory                                                                                                                               |
 | `repo`           | every launch in the same repository, from any of its subdirectories; each worktree is a repository of its own, and outside a repository it acts like `directory` |
 | `global`         | every launch, wherever it runs                                                                                                                                   |
@@ -437,7 +440,7 @@ fff  40310  repo        0         0         idle, stops in 4m12s   ~/work/blog
 A remote server can tailor what it offers to the project an agent works on, if
 it knows which project that is. Its `context` names the parts of the launch's
 context agx sends it as request headers; it gets none unless it asks
-(`agx mcp add … --context cwd,git-remote,session,harness,tags`):
+(`agx mcp add … --context cwd,git-remote,launch,harness,tags`):
 
 ```yaml
 mcp:
@@ -446,24 +449,30 @@ mcp:
     context:
       cwd: true
       git_remote: true
-      session: true
+      launch: true
       harness: true
       tags: true
 ```
 
-| Field        | Header               | Value                                                                                 |
-| ------------ | -------------------- | ------------------------------------------------------------------------------------- |
-| `cwd`        | `X-Agx-Cwd`          | the launch directory, absolute                                                        |
-| `git_remote` | `X-Agx-Git-Remote`   | the URL of the directory's `origin` remote, else of its first, without credentials    |
-| `session`    | `X-Agx-Session`      | the launch ID, so launches that share a login keep separate context                   |
-| `harness`    | `X-Agx-Harness`      | the built-in harness the launched definition is based on, such as `claude` or `codex` |
-|              | `X-Agx-Harness-Name` | the harness definition launched, such as `codex-lb`; the built-in's name for itself   |
-| `tags`       | `X-Agx-Tags`         | the directory's [scope tags](configuration.md#scopes), comma-separated                |
+| Field        | Header                     | Value                                                                                               |
+| ------------ | -------------------------- | --------------------------------------------------------------------------------------------------- |
+| `cwd`        | `X-Agx-Cwd`                | the launch directory, absolute                                                                      |
+| `git_remote` | `X-Agx-Git-Remote`         | the URL of the directory's `origin` remote, else of its first, without credentials                  |
+| `launch`     | `X-Agx-Launch`             | the launch ID, so launches that share a login keep separate context                                 |
+| `harness`    | `X-Agx-Harness`            | the harness the launched definition is based on: `claude-code`, `codex`, `opencode`, `pi`, or `acp` |
+|              | `X-Agx-Harness-Definition` | the harness definition launched, such as `codex-lb`; the built-in's agx name for itself (`claude`)  |
+| `tags`       | `X-Agx-Tags`               | the directory's [scope tags](configuration.md#scopes), comma-separated                              |
+
+`X-Agx-Harness` uses the names [agx hub](hub/README.md) and other servers know
+harnesses by, so Claude Code is `claude-code` there while agx calls its built-in
+`claude`. agx hub turns the two harness headers into the context tags
+`harness:<name>` and `harness-def:<definition>`, which it reserves: a scope tag
+with either prefix does not reach its rules as such.
 
 The directory, the remote, and each tag are percent-encoded (decode with
 JavaScript's `decodeURIComponent`), so every value is plain ASCII and a comma
 in a tag cannot split it. A header without a value is left out: the remote
-outside a repository, tags where no rule gives any, and the session and harness
+outside a repository, tags where no rule gives any, and the launch and harness
 for `agx mcp call` outside a launch, where the directory is the current one and
 the tags are those of rules without `harnesses`. agx adds the headers in the
 daemon, so they reach the server from every harness, whether it lists the
@@ -498,7 +507,7 @@ When agx delivers a server's instructions:
 - agx strips `instructions` from the `initialize` and `server/discover`
   responses forwarded to the harness so they are not delivered twice;
 - fetched instructions are cached per server definition (including any launch
-  context headers, minus `X-Agx-Session`) and refreshed when the server
+  context headers, minus `X-Agx-Launch`) and refreshed when the server
   announces `resources/list_changed`;
 - selecting the server selects `<server>/instructions` automatically, and scope
   rules can exclude it with `remove: {instructions: [<server>/instructions]}`.

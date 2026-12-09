@@ -9,7 +9,7 @@ import (
 	"github.com/tarik02-org/agx/internal/storage/statedb"
 )
 
-func writeLocalArgs(ctx context.Context, q *statedb.Queries, root, key string, args []any) error {
+func writeLocalArgs(ctx context.Context, q *statedb.Queries, key string, args []any) error {
 	if len(args) == 0 {
 		return nil
 	}
@@ -23,7 +23,7 @@ func writeLocalArgs(ctx context.Context, q *statedb.Queries, root, key string, a
 		group := localObject(value)
 		if err := q.InsertLocalArgGroup(
 			ctx,
-			statedb.InsertLocalArgGroupParams{Root: root, Key: key, Position: int64(i)},
+			statedb.InsertLocalArgGroupParams{Key: key, Position: int64(i)},
 		); err != nil {
 			return err
 		}
@@ -35,7 +35,6 @@ func writeLocalArgs(ctx context.Context, q *statedb.Queries, root, key string, a
 			if err := q.InsertLocalArgument(
 				ctx,
 				statedb.InsertLocalArgumentParams{
-					Root:          root,
 					Key:           key,
 					GroupPosition: int64(i),
 					Position:      int64(j),
@@ -50,7 +49,6 @@ func writeLocalArgs(ctx context.Context, q *statedb.Queries, root, key string, a
 			if err := q.InsertLocalArgumentMode(
 				ctx,
 				statedb.InsertLocalArgumentModeParams{
-					Root:          root,
 					Key:           key,
 					GroupPosition: int64(i),
 					Position:      int64(j),
@@ -64,10 +62,10 @@ func writeLocalArgs(ctx context.Context, q *statedb.Queries, root, key string, a
 	return nil
 }
 
-func writeLocalScope(ctx context.Context, q *statedb.Queries, root string, position int64, m map[string]any) error {
+func writeLocalScope(ctx context.Context, q *statedb.Queries, position int64, m map[string]any) error {
 	if err := q.InsertLocalScope(
 		ctx,
-		statedb.InsertLocalScopeParams{Root: root, Position: position, Directory: localText(m, "directory")},
+		statedb.InsertLocalScopeParams{Position: position, Directory: localText(m, "directory")},
 	); err != nil {
 		return err
 	}
@@ -75,7 +73,6 @@ func writeLocalScope(ctx context.Context, q *statedb.Queries, root string, posit
 		if err := q.InsertLocalScopeHarness(
 			ctx,
 			statedb.InsertLocalScopeHarnessParams{
-				Root:          root,
 				ScopePosition: position,
 				Position:      int64(i),
 				Name:          value.(string),
@@ -88,7 +85,6 @@ func writeLocalScope(ctx context.Context, q *statedb.Queries, root string, posit
 		if err := q.InsertLocalScopeTag(
 			ctx,
 			statedb.InsertLocalScopeTagParams{
-				Root:          root,
 				ScopePosition: position,
 				Position:      int64(i),
 				Tag:           value.(string),
@@ -101,7 +97,6 @@ func writeLocalScope(ctx context.Context, q *statedb.Queries, root string, posit
 		if err := writeLocalSelection(
 			ctx,
 			q,
-			root,
 			"",
 			sql.NullInt64{Int64: position, Valid: true},
 			action,
@@ -116,7 +111,7 @@ func writeLocalScope(ctx context.Context, q *statedb.Queries, root string, posit
 func writeLocalSelection(
 	ctx context.Context,
 	q *statedb.Queries,
-	root, key string,
+	key string,
 	scope sql.NullInt64,
 	action string,
 	selection map[string]any,
@@ -140,7 +135,6 @@ func writeLocalSelection(
 				if err := writeLocalDefinition(
 					ctx,
 					q,
-					root,
 					inline.String,
 					kind,
 					localText(body, "id"),
@@ -155,7 +149,6 @@ func writeLocalSelection(
 				if err := q.InsertLocalScopeItem(
 					ctx,
 					statedb.InsertLocalScopeItemParams{
-						Root:          root,
 						ScopePosition: scope.Int64,
 						Action:        action,
 						Kind:          string(kind),
@@ -170,7 +163,6 @@ func writeLocalSelection(
 				if err := q.InsertLocalDefinitionItem(
 					ctx,
 					statedb.InsertLocalDefinitionItemParams{
-						Root:      root,
 						Key:       key,
 						Action:    action,
 						Kind:      string(kind),

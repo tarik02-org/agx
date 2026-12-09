@@ -1,0 +1,40 @@
+{
+  "name": "@agx-hub/domain",
+  "version": "0.0.0",
+  "private": true,
+  "description": "Contracts shared by the server and the web app: schemas and the HTTP API",
+  "license": "MIT",
+  "type": "module",
+  "sideEffects": false,
+  "exports": {
+    ".": "./src/index.ts",
+    "./Approval": "./src/Approval.ts",
+    "./Audit": "./src/Audit.ts",
+    "./Bundle": "./src/Bundle.ts",
+    "./Client": "./src/Client.ts",
+    "./ContextTag": "./src/ContextTag.ts",
+    "./Credential": "./src/Credential.ts",
+    "./Harness": "./src/Harness.ts",
+    "./HubApi": "./src/HubApi.ts",
+    "./OAuthConsent": "./src/OAuthConsent.ts",
+    "./Organization": "./src/Organization.ts",
+    "./Resource": "./src/Resource.ts",
+    "./Rule": "./src/Rule.ts",
+    "./SecretRequest": "./src/SecretRequest.ts",
+    "./Selection": "./src/Selection.ts",
+    "./ServerProbe": "./src/ServerProbe.ts",
+    "./Session": "./src/Session.ts",
+    "./Skill": "./src/Skill.ts",
+    "./Team": "./src/Team.ts",
+    "./UrlPath": "./src/UrlPath.ts",
+    "./package.json": "./package.json"
+  },
+  "dependencies": {
+    "effect": "catalog:",
+    "yaml": "catalog:"
+  },
+  "devDependencies": {
+    "@effect/vitest": "catalog:",
+    "vite-plus": "catalog:"
+  }
+}

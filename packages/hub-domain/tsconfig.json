@@ -1,0 +1,9 @@
+{
+  // Shared by the server and the browser: no DOM, no node.
+  "extends": "../../tsconfig.hub.json",
+  "compilerOptions": {
+    "outDir": "build/dts",
+    "rootDir": "src"
+  },
+  "include": ["src"]
+}

@@ -195,10 +195,22 @@ Any tool that starts Codex, Claude Code, Pi, or an ACP agent can run them throug
 
 Editors and other [Agent Client Protocol](https://agentclientprotocol.com) clients can run any ACP agent through agx, with each session scoped to its own directory: see [ACP clients](docs/integrations.md#acp-clients).
 
+## agx hub
+
+For a team, or several machines: [agx hub](docs/hub/README.md) is a self-hosted server that gives every harness one
+MCP endpoint, with upstream MCP servers, skills, instructions and prompts chosen by rules per organization, team,
+person, machine and project. It ships with every release as a container image:
+
+```sh
+docker pull ghcr.io/tarik02-org/agx-hub:latest
+```
+
+See [deploying agx hub](docs/hub/deploying.md). Early development.
+
 ## Docs
 
 [Getting started](docs/getting-started.md) · [Configuration](docs/configuration.md) · [Harnesses](docs/harnesses.md) · [MCP servers](docs/mcp.md) · [Skills & packages](docs/skills-and-packages.md) · [Secrets](docs/secrets.md) · [Sessions](docs/sessions.md) · [Integrations](docs/integrations.md) · [Daemon](docs/daemon.md) · [Troubleshooting](docs/troubleshooting.md) · [Security](docs/security.md) · [CLI reference](docs/cli-reference.md)
 
-Working on agx itself? See the [development notes](docs/development/README.md) and the [changelog](CHANGELOG.md).
+Working on agx itself? See the [development notes](docs/development/README.md), [AGENTS.md](AGENTS.md) and the [changelog](CHANGELOG.md).
 
 <sub>MIT licensed</sub>

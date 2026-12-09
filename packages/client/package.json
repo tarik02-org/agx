@@ -21,9 +21,17 @@
       "types": "./dist/AgxClient.d.mts",
       "import": "./dist/AgxClient.mjs"
     },
+    "./AgxClientLive": {
+      "types": "./dist/AgxClientLive.d.mts",
+      "import": "./dist/AgxClientLive.mjs"
+    },
     "./AgxConnection": {
       "types": "./dist/AgxConnection.d.mts",
       "import": "./dist/AgxConnection.mjs"
+    },
+    "./AgxConnectionLive": {
+      "types": "./dist/AgxConnectionLive.d.mts",
+      "import": "./dist/AgxConnectionLive.mjs"
     },
     "./schema": {
       "types": "./dist/schema.d.mts",
@@ -40,6 +48,10 @@
     "./SessionProviderClient": {
       "types": "./dist/SessionProviderClient.d.mts",
       "import": "./dist/SessionProviderClient.mjs"
+    },
+    "./SessionProviderClientLive": {
+      "types": "./dist/SessionProviderClientLive.d.mts",
+      "import": "./dist/SessionProviderClientLive.mjs"
     }
   },
   "dependencies": {
@@ -48,13 +60,12 @@
     "@connectrpc/connect-web": "catalog:"
   },
   "devDependencies": {
-    "@effect/language-service": "catalog:",
     "@types/node": "catalog:",
-    "effect": "catalog:",
+    "effect": "catalog:opencode",
     "typescript": "catalog:",
     "vite-plus": "catalog:"
   },
   "peerDependencies": {
-    "effect": "catalog:"
+    "effect": "catalog:opencode"
   }
 }

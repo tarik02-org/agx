@@ -1,0 +1,15 @@
+import * as Migrator from "effect/sql/Migrator";
+import Baseline from "./migrations/0001_Baseline.ts";
+
+/**
+ * Every schema migration, keyed `<id>_<name>`. A static record instead of a directory scan, so the server bundles its
+ * migrations and needs no filesystem access to run them. Append new ones from `0002`; never renumber or edit an
+ * applied one.
+ *
+ * They run after Better Auth migrated its own tables (`AuthLive.migrate`), so they may reference them.
+ */
+export const migrations = {
+  "0001_Baseline": Baseline,
+};
+
+export const loader: Migrator.Loader = Migrator.fromRecord(migrations);

@@ -1,153 +1,153 @@
 -- name: ListLocalScopes :many
-SELECT * FROM local_scopes WHERE root = ? ORDER BY root, position;
+SELECT * FROM local_scopes ORDER BY position;
 
 -- name: InsertLocalScope :exec
-INSERT INTO local_scopes(root, position, directory) VALUES (?, ?, ?);
+INSERT INTO local_scopes(position, directory) VALUES (?, ?);
 
 -- name: ListLocalDefinitions :many
-SELECT * FROM local_definitions WHERE root = ? ORDER BY root, key;
+SELECT * FROM local_definitions ORDER BY key;
 
 -- name: InsertLocalDefinition :exec
-INSERT INTO local_definitions(root, key, kind, name, parent, scope, override) VALUES (?, ?, ?, ?, ?, ?, ?);
+INSERT INTO local_definitions(key, kind, name, parent, scope, override) VALUES (?, ?, ?, ?, ?, ?);
 
 -- name: ListLocalSkills :many
-SELECT * FROM local_skills WHERE root = ? ORDER BY root, key;
+SELECT * FROM local_skills ORDER BY key;
 
 -- name: InsertLocalSkill :exec
-INSERT INTO local_skills(root, key, path, git, ref, hash, native_name, description, content, frontmatter) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?);
+INSERT INTO local_skills(key, path, git, ref, hash, native_name, description, content, frontmatter) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?);
 
 -- name: ListLocalInstructions :many
-SELECT * FROM local_instructions WHERE root = ? ORDER BY root, key;
+SELECT * FROM local_instructions ORDER BY key;
 
 -- name: InsertLocalInstruction :exec
-INSERT INTO local_instructions(root, key, path, git, ref, hash, text, sort_order) VALUES (?, ?, ?, ?, ?, ?, ?, ?);
+INSERT INTO local_instructions(key, path, git, ref, hash, text, sort_order) VALUES (?, ?, ?, ?, ?, ?, ?);
 
 -- name: ListLocalPackages :many
-SELECT * FROM local_packages WHERE root = ? ORDER BY root, key;
+SELECT * FROM local_packages ORDER BY key;
 
 -- name: InsertLocalPackage :exec
-INSERT INTO local_packages(root, key, path, git, ref, hash, subdir) VALUES (?, ?, ?, ?, ?, ?, ?);
+INSERT INTO local_packages(key, path, git, ref, hash, subdir) VALUES (?, ?, ?, ?, ?, ?);
 
 -- name: ListLocalHarnesses :many
-SELECT * FROM local_harnesses WHERE root = ? ORDER BY root, key;
+SELECT * FROM local_harnesses ORDER BY key;
 
 -- name: InsertLocalHarness :exec
-INSERT INTO local_harnesses(root, key, base, executable, hidden, settings, display_name, enabled, mcp_skills)
-VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?);
+INSERT INTO local_harnesses(key, base, executable, hidden, settings, display_name, enabled, mcp_skills)
+VALUES (?, ?, ?, ?, ?, ?, ?, ?);
 
 -- name: ListLocalMCPs :many
-SELECT * FROM local_mcp WHERE root = ? ORDER BY root, key;
+SELECT * FROM local_mcp ORDER BY key;
 
 -- name: InsertLocalMCP :exec
-INSERT INTO local_mcp(root, key, url, cwd, description, load, share_type, share_idle, skills, instructions, instructions_order, context_cwd, context_git_remote, context_session, context_harness, context_tags, auth_kind, auth_value, inline_secret) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?);
+INSERT INTO local_mcp(key, url, cwd, description, load, share_type, share_idle, skills, instructions, instructions_order, context_cwd, context_git_remote, context_launch, context_harness, context_tags, auth_kind, auth_value, inline_secret) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?);
 
 -- name: ListLocalSecrets :many
-SELECT * FROM local_secrets WHERE root = ? ORDER BY root, key;
+SELECT * FROM local_secrets ORDER BY key;
 
 -- name: InsertLocalSecret :exec
-INSERT INTO local_secrets(root, key, secret_kind, file, age_key_kind, age_key_value, issuer, client_id, resource) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?);
+INSERT INTO local_secrets(key, secret_kind, file, age_key_kind, age_key_value, issuer, client_id, resource) VALUES (?, ?, ?, ?, ?, ?, ?, ?);
 
 -- name: ListLocalSkillFiles :many
-SELECT * FROM local_skill_files WHERE root = ? ORDER BY root,key,name;
+SELECT * FROM local_skill_files ORDER BY key,name;
 
 -- name: InsertLocalSkillFile :exec
-INSERT INTO local_skill_files(root, key, name, content, path, executable) VALUES (?, ?, ?, ?, ?, ?);
+INSERT INTO local_skill_files(key, name, content, path, executable) VALUES (?, ?, ?, ?, ?);
 
 -- name: ListLocalCommands :many
-SELECT * FROM local_commands WHERE root = ? ORDER BY root,key,position;
+SELECT * FROM local_commands ORDER BY key,position;
 
 -- name: InsertLocalCommand :exec
-INSERT INTO local_commands(root, key, position, value) VALUES (?, ?, ?, ?);
+INSERT INTO local_commands(key, position, value) VALUES (?, ?, ?);
 
 -- name: ListLocalEnvironments :many
-SELECT * FROM local_environment WHERE root = ? ORDER BY root,key,name;
+SELECT * FROM local_environment ORDER BY key,name;
 
 -- name: InsertLocalEnvironment :exec
-INSERT INTO local_environment(root, key, name, value_kind, value) VALUES (?, ?, ?, ?, ?);
+INSERT INTO local_environment(key, name, value_kind, value) VALUES (?, ?, ?, ?);
 
 -- name: ListLocalHeaders :many
-SELECT * FROM local_headers WHERE root = ? ORDER BY root,key,name;
+SELECT * FROM local_headers ORDER BY key,name;
 
 -- name: InsertLocalHeader :exec
-INSERT INTO local_headers(root, key, name, value_kind, value) VALUES (?, ?, ?, ?, ?);
+INSERT INTO local_headers(key, name, value_kind, value) VALUES (?, ?, ?, ?);
 
 -- name: ListLocalArgGroups :many
-SELECT * FROM local_arg_groups WHERE root = ? ORDER BY root,key,position;
+SELECT * FROM local_arg_groups ORDER BY key,position;
 
 -- name: InsertLocalArgGroup :exec
-INSERT INTO local_arg_groups(root, key, position) VALUES (?, ?, ?);
+INSERT INTO local_arg_groups(key, position) VALUES (?, ?);
 
 -- name: ListLocalArguments :many
-SELECT * FROM local_arguments WHERE root = ? ORDER BY root,key,group_position,position;
+SELECT * FROM local_arguments ORDER BY key,group_position,position;
 
 -- name: InsertLocalArgument :exec
-INSERT INTO local_arguments(root, key, group_position, position, value_kind, value) VALUES (?, ?, ?, ?, ?, ?);
+INSERT INTO local_arguments(key, group_position, position, value_kind, value) VALUES (?, ?, ?, ?, ?);
 
 -- name: ListLocalArgumentModes :many
-SELECT * FROM local_argument_modes WHERE root = ? ORDER BY root,key,group_position,position;
+SELECT * FROM local_argument_modes ORDER BY key,group_position,position;
 
 -- name: InsertLocalArgumentMode :exec
-INSERT INTO local_argument_modes(root, key, group_position, position, mode) VALUES (?, ?, ?, ?, ?);
+INSERT INTO local_argument_modes(key, group_position, position, mode) VALUES (?, ?, ?, ?);
 
 -- name: ListLocalSecretKeys :many
-SELECT * FROM local_secret_keys WHERE root = ? ORDER BY root,key,position;
+SELECT * FROM local_secret_keys ORDER BY key,position;
 
 -- name: InsertLocalSecretKey :exec
-INSERT INTO local_secret_keys(root, key, position, value) VALUES (?, ?, ?, ?);
+INSERT INTO local_secret_keys(key, position, value) VALUES (?, ?, ?);
 
 -- name: ListLocalSecretScopes :many
-SELECT * FROM local_secret_scopes WHERE root = ? ORDER BY root,key,position;
+SELECT * FROM local_secret_scopes ORDER BY key,position;
 
 -- name: InsertLocalSecretScope :exec
-INSERT INTO local_secret_scopes(root, key, position, value) VALUES (?, ?, ?, ?);
+INSERT INTO local_secret_scopes(key, position, value) VALUES (?, ?, ?);
 
 -- name: ListLocalScopeHarnesses :many
-SELECT * FROM local_scope_harnesses WHERE root = ? ORDER BY root,scope_position,position;
+SELECT * FROM local_scope_harnesses ORDER BY scope_position,position;
 
 -- name: InsertLocalScopeHarness :exec
-INSERT INTO local_scope_harnesses(root, scope_position, position, name) VALUES (?, ?, ?, ?);
+INSERT INTO local_scope_harnesses(scope_position, position, name) VALUES (?, ?, ?);
 
 -- name: ListLocalScopeTags :many
-SELECT * FROM local_scope_tags WHERE root = ? ORDER BY root,scope_position,position;
+SELECT * FROM local_scope_tags ORDER BY scope_position,position;
 
 -- name: InsertLocalScopeTag :exec
-INSERT INTO local_scope_tags(root, scope_position, position, tag) VALUES (?, ?, ?, ?);
+INSERT INTO local_scope_tags(scope_position, position, tag) VALUES (?, ?, ?);
 
 -- name: ListLocalDefinitionItems :many
-SELECT * FROM local_definition_items WHERE root = ? ORDER BY root,key,action,kind,position;
+SELECT * FROM local_definition_items ORDER BY key,action,kind,position;
 
 -- name: InsertLocalDefinitionItem :exec
-INSERT INTO local_definition_items(root, key, action, kind, position, reference, inline_key) VALUES (?, ?, ?, ?, ?, ?, ?);
+INSERT INTO local_definition_items(key, action, kind, position, reference, inline_key) VALUES (?, ?, ?, ?, ?, ?);
 
 -- name: ListLocalScopeItems :many
-SELECT * FROM local_scope_items WHERE root = ? ORDER BY root,scope_position,action,kind,position;
+SELECT * FROM local_scope_items ORDER BY scope_position,action,kind,position;
 
 -- name: InsertLocalScopeItem :exec
-INSERT INTO local_scope_items(root, scope_position, action, kind, position, reference, inline_key) VALUES (?, ?, ?, ?, ?, ?, ?);
+INSERT INTO local_scope_items(scope_position, action, kind, position, reference, inline_key) VALUES (?, ?, ?, ?, ?, ?);
 
 -- name: ListLocalPackageLocks :many
-SELECT * FROM local_package_locks WHERE root = ? ORDER BY root,id;
+SELECT * FROM local_package_locks ORDER BY id;
 
 -- name: InsertLocalPackageLock :exec
-INSERT INTO local_package_locks(root, id, path, git, ref, source_hash, subdir, revision, hash) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?);
+INSERT INTO local_package_locks(id, path, git, ref, source_hash, subdir, revision, hash) VALUES (?, ?, ?, ?, ?, ?, ?, ?);
 
 -- name: ListLocalPackageDependencies :many
-SELECT * FROM local_package_dependencies WHERE root = ? ORDER BY root,package,position;
+SELECT * FROM local_package_dependencies ORDER BY package,position;
 
 -- name: InsertLocalPackageDependency :exec
-INSERT INTO local_package_dependencies(root, package, position, dependency) VALUES (?, ?, ?, ?);
+INSERT INTO local_package_dependencies(package, position, dependency) VALUES (?, ?, ?);
 
--- name: GetConfigRevision :one
-SELECT revision FROM configurations WHERE root = ?;
--- name: EnsureConfigRoot :exec
-INSERT INTO configurations(root,revision) VALUES (?,0) ON CONFLICT DO NOTHING;
--- name: AdvanceConfigRevision :one
-UPDATE configurations SET revision = revision + 1 WHERE root = ? AND revision = ? RETURNING revision;
 -- name: DeleteLocalDefinition :exec
-DELETE FROM local_definitions WHERE root = ? AND key = ?;
+DELETE FROM local_definitions WHERE key = ?;
 -- name: DeleteLocalScope :exec
-DELETE FROM local_scopes WHERE root = ? AND position = ?;
+DELETE FROM local_scopes WHERE position = ?;
 -- name: DeleteLocalPackageLock :exec
-DELETE FROM local_package_locks WHERE root = ? AND id = ?;
+DELETE FROM local_package_locks WHERE id = ?;
 -- name: ResetSecrets :exec
 DELETE FROM secrets;
+-- name: GetConfigRevision :one
+SELECT revision FROM local_configuration WHERE id = 1;
+-- name: EnsureConfigRevision :exec
+INSERT INTO local_configuration(id, revision) VALUES (1, 0) ON CONFLICT DO NOTHING;
+-- name: AdvanceConfigRevision :one
+UPDATE local_configuration SET revision = revision + 1 WHERE id = 1 AND revision = ? RETURNING revision;

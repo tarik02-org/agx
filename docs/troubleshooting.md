@@ -62,7 +62,7 @@ rule removed it. Harness-specific rules only show with `agx explain --harness
 **An MCP server's tools fail with an authorization error.**
 Run `agx secret login <id>` for an OAuth server, or store a new token with
 `agx secret set <id>` for a `keychain` one. `agx launch show
-<launch-id>` shows each server's state in a running session, for example
+<launch-id>` shows each server's state in a running launch, for example
 `needs-auth`.
 
 **An MCP server does not start or answer.**
@@ -140,3 +140,10 @@ agx install
 Stored secrets and OAuth logins live encrypted in `state.db` and survive cache
 rebuilds. Remove one with `agx secret logout <id>`, or every stored credential
 with `agx secret logout --all`, which preserves configuration and launch history.
+
+## "database … has schema … from an earlier agx"
+
+The state database was written by agx 0.2 or earlier, whose schema this version
+does not upgrade. Follow [the daemon's upgrade note](daemon.md#upgrading-from-agx-02): export
+local configuration with the earlier agx if you still need it, then move
+`state.db` out of the state directory and start again.

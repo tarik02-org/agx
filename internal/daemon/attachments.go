@@ -55,7 +55,7 @@ func (l *launch) servers() map[config.ID]config.MCPServer {
 type attachMCPInput struct {
 	ID          string            `json:"id"                    jsonschema:"ID used by search_tools and call_tool"`
 	Definition  map[string]any    `json:"definition,omitempty"  jsonschema:"Ad-hoc MCP definition in configuration JSON syntax; omit to attach the configured id"`
-	Environment map[string]string `json:"environment,omitempty" jsonschema:"Values for the server's $env inputs unavailable when this session started"`
+	Environment map[string]string `json:"environment,omitempty" jsonschema:"Values for the server's $env inputs unavailable when this launch started"`
 }
 
 func (s *Server) attach(ctx context.Context, l *launch, input attachMCPInput) (any, error) {
@@ -71,7 +71,7 @@ func (s *Server) attach(ctx context.Context, l *launch, input attachMCPInput) (a
 	running := attachable(l)
 	s.mu.Unlock()
 	if !running {
-		return nil, fmt.Errorf("session has ended")
+		return nil, fmt.Errorf("launch has ended")
 	}
 	if selected || attached {
 		return nil, fmt.Errorf("MCP server %s is already attached; detach a temporary server before replacing it", id)
@@ -122,7 +122,7 @@ func (s *Server) attach(ctx context.Context, l *launch, input attachMCPInput) (a
 	if !attachable(l) {
 		s.mu.Unlock()
 		a.endpoint.Close()
-		return nil, fmt.Errorf("session ended while attaching MCP server")
+		return nil, fmt.Errorf("launch ended while attaching MCP server")
 	}
 	attachments := maps.Clone(l.attachments)
 	if attachments == nil {
@@ -148,7 +148,7 @@ func (s *Server) detach(ctx context.Context, l *launch, id string) (any, error) 
 	running := attachable(l)
 	s.mu.Unlock()
 	if !running {
-		return nil, fmt.Errorf("session has ended")
+		return nil, fmt.Errorf("launch has ended")
 	}
 	if a == nil {
 		return nil, fmt.Errorf("MCP server %s is not a temporary attachment", id)

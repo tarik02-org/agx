@@ -1,0 +1,155 @@
+name: Release
+
+# Publishes every push to master once CI passed on it: a release when its version is not tagged
+# yet (the version pull request was merged), a nightly prerelease otherwise. Both carry agx's
+# archives and the hub's image. Pull requests never run it.
+on:
+  workflow_run:
+    workflows: [CI]
+    types: [completed]
+    branches: [master]
+
+permissions:
+  contents: read
+
+concurrency:
+  group: release
+  cancel-in-progress: false
+
+jobs:
+  plan:
+    # A fork's pull request from its own master also reports branch master.
+    if: >-
+      github.event.workflow_run.conclusion == 'success' &&
+      github.event.workflow_run.event == 'push'
+    runs-on: ubuntu-latest
+    outputs:
+      plan: ${{ steps.plan.outputs.plan }}
+      kind: ${{ steps.plan.outputs.kind }}
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7
+        with:
+          ref: ${{ github.event.workflow_run.head_sha }}
+          # The last release and the commits since name a nightly.
+          fetch-depth: 0
+          persist-credentials: false
+
+      - uses: pnpm/action-setup@73e46992e05b19abd31f2f3c20e0e7370d762115 # v6.1.1
+
+      - uses: actions/setup-node@949feb2413d6458794dcd2491c4babbbce0c15c1 # v7.1.0
+        with:
+          node-version: 26
+          cache: pnpm
+
+      - run: pnpm install --frozen-lockfile --filter agx-release
+
+      - id: plan
+        run: node packages/release/src/main.ts plan branch
+
+  build:
+    needs: plan
+    uses: ./.github/workflows/build.yml
+    with:
+      plan: ${{ needs.plan.outputs.plan }}
+
+  publish:
+    needs: [plan, build]
+    runs-on: ubuntu-latest
+    permissions:
+      contents: write
+      packages: write
+      # A release's archives get a build provenance attestation.
+      id-token: write
+      attestations: write
+    env:
+      GH_TOKEN: ${{ github.token }}
+      PLAN: ${{ needs.plan.outputs.plan }}
+    steps:
+      # The default branch's release tool. No dependency cache in a job holding a token that writes.
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7
+        with:
+          ref: ${{ github.event.repository.default_branch }}
+          persist-credentials: false
+
+      - uses: pnpm/action-setup@73e46992e05b19abd31f2f3c20e0e7370d762115 # v6.1.1
+
+      - uses: actions/setup-node@949feb2413d6458794dcd2491c4babbbce0c15c1 # v7.1.0
+        with:
+          node-version: 26
+
+      - run: pnpm install --frozen-lockfile --filter agx-release
+
+      - uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8.0.2
+        with:
+          name: dist
+          path: dist
+
+      - uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8.0.2
+        with:
+          name: image
+          path: ${{ runner.temp }}
+
+      - run: node packages/release/src/main.ts publish --plan "$PLAN" --image "$RUNNER_TEMP/image.tar"
+
+      - uses: actions/attest-build-provenance@4d101475d8b20a2381f78447822ac1eab6504dd8 # v4.2.2
+        if: needs.plan.outputs.kind == 'release'
+        with:
+          subject-checksums: dist/checksums.txt
+
+  opencode-plugin:
+    needs: plan
+    runs-on: ubuntu-latest
+    permissions:
+      contents: write
+    concurrency:
+      group: opencode-plugin
+      cancel-in-progress: false
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7
+        with:
+          ref: ${{ github.event.workflow_run.head_sha }}
+          persist-credentials: false
+
+      - uses: pnpm/action-setup@73e46992e05b19abd31f2f3c20e0e7370d762115 # v6.1.1
+
+      # No dependency cache: this job holds a token that writes.
+      - uses: actions/setup-node@949feb2413d6458794dcd2491c4babbbce0c15c1 # v7.1.0
+        with:
+          node-version: 26
+
+      - run: pnpm install --frozen-lockfile
+
+      - run: pnpm exec vp run agx-opencode#bundle
+
+      - name: Publish the prebuilt Git package
+        env:
+          GH_TOKEN: ${{ github.token }}
+          SOURCE_SHA: ${{ github.event.workflow_run.head_sha }}
+        run: |
+          current_head=$(gh api "repos/$GITHUB_REPOSITORY/commits/master" --jq .sha)
+          if [ "$SOURCE_SHA" != "$current_head" ]; then
+            exit 0
+          fi
+
+          package_dir=$(mktemp -d "$RUNNER_TEMP/agx-opencode.XXXXXX")
+          git -C "$package_dir" init --initial-branch=opencode-plugin
+          git -C "$package_dir" remote add origin "https://github.com/$GITHUB_REPOSITORY.git"
+          git -C "$package_dir" config credential.helper '!gh auth git-credential'
+          remote_head=$(git -C "$package_dir" ls-remote origin refs/heads/opencode-plugin)
+          if [ -n "$remote_head" ]; then
+            git -C "$package_dir" fetch --depth=1 origin opencode-plugin
+            git -C "$package_dir" reset --hard FETCH_HEAD
+          fi
+
+          git -C "$package_dir" rm -r --ignore-unmatch .
+          cp -R "$GITHUB_WORKSPACE/packages/opencode/dist/git/." "$package_dir/"
+          git -C "$package_dir" add .
+          if git -C "$package_dir" diff --cached --quiet; then
+            exit 0
+          fi
+          git -C "$package_dir" \
+            -c user.name='github-actions[bot]' \
+            -c user.email='41898282+github-actions[bot]@users.noreply.github.com' \
+            -c commit.gpgSign=false \
+            commit -m "build: opencode plugin from $SOURCE_SHA"
+          git -C "$package_dir" push origin HEAD:refs/heads/opencode-plugin

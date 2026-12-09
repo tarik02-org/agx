@@ -1,0 +1,85 @@
+import {
+  createClient,
+  type CallOptions,
+  type ConnectError,
+  type Transport,
+} from "@connectrpc/connect";
+import { createConnectTransport } from "@connectrpc/connect-web";
+import * as Cause from "effect/Cause";
+import * as Effect from "effect/Effect";
+import * as Layer from "effect/Layer";
+import * as Stream from "effect/Stream";
+
+import { SessionProviderService } from "../gen/agx/v1/agx_pb.ts";
+import { DaemonError, isConnectError } from "./error.ts";
+import type { Discovery } from "./schema.ts";
+import { SessionProviderClient } from "./SessionProviderClient.ts";
+import type { PublishInput } from "./SessionProviderClient.ts";
+
+const failure = (operation: string, cause: ConnectError) => {
+  return new DaemonError({ operation, code: cause.code, ended: null, cause });
+};
+
+const call = <A>(
+  target: Discovery,
+  operation: string,
+  request: (transport: Transport, options: CallOptions) => Promise<A>,
+) =>
+  Effect.tryPromise((signal) =>
+    request(createConnectTransport({ baseUrl: target.url.origin }), {
+      signal,
+      timeoutMs: 10_000,
+      headers: { Authorization: `Bearer ${target.token}` },
+    }),
+  ).pipe(
+    Effect.catchTag("UnknownError", (error) =>
+      isConnectError(error.cause)
+        ? Effect.fail(failure(operation, error.cause))
+        : Effect.die(error.cause),
+    ),
+  );
+
+export const makeSessionProviderClient = Effect.fn("makeSessionProviderClient")(() =>
+  Effect.sync(() =>
+    SessionProviderClient.of({
+      publish: Effect.fn("SessionProviderClient.publish")(
+        (target: Discovery, input: PublishInput) =>
+          call(target, "publish sessions", (transport, options) =>
+            createClient(SessionProviderService, transport).publishSessions(input, options),
+          ),
+        Effect.asVoid,
+      ),
+      connect: (target, input) =>
+        Stream.unwrap(
+          Effect.gen(function* () {
+            const controller = yield* Effect.acquireRelease(
+              Effect.sync(() => new AbortController()),
+              (active) => Effect.sync(() => active.abort()),
+            );
+            const client = createClient(
+              SessionProviderService,
+              createConnectTransport({ baseUrl: target.url.origin }),
+            );
+            return Stream.fromAsyncIterable(
+              client.connectSessionSource(input, {
+                signal: controller.signal,
+                headers: { Authorization: `Bearer ${target.token}` },
+              }),
+              (cause) => new Cause.UnknownError(cause),
+            ).pipe(
+              Stream.catchTag("UnknownError", (error) =>
+                isConnectError(error.cause)
+                  ? Stream.fail(failure("connect session source", error.cause))
+                  : Stream.die(error.cause),
+              ),
+            );
+          }),
+        ),
+    }),
+  ),
+);
+
+export const SessionProviderClientLive = Layer.effect(
+  SessionProviderClient,
+  makeSessionProviderClient(),
+);

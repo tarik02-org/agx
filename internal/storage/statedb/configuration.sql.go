@@ -11,104 +11,82 @@ import (
 )
 
 const advanceConfigRevision = `-- name: AdvanceConfigRevision :one
-UPDATE configurations SET revision = revision + 1 WHERE root = ? AND revision = ? RETURNING revision
+UPDATE local_configuration SET revision = revision + 1 WHERE id = 1 AND revision = ? RETURNING revision
 `
 
-type AdvanceConfigRevisionParams struct {
-	Root     string
-	Revision int64
-}
-
-func (q *Queries) AdvanceConfigRevision(ctx context.Context, arg AdvanceConfigRevisionParams) (int64, error) {
-	row := q.db.QueryRowContext(ctx, advanceConfigRevision, arg.Root, arg.Revision)
-	var revision int64
-	err := row.Scan(&revision)
-	return revision, err
+func (q *Queries) AdvanceConfigRevision(ctx context.Context, revision int64) (int64, error) {
+	row := q.db.QueryRowContext(ctx, advanceConfigRevision, revision)
+	var revision_2 int64
+	err := row.Scan(&revision_2)
+	return revision_2, err
 }
 
 const deleteLocalDefinition = `-- name: DeleteLocalDefinition :exec
-DELETE FROM local_definitions WHERE root = ? AND key = ?
+DELETE FROM local_definitions WHERE key = ?
 `
 
-type DeleteLocalDefinitionParams struct {
-	Root string
-	Key  string
-}
-
-func (q *Queries) DeleteLocalDefinition(ctx context.Context, arg DeleteLocalDefinitionParams) error {
-	_, err := q.db.ExecContext(ctx, deleteLocalDefinition, arg.Root, arg.Key)
+func (q *Queries) DeleteLocalDefinition(ctx context.Context, key string) error {
+	_, err := q.db.ExecContext(ctx, deleteLocalDefinition, key)
 	return err
 }
 
 const deleteLocalPackageLock = `-- name: DeleteLocalPackageLock :exec
-DELETE FROM local_package_locks WHERE root = ? AND id = ?
+DELETE FROM local_package_locks WHERE id = ?
 `
 
-type DeleteLocalPackageLockParams struct {
-	Root string
-	ID   string
-}
-
-func (q *Queries) DeleteLocalPackageLock(ctx context.Context, arg DeleteLocalPackageLockParams) error {
-	_, err := q.db.ExecContext(ctx, deleteLocalPackageLock, arg.Root, arg.ID)
+func (q *Queries) DeleteLocalPackageLock(ctx context.Context, id string) error {
+	_, err := q.db.ExecContext(ctx, deleteLocalPackageLock, id)
 	return err
 }
 
 const deleteLocalScope = `-- name: DeleteLocalScope :exec
-DELETE FROM local_scopes WHERE root = ? AND position = ?
+DELETE FROM local_scopes WHERE position = ?
 `
 
-type DeleteLocalScopeParams struct {
-	Root     string
-	Position int64
-}
-
-func (q *Queries) DeleteLocalScope(ctx context.Context, arg DeleteLocalScopeParams) error {
-	_, err := q.db.ExecContext(ctx, deleteLocalScope, arg.Root, arg.Position)
+func (q *Queries) DeleteLocalScope(ctx context.Context, position int64) error {
+	_, err := q.db.ExecContext(ctx, deleteLocalScope, position)
 	return err
 }
 
-const ensureConfigRoot = `-- name: EnsureConfigRoot :exec
-INSERT INTO configurations(root,revision) VALUES (?,0) ON CONFLICT DO NOTHING
+const ensureConfigRevision = `-- name: EnsureConfigRevision :exec
+INSERT INTO local_configuration(id, revision) VALUES (1, 0) ON CONFLICT DO NOTHING
 `
 
-func (q *Queries) EnsureConfigRoot(ctx context.Context, root string) error {
-	_, err := q.db.ExecContext(ctx, ensureConfigRoot, root)
+func (q *Queries) EnsureConfigRevision(ctx context.Context) error {
+	_, err := q.db.ExecContext(ctx, ensureConfigRevision)
 	return err
 }
 
 const getConfigRevision = `-- name: GetConfigRevision :one
-SELECT revision FROM configurations WHERE root = ?
+SELECT revision FROM local_configuration WHERE id = 1
 `
 
-func (q *Queries) GetConfigRevision(ctx context.Context, root string) (int64, error) {
-	row := q.db.QueryRowContext(ctx, getConfigRevision, root)
+func (q *Queries) GetConfigRevision(ctx context.Context) (int64, error) {
+	row := q.db.QueryRowContext(ctx, getConfigRevision)
 	var revision int64
 	err := row.Scan(&revision)
 	return revision, err
 }
 
 const insertLocalArgGroup = `-- name: InsertLocalArgGroup :exec
-INSERT INTO local_arg_groups(root, key, position) VALUES (?, ?, ?)
+INSERT INTO local_arg_groups(key, position) VALUES (?, ?)
 `
 
 type InsertLocalArgGroupParams struct {
-	Root     string
 	Key      string
 	Position int64
 }
 
 func (q *Queries) InsertLocalArgGroup(ctx context.Context, arg InsertLocalArgGroupParams) error {
-	_, err := q.db.ExecContext(ctx, insertLocalArgGroup, arg.Root, arg.Key, arg.Position)
+	_, err := q.db.ExecContext(ctx, insertLocalArgGroup, arg.Key, arg.Position)
 	return err
 }
 
 const insertLocalArgument = `-- name: InsertLocalArgument :exec
-INSERT INTO local_arguments(root, key, group_position, position, value_kind, value) VALUES (?, ?, ?, ?, ?, ?)
+INSERT INTO local_arguments(key, group_position, position, value_kind, value) VALUES (?, ?, ?, ?, ?)
 `
 
 type InsertLocalArgumentParams struct {
-	Root          string
 	Key           string
 	GroupPosition int64
 	Position      int64
@@ -118,7 +96,6 @@ type InsertLocalArgumentParams struct {
 
 func (q *Queries) InsertLocalArgument(ctx context.Context, arg InsertLocalArgumentParams) error {
 	_, err := q.db.ExecContext(ctx, insertLocalArgument,
-		arg.Root,
 		arg.Key,
 		arg.GroupPosition,
 		arg.Position,
@@ -129,11 +106,10 @@ func (q *Queries) InsertLocalArgument(ctx context.Context, arg InsertLocalArgume
 }
 
 const insertLocalArgumentMode = `-- name: InsertLocalArgumentMode :exec
-INSERT INTO local_argument_modes(root, key, group_position, position, mode) VALUES (?, ?, ?, ?, ?)
+INSERT INTO local_argument_modes(key, group_position, position, mode) VALUES (?, ?, ?, ?)
 `
 
 type InsertLocalArgumentModeParams struct {
-	Root          string
 	Key           string
 	GroupPosition int64
 	Position      int64
@@ -142,7 +118,6 @@ type InsertLocalArgumentModeParams struct {
 
 func (q *Queries) InsertLocalArgumentMode(ctx context.Context, arg InsertLocalArgumentModeParams) error {
 	_, err := q.db.ExecContext(ctx, insertLocalArgumentMode,
-		arg.Root,
 		arg.Key,
 		arg.GroupPosition,
 		arg.Position,
@@ -152,32 +127,25 @@ func (q *Queries) InsertLocalArgumentMode(ctx context.Context, arg InsertLocalAr
 }
 
 const insertLocalCommand = `-- name: InsertLocalCommand :exec
-INSERT INTO local_commands(root, key, position, value) VALUES (?, ?, ?, ?)
+INSERT INTO local_commands(key, position, value) VALUES (?, ?, ?)
 `
 
 type InsertLocalCommandParams struct {
-	Root     string
 	Key      string
 	Position int64
 	Value    string
 }
 
 func (q *Queries) InsertLocalCommand(ctx context.Context, arg InsertLocalCommandParams) error {
-	_, err := q.db.ExecContext(ctx, insertLocalCommand,
-		arg.Root,
-		arg.Key,
-		arg.Position,
-		arg.Value,
-	)
+	_, err := q.db.ExecContext(ctx, insertLocalCommand, arg.Key, arg.Position, arg.Value)
 	return err
 }
 
 const insertLocalDefinition = `-- name: InsertLocalDefinition :exec
-INSERT INTO local_definitions(root, key, kind, name, parent, scope, override) VALUES (?, ?, ?, ?, ?, ?, ?)
+INSERT INTO local_definitions(key, kind, name, parent, scope, override) VALUES (?, ?, ?, ?, ?, ?)
 `
 
 type InsertLocalDefinitionParams struct {
-	Root     string
 	Key      string
 	Kind     string
 	Name     string
@@ -188,7 +156,6 @@ type InsertLocalDefinitionParams struct {
 
 func (q *Queries) InsertLocalDefinition(ctx context.Context, arg InsertLocalDefinitionParams) error {
 	_, err := q.db.ExecContext(ctx, insertLocalDefinition,
-		arg.Root,
 		arg.Key,
 		arg.Kind,
 		arg.Name,
@@ -200,11 +167,10 @@ func (q *Queries) InsertLocalDefinition(ctx context.Context, arg InsertLocalDefi
 }
 
 const insertLocalDefinitionItem = `-- name: InsertLocalDefinitionItem :exec
-INSERT INTO local_definition_items(root, key, action, kind, position, reference, inline_key) VALUES (?, ?, ?, ?, ?, ?, ?)
+INSERT INTO local_definition_items(key, action, kind, position, reference, inline_key) VALUES (?, ?, ?, ?, ?, ?)
 `
 
 type InsertLocalDefinitionItemParams struct {
-	Root      string
 	Key       string
 	Action    string
 	Kind      string
@@ -215,7 +181,6 @@ type InsertLocalDefinitionItemParams struct {
 
 func (q *Queries) InsertLocalDefinitionItem(ctx context.Context, arg InsertLocalDefinitionItemParams) error {
 	_, err := q.db.ExecContext(ctx, insertLocalDefinitionItem,
-		arg.Root,
 		arg.Key,
 		arg.Action,
 		arg.Kind,
@@ -227,11 +192,10 @@ func (q *Queries) InsertLocalDefinitionItem(ctx context.Context, arg InsertLocal
 }
 
 const insertLocalEnvironment = `-- name: InsertLocalEnvironment :exec
-INSERT INTO local_environment(root, key, name, value_kind, value) VALUES (?, ?, ?, ?, ?)
+INSERT INTO local_environment(key, name, value_kind, value) VALUES (?, ?, ?, ?)
 `
 
 type InsertLocalEnvironmentParams struct {
-	Root      string
 	Key       string
 	Name      string
 	ValueKind string
@@ -240,7 +204,6 @@ type InsertLocalEnvironmentParams struct {
 
 func (q *Queries) InsertLocalEnvironment(ctx context.Context, arg InsertLocalEnvironmentParams) error {
 	_, err := q.db.ExecContext(ctx, insertLocalEnvironment,
-		arg.Root,
 		arg.Key,
 		arg.Name,
 		arg.ValueKind,
@@ -250,12 +213,11 @@ func (q *Queries) InsertLocalEnvironment(ctx context.Context, arg InsertLocalEnv
 }
 
 const insertLocalHarness = `-- name: InsertLocalHarness :exec
-INSERT INTO local_harnesses(root, key, base, executable, hidden, settings, display_name, enabled, mcp_skills)
-VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?)
+INSERT INTO local_harnesses(key, base, executable, hidden, settings, display_name, enabled, mcp_skills)
+VALUES (?, ?, ?, ?, ?, ?, ?, ?)
 `
 
 type InsertLocalHarnessParams struct {
-	Root        string
 	Key         string
 	Base        string
 	Executable  string
@@ -268,7 +230,6 @@ type InsertLocalHarnessParams struct {
 
 func (q *Queries) InsertLocalHarness(ctx context.Context, arg InsertLocalHarnessParams) error {
 	_, err := q.db.ExecContext(ctx, insertLocalHarness,
-		arg.Root,
 		arg.Key,
 		arg.Base,
 		arg.Executable,
@@ -282,11 +243,10 @@ func (q *Queries) InsertLocalHarness(ctx context.Context, arg InsertLocalHarness
 }
 
 const insertLocalHeader = `-- name: InsertLocalHeader :exec
-INSERT INTO local_headers(root, key, name, value_kind, value) VALUES (?, ?, ?, ?, ?)
+INSERT INTO local_headers(key, name, value_kind, value) VALUES (?, ?, ?, ?)
 `
 
 type InsertLocalHeaderParams struct {
-	Root      string
 	Key       string
 	Name      string
 	ValueKind string
@@ -295,7 +255,6 @@ type InsertLocalHeaderParams struct {
 
 func (q *Queries) InsertLocalHeader(ctx context.Context, arg InsertLocalHeaderParams) error {
 	_, err := q.db.ExecContext(ctx, insertLocalHeader,
-		arg.Root,
 		arg.Key,
 		arg.Name,
 		arg.ValueKind,
@@ -305,11 +264,10 @@ func (q *Queries) InsertLocalHeader(ctx context.Context, arg InsertLocalHeaderPa
 }
 
 const insertLocalInstruction = `-- name: InsertLocalInstruction :exec
-INSERT INTO local_instructions(root, key, path, git, ref, hash, text, sort_order) VALUES (?, ?, ?, ?, ?, ?, ?, ?)
+INSERT INTO local_instructions(key, path, git, ref, hash, text, sort_order) VALUES (?, ?, ?, ?, ?, ?, ?)
 `
 
 type InsertLocalInstructionParams struct {
-	Root      string
 	Key       string
 	Path      sql.NullString
 	Git       sql.NullString
@@ -321,7 +279,6 @@ type InsertLocalInstructionParams struct {
 
 func (q *Queries) InsertLocalInstruction(ctx context.Context, arg InsertLocalInstructionParams) error {
 	_, err := q.db.ExecContext(ctx, insertLocalInstruction,
-		arg.Root,
 		arg.Key,
 		arg.Path,
 		arg.Git,
@@ -334,11 +291,10 @@ func (q *Queries) InsertLocalInstruction(ctx context.Context, arg InsertLocalIns
 }
 
 const insertLocalMCP = `-- name: InsertLocalMCP :exec
-INSERT INTO local_mcp(root, key, url, cwd, description, load, share_type, share_idle, skills, instructions, instructions_order, context_cwd, context_git_remote, context_session, context_harness, context_tags, auth_kind, auth_value, inline_secret) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
+INSERT INTO local_mcp(key, url, cwd, description, load, share_type, share_idle, skills, instructions, instructions_order, context_cwd, context_git_remote, context_launch, context_harness, context_tags, auth_kind, auth_value, inline_secret) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
 `
 
 type InsertLocalMCPParams struct {
-	Root              string
 	Key               string
 	Url               string
 	Cwd               string
@@ -351,7 +307,7 @@ type InsertLocalMCPParams struct {
 	InstructionsOrder int64
 	ContextCwd        bool
 	ContextGitRemote  bool
-	ContextSession    bool
+	ContextLaunch     bool
 	ContextHarness    bool
 	ContextTags       bool
 	AuthKind          string
@@ -361,7 +317,6 @@ type InsertLocalMCPParams struct {
 
 func (q *Queries) InsertLocalMCP(ctx context.Context, arg InsertLocalMCPParams) error {
 	_, err := q.db.ExecContext(ctx, insertLocalMCP,
-		arg.Root,
 		arg.Key,
 		arg.Url,
 		arg.Cwd,
@@ -374,7 +329,7 @@ func (q *Queries) InsertLocalMCP(ctx context.Context, arg InsertLocalMCPParams) 
 		arg.InstructionsOrder,
 		arg.ContextCwd,
 		arg.ContextGitRemote,
-		arg.ContextSession,
+		arg.ContextLaunch,
 		arg.ContextHarness,
 		arg.ContextTags,
 		arg.AuthKind,
@@ -385,11 +340,10 @@ func (q *Queries) InsertLocalMCP(ctx context.Context, arg InsertLocalMCPParams) 
 }
 
 const insertLocalPackage = `-- name: InsertLocalPackage :exec
-INSERT INTO local_packages(root, key, path, git, ref, hash, subdir) VALUES (?, ?, ?, ?, ?, ?, ?)
+INSERT INTO local_packages(key, path, git, ref, hash, subdir) VALUES (?, ?, ?, ?, ?, ?)
 `
 
 type InsertLocalPackageParams struct {
-	Root   string
 	Key    string
 	Path   sql.NullString
 	Git    sql.NullString
@@ -400,7 +354,6 @@ type InsertLocalPackageParams struct {
 
 func (q *Queries) InsertLocalPackage(ctx context.Context, arg InsertLocalPackageParams) error {
 	_, err := q.db.ExecContext(ctx, insertLocalPackage,
-		arg.Root,
 		arg.Key,
 		arg.Path,
 		arg.Git,
@@ -412,32 +365,25 @@ func (q *Queries) InsertLocalPackage(ctx context.Context, arg InsertLocalPackage
 }
 
 const insertLocalPackageDependency = `-- name: InsertLocalPackageDependency :exec
-INSERT INTO local_package_dependencies(root, package, position, dependency) VALUES (?, ?, ?, ?)
+INSERT INTO local_package_dependencies(package, position, dependency) VALUES (?, ?, ?)
 `
 
 type InsertLocalPackageDependencyParams struct {
-	Root       string
 	Package    string
 	Position   int64
 	Dependency string
 }
 
 func (q *Queries) InsertLocalPackageDependency(ctx context.Context, arg InsertLocalPackageDependencyParams) error {
-	_, err := q.db.ExecContext(ctx, insertLocalPackageDependency,
-		arg.Root,
-		arg.Package,
-		arg.Position,
-		arg.Dependency,
-	)
+	_, err := q.db.ExecContext(ctx, insertLocalPackageDependency, arg.Package, arg.Position, arg.Dependency)
 	return err
 }
 
 const insertLocalPackageLock = `-- name: InsertLocalPackageLock :exec
-INSERT INTO local_package_locks(root, id, path, git, ref, source_hash, subdir, revision, hash) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?)
+INSERT INTO local_package_locks(id, path, git, ref, source_hash, subdir, revision, hash) VALUES (?, ?, ?, ?, ?, ?, ?, ?)
 `
 
 type InsertLocalPackageLockParams struct {
-	Root       string
 	ID         string
 	Path       string
 	Git        string
@@ -450,7 +396,6 @@ type InsertLocalPackageLockParams struct {
 
 func (q *Queries) InsertLocalPackageLock(ctx context.Context, arg InsertLocalPackageLockParams) error {
 	_, err := q.db.ExecContext(ctx, insertLocalPackageLock,
-		arg.Root,
 		arg.ID,
 		arg.Path,
 		arg.Git,
@@ -464,47 +409,39 @@ func (q *Queries) InsertLocalPackageLock(ctx context.Context, arg InsertLocalPac
 }
 
 const insertLocalScope = `-- name: InsertLocalScope :exec
-INSERT INTO local_scopes(root, position, directory) VALUES (?, ?, ?)
+INSERT INTO local_scopes(position, directory) VALUES (?, ?)
 `
 
 type InsertLocalScopeParams struct {
-	Root      string
 	Position  int64
 	Directory string
 }
 
 func (q *Queries) InsertLocalScope(ctx context.Context, arg InsertLocalScopeParams) error {
-	_, err := q.db.ExecContext(ctx, insertLocalScope, arg.Root, arg.Position, arg.Directory)
+	_, err := q.db.ExecContext(ctx, insertLocalScope, arg.Position, arg.Directory)
 	return err
 }
 
 const insertLocalScopeHarness = `-- name: InsertLocalScopeHarness :exec
-INSERT INTO local_scope_harnesses(root, scope_position, position, name) VALUES (?, ?, ?, ?)
+INSERT INTO local_scope_harnesses(scope_position, position, name) VALUES (?, ?, ?)
 `
 
 type InsertLocalScopeHarnessParams struct {
-	Root          string
 	ScopePosition int64
 	Position      int64
 	Name          string
 }
 
 func (q *Queries) InsertLocalScopeHarness(ctx context.Context, arg InsertLocalScopeHarnessParams) error {
-	_, err := q.db.ExecContext(ctx, insertLocalScopeHarness,
-		arg.Root,
-		arg.ScopePosition,
-		arg.Position,
-		arg.Name,
-	)
+	_, err := q.db.ExecContext(ctx, insertLocalScopeHarness, arg.ScopePosition, arg.Position, arg.Name)
 	return err
 }
 
 const insertLocalScopeItem = `-- name: InsertLocalScopeItem :exec
-INSERT INTO local_scope_items(root, scope_position, action, kind, position, reference, inline_key) VALUES (?, ?, ?, ?, ?, ?, ?)
+INSERT INTO local_scope_items(scope_position, action, kind, position, reference, inline_key) VALUES (?, ?, ?, ?, ?, ?)
 `
 
 type InsertLocalScopeItemParams struct {
-	Root          string
 	ScopePosition int64
 	Action        string
 	Kind          string
@@ -515,7 +452,6 @@ type InsertLocalScopeItemParams struct {
 
 func (q *Queries) InsertLocalScopeItem(ctx context.Context, arg InsertLocalScopeItemParams) error {
 	_, err := q.db.ExecContext(ctx, insertLocalScopeItem,
-		arg.Root,
 		arg.ScopePosition,
 		arg.Action,
 		arg.Kind,
@@ -527,32 +463,25 @@ func (q *Queries) InsertLocalScopeItem(ctx context.Context, arg InsertLocalScope
 }
 
 const insertLocalScopeTag = `-- name: InsertLocalScopeTag :exec
-INSERT INTO local_scope_tags(root, scope_position, position, tag) VALUES (?, ?, ?, ?)
+INSERT INTO local_scope_tags(scope_position, position, tag) VALUES (?, ?, ?)
 `
 
 type InsertLocalScopeTagParams struct {
-	Root          string
 	ScopePosition int64
 	Position      int64
 	Tag           string
 }
 
 func (q *Queries) InsertLocalScopeTag(ctx context.Context, arg InsertLocalScopeTagParams) error {
-	_, err := q.db.ExecContext(ctx, insertLocalScopeTag,
-		arg.Root,
-		arg.ScopePosition,
-		arg.Position,
-		arg.Tag,
-	)
+	_, err := q.db.ExecContext(ctx, insertLocalScopeTag, arg.ScopePosition, arg.Position, arg.Tag)
 	return err
 }
 
 const insertLocalSecret = `-- name: InsertLocalSecret :exec
-INSERT INTO local_secrets(root, key, secret_kind, file, age_key_kind, age_key_value, issuer, client_id, resource) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?)
+INSERT INTO local_secrets(key, secret_kind, file, age_key_kind, age_key_value, issuer, client_id, resource) VALUES (?, ?, ?, ?, ?, ?, ?, ?)
 `
 
 type InsertLocalSecretParams struct {
-	Root        string
 	Key         string
 	SecretKind  string
 	File        sql.NullString
@@ -565,7 +494,6 @@ type InsertLocalSecretParams struct {
 
 func (q *Queries) InsertLocalSecret(ctx context.Context, arg InsertLocalSecretParams) error {
 	_, err := q.db.ExecContext(ctx, insertLocalSecret,
-		arg.Root,
 		arg.Key,
 		arg.SecretKind,
 		arg.File,
@@ -579,53 +507,40 @@ func (q *Queries) InsertLocalSecret(ctx context.Context, arg InsertLocalSecretPa
 }
 
 const insertLocalSecretKey = `-- name: InsertLocalSecretKey :exec
-INSERT INTO local_secret_keys(root, key, position, value) VALUES (?, ?, ?, ?)
+INSERT INTO local_secret_keys(key, position, value) VALUES (?, ?, ?)
 `
 
 type InsertLocalSecretKeyParams struct {
-	Root     string
 	Key      string
 	Position int64
 	Value    string
 }
 
 func (q *Queries) InsertLocalSecretKey(ctx context.Context, arg InsertLocalSecretKeyParams) error {
-	_, err := q.db.ExecContext(ctx, insertLocalSecretKey,
-		arg.Root,
-		arg.Key,
-		arg.Position,
-		arg.Value,
-	)
+	_, err := q.db.ExecContext(ctx, insertLocalSecretKey, arg.Key, arg.Position, arg.Value)
 	return err
 }
 
 const insertLocalSecretScope = `-- name: InsertLocalSecretScope :exec
-INSERT INTO local_secret_scopes(root, key, position, value) VALUES (?, ?, ?, ?)
+INSERT INTO local_secret_scopes(key, position, value) VALUES (?, ?, ?)
 `
 
 type InsertLocalSecretScopeParams struct {
-	Root     string
 	Key      string
 	Position int64
 	Value    string
 }
 
 func (q *Queries) InsertLocalSecretScope(ctx context.Context, arg InsertLocalSecretScopeParams) error {
-	_, err := q.db.ExecContext(ctx, insertLocalSecretScope,
-		arg.Root,
-		arg.Key,
-		arg.Position,
-		arg.Value,
-	)
+	_, err := q.db.ExecContext(ctx, insertLocalSecretScope, arg.Key, arg.Position, arg.Value)
 	return err
 }
 
 const insertLocalSkill = `-- name: InsertLocalSkill :exec
-INSERT INTO local_skills(root, key, path, git, ref, hash, native_name, description, content, frontmatter) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
+INSERT INTO local_skills(key, path, git, ref, hash, native_name, description, content, frontmatter) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?)
 `
 
 type InsertLocalSkillParams struct {
-	Root        string
 	Key         string
 	Path        sql.NullString
 	Git         sql.NullString
@@ -639,7 +554,6 @@ type InsertLocalSkillParams struct {
 
 func (q *Queries) InsertLocalSkill(ctx context.Context, arg InsertLocalSkillParams) error {
 	_, err := q.db.ExecContext(ctx, insertLocalSkill,
-		arg.Root,
 		arg.Key,
 		arg.Path,
 		arg.Git,
@@ -654,11 +568,10 @@ func (q *Queries) InsertLocalSkill(ctx context.Context, arg InsertLocalSkillPara
 }
 
 const insertLocalSkillFile = `-- name: InsertLocalSkillFile :exec
-INSERT INTO local_skill_files(root, key, name, content, path, executable) VALUES (?, ?, ?, ?, ?, ?)
+INSERT INTO local_skill_files(key, name, content, path, executable) VALUES (?, ?, ?, ?, ?)
 `
 
 type InsertLocalSkillFileParams struct {
-	Root       string
 	Key        string
 	Name       string
 	Content    string
@@ -668,7 +581,6 @@ type InsertLocalSkillFileParams struct {
 
 func (q *Queries) InsertLocalSkillFile(ctx context.Context, arg InsertLocalSkillFileParams) error {
 	_, err := q.db.ExecContext(ctx, insertLocalSkillFile,
-		arg.Root,
 		arg.Key,
 		arg.Name,
 		arg.Content,
@@ -679,11 +591,11 @@ func (q *Queries) InsertLocalSkillFile(ctx context.Context, arg InsertLocalSkill
 }
 
 const listLocalArgGroups = `-- name: ListLocalArgGroups :many
-SELECT root, "key", position FROM local_arg_groups WHERE root = ? ORDER BY root,key,position
+SELECT "key", position FROM local_arg_groups ORDER BY key,position
 `
 
-func (q *Queries) ListLocalArgGroups(ctx context.Context, root string) ([]LocalArgGroup, error) {
-	rows, err := q.db.QueryContext(ctx, listLocalArgGroups, root)
+func (q *Queries) ListLocalArgGroups(ctx context.Context) ([]LocalArgGroup, error) {
+	rows, err := q.db.QueryContext(ctx, listLocalArgGroups)
 	if err != nil {
 		return nil, err
 	}
@@ -691,7 +603,7 @@ func (q *Queries) ListLocalArgGroups(ctx context.Context, root string) ([]LocalA
 	items := []LocalArgGroup{}
 	for rows.Next() {
 		var i LocalArgGroup
-		if err := rows.Scan(&i.Root, &i.Key, &i.Position); err != nil {
+		if err := rows.Scan(&i.Key, &i.Position); err != nil {
 			return nil, err
 		}
 		items = append(items, i)
@@ -706,11 +618,11 @@ func (q *Queries) ListLocalArgGroups(ctx context.Context, root string) ([]LocalA
 }
 
 const listLocalArgumentModes = `-- name: ListLocalArgumentModes :many
-SELECT root, "key", group_position, position, mode FROM local_argument_modes WHERE root = ? ORDER BY root,key,group_position,position
+SELECT "key", group_position, position, mode FROM local_argument_modes ORDER BY key,group_position,position
 `
 
-func (q *Queries) ListLocalArgumentModes(ctx context.Context, root string) ([]LocalArgumentMode, error) {
-	rows, err := q.db.QueryContext(ctx, listLocalArgumentModes, root)
+func (q *Queries) ListLocalArgumentModes(ctx context.Context) ([]LocalArgumentMode, error) {
+	rows, err := q.db.QueryContext(ctx, listLocalArgumentModes)
 	if err != nil {
 		return nil, err
 	}
@@ -719,7 +631,6 @@ func (q *Queries) ListLocalArgumentModes(ctx context.Context, root string) ([]Lo
 	for rows.Next() {
 		var i LocalArgumentMode
 		if err := rows.Scan(
-			&i.Root,
 			&i.Key,
 			&i.GroupPosition,
 			&i.Position,
@@ -739,11 +650,11 @@ func (q *Queries) ListLocalArgumentModes(ctx context.Context, root string) ([]Lo
 }
 
 const listLocalArguments = `-- name: ListLocalArguments :many
-SELECT root, "key", group_position, position, value_kind, value FROM local_arguments WHERE root = ? ORDER BY root,key,group_position,position
+SELECT "key", group_position, position, value_kind, value FROM local_arguments ORDER BY key,group_position,position
 `
 
-func (q *Queries) ListLocalArguments(ctx context.Context, root string) ([]LocalArgument, error) {
-	rows, err := q.db.QueryContext(ctx, listLocalArguments, root)
+func (q *Queries) ListLocalArguments(ctx context.Context) ([]LocalArgument, error) {
+	rows, err := q.db.QueryContext(ctx, listLocalArguments)
 	if err != nil {
 		return nil, err
 	}
@@ -752,7 +663,6 @@ func (q *Queries) ListLocalArguments(ctx context.Context, root string) ([]LocalA
 	for rows.Next() {
 		var i LocalArgument
 		if err := rows.Scan(
-			&i.Root,
 			&i.Key,
 			&i.GroupPosition,
 			&i.Position,
@@ -773,11 +683,11 @@ func (q *Queries) ListLocalArguments(ctx context.Context, root string) ([]LocalA
 }
 
 const listLocalCommands = `-- name: ListLocalCommands :many
-SELECT root, "key", position, value FROM local_commands WHERE root = ? ORDER BY root,key,position
+SELECT "key", position, value FROM local_commands ORDER BY key,position
 `
 
-func (q *Queries) ListLocalCommands(ctx context.Context, root string) ([]LocalCommand, error) {
-	rows, err := q.db.QueryContext(ctx, listLocalCommands, root)
+func (q *Queries) ListLocalCommands(ctx context.Context) ([]LocalCommand, error) {
+	rows, err := q.db.QueryContext(ctx, listLocalCommands)
 	if err != nil {
 		return nil, err
 	}
@@ -785,12 +695,7 @@ func (q *Queries) ListLocalCommands(ctx context.Context, root string) ([]LocalCo
 	items := []LocalCommand{}
 	for rows.Next() {
 		var i LocalCommand
-		if err := rows.Scan(
-			&i.Root,
-			&i.Key,
-			&i.Position,
-			&i.Value,
-		); err != nil {
+		if err := rows.Scan(&i.Key, &i.Position, &i.Value); err != nil {
 			return nil, err
 		}
 		items = append(items, i)
@@ -805,11 +710,11 @@ func (q *Queries) ListLocalCommands(ctx context.Context, root string) ([]LocalCo
 }
 
 const listLocalDefinitionItems = `-- name: ListLocalDefinitionItems :many
-SELECT root, "key", "action", kind, position, reference, inline_key FROM local_definition_items WHERE root = ? ORDER BY root,key,action,kind,position
+SELECT "key", "action", kind, position, reference, inline_key FROM local_definition_items ORDER BY key,action,kind,position
 `
 
-func (q *Queries) ListLocalDefinitionItems(ctx context.Context, root string) ([]LocalDefinitionItem, error) {
-	rows, err := q.db.QueryContext(ctx, listLocalDefinitionItems, root)
+func (q *Queries) ListLocalDefinitionItems(ctx context.Context) ([]LocalDefinitionItem, error) {
+	rows, err := q.db.QueryContext(ctx, listLocalDefinitionItems)
 	if err != nil {
 		return nil, err
 	}
@@ -818,7 +723,6 @@ func (q *Queries) ListLocalDefinitionItems(ctx context.Context, root string) ([]
 	for rows.Next() {
 		var i LocalDefinitionItem
 		if err := rows.Scan(
-			&i.Root,
 			&i.Key,
 			&i.Action,
 			&i.Kind,
@@ -840,11 +744,11 @@ func (q *Queries) ListLocalDefinitionItems(ctx context.Context, root string) ([]
 }
 
 const listLocalDefinitions = `-- name: ListLocalDefinitions :many
-SELECT root, "key", kind, name, parent, scope, override FROM local_definitions WHERE root = ? ORDER BY root, key
+SELECT "key", kind, name, parent, scope, override FROM local_definitions ORDER BY key
 `
 
-func (q *Queries) ListLocalDefinitions(ctx context.Context, root string) ([]LocalDefinition, error) {
-	rows, err := q.db.QueryContext(ctx, listLocalDefinitions, root)
+func (q *Queries) ListLocalDefinitions(ctx context.Context) ([]LocalDefinition, error) {
+	rows, err := q.db.QueryContext(ctx, listLocalDefinitions)
 	if err != nil {
 		return nil, err
 	}
@@ -853,7 +757,6 @@ func (q *Queries) ListLocalDefinitions(ctx context.Context, root string) ([]Loca
 	for rows.Next() {
 		var i LocalDefinition
 		if err := rows.Scan(
-			&i.Root,
 			&i.Key,
 			&i.Kind,
 			&i.Name,
@@ -875,11 +778,11 @@ func (q *Queries) ListLocalDefinitions(ctx context.Context, root string) ([]Loca
 }
 
 const listLocalEnvironments = `-- name: ListLocalEnvironments :many
-SELECT root, "key", name, value_kind, value FROM local_environment WHERE root = ? ORDER BY root,key,name
+SELECT "key", name, value_kind, value FROM local_environment ORDER BY key,name
 `
 
-func (q *Queries) ListLocalEnvironments(ctx context.Context, root string) ([]LocalEnvironment, error) {
-	rows, err := q.db.QueryContext(ctx, listLocalEnvironments, root)
+func (q *Queries) ListLocalEnvironments(ctx context.Context) ([]LocalEnvironment, error) {
+	rows, err := q.db.QueryContext(ctx, listLocalEnvironments)
 	if err != nil {
 		return nil, err
 	}
@@ -888,7 +791,6 @@ func (q *Queries) ListLocalEnvironments(ctx context.Context, root string) ([]Loc
 	for rows.Next() {
 		var i LocalEnvironment
 		if err := rows.Scan(
-			&i.Root,
 			&i.Key,
 			&i.Name,
 			&i.ValueKind,
@@ -908,11 +810,11 @@ func (q *Queries) ListLocalEnvironments(ctx context.Context, root string) ([]Loc
 }
 
 const listLocalHarnesses = `-- name: ListLocalHarnesses :many
-SELECT root, "key", base, executable, hidden, settings, display_name, enabled, mcp_skills FROM local_harnesses WHERE root = ? ORDER BY root, key
+SELECT "key", base, executable, hidden, settings, display_name, enabled, mcp_skills FROM local_harnesses ORDER BY key
 `
 
-func (q *Queries) ListLocalHarnesses(ctx context.Context, root string) ([]LocalHarness, error) {
-	rows, err := q.db.QueryContext(ctx, listLocalHarnesses, root)
+func (q *Queries) ListLocalHarnesses(ctx context.Context) ([]LocalHarness, error) {
+	rows, err := q.db.QueryContext(ctx, listLocalHarnesses)
 	if err != nil {
 		return nil, err
 	}
@@ -921,7 +823,6 @@ func (q *Queries) ListLocalHarnesses(ctx context.Context, root string) ([]LocalH
 	for rows.Next() {
 		var i LocalHarness
 		if err := rows.Scan(
-			&i.Root,
 			&i.Key,
 			&i.Base,
 			&i.Executable,
@@ -945,11 +846,11 @@ func (q *Queries) ListLocalHarnesses(ctx context.Context, root string) ([]LocalH
 }
 
 const listLocalHeaders = `-- name: ListLocalHeaders :many
-SELECT root, "key", name, value_kind, value FROM local_headers WHERE root = ? ORDER BY root,key,name
+SELECT "key", name, value_kind, value FROM local_headers ORDER BY key,name
 `
 
-func (q *Queries) ListLocalHeaders(ctx context.Context, root string) ([]LocalHeader, error) {
-	rows, err := q.db.QueryContext(ctx, listLocalHeaders, root)
+func (q *Queries) ListLocalHeaders(ctx context.Context) ([]LocalHeader, error) {
+	rows, err := q.db.QueryContext(ctx, listLocalHeaders)
 	if err != nil {
 		return nil, err
 	}
@@ -958,7 +859,6 @@ func (q *Queries) ListLocalHeaders(ctx context.Context, root string) ([]LocalHea
 	for rows.Next() {
 		var i LocalHeader
 		if err := rows.Scan(
-			&i.Root,
 			&i.Key,
 			&i.Name,
 			&i.ValueKind,
@@ -978,11 +878,11 @@ func (q *Queries) ListLocalHeaders(ctx context.Context, root string) ([]LocalHea
 }
 
 const listLocalInstructions = `-- name: ListLocalInstructions :many
-SELECT root, "key", path, git, ref, hash, text, sort_order FROM local_instructions WHERE root = ? ORDER BY root, key
+SELECT "key", path, git, ref, hash, text, sort_order FROM local_instructions ORDER BY key
 `
 
-func (q *Queries) ListLocalInstructions(ctx context.Context, root string) ([]LocalInstruction, error) {
-	rows, err := q.db.QueryContext(ctx, listLocalInstructions, root)
+func (q *Queries) ListLocalInstructions(ctx context.Context) ([]LocalInstruction, error) {
+	rows, err := q.db.QueryContext(ctx, listLocalInstructions)
 	if err != nil {
 		return nil, err
 	}
@@ -991,7 +891,6 @@ func (q *Queries) ListLocalInstructions(ctx context.Context, root string) ([]Loc
 	for rows.Next() {
 		var i LocalInstruction
 		if err := rows.Scan(
-			&i.Root,
 			&i.Key,
 			&i.Path,
 			&i.Git,
@@ -1014,11 +913,11 @@ func (q *Queries) ListLocalInstructions(ctx context.Context, root string) ([]Loc
 }
 
 const listLocalMCPs = `-- name: ListLocalMCPs :many
-SELECT root, "key", url, cwd, description, load, share_type, share_idle, auth_kind, auth_value, inline_secret, context_cwd, context_git_remote, context_session, context_harness, context_tags, skills, instructions, instructions_order FROM local_mcp WHERE root = ? ORDER BY root, key
+SELECT "key", url, cwd, description, load, share_type, share_idle, skills, instructions, instructions_order, context_cwd, context_git_remote, context_launch, context_harness, context_tags, auth_kind, auth_value, inline_secret FROM local_mcp ORDER BY key
 `
 
-func (q *Queries) ListLocalMCPs(ctx context.Context, root string) ([]LocalMcp, error) {
-	rows, err := q.db.QueryContext(ctx, listLocalMCPs, root)
+func (q *Queries) ListLocalMCPs(ctx context.Context) ([]LocalMcp, error) {
+	rows, err := q.db.QueryContext(ctx, listLocalMCPs)
 	if err != nil {
 		return nil, err
 	}
@@ -1027,7 +926,6 @@ func (q *Queries) ListLocalMCPs(ctx context.Context, root string) ([]LocalMcp, e
 	for rows.Next() {
 		var i LocalMcp
 		if err := rows.Scan(
-			&i.Root,
 			&i.Key,
 			&i.Url,
 			&i.Cwd,
@@ -1035,17 +933,17 @@ func (q *Queries) ListLocalMCPs(ctx context.Context, root string) ([]LocalMcp, e
 			&i.Load,
 			&i.ShareType,
 			&i.ShareIdle,
-			&i.AuthKind,
-			&i.AuthValue,
-			&i.InlineSecret,
-			&i.ContextCwd,
-			&i.ContextGitRemote,
-			&i.ContextSession,
-			&i.ContextHarness,
-			&i.ContextTags,
 			&i.Skills,
 			&i.Instructions,
 			&i.InstructionsOrder,
+			&i.ContextCwd,
+			&i.ContextGitRemote,
+			&i.ContextLaunch,
+			&i.ContextHarness,
+			&i.ContextTags,
+			&i.AuthKind,
+			&i.AuthValue,
+			&i.InlineSecret,
 		); err != nil {
 			return nil, err
 		}
@@ -1061,11 +959,11 @@ func (q *Queries) ListLocalMCPs(ctx context.Context, root string) ([]LocalMcp, e
 }
 
 const listLocalPackageDependencies = `-- name: ListLocalPackageDependencies :many
-SELECT root, package, position, dependency FROM local_package_dependencies WHERE root = ? ORDER BY root,package,position
+SELECT package, position, dependency FROM local_package_dependencies ORDER BY package,position
 `
 
-func (q *Queries) ListLocalPackageDependencies(ctx context.Context, root string) ([]LocalPackageDependency, error) {
-	rows, err := q.db.QueryContext(ctx, listLocalPackageDependencies, root)
+func (q *Queries) ListLocalPackageDependencies(ctx context.Context) ([]LocalPackageDependency, error) {
+	rows, err := q.db.QueryContext(ctx, listLocalPackageDependencies)
 	if err != nil {
 		return nil, err
 	}
@@ -1073,12 +971,7 @@ func (q *Queries) ListLocalPackageDependencies(ctx context.Context, root string)
 	items := []LocalPackageDependency{}
 	for rows.Next() {
 		var i LocalPackageDependency
-		if err := rows.Scan(
-			&i.Root,
-			&i.Package,
-			&i.Position,
-			&i.Dependency,
-		); err != nil {
+		if err := rows.Scan(&i.Package, &i.Position, &i.Dependency); err != nil {
 			return nil, err
 		}
 		items = append(items, i)
@@ -1093,11 +986,11 @@ func (q *Queries) ListLocalPackageDependencies(ctx context.Context, root string)
 }
 
 const listLocalPackageLocks = `-- name: ListLocalPackageLocks :many
-SELECT root, id, path, git, ref, source_hash, subdir, revision, hash FROM local_package_locks WHERE root = ? ORDER BY root,id
+SELECT id, path, git, ref, source_hash, subdir, revision, hash FROM local_package_locks ORDER BY id
 `
 
-func (q *Queries) ListLocalPackageLocks(ctx context.Context, root string) ([]LocalPackageLock, error) {
-	rows, err := q.db.QueryContext(ctx, listLocalPackageLocks, root)
+func (q *Queries) ListLocalPackageLocks(ctx context.Context) ([]LocalPackageLock, error) {
+	rows, err := q.db.QueryContext(ctx, listLocalPackageLocks)
 	if err != nil {
 		return nil, err
 	}
@@ -1106,7 +999,6 @@ func (q *Queries) ListLocalPackageLocks(ctx context.Context, root string) ([]Loc
 	for rows.Next() {
 		var i LocalPackageLock
 		if err := rows.Scan(
-			&i.Root,
 			&i.ID,
 			&i.Path,
 			&i.Git,
@@ -1130,11 +1022,11 @@ func (q *Queries) ListLocalPackageLocks(ctx context.Context, root string) ([]Loc
 }
 
 const listLocalPackages = `-- name: ListLocalPackages :many
-SELECT root, "key", path, git, ref, hash, subdir FROM local_packages WHERE root = ? ORDER BY root, key
+SELECT "key", path, git, ref, hash, subdir FROM local_packages ORDER BY key
 `
 
-func (q *Queries) ListLocalPackages(ctx context.Context, root string) ([]LocalPackage, error) {
-	rows, err := q.db.QueryContext(ctx, listLocalPackages, root)
+func (q *Queries) ListLocalPackages(ctx context.Context) ([]LocalPackage, error) {
+	rows, err := q.db.QueryContext(ctx, listLocalPackages)
 	if err != nil {
 		return nil, err
 	}
@@ -1143,7 +1035,6 @@ func (q *Queries) ListLocalPackages(ctx context.Context, root string) ([]LocalPa
 	for rows.Next() {
 		var i LocalPackage
 		if err := rows.Scan(
-			&i.Root,
 			&i.Key,
 			&i.Path,
 			&i.Git,
@@ -1165,11 +1056,11 @@ func (q *Queries) ListLocalPackages(ctx context.Context, root string) ([]LocalPa
 }
 
 const listLocalScopeHarnesses = `-- name: ListLocalScopeHarnesses :many
-SELECT root, scope_position, position, name FROM local_scope_harnesses WHERE root = ? ORDER BY root,scope_position,position
+SELECT scope_position, position, name FROM local_scope_harnesses ORDER BY scope_position,position
 `
 
-func (q *Queries) ListLocalScopeHarnesses(ctx context.Context, root string) ([]LocalScopeHarness, error) {
-	rows, err := q.db.QueryContext(ctx, listLocalScopeHarnesses, root)
+func (q *Queries) ListLocalScopeHarnesses(ctx context.Context) ([]LocalScopeHarness, error) {
+	rows, err := q.db.QueryContext(ctx, listLocalScopeHarnesses)
 	if err != nil {
 		return nil, err
 	}
@@ -1177,12 +1068,7 @@ func (q *Queries) ListLocalScopeHarnesses(ctx context.Context, root string) ([]L
 	items := []LocalScopeHarness{}
 	for rows.Next() {
 		var i LocalScopeHarness
-		if err := rows.Scan(
-			&i.Root,
-			&i.ScopePosition,
-			&i.Position,
-			&i.Name,
-		); err != nil {
+		if err := rows.Scan(&i.ScopePosition, &i.Position, &i.Name); err != nil {
 			return nil, err
 		}
 		items = append(items, i)
@@ -1197,11 +1083,11 @@ func (q *Queries) ListLocalScopeHarnesses(ctx context.Context, root string) ([]L
 }
 
 const listLocalScopeItems = `-- name: ListLocalScopeItems :many
-SELECT root, scope_position, "action", kind, position, reference, inline_key FROM local_scope_items WHERE root = ? ORDER BY root,scope_position,action,kind,position
+SELECT scope_position, "action", kind, position, reference, inline_key FROM local_scope_items ORDER BY scope_position,action,kind,position
 `
 
-func (q *Queries) ListLocalScopeItems(ctx context.Context, root string) ([]LocalScopeItem, error) {
-	rows, err := q.db.QueryContext(ctx, listLocalScopeItems, root)
+func (q *Queries) ListLocalScopeItems(ctx context.Context) ([]LocalScopeItem, error) {
+	rows, err := q.db.QueryContext(ctx, listLocalScopeItems)
 	if err != nil {
 		return nil, err
 	}
@@ -1210,7 +1096,6 @@ func (q *Queries) ListLocalScopeItems(ctx context.Context, root string) ([]Local
 	for rows.Next() {
 		var i LocalScopeItem
 		if err := rows.Scan(
-			&i.Root,
 			&i.ScopePosition,
 			&i.Action,
 			&i.Kind,
@@ -1232,11 +1117,11 @@ func (q *Queries) ListLocalScopeItems(ctx context.Context, root string) ([]Local
 }
 
 const listLocalScopeTags = `-- name: ListLocalScopeTags :many
-SELECT root, scope_position, position, tag FROM local_scope_tags WHERE root = ? ORDER BY root,scope_position,position
+SELECT scope_position, position, tag FROM local_scope_tags ORDER BY scope_position,position
 `
 
-func (q *Queries) ListLocalScopeTags(ctx context.Context, root string) ([]LocalScopeTag, error) {
-	rows, err := q.db.QueryContext(ctx, listLocalScopeTags, root)
+func (q *Queries) ListLocalScopeTags(ctx context.Context) ([]LocalScopeTag, error) {
+	rows, err := q.db.QueryContext(ctx, listLocalScopeTags)
 	if err != nil {
 		return nil, err
 	}
@@ -1244,12 +1129,7 @@ func (q *Queries) ListLocalScopeTags(ctx context.Context, root string) ([]LocalS
 	items := []LocalScopeTag{}
 	for rows.Next() {
 		var i LocalScopeTag
-		if err := rows.Scan(
-			&i.Root,
-			&i.ScopePosition,
-			&i.Position,
-			&i.Tag,
-		); err != nil {
+		if err := rows.Scan(&i.ScopePosition, &i.Position, &i.Tag); err != nil {
 			return nil, err
 		}
 		items = append(items, i)
@@ -1264,11 +1144,11 @@ func (q *Queries) ListLocalScopeTags(ctx context.Context, root string) ([]LocalS
 }
 
 const listLocalScopes = `-- name: ListLocalScopes :many
-SELECT root, position, directory FROM local_scopes WHERE root = ? ORDER BY root, position
+SELECT position, directory FROM local_scopes ORDER BY position
 `
 
-func (q *Queries) ListLocalScopes(ctx context.Context, root string) ([]LocalScope, error) {
-	rows, err := q.db.QueryContext(ctx, listLocalScopes, root)
+func (q *Queries) ListLocalScopes(ctx context.Context) ([]LocalScope, error) {
+	rows, err := q.db.QueryContext(ctx, listLocalScopes)
 	if err != nil {
 		return nil, err
 	}
@@ -1276,7 +1156,7 @@ func (q *Queries) ListLocalScopes(ctx context.Context, root string) ([]LocalScop
 	items := []LocalScope{}
 	for rows.Next() {
 		var i LocalScope
-		if err := rows.Scan(&i.Root, &i.Position, &i.Directory); err != nil {
+		if err := rows.Scan(&i.Position, &i.Directory); err != nil {
 			return nil, err
 		}
 		items = append(items, i)
@@ -1291,11 +1171,11 @@ func (q *Queries) ListLocalScopes(ctx context.Context, root string) ([]LocalScop
 }
 
 const listLocalSecretKeys = `-- name: ListLocalSecretKeys :many
-SELECT root, "key", position, value FROM local_secret_keys WHERE root = ? ORDER BY root,key,position
+SELECT "key", position, value FROM local_secret_keys ORDER BY key,position
 `
 
-func (q *Queries) ListLocalSecretKeys(ctx context.Context, root string) ([]LocalSecretKey, error) {
-	rows, err := q.db.QueryContext(ctx, listLocalSecretKeys, root)
+func (q *Queries) ListLocalSecretKeys(ctx context.Context) ([]LocalSecretKey, error) {
+	rows, err := q.db.QueryContext(ctx, listLocalSecretKeys)
 	if err != nil {
 		return nil, err
 	}
@@ -1303,12 +1183,7 @@ func (q *Queries) ListLocalSecretKeys(ctx context.Context, root string) ([]Local
 	items := []LocalSecretKey{}
 	for rows.Next() {
 		var i LocalSecretKey
-		if err := rows.Scan(
-			&i.Root,
-			&i.Key,
-			&i.Position,
-			&i.Value,
-		); err != nil {
+		if err := rows.Scan(&i.Key, &i.Position, &i.Value); err != nil {
 			return nil, err
 		}
 		items = append(items, i)
@@ -1323,11 +1198,11 @@ func (q *Queries) ListLocalSecretKeys(ctx context.Context, root string) ([]Local
 }
 
 const listLocalSecretScopes = `-- name: ListLocalSecretScopes :many
-SELECT root, "key", position, value FROM local_secret_scopes WHERE root = ? ORDER BY root,key,position
+SELECT "key", position, value FROM local_secret_scopes ORDER BY key,position
 `
 
-func (q *Queries) ListLocalSecretScopes(ctx context.Context, root string) ([]LocalSecretScope, error) {
-	rows, err := q.db.QueryContext(ctx, listLocalSecretScopes, root)
+func (q *Queries) ListLocalSecretScopes(ctx context.Context) ([]LocalSecretScope, error) {
+	rows, err := q.db.QueryContext(ctx, listLocalSecretScopes)
 	if err != nil {
 		return nil, err
 	}
@@ -1335,12 +1210,7 @@ func (q *Queries) ListLocalSecretScopes(ctx context.Context, root string) ([]Loc
 	items := []LocalSecretScope{}
 	for rows.Next() {
 		var i LocalSecretScope
-		if err := rows.Scan(
-			&i.Root,
-			&i.Key,
-			&i.Position,
-			&i.Value,
-		); err != nil {
+		if err := rows.Scan(&i.Key, &i.Position, &i.Value); err != nil {
 			return nil, err
 		}
 		items = append(items, i)
@@ -1355,11 +1225,11 @@ func (q *Queries) ListLocalSecretScopes(ctx context.Context, root string) ([]Loc
 }
 
 const listLocalSecrets = `-- name: ListLocalSecrets :many
-SELECT root, "key", secret_kind, file, age_key_kind, age_key_value, issuer, client_id, resource FROM local_secrets WHERE root = ? ORDER BY root, key
+SELECT "key", secret_kind, file, age_key_kind, age_key_value, issuer, client_id, resource FROM local_secrets ORDER BY key
 `
 
-func (q *Queries) ListLocalSecrets(ctx context.Context, root string) ([]LocalSecret, error) {
-	rows, err := q.db.QueryContext(ctx, listLocalSecrets, root)
+func (q *Queries) ListLocalSecrets(ctx context.Context) ([]LocalSecret, error) {
+	rows, err := q.db.QueryContext(ctx, listLocalSecrets)
 	if err != nil {
 		return nil, err
 	}
@@ -1368,7 +1238,6 @@ func (q *Queries) ListLocalSecrets(ctx context.Context, root string) ([]LocalSec
 	for rows.Next() {
 		var i LocalSecret
 		if err := rows.Scan(
-			&i.Root,
 			&i.Key,
 			&i.SecretKind,
 			&i.File,
@@ -1392,11 +1261,11 @@ func (q *Queries) ListLocalSecrets(ctx context.Context, root string) ([]LocalSec
 }
 
 const listLocalSkillFiles = `-- name: ListLocalSkillFiles :many
-SELECT root, "key", name, content, path, executable FROM local_skill_files WHERE root = ? ORDER BY root,key,name
+SELECT "key", name, content, path, executable FROM local_skill_files ORDER BY key,name
 `
 
-func (q *Queries) ListLocalSkillFiles(ctx context.Context, root string) ([]LocalSkillFile, error) {
-	rows, err := q.db.QueryContext(ctx, listLocalSkillFiles, root)
+func (q *Queries) ListLocalSkillFiles(ctx context.Context) ([]LocalSkillFile, error) {
+	rows, err := q.db.QueryContext(ctx, listLocalSkillFiles)
 	if err != nil {
 		return nil, err
 	}
@@ -1405,7 +1274,6 @@ func (q *Queries) ListLocalSkillFiles(ctx context.Context, root string) ([]Local
 	for rows.Next() {
 		var i LocalSkillFile
 		if err := rows.Scan(
-			&i.Root,
 			&i.Key,
 			&i.Name,
 			&i.Content,
@@ -1426,11 +1294,11 @@ func (q *Queries) ListLocalSkillFiles(ctx context.Context, root string) ([]Local
 }
 
 const listLocalSkills = `-- name: ListLocalSkills :many
-SELECT root, "key", path, git, ref, hash, native_name, description, content, frontmatter FROM local_skills WHERE root = ? ORDER BY root, key
+SELECT "key", path, git, ref, hash, native_name, description, content, frontmatter FROM local_skills ORDER BY key
 `
 
-func (q *Queries) ListLocalSkills(ctx context.Context, root string) ([]LocalSkill, error) {
-	rows, err := q.db.QueryContext(ctx, listLocalSkills, root)
+func (q *Queries) ListLocalSkills(ctx context.Context) ([]LocalSkill, error) {
+	rows, err := q.db.QueryContext(ctx, listLocalSkills)
 	if err != nil {
 		return nil, err
 	}
@@ -1439,7 +1307,6 @@ func (q *Queries) ListLocalSkills(ctx context.Context, root string) ([]LocalSkil
 	for rows.Next() {
 		var i LocalSkill
 		if err := rows.Scan(
-			&i.Root,
 			&i.Key,
 			&i.Path,
 			&i.Git,

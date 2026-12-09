@@ -1,4 +1,8 @@
 {
   "extends": "../../tsconfig.base.json",
+  "compilerOptions": {
+    // The generated Protobuf code declares enums.
+    "erasableSyntaxOnly": false
+  },
   "include": ["src", "vite.config.ts", "gen"]
 }

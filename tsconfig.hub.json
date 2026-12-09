@@ -1,0 +1,115 @@
+{
+  "$schema": "./node_modules/@effect/tsgo/schema.json",
+  "compilerOptions": {
+    "target": "ES2024",
+    "lib": ["ES2024"],
+    // Node runs the server's and the release tool's sources as they are.
+    "module": "NodeNext",
+    "moduleResolution": "NodeNext",
+    "moduleDetection": "force",
+    "types": [],
+    "strict": true,
+    "exactOptionalPropertyTypes": true,
+    "noUncheckedIndexedAccess": true,
+    "noPropertyAccessFromIndexSignature": true,
+    "noImplicitOverride": true,
+    "noImplicitReturns": true,
+    "noUnusedLocals": true,
+    "noUnusedParameters": true,
+    "verbatimModuleSyntax": true,
+    "isolatedModules": true,
+    "erasableSyntaxOnly": true,
+    "allowImportingTsExtensions": true,
+    "composite": true,
+    "emitDeclarationOnly": true,
+    "declaration": true,
+    "skipLibCheck": true,
+    "plugins": [
+      {
+        "name": "@effect/language-service",
+        "namespaceImportPackages": ["effect", "@effect/platform-node", "@effect/platform-browser"],
+        // Diagnostics come from the lint pass (`effect-tsgo vp check`), not the editor plugin.
+        "diagnostics": false,
+        // Unstable modules the hub and the release tool are built on; anything new still warns.
+        "allowedUnstableApis": [
+          "@effect/platform-browser/BrowserKeyValueStore",
+          "@effect/platform-browser/IndexedDb",
+          "@effect/platform-node/NodeFileSystem",
+          "@effect/platform-node/NodeHttpServer",
+          "@effect/platform-node/NodePath",
+          "@effect/platform-node/NodeRuntime",
+          "@effect/platform-node/NodeServices",
+          "@effect/sql-pg/PgClient",
+          "@effect/sql-pglite/PgliteClient",
+          "@effect/vitest",
+          "effect/FileSystem",
+          "effect/Path",
+          "effect/PlatformError",
+          // Effect's own semver support, which the `semver` skill update policy needs (SkillTree.ts).
+          "effect/SemVer",
+          "effect/SemVerRange",
+          "effect/cli/Command",
+          "effect/cli/Flag",
+          "effect/crypto/Aead",
+          "effect/crypto/CryptoError",
+          "effect/crypto/Digest",
+          "effect/crypto/Kdf",
+          "effect/crypto/Mac",
+          "effect/crypto/SecureRandom",
+          "effect/http-api/HttpApi",
+          "effect/http-api/HttpApiBuilder",
+          "effect/http-api/HttpApiClient",
+          "effect/http-api/HttpApiEndpoint",
+          "effect/http-api/HttpApiGroup",
+          "effect/http-api/HttpApiMiddleware",
+          "effect/http/Cookies",
+          "effect/http/Etag",
+          "effect/http/FetchHttpClient",
+          "effect/http/Headers",
+          "effect/http/HttpClient",
+          "effect/http/HttpClientError",
+          "effect/http/HttpClientRequest",
+          "effect/http/HttpClientResponse",
+          "effect/http/HttpEffect",
+          "effect/http/HttpMethod",
+          "effect/http/HttpMiddleware",
+          "effect/http/HttpPlatform",
+          "effect/http/HttpRouter",
+          "effect/http/HttpServer",
+          "effect/http/HttpServerError",
+          "effect/http/HttpServerRequest",
+          "effect/http/HttpServerRespondable",
+          "effect/http/HttpServerResponse",
+          "effect/http/HttpStaticServer",
+          "effect/http/UrlParams",
+          // The address predicates and resolver Effect has (AuthConfig.ts, NetworkGuard.ts); its own trusted-proxy
+          // middleware matches proxies with `IpNetwork`. Some of their exports are experimental (listed below).
+          "effect/net/Dns",
+          "effect/net/Host",
+          "effect/net/IpNetwork",
+          "effect/net/NetAddress",
+          "effect/persistence/KeyValueStore",
+          "effect/process/ChildProcess",
+          "effect/process/ChildProcessSpawner",
+          "effect/sql/Migrator",
+          "effect/sql/SqlClient",
+          "effect/sql/SqlConnection",
+          "effect/sql/SqlError",
+          "effect/sql/SqlSchema",
+          "effect/sql/Statement"
+        ],
+        // Path and Git remote patterns of context rules match through Effect's glob matcher.
+        "allowedExperimentalApis": [
+          "effect/Glob",
+          // The resolver and address predicates Effect has (main.ts, NetworkGuard.ts).
+          "@effect/platform-node/NodeDns",
+          "effect/net/Dns",
+          "effect/net/Host",
+          "effect/net/NetAddress"
+        ],
+        // Tagged classes and errors are already nominal through their `_tag` literal.
+        "brandedSchemaClasses": ["Class", "Error", "Opaque"]
+      }
+    ]
+  }
+}

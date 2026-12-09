@@ -50,7 +50,7 @@ func (s *Session) Changed() bool { return config.Digest(s.Local) != s.original }
 // Commit validates the merged result before the revision-checked database write.
 func (s *Session) Commit(
 	ctx context.Context,
-	write func(context.Context, string, *config.Local) (int64, error),
+	write func(context.Context, *config.Local) (int64, error),
 ) (bool, error) {
 	if !s.Changed() {
 		return false, nil
@@ -72,7 +72,7 @@ func (s *Session) Commit(
 		}
 		c = s.Config
 	}
-	revision, err := write(ctx, s.Root, s.Local)
+	revision, err := write(ctx, s.Local)
 	if errors.Is(err, config.ErrConflict) {
 		return false, coded(Conflict, err)
 	}

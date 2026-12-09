@@ -166,9 +166,9 @@ executables named after harness definitions, so a definition works from any shel
   that agx delivers as native skills to harnesses that cannot load them; a server with
   `instructions: true` has its instructions delivered through the harness's instruction
   channel. agx follows the server's change notifications.
-- **Launch context.** An HTTP server may ask for the launch's directory, Git remote, session,
+- **Launch context.** An HTTP server may ask for the launch's directory, Git remote, launch ID,
   harness, and scope tags, sent as request headers.
-- **Session MCP.** Every launch gets a built-in `agx` server: browse resources, save
+- **Built-in agx server.** Every launch gets a built-in `agx` server: browse resources, save
   configuration, attach a server to the running launch, search tools, and call them.
 - **On-demand calls.** `agx mcp tools`, `agx mcp call`, and `agx mcp types` reach the same
   servers from a shell or a script, with the daemon holding credentials.

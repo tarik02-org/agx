@@ -8,43 +8,35 @@ import (
 	"reflect"
 
 	"github.com/tarik02-org/agx/internal/config"
-	"github.com/tarik02-org/agx/internal/platform"
 	"github.com/tarik02-org/agx/internal/storage/statedb"
 )
 
-func Read(ctx context.Context, db *sql.DB, root string) (*config.Local, error) {
-	root, err := platform.CanonicalFile(root)
-	if err != nil {
-		return nil, err
-	}
+// Read reads the local configuration.
+func Read(ctx context.Context, db *sql.DB) (*config.Local, error) {
 	tx, err := db.BeginTx(ctx, &sql.TxOptions{ReadOnly: true})
 	if err != nil {
 		return nil, err
 	}
 	defer func() { _ = tx.Rollback() }()
-	return readLocalRows(ctx, statedb.New(tx), root)
+	return readLocalRows(ctx, statedb.New(tx))
 }
 
 // Write commits changed definitions, rules and locks with a revision check.
-func Write(ctx context.Context, db *sql.DB, root string, local *config.Local) (int64, error) {
-	root, err := platform.CanonicalFile(root)
-	if err != nil {
-		return 0, err
-	}
+func Write(ctx context.Context, db *sql.DB, local *config.Local) (int64, error) {
 	tx, err := db.BeginTx(ctx, nil)
 	if err != nil {
 		return 0, err
 	}
 	defer func() { _ = tx.Rollback() }()
 	q := statedb.New(tx)
-	previous, err := readLocalRows(ctx, q, root)
+	previous, err := readLocalRows(ctx, q)
 	if err != nil {
 		return 0, err
 	}
 	if previous.Revision != local.Revision {
 		return 0, config.ErrConflict
 	}
-	if err := q.EnsureConfigRoot(ctx, root); err != nil {
+	if err := q.EnsureConfigRevision(ctx); err != nil {
 		return 0, err
 	}
 	for _, kind := range config.Kinds {
@@ -53,7 +45,7 @@ func Write(ctx context.Context, db *sql.DB, root string, local *config.Local) (i
 			if _, found := next[id]; !found {
 				if err := q.DeleteLocalDefinition(
 					ctx,
-					statedb.DeleteLocalDefinitionParams{Root: root, Key: definitionKey(kind, id)},
+					definitionKey(kind, id),
 				); err != nil {
 					return 0, err
 				}
@@ -66,14 +58,13 @@ func Write(ctx context.Context, db *sql.DB, root string, local *config.Local) (i
 			key := definitionKey(kind, id)
 			if err := q.DeleteLocalDefinition(
 				ctx,
-				statedb.DeleteLocalDefinitionParams{Root: root, Key: key},
+				key,
 			); err != nil {
 				return 0, err
 			}
 			if err := writeLocalDefinition(
 				ctx,
 				q,
-				root,
 				key,
 				kind,
 				id,
@@ -90,21 +81,21 @@ func Write(ctx context.Context, db *sql.DB, root string, local *config.Local) (i
 		if i < len(oldScopes) && i < len(nextScopes) && reflect.DeepEqual(oldScopes[i], nextScopes[i]) {
 			continue
 		}
-		if err := q.DeleteLocalScope(ctx, statedb.DeleteLocalScopeParams{Root: root, Position: int64(i)}); err != nil {
+		if err := q.DeleteLocalScope(ctx, int64(i)); err != nil {
 			return 0, err
 		}
 		if i < len(nextScopes) {
-			if err := writeLocalScope(ctx, q, root, int64(i), localObject(nextScopes[i])); err != nil {
+			if err := writeLocalScope(ctx, q, int64(i), localObject(nextScopes[i])); err != nil {
 				return 0, err
 			}
 		}
 	}
-	if err := writeLocalLocks(ctx, q, root, previous.Lock.Packages, local.Lock.Packages); err != nil {
+	if err := writeLocalLocks(ctx, q, previous.Lock.Packages, local.Lock.Packages); err != nil {
 		return 0, err
 	}
 	revision, err := q.AdvanceConfigRevision(
 		ctx,
-		statedb.AdvanceConfigRevisionParams{Root: root, Revision: local.Revision},
+		local.Revision,
 	)
 	if err != nil {
 		return 0, err
@@ -115,12 +106,9 @@ func Write(ctx context.Context, db *sql.DB, root string, local *config.Local) (i
 	return revision, nil
 }
 
-func Revision(db *sql.DB, root string) string {
-	root, err := platform.CanonicalFile(root)
-	if err != nil {
-		return "error:" + err.Error()
-	}
-	revision, err := statedb.New(db).GetConfigRevision(context.Background(), root)
+// Revision returns the local configuration's revision, or an error text that differs from any.
+func Revision(db *sql.DB) string {
+	revision, err := statedb.New(db).GetConfigRevision(context.Background())
 	if err != nil && !errors.Is(err, sql.ErrNoRows) {
 		return "error:" + err.Error()
 	}

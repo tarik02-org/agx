@@ -1,0 +1,17 @@
+# The hub's image (packages/hub-server/Dockerfile) is built from the workspace's manifests and the hub's packages;
+# nothing else of the repository goes into its context.
+*
+!package.json
+!pnpm-lock.yaml
+!pnpm-workspace.yaml
+!tsconfig.hub.json
+!vite.config.ts
+!packages/*/package.json
+!packages/hub-*/
+**/node_modules
+**/dist
+**/build
+**/*.tsbuildinfo
+**/coverage
+**/.env
+**/.env.*

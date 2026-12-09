@@ -1,0 +1,69 @@
+# Local services: PostgreSQL and a mock OpenID Connect provider to sign in with (`docker compose up -d`, or
+# `podman compose up -d`). The `app` profile adds agx hub itself, built from the Dockerfile, and a demo upstream MCP
+# server (`docker compose --profile app up -d --build`), from this directory. See docs/hub/development.md.
+services:
+  postgres:
+    image: docker.io/library/postgres:17
+    environment:
+      POSTGRES_USER: agx_hub
+      POSTGRES_PASSWORD: agx_hub
+      POSTGRES_DB: agx_hub
+    ports:
+      - "5432:5432"
+    volumes:
+      - postgres:/var/lib/postgresql/data
+    healthcheck:
+      test: ["CMD", "pg_isready", "-U", "agx_hub"]
+      interval: 5s
+      timeout: 3s
+      retries: 10
+
+  # Signs anyone in: its login page takes any username and the claims to put in the tokens, e.g.
+  # {"email": "owner@example.com", "email_verified": true, "name": "Owner"}.
+  # Issuer: http://localhost:8089/default (any client ID and secret are accepted).
+  oidc:
+    image: ghcr.io/navikt/mock-oauth2-server:2.1.10
+    environment:
+      SERVER_PORT: "8089"
+      JSON_CONFIG: '{"interactiveLogin": true}'
+    ports:
+      - "8089:8089"
+      # agx hub's port, for the `app` profile: agx hub shares this service's network (see below).
+      - "4380:4380"
+
+  # agx hub, at http://localhost:4380. It joins the network namespace of `oidc`, so the mock provider is at
+  # http://localhost:8089 for both agx hub and the browser; the mock names its issuer after the address it is asked on.
+  agx-hub:
+    profiles: [app]
+    build:
+      context: ../..
+      dockerfile: packages/hub-server/Dockerfile
+    image: agx-hub:latest
+    network_mode: service:oidc
+    depends_on:
+      postgres:
+        condition: service_healthy
+      oidc:
+        condition: service_started
+    environment:
+      AGX_HUB_DATABASE_URL: postgres://agx_hub:agx_hub@postgres:5432/agx_hub
+      # From `.env`: see .env.example.
+      AGX_HUB_SECRET: ${AGX_HUB_SECRET:?set AGX_HUB_SECRET in .env}
+      AGX_HUB_PUBLIC_URL: http://localhost:4380
+      AGX_HUB_BOOTSTRAP_EMAIL: owner@example.com
+      AGX_HUB_ORGANIZATION_NAME: Acme
+      AGX_HUB_OIDC_PROVIDERS: '[{"id":"mock","name":"Mock OIDC","discoveryUrl":"http://localhost:8089/default/.well-known/openid-configuration","clientId":"agx-hub","clientSecret":"agx-hub"}]'
+    restart: unless-stopped
+
+  # The demo upstream MCP server the seed script points resources at (http://127.0.0.1:4390 as agx hub sees it).
+  demo-mcp:
+    profiles: [app]
+    image: agx-hub:latest
+    network_mode: service:oidc
+    depends_on: [agx-hub]
+    command: ["node", "scripts/demo-mcp-server.ts"]
+    healthcheck:
+      disable: true
+
+volumes:
+  postgres:

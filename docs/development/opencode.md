@@ -160,8 +160,8 @@ The equivalent task commands are `vp run check:workspace`,
 configuration and RPC failures are handled by their tags; lint rejects broad
 Effect catches, `mapError`, and error-discarding helpers. Unexpected SDK/parser
 exceptions remain defects rather than becoming retryable integration failures.
-The Effect language-service diagnostics also run in supported editors; the native TypeScript compiler
-does not load TypeScript language-service plugins.
+Lint runs through `effect-tsgo vp check`, which adds Effect's Oxlint rules; the client and the plugin
+get its namespace-import rule, not the hub's Effect diagnostics.
 
 `skipLibCheck` is retained for dependency declarations: OpenCode 2.2.5's AI
 package has incompatible optional-property declarations under

@@ -3,6 +3,12 @@
 decisions.tsv
 result
 dist/
+build/
+coverage/
 completions/
 manpages/
 node_modules/
+*.tsbuildinfo
+.env
+.env.*
+!.env.example

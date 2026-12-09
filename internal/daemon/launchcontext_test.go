@@ -31,8 +31,8 @@ harnesses:
 		t.Fatal(err)
 	}
 	lc := launchcontext.Of(snapshot, "launch-1")
-	if lc.Harness != "codex" || lc.HarnessName != "codex-lb" {
-		t.Errorf("harness %q, name %q; want codex, codex-lb", lc.Harness, lc.HarnessName)
+	if lc.Harness != "codex" || lc.Definition != "codex-lb" {
+		t.Errorf("harness %q, definition %q; want codex, codex-lb", lc.Harness, lc.Definition)
 	}
 	if strings.Join(lc.Tags, ",") != "org:bb,runtime:codex" {
 		t.Errorf("tags %v", lc.Tags)

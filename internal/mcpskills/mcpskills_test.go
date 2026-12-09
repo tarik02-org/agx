@@ -305,7 +305,7 @@ func TestStoreKeepsContextsApart(t *testing.T) {
 	plain := config.MCPServer{Transport: "http", URL: "https://plain.example/mcp", Skills: true}
 	hub := config.MCPServer{
 		Transport: "http", URL: "https://hub.example/mcp", Skills: true,
-		Context: config.MCPContext{Cwd: true, Session: true, Tags: true},
+		Context: config.MCPContext{Cwd: true, Launch: true, Tags: true},
 	}
 	c := &config.Config{MCP: map[config.ID]config.MCPServer{"plain": plain, "hub": hub}}
 	in := func(directory string, tags ...string) *config.Snapshot {

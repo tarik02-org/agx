@@ -1,0 +1,16 @@
+{
+  // The browser app: DOM libs and JSX on top of the shared strict base.
+  "extends": "../../tsconfig.hub.json",
+  "compilerOptions": {
+    // Vite bundles the app, so imports resolve the way a bundler resolves them.
+    "module": "ESNext",
+    "moduleResolution": "Bundler",
+    "outDir": "build/dts",
+    "rootDir": "src",
+    "lib": ["ES2024", "DOM", "DOM.Iterable"],
+    "jsx": "react-jsx",
+    "types": ["vite-plus/client"]
+  },
+  "include": ["src"],
+  "references": [{ "path": "../hub-domain" }]
+}

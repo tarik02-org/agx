@@ -1,7 +1,17 @@
 {
-  "extends": "./tsconfig.base.json",
-  "include": ["vite.config.ts"],
-  "compilerOptions": {
-    "erasableSyntaxOnly": true
-  }
+  "files": [],
+  // `effect-tsgo tsc -b` checks these; agx's own packages and the root config are checked by `vp check`.
+  "references": [
+    { "path": "packages/hub-domain" },
+    { "path": "packages/hub-domain/test" },
+    { "path": "packages/hub-mcp" },
+    { "path": "packages/hub-mcp/test" },
+    { "path": "packages/hub-server" },
+    { "path": "packages/hub-server/test" },
+    { "path": "packages/hub-server/scripts" },
+    { "path": "packages/hub-web" },
+    { "path": "packages/hub-web/test" },
+    { "path": "packages/release" },
+    { "path": "packages/release/test" }
+  ]
 }

@@ -1,4 +1,4 @@
-// Package claude adapts Claude Code: skills load from a session plugin directory, instructions
+// Package claude adapts Claude Code: skills load from a per-launch plugin directory, instructions
 // from an appended system prompt file, and MCP servers from inline --mcp-config.
 package claude
 

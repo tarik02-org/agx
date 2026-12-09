@@ -19,12 +19,16 @@ export class ConnectionError extends Schema.TaggedError<ConnectionError>()("Conn
 }
 
 export const EndState = Schema.NullOr(Schema.Literals(["expired", "revoked", "finished"]));
+export const isEndState = Schema.is(EndState);
+
+const DaemonCause = Schema.instanceOf(ConnectError);
+export const isConnectError = Schema.is(DaemonCause);
 
 export class DaemonError extends Schema.TaggedError<DaemonError>()("DaemonError", {
   operation: Schema.String,
   code: Schema.Enum(Code),
   ended: EndState,
-  cause: Schema.instanceOf(ConnectError),
+  cause: DaemonCause,
 }) {
   override get message() {
     return `AGX ${this.operation} failed (RPC code ${this.code}${this.ended === null ? "" : `, ${this.ended}`})`;

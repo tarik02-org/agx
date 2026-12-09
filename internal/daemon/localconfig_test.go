@@ -218,7 +218,7 @@ func TestGetLocalConfigurationPreservesDefinitionsAndLocks(t *testing.T) {
 		Hash:         "content-hash",
 		Dependencies: []config.ID{"kit/dependency"},
 	}
-	if _, err := configstore.Write(t.Context(), s.state, s.paths.Config, local); err != nil {
+	if _, err := configstore.Write(t.Context(), s.state, local); err != nil {
 		t.Fatal(err)
 	}
 	response, err := s.GetLocalConfiguration(t.Context(), connect.NewRequest(&v1.GetLocalConfigurationRequest{}))

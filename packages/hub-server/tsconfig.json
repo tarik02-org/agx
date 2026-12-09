@@ -1,0 +1,10 @@
+{
+  "extends": "../../tsconfig.hub.json",
+  "compilerOptions": {
+    "outDir": "build/dts",
+    "rootDir": "src",
+    "types": ["node"]
+  },
+  "include": ["src"],
+  "references": [{ "path": "../hub-domain" }, { "path": "../hub-mcp" }]
+}

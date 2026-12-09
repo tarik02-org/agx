@@ -37,3 +37,9 @@ New to agx? Read [Getting started](getting-started.md) first.
 [Design](design.md), [architecture](architecture.md), the
 [development notes](development/README.md) with the management API, and the
 [architecture decision records](adr/README.md) live separately from these usage docs.
+
+## agx hub
+
+[agx hub](hub/README.md), the self-hosted server that gives every harness one MCP
+endpoint, has its own docs: deploying, configuration, users, harnesses, upstream
+servers, skills, management, development and design.
