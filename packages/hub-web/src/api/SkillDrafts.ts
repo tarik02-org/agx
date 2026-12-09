@@ -7,6 +7,7 @@ import * as Skill from "@agx-hub/domain/Skill";
 import * as Context from "effect/Context";
 import type * as Effect from "effect/Effect";
 import type * as Option from "effect/Option";
+import * as KeyValueStore from "effect/persistence/KeyValueStore";
 import * as Schema from "effect/Schema";
 
 /** One file of a draft, as the editor holds it (`FileState`). */
@@ -36,8 +37,16 @@ export type DraftInput = Omit<StoredDraft, "savedAt">;
 
 /** Keeping or dropping a draft failed: storage is full, blocked or gone. */
 export class SkillDraftError extends Schema.TaggedError<SkillDraftError>()("SkillDraftError", {
-  message: Schema.String,
-}) {}
+  operation: Schema.Literals(["set", "remove"]),
+  sourceId: Schema.String,
+  skillName: Schema.String,
+  cause: Schema.Union([Schema.instanceOf(KeyValueStore.KeyValueStoreError), Schema.instanceOf(Schema.SchemaError)]),
+}) {
+  override get message(): string {
+    const what = this.operation === "set" ? "Could not keep the draft" : "Could not drop the draft";
+    return `${what}; this browser may be out of space or block site storage`;
+  }
+}
 
 export class SkillDrafts extends Context.Service<
   SkillDrafts,

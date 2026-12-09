@@ -21,7 +21,11 @@ const isHttpFailure = Schema.is(HttpFailure);
 const Undecodable = Schema.TaggedStruct("SchemaError", {});
 const isUndecodable = Schema.is(Undecodable);
 
-/** What the API's typed errors and the auth client's errors carry for the user. */
+/** What the auth client's errors carry for the user: Better Auth's description, apart from the error's own message. */
+const AuthFailure = Schema.TaggedStruct("AuthClientError", { description: Schema.NonEmptyString });
+const isAuthFailure = Schema.is(AuthFailure);
+
+/** What the API's typed errors carry for the user. */
 const Described = Schema.Struct({ message: Schema.NonEmptyString });
 
 /** The API's typed errors that carry fields instead of a message: the text for each is written here. */
@@ -73,7 +77,7 @@ const fieldedMessage = (error: typeof Fielded.Type): string =>
   });
 
 /** What a failed call can be, as far as the user is told: everything else is "something went wrong". */
-const Failure = Schema.Union([Unreachable, HttpFailure, Undecodable, Fielded, Described]);
+const Failure = Schema.Union([Unreachable, HttpFailure, Undecodable, Fielded, AuthFailure, Described]);
 type Failure = typeof Failure.Type;
 
 /** A failed call (a query's or mutation's `error`), parsed; `None` for one it does not know. */
@@ -103,13 +107,15 @@ export const failureMessage = (failure: Option.Option<Failure>): string =>
             ? "The server answered with something this page did not expect. Reload it, then try again."
             : isFielded(known)
               ? fieldedMessage(known)
-              : "message" in known
-                ? known.message
-                : "Something went wrong.",
+              : isAuthFailure(known)
+                ? known.description
+                : "message" in known
+                  ? known.message
+                  : "Something went wrong.",
   });
 
-/** A browser prompt the user closed (`AuthClientError.cancelled`): no failure to tell. */
-const Cancelled = Schema.Struct({ cancelled: Schema.Literal(true) });
+/** A browser prompt the user closed (`AuthCancelled`): no failure to tell. */
+const Cancelled = Schema.TaggedStruct("AuthCancelled", {});
 const isCancelled = Schema.is(Cancelled);
 
 /**

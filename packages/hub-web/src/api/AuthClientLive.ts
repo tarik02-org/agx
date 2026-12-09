@@ -9,7 +9,7 @@ import { twoFactorClient } from "better-auth/client/plugins";
 import * as DateTime from "effect/DateTime";
 import * as Effect from "effect/Effect";
 import * as Layer from "effect/Layer";
-import { AuthClient, AuthClientError } from "./AuthClient.ts";
+import { AuthCancelled, AuthClient, AuthClientError } from "./AuthClient.ts";
 import type { PasswordSignIn } from "./AuthClient.ts";
 
 /** What every Better Auth client call answers: data, or an error it describes. */
@@ -31,22 +31,28 @@ const cancelledCodes = new Set(["AUTH_CANCELLED", "REGISTRATION_CANCELLED", "ERR
 const isCancelled = (error: { readonly code?: string | undefined; readonly message?: string | undefined }) =>
   cancelledCodes.has(error.code ?? "") || (error.message ?? "").includes("timed out or was not allowed");
 
+/** The error's code, as a field to spread (`exactOptionalPropertyTypes`: absent, not `undefined`). */
+const codeOf = (error: { readonly code?: string | undefined }) =>
+  error.code === undefined ? {} : { code: error.code };
+
 const call = <A>(operation: string, request: () => Promise<Answer<A>>) =>
   Effect.tryPromise({
     try: request,
     catch: (cause) => new AuthClientError({ operation, description: "The server could not be reached", cause }),
   }).pipe(
-    Effect.flatMap((answer) =>
+    Effect.flatMap((answer): Effect.Effect<A | null, AuthClientError | AuthCancelled> =>
       answer.error === null
         ? Effect.succeed(answer.data)
-        : Effect.fail(
-            new AuthClientError({
-              operation,
-              status: answer.error.status,
-              description: answer.error.message ?? `Sign-in failed (HTTP ${answer.error.status})`,
-              cancelled: isCancelled(answer.error),
-            }),
-          ),
+        : isCancelled(answer.error)
+          ? Effect.fail(new AuthCancelled({ operation, ...codeOf(answer.error) }))
+          : Effect.fail(
+              new AuthClientError({
+                operation,
+                status: answer.error.status,
+                ...codeOf(answer.error),
+                description: answer.error.message ?? `Sign-in failed (HTTP ${answer.error.status})`,
+              }),
+            ),
     ),
   );
 

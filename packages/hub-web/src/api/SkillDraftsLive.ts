@@ -11,25 +11,33 @@ import { SkillDraftError, SkillDrafts, StoredDraft } from "./SkillDrafts.ts";
 
 const keyOf = (sourceId: string, skillName: string) => `skill-draft:${sourceId}/${skillName}`;
 
-const failed = (message: string) => () =>
-  new SkillDraftError({ message: `${message}; this browser may be out of space or block site storage` });
-
 export const makeSkillDrafts = Effect.fn("makeSkillDrafts")(function* () {
   const store = KeyValueStore.toSchemaStore(yield* KeyValueStore.KeyValueStore, StoredDraft);
   return SkillDrafts.of({
     get: (sourceId, skillName) =>
       store.get(keyOf(sourceId, skillName)).pipe(
-        Effect.catch(() =>
+        Effect.catchTag(["KeyValueStoreError", "SchemaError"], () =>
           // A draft that no longer decodes (or a store that cannot be read) is no draft.
-          Effect.as(Effect.ignore(store.remove(keyOf(sourceId, skillName))), Option.none()),
+          store.remove(keyOf(sourceId, skillName)).pipe(
+            Effect.catchTag("KeyValueStoreError", () => Effect.void),
+            Effect.as(Option.none()),
+          ),
         ),
       ),
     set: (draft) =>
       Effect.flatMap(DateTime.now, (savedAt) =>
         store.set(keyOf(draft.sourceId, draft.skillName), { ...draft, savedAt }),
-      ).pipe(Effect.mapError(failed("Could not keep the draft"))),
+      ).pipe(
+        Effect.catchTag(["KeyValueStoreError", "SchemaError"], (cause) =>
+          Effect.fail(
+            new SkillDraftError({ operation: "set", sourceId: draft.sourceId, skillName: draft.skillName, cause }),
+          ),
+        ),
+      ),
     remove: (sourceId, skillName) =>
-      store.remove(keyOf(sourceId, skillName)).pipe(Effect.mapError(failed("Could not drop the draft"))),
+      store
+        .remove(keyOf(sourceId, skillName))
+        .pipe(Effect.mapError((cause) => new SkillDraftError({ operation: "remove", sourceId, skillName, cause }))),
   });
 });
 

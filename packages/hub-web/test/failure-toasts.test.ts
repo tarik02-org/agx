@@ -82,13 +82,7 @@ describe("mutation cache failure toasts", () => {
     Effect.gen(function* () {
       const { queryClient, open } = recording();
       const prompt = action(queryClient, { title: "Could not add the passkey" }, () =>
-        Promise.reject(
-          new AuthClient.AuthClientError({
-            operation: "addPasskey",
-            description: "The prompt was closed",
-            cancelled: true,
-          }),
-        ),
+        Promise.reject(new AuthClient.AuthCancelled({ operation: "addPasskey" })),
       );
       const create = action(queryClient, { title: "Could not save", fields: { ResourceNotFound: "id" } });
       yield* settle(prompt, "acme");
