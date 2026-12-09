@@ -476,7 +476,7 @@ const program = Effect.gen(function* () {
           Effect.asVoid,
           Effect.catchTag("McpToolError", (error) => Effect.logInfo(`${name}: ${error.message}`)),
         );
-      yield* call("set_context", { path: "/srv/ci/acme-api" });
+      yield* call("hub_set_context", { path: "/srv/ci/acme-api" });
       yield* call("call_tool", { server: "demo-tools", tool: "get_weather", arguments: { city: "Lisbon" } });
       yield* call("call_tool", { server: "demo-tools", tool: "roll_dice", arguments: { sides: 20, count: 2 } });
       yield* call("call_tool", { server: "demo-tools", tool: "search_docs", arguments: { query: "deploy" } });
