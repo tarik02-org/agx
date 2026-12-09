@@ -95,18 +95,6 @@ When the pull request is closed, merged or not, `cleanup.yml` deletes its previe
 tags, and images. Once a day it also deletes the previews of any pull request that is no longer
 open.
 
-## Pull request titles
-
-`pr-title.yml` checks every pull request's title, which squash merging makes the commit on
-`master`:
-
-- a type of `build`, `chore`, `ci`, `docs`, `feat`, `fix`, `perf`, `refactor`, `revert`,
-  `style`, or `test`, with an optional scope and `!` for a breaking change;
-- a subject that does not start with an uppercase letter.
-
-For example `feat: launch gemini`, `fix(daemon): keep launches across restarts`, or
-`feat!: rename the scope keys`. Dependabot's titles start with `ci:`.
-
 ## One-time setup
 
 In the repository's settings:
