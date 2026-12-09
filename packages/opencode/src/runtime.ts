@@ -1,19 +1,19 @@
 import * as NodeServices from "@effect/platform-node/NodeServices";
-import * as AgxClient from "agx-client/AgxClient";
-import * as AgxConnection from "agx-client/AgxConnection";
-import * as SessionProviderClient from "agx-client/SessionProviderClient";
+import { AgxClientLive } from "agx-client/AgxClientLive";
+import { AgxConnectionLive } from "agx-client/AgxConnectionLive";
+import { SessionProviderClientLive } from "agx-client/SessionProviderClientLive";
 import * as Digest from "effect/crypto/Digest";
 import * as SecureRandom from "effect/crypto/SecureRandom";
 import * as Layer from "effect/Layer";
 
 import { Configuration } from "./Configuration.ts";
-import { SkillDeployerLive } from "./SkillDeployer.ts";
+import { SkillDeployerLive } from "./SkillDeployerLive.ts";
 
 export const runtime = (configuration: Configuration["Service"]) =>
   Layer.mergeAll(
-    AgxClient.AgxClientLive,
-    SessionProviderClient.SessionProviderClientLive,
-    AgxConnection.AgxConnectionLive(configuration.connection),
+    AgxClientLive,
+    SessionProviderClientLive,
+    AgxConnectionLive(configuration.connection),
     SkillDeployerLive,
   ).pipe(
     Layer.provideMerge(
