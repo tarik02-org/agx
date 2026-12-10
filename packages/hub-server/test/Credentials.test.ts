@@ -518,6 +518,33 @@ describe("UpstreamCredentials OAuth", () => {
       }).pipe(Effect.scoped),
     );
 
+    it.effect(
+      "registers again when asked, in place of a kept registration the provider forgot behind an error page",
+      () =>
+        Effect.gen(function* () {
+          const credentials = yield* UpstreamCredentials.UpstreamCredentials;
+          const { member, resourceId } = yield* setupOAuth("again");
+          const { clientId } = yield* connectOAuth(credentials, member, resourceId);
+
+          // The provider forgets the client that got tokens, and answers its sign-ins with a page agx hub never sees.
+          yield* forgetAtProvider(clientId ?? "");
+          const stuck = yield* credentials.authorizeConnection(member, resourceId, "default", {});
+          expect(new URL(stuck.authorizationUrl).searchParams.get("client_id")).toBe(clientId);
+          expect(yield* authorizationStatus(stuck.authorizationUrl)).toBe(400);
+
+          const fresh = yield* credentials.authorizeConnection(member, resourceId, "default", { registerAgain: true });
+          const freshId = new URL(fresh.authorizationUrl).searchParams.get("client_id");
+          expect(freshId).not.toBe(clientId);
+          const connected = yield* credentials.complete(member.userId, yield* signIn(fresh.authorizationUrl));
+          expect(connected.credential.oauth?.connected).toBe(true);
+          expect(yield* keptClients(resourceId)).toBe(1);
+
+          // The new registration is the one kept.
+          const after = yield* connectOAuth(credentials, member, resourceId);
+          expect(after.clientId).toBe(freshId);
+        }).pipe(Effect.scoped),
+    );
+
     it.effect("forgets a registration the token endpoint refuses on sign-in", () =>
       Effect.gen(function* () {
         const credentials = yield* UpstreamCredentials.UpstreamCredentials;

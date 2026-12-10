@@ -39,14 +39,17 @@ export class UpstreamUnauthorized extends Schema.TaggedError<UpstreamUnauthorize
 export class UpstreamSignIn extends Context.Service<
   UpstreamSignIn,
   {
-    /** Starts signing `row` in for `userId`: the URL to send the browser to, and where the provider sends it back. */
+    /**
+     * Starts signing `row` in for `userId`: the URL to send the browser to, and where the provider sends it back.
+     * `options.registerAgain` registers a new client in place of the one a personal connection keeps.
+     */
     readonly start: (
       row: CredentialStore.Row,
       userId: Session.UserId,
       settings: Resource.OAuthSettings,
       serverUrl: string,
       clientSecret: string | null,
-      returnTo: string | undefined,
+      options: Credential.StartAuthorization,
     ) => Effect.Effect<Credential.Authorization, Credential.OAuthFailed | Failure>;
     /** Finishes a sign-in from the URL the provider redirected to (`UpstreamCredentials.complete`). */
     readonly complete: (

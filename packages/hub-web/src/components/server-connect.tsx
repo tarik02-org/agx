@@ -222,6 +222,10 @@ const startSignIn = (
     redirect: method.redirect ?? "hub",
     authorize: () =>
       runtime.runPromise(Connections.authorize(resourceId, connection, { method: method.key, returnTo })),
+    registerAgain: () =>
+      runtime.runPromise(
+        Connections.authorize(resourceId, connection, { method: method.key, returnTo, registerAgain: true }),
+      ),
   });
 
 /** Whether `signIn` is about the user's connection of this name, with this method when one is given. */

@@ -143,13 +143,15 @@ export const makeUpstreamSignIn = Effect.fn("makeUpstreamSignIn")(function* () {
    * server (`upstream_oauth_clients`), across sign-ins and disconnects, while the issuer and redirect URI stay and a
    * sign-in with it has got tokens; else agx hub registers again and replaces it. An authorization server may delete a
    * registration nobody signed in with, and then answers the browser with an error page instead of redirecting back,
-   * so agx hub would never learn the kept one is gone. A shared credential registers on each sign-in.
+   * so agx hub would never learn the kept one is gone. Neither does it when the provider forgets one that got tokens; the user
+   * then asks for `registerAgain`. A shared credential registers on each sign-in.
    */
   const registeredClient = Effect.fn("UpstreamSignIn.registeredClient")(function* (
     row: CredentialStore.Row,
     discovery: McpOAuth.Discovery,
     redirectUri: string,
     scope: string,
+    registerAgain: boolean,
   ) {
     const register = guarded(McpOAuth.register(discovery, { redirectUri, clientName: "agx hub", scope }));
     if (row.owner !== "user" || row.user_id === null || row.resource_id === null) {
@@ -160,6 +162,7 @@ export const makeUpstreamSignIn = Effect.fn("makeUpstreamSignIn")(function* () {
     const issuer = discovery.authorizationServer.issuer;
     const stored = yield* oauthStore.findClient(key);
     if (
+      !registerAgain &&
       Option.isSome(stored) &&
       stored.value.granted &&
       stored.value.issuer === issuer &&
@@ -182,7 +185,7 @@ export const makeUpstreamSignIn = Effect.fn("makeUpstreamSignIn")(function* () {
       settings: Resource.OAuthSettings,
       serverUrl: string,
       clientSecret: string | null,
-      returnTo: string | undefined,
+      options: Credential.StartAuthorization,
     ) {
       const { discovery } = yield* guarded(McpOAuth.discover(serverUrl));
       const redirectUri =
@@ -190,7 +193,7 @@ export const makeUpstreamSignIn = Effect.fn("makeUpstreamSignIn")(function* () {
       const scope = McpOAuth.scopeFor(settings.scopes, discovery);
       const client =
         settings.clientId === null
-          ? yield* registeredClient(row, discovery, redirectUri, scope)
+          ? yield* registeredClient(row, discovery, redirectUri, scope, options.registerAgain === true)
           : McpOAuth.staticClient(discovery, settings.clientId, clientSecret);
       const state = yield* RandomId.make("ofl_").pipe(Effect.provideService(SecureRandom.SecureRandom, random));
       const signIn = yield* McpOAuth.startSignIn({ discovery, client, redirectUri, scope, state });
@@ -199,7 +202,7 @@ export const makeUpstreamSignIn = Effect.fn("makeUpstreamSignIn")(function* () {
         redirectUri,
         client,
         discovery,
-        returnTo: returnTo ?? null,
+        returnTo: options.returnTo ?? null,
       });
       const sealed = yield* encryption.encryptString(flow, flowRecord(state));
       const expiresAt = DateTime.add(yield* now, { milliseconds: flowLifetimeMillis });
