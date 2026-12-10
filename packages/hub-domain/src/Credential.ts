@@ -231,10 +231,15 @@ export const SignInEnded = Schema.TaggedUnion({
 });
 export type SignInEnded = typeof SignInEnded.Type;
 
-/** Which OAuth method to sign in with, and the page of agx hub the sign-in window links back to (a path, e.g. `/servers`). */
+/**
+ * Which OAuth method to sign in with, the page of agx hub the sign-in window links back to (a path, e.g. `/servers`),
+ * and whether to drop the client registration a personal connection keeps and register a new one: for a provider that
+ * forgot it and answers with an error page of its own, which agx hub never sees.
+ */
 export const StartAuthorization = Schema.Struct({
   method: Schema.optionalKey(Schema.String),
   returnTo: Schema.optionalKey(Schema.String.check(Schema.isPattern(/^\/(?!\/)/), Schema.isMaxLength(2000))),
+  registerAgain: Schema.optionalKey(Schema.Boolean),
 });
 export type StartAuthorization = typeof StartAuthorization.Type;
 

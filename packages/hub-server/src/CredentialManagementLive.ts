@@ -126,7 +126,7 @@ export const makeCredentialManagement = Effect.fn("makeCredentialManagement")(fu
     }
     const secret = yield* store.unseal(row);
     const clientSecret = CredentialStore.Secret.guards.OAuth(secret) ? secret.clientSecret : null;
-    return yield* signIn.start(row, member.userId, state.settings, state.serverUrl, clientSecret, options.returnTo);
+    return yield* signIn.start(row, member.userId, state.settings, state.serverUrl, clientSecret, options);
   });
 
   return CredentialManagement.of({ list, create, update, remove, authorize });

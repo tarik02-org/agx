@@ -28,6 +28,11 @@ export interface SignInRequest {
   /** Where the provider sends the browser back: a `loopback` sign-in goes through the paste dialog, with no popup. */
   readonly redirect: Resource.OAuthRedirect;
   readonly authorize: () => Promise<Credential.Authorization>;
+  /**
+   * Starts it with a new client registration in place of the one agx hub keeps (`StartAuthorization.registerAgain`),
+   * for a provider that forgot it and shows its own error page; absent where agx hub keeps none.
+   */
+  readonly registerAgain?: (() => Promise<Credential.Authorization>) | undefined;
 }
 
 const popupSize = { width: 520, height: 720 };
@@ -163,6 +168,10 @@ export function useSignIn({ onDone = () => undefined }: { readonly onDone?: (() 
     mutation.mutate(next);
   };
   const shown = Phase.$is("Idle")(phase) ? mutation.variables : phase.request;
+  const again =
+    shown?.registerAgain === undefined
+      ? undefined
+      : { ...shown, authorize: shown.registerAgain, registerAgain: undefined };
   const loopback = mutation.data?.authorization.redirect === "loopback" ? mutation.data.authorization : undefined;
   return {
     phase,
@@ -179,6 +188,8 @@ export function useSignIn({ onDone = () => undefined }: { readonly onDone?: (() 
         start(shown);
       }
     },
+    /** Starts the sign-in again with a new registration, when it offers one (`SignInRequest.registerAgain`). */
+    registerAgain: again === undefined ? undefined : () => start(again),
     cancel: () => {
       closePopup();
       setPhase(idle);
@@ -254,6 +265,17 @@ export function SignInStatus({ signIn, className }: { readonly signIn: SignIn; r
           <ExternalLink />
           {blocked ? "Open sign-in" : "Open it again"}
         </a>
+        {signIn.registerAgain === undefined ? null : (
+          <Button
+            size="xs"
+            variant="ghost"
+            title="When the provider says it does not know agx hub, sign in with a new registration"
+            onClick={signIn.registerAgain}
+          >
+            <RotateCw />
+            Register again
+          </Button>
+        )}
         <Button size="xs" variant="ghost" onClick={signIn.cancel}>
           Cancel
         </Button>

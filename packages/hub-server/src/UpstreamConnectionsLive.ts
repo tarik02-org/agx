@@ -271,7 +271,7 @@ export const makeUpstreamConnections = Effect.fn("makeUpstreamConnections")(func
       onNone: () => fresh,
     });
     const clientSecret = yield* serverSecret(member.membership.id, resourceId, method.key);
-    return yield* signIn.start(row, member.userId, settings, spec.url, clientSecret, options.returnTo);
+    return yield* signIn.start(row, member.userId, settings, spec.url, clientSecret, options);
   });
 
   const setClientSecret = Effect.fn("UpstreamConnections.setClientSecret")(function* (
