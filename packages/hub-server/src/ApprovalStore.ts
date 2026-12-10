@@ -29,6 +29,7 @@ export interface Stored {
   readonly tool: string;
   readonly sealedArguments: Uint8Array | null;
   readonly status: StoredStatus;
+  readonly callStatus: Approval.CallExecutionStatus | null;
   readonly connection: Resource.ConnectionName | null;
   readonly reason: string | null;
   readonly place: Rule.Conditions | null;

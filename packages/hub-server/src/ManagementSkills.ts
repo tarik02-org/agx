@@ -187,97 +187,111 @@ export const editSkill = (context: ManagementTool.Context): McpServer.Tool<never
             if (Option.isSome(asked)) {
               return asked.value;
             }
-            yield* local.remove(organizationId, author, params.source_id, params.skill);
-            yield* context.announce;
-            return yield* ManagementTool.answer({ source_id: params.source_id, skill: params.skill, deleted: true });
+            return yield* context.execute(
+              "hub_edit_skill",
+              Effect.gen(function* () {
+                yield* local.remove(organizationId, author, params.source_id, params.skill);
+                yield* context.announce;
+                return yield* ManagementTool.answer({
+                  source_id: params.source_id,
+                  skill: params.skill,
+                  deleted: true,
+                });
+              }).pipe(ManagementTool.asToolError("hub_edit_skill")),
+            );
           }
           // Creating the source, the skill, its resource and its rule, and writing files, commit as one.
-          const resourceId = yield* context.transactions.run(
+          return yield* context.execute(
+            "hub_edit_skill",
             Effect.gen(function* () {
-              let resourceId: string | null = null;
-              if (action === "create") {
-                if (params.description === undefined) {
-                  return yield* McpError.toolError(
-                    "hub_edit_skill",
-                    "create needs description: what the skill is for and when to use it",
-                  );
-                }
-                if (!exists) {
-                  if (params.source_name === undefined) {
-                    return yield* McpError.toolError(
-                      "hub_edit_skill",
-                      `There is no source ${params.source_id}; pass source_name to create it as a local source`,
-                    );
-                  }
-                  yield* local.createSource(
-                    organizationId,
-                    { id: params.source_id, name: params.source_name, personal: !viewer.manager },
-                    member.userId,
-                  );
-                }
-                const skillMd = yield* LocalSkills.templateOf(params.skill, params.description);
-                yield* local.createSkill(
-                  organizationId,
-                  author,
-                  {
-                    target: Skill.LocalTarget.cases.Existing.make({ sourceId: params.source_id }),
-                    name: params.skill,
-                    message: `Create ${params.skill}`,
-                    files: [
+              const resourceId = yield* context.transactions.run(
+                Effect.gen(function* () {
+                  let resourceId: string | null = null;
+                  if (action === "create") {
+                    if (params.description === undefined) {
+                      return yield* McpError.toolError(
+                        "hub_edit_skill",
+                        "create needs description: what the skill is for and when to use it",
+                      );
+                    }
+                    if (!exists) {
+                      if (params.source_name === undefined) {
+                        return yield* McpError.toolError(
+                          "hub_edit_skill",
+                          `There is no source ${params.source_id}; pass source_name to create it as a local source`,
+                        );
+                      }
+                      yield* local.createSource(
+                        organizationId,
+                        { id: params.source_id, name: params.source_name, personal: !viewer.manager },
+                        member.userId,
+                      );
+                    }
+                    const skillMd = yield* LocalSkills.templateOf(params.skill, params.description);
+                    yield* local.createSkill(
+                      organizationId,
+                      author,
                       {
-                        path: "SKILL.md",
-                        executable: false,
-                        content: Skill.FileContent.cases.Text.make({ text: skillMd }),
+                        target: Skill.LocalTarget.cases.Existing.make({ sourceId: params.source_id }),
+                        name: params.skill,
+                        message: `Create ${params.skill}`,
+                        files: [
+                          {
+                            path: "SKILL.md",
+                            executable: false,
+                            content: Skill.FileContent.cases.Text.make({ text: skillMd }),
+                          },
+                        ],
                       },
-                    ],
-                  },
-                  { creator: null },
-                );
-                const taken = new Set(
-                  (yield* configuration.listResources(organizationId)).map((resource) => resource.id),
-                );
-                const created = yield* configuration.createResourceAs(member, {
-                  id: Resource.skillResourceId(params.source_id, params.skill, taken),
-                  name: params.skill,
-                  description: params.description,
-                  spec: Resource.ResourceSpec.cases.Skill.make({
-                    sourceId: params.source_id,
-                    skillName: params.skill,
-                    servedName: params.skill,
-                  }),
-                  personal: true,
-                });
-                yield* ManagementApply.enableResource(context, created.id, "me");
-                resourceId = created.id;
-              }
-              const edits = params.files ?? [];
-              if (edits.length > 0) {
-                if (params.message === undefined && action === "save") {
-                  return yield* McpError.toolError("hub_edit_skill", "Saving needs message: what changed");
-                }
-                yield* saveFiles(
-                  context,
-                  params.source_id,
-                  params.skill,
-                  edits,
-                  params.message ?? `Write ${params.skill}`,
-                  params.base_commit,
-                );
-              } else if (action === "save") {
-                return yield* McpError.toolError("hub_edit_skill", "Saving needs files: the files that change");
-              }
-              return resourceId;
-            }),
+                      { creator: null },
+                    );
+                    const taken = new Set(
+                      (yield* configuration.listResources(organizationId)).map((resource) => resource.id),
+                    );
+                    const created = yield* configuration.createResourceAs(member, {
+                      id: Resource.skillResourceId(params.source_id, params.skill, taken),
+                      name: params.skill,
+                      description: params.description,
+                      spec: Resource.ResourceSpec.cases.Skill.make({
+                        sourceId: params.source_id,
+                        skillName: params.skill,
+                        servedName: params.skill,
+                      }),
+                      personal: true,
+                    });
+                    yield* ManagementApply.enableResource(context, created.id, "me");
+                    resourceId = created.id;
+                  }
+                  const edits = params.files ?? [];
+                  if (edits.length > 0) {
+                    if (params.message === undefined && action === "save") {
+                      return yield* McpError.toolError("hub_edit_skill", "Saving needs message: what changed");
+                    }
+                    yield* saveFiles(
+                      context,
+                      params.source_id,
+                      params.skill,
+                      edits,
+                      params.message ?? `Write ${params.skill}`,
+                      params.base_commit,
+                    );
+                  } else if (action === "save") {
+                    return yield* McpError.toolError("hub_edit_skill", "Saving needs files: the files that change");
+                  }
+                  return resourceId;
+                }),
+              );
+              const detail = yield* sources.skill(organizationId, params.source_id, params.skill, Option.none());
+              yield* context.announce;
+              return yield* ManagementTool.answer({
+                source_id: params.source_id,
+                skill: params.skill,
+                commit: detail.version.commit,
+                files: detail.files.map((file) => file.path),
+                resource_id: resourceId,
+              });
+            }).pipe(ManagementTool.asToolError("hub_edit_skill")),
           );
-          const detail = yield* sources.skill(organizationId, params.source_id, params.skill, Option.none());
-          yield* context.announce;
-          return yield* ManagementTool.answer({
-            source_id: params.source_id,
-            skill: params.skill,
-            commit: detail.version.commit,
-            files: detail.files.map((file) => file.path),
-            resource_id: resourceId,
-          });
         }).pipe(ManagementTool.asToolError("hub_edit_skill")),
       ),
   });

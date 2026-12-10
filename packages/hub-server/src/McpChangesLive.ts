@@ -138,8 +138,10 @@ export const makeMcpChanges = Effect.fn("makeMcpChanges")(function* () {
           ),
         ),
       CallCancelled: () => Effect.void,
-      // Heard by the call waiting for it (`Approvals.awaitDecision`).
+      // Heard by the call waiting for it (`Approvals.awaitDecision`) and `BackgroundCallWorker`.
       ApprovalDecided: () => Effect.void,
+      // Heard by `hub_call_wait` (`BackgroundCalls.wait`).
+      CallSettled: () => Effect.void,
       Resync: () =>
         Effect.andThen(
           upstream.invalidateAll,

@@ -38,6 +38,10 @@ export class McpContextStore extends Context.Service<
   {
     /** What is kept under the key, if anything is. */
     readonly find: (key: McpContexts.Key) => Effect.Effect<Option.Option<McpContexts.Kept>, Database.DatabaseError>;
+    /** The ID of the row kept under `key`, if one exists (without inserting one). */
+    readonly findId: (
+      key: McpContexts.Key,
+    ) => Effect.Effect<Option.Option<McpContexts.ContextId>, Database.DatabaseError>;
     /** Inserts the row of the key with the columns set, or updates them on the row there is; answers its ID. */
     readonly upsert: (upsert: Upsert) => Effect.Effect<McpContexts.ContextId, Database.DatabaseError>;
     /** The key a row is kept under. */

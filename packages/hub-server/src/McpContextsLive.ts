@@ -49,6 +49,8 @@ export const makeMcpContexts = Effect.fn("makeMcpContexts")(function* () {
     return { ...current, context, tags };
   });
 
+  const findId = (key: Key) => store.findId(key);
+
   const ensure = (key: Key) => upsert(key, {});
 
   const keyOfId = (id: ContextId) => store.findKey(id);
@@ -57,7 +59,7 @@ export const makeMcpContexts = Effect.fn("makeMcpContexts")(function* () {
     yield* store.addGrants(yield* ensure(key), grants);
   });
 
-  return McpContexts.of({ get, set, setAgent, ensure, keyOfId, grant });
+  return McpContexts.of({ get, set, setAgent, findId, ensure, keyOfId, grant });
 });
 
 export const McpContextsLive: Layer.Layer<McpContexts, never, McpContextStore> = Layer.effect(

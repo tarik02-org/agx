@@ -351,8 +351,13 @@ describe("resources on request", () => {
         expect(names).toContain("alpha__echo");
         expect(names).not.toContain("alpha__danger");
 
-        const first = yield* client.callTool("alpha__echo", { text: "a" }).pipe(Effect.flip);
-        expect(first.message).toContain("needs your approval");
+        const first = yield* client.callTool("alpha__echo", { text: "a" });
+        expect(first.structuredContent).toMatchObject({
+          status: "pending_approval",
+          server: "alpha",
+          tool: "echo",
+        });
+        expect(textOf(first)).toContain("awaits human approval");
         const [approval] = yield* approvals.list(member);
         const call = approval ?? (yield* Effect.die("no approval"));
         // an ask call is allowed once or for the session: never through a rule
@@ -365,9 +370,11 @@ describe("resources on request", () => {
         // for the session, other arguments go through too
         expect(textOf(yield* client.callTool("alpha__echo", { text: "b" }))).toBe("alpha: b");
         const other = yield* TestServer.connect(secret, { launch: "other" });
-        expect((yield* other.callTool("alpha__echo", { text: "b" }).pipe(Effect.flip)).message).toContain(
-          "needs your approval",
-        );
+        expect((yield* other.callTool("alpha__echo", { text: "b" })).structuredContent).toMatchObject({
+          status: "pending_approval",
+          server: "alpha",
+          tool: "echo",
+        });
 
         // inline, "session" remembers the tool for the session that answered
         const answers = yield* Ref.make(0);

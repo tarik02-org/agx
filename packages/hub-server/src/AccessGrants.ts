@@ -98,6 +98,8 @@ export interface RequestSession {
   readonly member: MemberAccess.Member;
   readonly key: McpContexts.Key;
   readonly selection: Selection.Selection;
+  /** When true, detaches to `pending_approval` immediately without waiting inline or eliciting. */
+  readonly background?: boolean | undefined;
 }
 
 /** Every resource on request in a selection, with the connections it is on request with. */

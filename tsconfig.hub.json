@@ -35,6 +35,8 @@
           "@effect/platform-browser/BrowserKeyValueStore",
           "@effect/platform-browser/IndexedDb",
           "@effect/platform-node/NodeFileSystem",
+          // Scoped Undici Agent with connect.lookup DNS pinning in NetworkGuardLive.ts.
+          "@effect/platform-node/NodeHttpClient",
           "@effect/platform-node/NodeHttpServer",
           "@effect/platform-node/NodePath",
           "@effect/platform-node/NodeRuntime",

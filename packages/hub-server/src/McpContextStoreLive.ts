@@ -59,6 +59,15 @@ export const makeMcpContextStore = Effect.fn("makeMcpContextStore")(function* ()
     }));
   }, Database.failsAs("McpContextStore.find"));
 
+  const findIdRow = SqlSchema.findOneOption({
+    Request: EventBus.ContextKey,
+    Result: Schema.Struct({ id: ContextId }),
+    execute: (key) => sql`SELECT id FROM mcp_contexts WHERE ${matches(key)}`,
+  });
+  const findId = Effect.fn("McpContextStore.findId")(function* (key: Key) {
+    return Option.map(yield* findIdRow(key), (row) => row.id);
+  }, Database.failsAs("McpContextStore.findId"));
+
   const decodeUpserted = Schema.decodeUnknownEffect(Schema.Array(Schema.Struct({ id: ContextId })));
 
   const upsert = Effect.fn("McpContextStore.upsert")(function* ({ id, key, columns }: Upsert) {
@@ -180,7 +189,7 @@ export const makeMcpContextStore = Effect.fn("makeMcpContextStore")(function* ()
     return userIds.length === 0 ? [] : yield* findTags(userIds);
   }, Database.failsAs("McpContextStore.tagsOf"));
 
-  return McpContextStore.of({ find, upsert, findKey, addGrants, deleteOAuth, deleteUnauthenticated, tagsOf });
+  return McpContextStore.of({ find, findId, upsert, findKey, addGrants, deleteOAuth, deleteUnauthenticated, tagsOf });
 });
 
 export const McpContextStoreLive = Layer.effect(McpContextStore, makeMcpContextStore());

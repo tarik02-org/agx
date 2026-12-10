@@ -1,13 +1,18 @@
+import * as Audit from "@agx-hub/domain/Audit";
 import type * as Session from "@agx-hub/domain/Session";
 import type * as Skill from "@agx-hub/domain/Skill";
-import type * as Audit from "@agx-hub/domain/Audit";
+import * as McpError from "@agx-hub/mcp/McpError";
+import type * as McpSchema from "@agx-hub/mcp/McpSchema";
 import type * as McpServer from "@agx-hub/mcp/McpServer";
 import * as Clock from "effect/Clock";
+import * as Duration from "effect/Duration";
 import * as Effect from "effect/Effect";
 import * as Layer from "effect/Layer";
+import * as Option from "effect/Option";
 import * as Predicate from "effect/Predicate";
 import * as Ref from "effect/Ref";
 import * as AuthConfig from "./AuthConfig.ts";
+import * as BackgroundCalls from "./BackgroundCalls.ts";
 import { ConfigRevisionStore } from "./ConfigRevisionStore.ts";
 import * as Configuration from "./Configuration.ts";
 import * as EventBus from "./EventBus.ts";
@@ -30,7 +35,16 @@ import * as UpstreamProbe from "./UpstreamProbe.ts";
 import * as MemberAccess from "./MemberAccess.ts";
 import * as Transactions from "./Transactions.ts";
 import { McpManagement } from "./McpManagement.ts";
-import type { Caller } from "./McpManagement.ts";
+import type { Caller, ToolsOptions } from "./McpManagement.ts";
+
+const backgroundToolCall: McpServer.ToolCall = {
+  canElicit: false,
+  canElicitUrl: false,
+  elicited: () => Option.none(),
+  wantsProgress: false,
+  progress: () => Effect.void,
+  log: () => Effect.void,
+};
 
 export const makeMcpManagement = Effect.fn("makeMcpManagement")(function* () {
   const transactions = yield* Transactions.Transactions;
@@ -46,6 +60,7 @@ export const makeMcpManagement = Effect.fn("makeMcpManagement")(function* () {
   const auditLog = yield* AuditLog.AuditLog;
   const organizations = yield* Organizations.Organizations;
   const events = yield* EventBus.EventBus;
+  const backgroundCalls = yield* BackgroundCalls.BackgroundCalls;
   const authConfig = yield* AuthConfig.AuthConfig;
   const origin = authConfig.publicUrl.origin;
 
@@ -74,11 +89,45 @@ export const makeMcpManagement = Effect.fn("makeMcpManagement")(function* () {
         .pipe(Effect.catchCause((cause) => Effect.logWarning("Could not record a management call", cause))),
     );
 
-  const toolsFor = (caller: Caller): ReadonlyArray<McpServer.Tool<never>> => {
+  const buildTools = (
+    caller: Caller,
+    options: { readonly background: boolean; readonly skipApproval: boolean },
+  ): ReadonlyArray<McpServer.Tool<never>> => {
     const { member, principal } = caller;
     const organizationId = member.membership.id;
     const author: Skill.VersionAuthor = { id: member.userId, name: principal.user.name };
     const viewer: SkillSources.Viewer = { userId: member.userId, manager: MemberAccess.isManager(member.membership) };
+
+    const runAudited = <R>(
+      tool: string,
+      run: (
+        finish: (outcome: Audit.Outcome) => Effect.Effect<void>,
+      ) => Effect.Effect<McpServer.ToolAnswer, McpError.McpToolError, R>,
+    ): Effect.Effect<McpServer.ToolAnswer, McpError.McpToolError, R> =>
+      Effect.gen(function* () {
+        const started = yield* Clock.currentTimeMillis;
+        const recorded = yield* Ref.make(false);
+        const finish = (outcome: Audit.Outcome) =>
+          Effect.andThen(Ref.set(recorded, true), record(caller, tool, outcome, started));
+        const once = (outcome: Audit.Outcome) =>
+          Effect.flatMap(Ref.get(recorded), (done) => (done ? Effect.void : finish(outcome)));
+        return yield* run(finish).pipe(
+          Effect.tap((result) => (Predicate.isTagged(result, "InputRequired") ? Effect.void : once("ok"))),
+          Effect.tapError(() => once("error")),
+        );
+      });
+
+    const metaFor = (tool: string): BackgroundCalls.CallMeta => ({
+      organizationId,
+      userId: member.userId,
+      clientId: principal.client.id,
+      contextKey: caller.key,
+      kind: "management",
+      server: Audit.hubServer,
+      resourceId: null,
+      connectionName: null,
+      tool,
+    });
 
     const context: ManagementTool.Context = {
       transactions,
@@ -101,36 +150,74 @@ export const makeMcpManagement = Effect.fn("makeMcpManagement")(function* () {
       lockRevision: revisions.lock(organizationId),
       announce: announce(organizationId),
       audited: (tool, run) =>
-        Effect.gen(function* () {
-          const started = yield* Clock.currentTimeMillis;
-          const recorded = yield* Ref.make(false);
-          const finish = (outcome: Audit.Outcome) =>
-            Effect.andThen(Ref.set(recorded, true), record(caller, tool, outcome, started));
-          const once = (outcome: Audit.Outcome) =>
-            Effect.flatMap(Ref.get(recorded), (done) => (done ? Effect.void : finish(outcome)));
-          return yield* run(finish).pipe(
-            Effect.tap((result) => (Predicate.isTagged(result, "InputRequired") ? Effect.void : once("ok"))),
-            Effect.tapError(() => once("error")),
-          );
-        }),
+        options.background && !options.skipApproval
+          ? Effect.flatMap(Clock.currentTimeMillis, (started) =>
+              run((outcome) => record(caller, tool, outcome, started)),
+            )
+          : runAudited(tool, run),
       approve: (tool, args, call, what, finish) =>
-        Approvals.ask(approvals, {
-          call: {
-            organizationId,
-            userId: member.userId,
-            client: { id: principal.client.id, name: principal.client.name },
-            resourceId: null,
-            tool,
-          },
-          args,
-          toolCall: call,
-          question: () =>
-            `Allow your agent on ${principal.client.name} to make these changes in agx hub?\n\n` +
-            what.map((line) => `- ${line}`).join("\n"),
-          subject: `This change (${what.join("; ")})`,
-          approvalUrl: (approvalId) => `${origin}/approvals?id=${approvalId}`,
-          finish,
-        }),
+        options.skipApproval
+          ? Effect.succeedNone
+          : backgroundCalls.withApprovalWait((remaining) =>
+              Effect.gen(function* () {
+                const asked = yield* Approvals.ask(approvals, {
+                  call: {
+                    organizationId,
+                    userId: member.userId,
+                    client: { id: principal.client.id, name: principal.client.name },
+                    resourceId: null,
+                    tool,
+                  },
+                  args,
+                  toolCall: options.background ? backgroundToolCall : call,
+                  question: () =>
+                    `Allow your agent on ${principal.client.name} to make these changes in agx hub?\n\n` +
+                    what.map((line) => `- ${line}`).join("\n"),
+                  subject: `This change (${what.join("; ")})`,
+                  approvalUrl: (approvalId) => `${origin}/approvals?id=${approvalId}`,
+                  finish,
+                  maxWait: options.background ? Duration.zero : remaining,
+                });
+                return yield* Approvals.AskOutcome.$match(asked, {
+                  Proceed: () => Effect.succeed([false, Option.none<McpServer.ToolAnswer>()] as const),
+                  InputRequired: ({ input }) =>
+                    Effect.succeed([true, Option.some<McpServer.ToolAnswer>(input)] as const),
+                  PendingApproval: ({ approvalId, expiresAt }) =>
+                    backgroundCalls
+                      .registerPendingApproval({
+                        ...metaFor(tool),
+                        approvalId,
+                        expiresAt,
+                        payload: BackgroundCalls.DeferredPayload.cases.Management.make({
+                          args,
+                          agent: caller.agent,
+                          headersContext: caller.headers.context,
+                          headersTags: [...caller.headers.tags],
+                          headersHarness: caller.headers.harness,
+                          headersHarnessDefinition: caller.headers.harnessDefinition,
+                        }),
+                      })
+                      .pipe(
+                        Effect.map((detached) => [true, Option.some<McpServer.ToolAnswer>(detached)] as const),
+                        Effect.catchTags({
+                          CallLimitExceeded: (error) => Effect.fail(McpError.toolError(tool, error.message)),
+                          CallAlreadySettled: (error) => Effect.fail(McpError.toolError(tool, error.message)),
+                        }),
+                      ),
+                });
+              }),
+            ),
+      execute: (tool, run) =>
+        options.background && !options.skipApproval
+          ? backgroundCalls
+              .startRunning(
+                metaFor(tool),
+                runAudited(tool, () => run),
+              )
+              .pipe(
+                Effect.catchTag("CallLimitExceeded", (error) => Effect.fail(McpError.toolError(tool, error.message))),
+              )
+          : run,
     };
 
     return [
@@ -145,7 +232,27 @@ export const makeMcpManagement = Effect.fn("makeMcpManagement")(function* () {
     ];
   };
 
-  return McpManagement.of({ toolsFor });
+  const toolsFor = (caller: Caller, options?: ToolsOptions) =>
+    buildTools(caller, { background: options?.background === true, skipApproval: false });
+
+  const executeApproved = Effect.fn("McpManagement.executeApproved")(function* (
+    caller: Caller,
+    toolName: string,
+    args: McpSchema.ToolArguments,
+  ) {
+    const tools = buildTools(caller, { background: true, skipApproval: true });
+    const tool = tools.find((candidate) => candidate.name === toolName);
+    if (tool === undefined) {
+      return yield* McpError.toolError(toolName, `Management tool ${toolName} is not available`);
+    }
+    const answer = yield* tool.handler(args, backgroundToolCall);
+    if (Predicate.isTagged(answer, "InputRequired")) {
+      return yield* McpError.toolError(toolName, `Management tool ${toolName} requested interactive input`);
+    }
+    return answer;
+  });
+
+  return McpManagement.of({ toolsFor, executeApproved });
 });
 
 export const McpManagementLive: Layer.Layer<
@@ -164,5 +271,6 @@ export const McpManagementLive: Layer.Layer<
   | AuditLog.AuditLog
   | Organizations.Organizations
   | EventBus.EventBus
+  | BackgroundCalls.BackgroundCalls
   | AuthConfig.AuthConfig
 > = Layer.effect(McpManagement, makeMcpManagement());

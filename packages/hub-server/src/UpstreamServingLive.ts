@@ -65,6 +65,7 @@ const emptyUpstream: Upstream = {
   resources: noResources,
   servers: [],
   serverIds: new Map(),
+  startTool: (serverId) => Effect.fail(McpError.toolError("hub_call_start", `No server ${serverId} is available here`)),
   listen: () => Effect.void,
 };
 
@@ -339,7 +340,7 @@ export const makeUpstreamServing = Effect.fn("makeUpstreamServing")(function* ()
       (principal.client.toolLoading === "search" && entries.length > 0) ||
       onRequest.length > 0 ||
       session.grants.resources.length > 0;
-    const requestable = onRequest.map(({ entry }) => entry.resource.id);
+    const requestable: ReadonlyArray<string> = onRequest.map(({ entry }) => entry.resource.id);
     const serverIds = new Map<string, Array<string>>();
     for (const server of callable) {
       serverIds.set(server.spec.url, [...(serverIds.get(server.spec.url) ?? []), server.servedId]);
@@ -355,6 +356,19 @@ export const makeUpstreamServing = Effect.fn("makeUpstreamServing")(function* ()
       resources: resourcesOf(callable),
       servers: [...served.map(({ report }) => report), ...clashes],
       serverIds,
+      startTool: (serverId, tool, args) => {
+        const found = callable.find((candidate) => candidate.servedId === serverId);
+        return found === undefined
+          ? Effect.fail(
+              McpError.toolError(
+                "hub_call_start",
+                requestable.includes(serverId)
+                  ? `${serverId} is on request here: call hub_request_access for it first`
+                  : `No server ${serverId} is available here`,
+              ),
+            )
+          : callUpstream.startBackground(principal, organization.id, session, found, tool, args).pipe(Unexpected.orDie);
+      },
       listen: (filter) => listenTo(callable, filter),
     };
     return upstream;

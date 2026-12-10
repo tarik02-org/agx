@@ -20,6 +20,13 @@ export const ApprovalStatus = Schema.Literals(["pending", "approved", "denied", 
 export type ApprovalStatus = typeof ApprovalStatus.Type;
 
 /**
+ * Execution state of a detached background call linked to an approval, once the user approves it: `running` while the
+ * hub executes it, then `completed` or `failed`. `null` while pending, denied, expired, or not detached.
+ */
+export const CallExecutionStatus = Schema.Literals(["running", "completed", "failed"]);
+export type CallExecutionStatus = typeof CallExecutionStatus.Type;
+
+/**
  * The arguments of a call as the user is shown them: pretty JSON, values of secret-looking keys (`password`,
  * `apiKey`, `accessToken`, …) replaced, cut to a few kilobytes; `truncated` when something was cut.
  */
@@ -77,6 +84,8 @@ export const Approval = Schema.Struct({
   /** Where `hours` and `always` turn it on: the conditions of the rule they write. `null` for calls. */
   place: Schema.NullOr(Rule.Conditions),
   status: ApprovalStatus,
+  /** Execution state of the background call linked to this approval, when one ran after approval. */
+  callStatus: Schema.NullOr(CallExecutionStatus),
   /** What an approved one allowed. */
   grant: Schema.NullOr(GrantKind),
   createdAt: Schema.DateTimeUtcFromString,

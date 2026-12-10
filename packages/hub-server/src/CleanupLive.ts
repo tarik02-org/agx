@@ -16,6 +16,8 @@ import { AuditStore } from "./AuditStore.ts";
 import { AuditStoreLive } from "./AuditStoreLive.ts";
 import type { AuthStore } from "./AuthStore.ts";
 import { AuthStoreLive } from "./AuthStoreLive.ts";
+import { BackgroundCallStore } from "./BackgroundCallStore.ts";
+import { BackgroundCallStoreLive } from "./BackgroundCallStoreLive.ts";
 import { ClientStore } from "./ClientStore.ts";
 import { ClientStoreLive } from "./ClientStoreLive.ts";
 import { deleteClient } from "./ClientsLive.ts";
@@ -36,7 +38,7 @@ import { SkillVersionStoreLive } from "./SkillVersionStoreLive.ts";
 import { UpstreamOAuthStore } from "./UpstreamOAuthStore.ts";
 import { UpstreamOAuthStoreLive } from "./UpstreamOAuthStoreLive.ts";
 import * as SkillTree from "./SkillTree.ts";
-import { Cleanup, SweepAborted, auditRetention, defaults } from "./Cleanup.ts";
+import { Cleanup, SweepAborted, auditRetention, backgroundCallRetention, defaults } from "./Cleanup.ts";
 import type { Options, Report } from "./Cleanup.ts";
 
 const lockKey = "agx-hub:cleanup";
@@ -59,6 +61,7 @@ export const makeCleanup = Effect.fn("makeCleanup")(function* (options: Options)
   const transactions = yield* Transactions.Transactions;
   const approvalStore = yield* ApprovalStore;
   const auditStore = yield* AuditStore;
+  const backgroundCallStore = yield* BackgroundCallStore;
   const clientStore = yield* ClientStore;
   const contextStore = yield* McpContextStore;
   const eventLogStore = yield* EventLogStore;
@@ -119,6 +122,7 @@ export const makeCleanup = Effect.fn("makeCleanup")(function* (options: Options)
     const secretRequests = yield* secretRequestStore.deleteSpent(now);
     const dayAgo = yield* since(Duration.days(1));
     const approvals = yield* approvalStore.deleteSettled(dayAgo);
+    const backgroundCalls = yield* backgroundCallStore.deleteSettled(yield* since(options.backgroundCallRetention));
     const expiredRules = yield* ruleStore.deleteExpired(now);
     const departedRules = yield* ruleStore.deleteDeparted;
     const departedResources = yield* resourceStore.deleteDeparted;
@@ -143,6 +147,7 @@ export const makeCleanup = Effect.fn("makeCleanup")(function* (options: Options)
       oauthFlows,
       secretRequests,
       approvals,
+      backgroundCalls,
       expiredRules,
       departed: departedRules + departedResources + departedClients.length + emptyRules,
       contexts,
@@ -184,17 +189,18 @@ export const run = Effect.fn("Cleanup.run")(function* (
 const config = Config.all({
   interval: Config.Duration("AGX_HUB_CLEANUP_INTERVAL").pipe(Config.withDefault(Duration.hours(1))),
   auditRetention,
+  backgroundCallRetention,
   blobGrace: Config.Duration("AGX_HUB_BLOB_GRACE").pipe(Config.withDefault(defaults.blobGrace)),
 });
 
 /**
  * The worker for the lifetime of the layer, configured by `AGX_HUB_CLEANUP_INTERVAL` (default 1 hour; `0 seconds`
- * turns it off), `AGX_HUB_AUDIT_RETENTION` (default 90 days) and `AGX_HUB_BLOB_GRACE` (default 1 day, at least twice
- * `BlobStore.touchAfter`).
+ * turns it off), `AGX_HUB_AUDIT_RETENTION` (default 90 days), `AGX_HUB_BACKGROUND_CALL_RETENTION` (default 7 days) and
+ * `AGX_HUB_BLOB_GRACE` (default 1 day, at least twice `BlobStore.touchAfter`).
  */
 export const CleanupLive = Layer.effectDiscard(
   Effect.gen(function* () {
-    const { interval, auditRetention, blobGrace } = yield* config;
+    const { interval, auditRetention, backgroundCallRetention, blobGrace } = yield* config;
     if (Duration.isLessThan(blobGrace, Duration.times(BlobStore.touchAfter, 2))) {
       return yield* Effect.die(
         `AGX_HUB_BLOB_GRACE must be at least ${Duration.format(Duration.times(BlobStore.touchAfter, 2))}`,
@@ -203,7 +209,7 @@ export const CleanupLive = Layer.effectDiscard(
     if (Duration.isZero(interval)) {
       return yield* Effect.logInfo("The cleanup worker is off (AGX_HUB_CLEANUP_INTERVAL is zero)");
     }
-    const cleanup = yield* makeCleanup({ auditRetention, blobGrace });
+    const cleanup = yield* makeCleanup({ auditRetention, backgroundCallRetention, blobGrace });
     yield* Effect.forkScoped(run(interval).pipe(Effect.provideService(Cleanup, cleanup)));
   }),
 ).pipe(
@@ -213,6 +219,7 @@ export const CleanupLive = Layer.effectDiscard(
       ApprovalStoreLive,
       AuditStoreLive,
       AuthStoreLive,
+      BackgroundCallStoreLive,
       ClientStoreLive,
       McpContextStoreLive,
       EventLogStoreLive,

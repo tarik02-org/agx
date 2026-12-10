@@ -86,7 +86,16 @@ describe("agx hub's management tools", () => {
         const manager = yield* TestServer.harness("perm-manager", { organization: org, manage: true });
 
         const readTools = (yield* (yield* TestServer.connect(reader.secret)).listTools).map((tool) => tool.name);
-        expect(readTools).toEqual(["hub_whoami", "hub_get_context", "hub_set_context"]);
+        expect(readTools).toEqual([
+          "hub_whoami",
+          "hub_get_context",
+          "hub_set_context",
+          "hub_call_start",
+          "hub_call_status",
+          "hub_call_wait",
+          "hub_call_list",
+          "hub_call_watch",
+        ]);
         const whoami = yield* (yield* TestServer.connect(reader.secret)).callTool("hub_whoami");
         expect(structured(whoami)).toMatchObject({ client: { manage: false } });
 
@@ -96,6 +105,11 @@ describe("agx hub's management tools", () => {
           "hub_whoami",
           "hub_get_context",
           "hub_set_context",
+          "hub_call_start",
+          "hub_call_status",
+          "hub_call_wait",
+          "hub_call_list",
+          "hub_call_watch",
           "hub_list",
           "hub_get",
           "hub_apply",
@@ -144,6 +158,11 @@ describe("agx hub's management tools", () => {
           "hub_whoami",
           "hub_get_context",
           "hub_set_context",
+          "hub_call_start",
+          "hub_call_status",
+          "hub_call_wait",
+          "hub_call_list",
+          "hub_call_watch",
         ]);
         const manage = yield* TestServer.connect("manage-grant");
         expect((yield* manage.listTools).map((tool) => tool.name)).toContain("hub_apply");
@@ -354,8 +373,13 @@ describe("agx hub's management tools", () => {
         });
         const remove = { changes: [{ op: "delete_resource", id: "gone" }] };
 
-        const refused = yield* callError(plain, "hub_apply", remove);
-        expect(refused).toMatch(/needs your approval\. Approve it at http:\/\/localhost:4380\/approvals\?id=apv_/);
+        const held = yield* plain.callTool("hub_apply", remove);
+        expect(structured(held)).toMatchObject({
+          status: "pending_approval",
+          server: "@agx-hub",
+          tool: "hub_apply",
+        });
+        expect(String(structured(held)["approval_url"])).toMatch(/^http:\/\/localhost:4380\/approvals\?id=apv_/);
 
         const asked = yield* Ref.make<ReadonlyArray<string>>([]);
         const eliciting = yield* TestServer.connect(owner.secret, {
@@ -399,7 +423,7 @@ describe("agx hub's management tools", () => {
         const unreachable = yield* callError(client, "hub_add_mcp_server", { url: "http://127.0.0.1:1/mcp" });
         expect(unreachable).toContain("does not answer");
 
-        // No tool takes a secret: an extra token argument is not part of any schema.
+        // No management tool takes a secret: an extra token argument is not part of any schema.
         for (const tool of yield* client.listTools) {
           expect(yield* Schema.encodeEffect(Schema.fromJsonString(Schema.Unknown))(tool.inputSchema)).not.toMatch(
             /"(token|secret|password|headers)"/,

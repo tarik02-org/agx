@@ -5,6 +5,7 @@ import * as Base64Url from "effect/encoding/Base64Url";
 /** The prefix naming what a generated ID is for, always three letters and `_`. */
 export type Prefix =
   | "apv_" // an approval
+  | "cal_" // a background call
   | "cli_" // a client
   | "crd_" // an upstream credential or connection
   | "ctx_" // an MCP context
@@ -12,7 +13,8 @@ export type Prefix =
   | "rul_" // a rule
   | "sec_" // a secret request
   | "tok_" // an API token
-  | "upl_"; // a streamed blob upload
+  | "upl_" // a streamed blob upload
+  | "wch_"; // a background call watch
 
 /**
  * Every ID agx hub generates: its prefix and 16 random bytes in unpadded base64url, 26 characters in all. 128 random

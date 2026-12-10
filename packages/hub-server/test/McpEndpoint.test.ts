@@ -102,6 +102,11 @@ describe("/mcp", () => {
           "hub_whoami",
           "hub_get_context",
           "hub_set_context",
+          "hub_call_start",
+          "hub_call_status",
+          "hub_call_wait",
+          "hub_call_list",
+          "hub_call_watch",
         ]);
         const result = yield* client.callTool("hub_whoami");
         expect(result.structuredContent).toMatchObject({

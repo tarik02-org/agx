@@ -360,33 +360,38 @@ export const apply = (context: ManagementTool.Context): McpServer.Tool<never> =>
               return asked.value;
             }
           }
-          const applied = yield* context.transactions.run(
+          return yield* context.execute(
+            "hub_apply",
             Effect.gen(function* () {
-              const current = yield* context.lockRevision;
-              if (params.expected_revision !== undefined && params.expected_revision !== current) {
-                return yield* McpError.toolError(
-                  "hub_apply",
-                  `agx hub's configuration changed since revision ${params.expected_revision} (it is at ${current} ` +
-                    "now), so nothing was applied. List again, check the changes still make sense, and retry with " +
-                    `expected_revision ${current}.`,
-                );
-              }
-              const results: Array<Schema.JsonObject> = [];
-              for (const [index, change] of params.changes.entries()) {
-                results.push(
-                  yield* runChange(context, change).pipe(
-                    ManagementTool.asToolError(
+              const applied = yield* context.transactions.run(
+                Effect.gen(function* () {
+                  const current = yield* context.lockRevision;
+                  if (params.expected_revision !== undefined && params.expected_revision !== current) {
+                    return yield* McpError.toolError(
                       "hub_apply",
-                      `Change ${index + 1} (${ManagementInput.describeChange(change)}) failed, so nothing was applied: `,
-                    ),
-                  ),
-                );
-              }
-              return results;
-            }),
+                      `agx hub's configuration changed since revision ${params.expected_revision} (it is at ${current} ` +
+                        "now), so nothing was applied. List again, check the changes still make sense, and retry with " +
+                        `expected_revision ${current}.`,
+                    );
+                  }
+                  const results: Array<Schema.JsonObject> = [];
+                  for (const [index, change] of params.changes.entries()) {
+                    results.push(
+                      yield* runChange(context, change).pipe(
+                        ManagementTool.asToolError(
+                          "hub_apply",
+                          `Change ${index + 1} (${ManagementInput.describeChange(change)}) failed, so nothing was applied: `,
+                        ),
+                      ),
+                    );
+                  }
+                  return results;
+                }),
+              );
+              yield* context.announce;
+              return yield* ManagementTool.answer({ revision: yield* context.revision, applied });
+            }).pipe(ManagementTool.asToolError("hub_apply")),
           );
-          yield* context.announce;
-          return yield* ManagementTool.answer({ revision: yield* context.revision, applied });
         }).pipe(ManagementTool.asToolError("hub_apply")),
       ),
   });

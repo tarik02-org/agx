@@ -8,7 +8,7 @@
  * anew. So approving lets exactly one identical retry through.
  *
  * A call does not leave it to a retry when it need not: it keeps its request open and waits for the decision
- * (`awaitDecision`), up to `ServerConfig.approvalWait`, telling the client the link meanwhile (a log message, and
+ * (`awaitDecision`), up to `ServerConfig.backgroundAfter`, telling the client the link meanwhile (a log message, and
  * progress when it asked for that). Approved, it uses the approval up itself and runs; denied, it is refused; with no
  * decision in time it answers the link, and the approval still lets one identical retry through. The decision wakes
  * it through the `EventBus` (`ApprovalDecided`), whichever replica serves it; a slow poll covers a lost event.
@@ -28,6 +28,8 @@ import * as McpServer from "@agx-hub/mcp/McpServer";
 import type * as McpSchema from "@agx-hub/mcp/McpSchema";
 import * as Clock from "effect/Clock";
 import * as Context from "effect/Context";
+import * as Data from "effect/Data";
+import * as DateTime from "effect/DateTime";
 import * as Digest from "effect/crypto/Digest";
 import * as Duration from "effect/Duration";
 import * as Effect from "effect/Effect";
@@ -35,6 +37,7 @@ import * as Option from "effect/Option";
 import * as Order from "effect/Order";
 import * as Predicate from "effect/Predicate";
 import * as Schema from "effect/Schema";
+import type * as ApprovalStore from "./ApprovalStore.ts";
 import type * as McpContexts from "./McpContexts.ts";
 import type * as AuditLog from "./AuditLog.ts";
 import type * as Database from "./Database.ts";
@@ -183,50 +186,59 @@ export interface Ask {
   readonly approvalUrl: (approvalId: Approval.ApprovalId) => string;
   /** Records how the call ended when it ends here (`denied`, `approval_required`). */
   readonly finish: (outcome: Audit.Outcome) => Effect.Effect<void>;
+  /** How long to wait inline for a web-app decision; defaults to `approvals.backgroundAfter`. */
+  readonly maxWait?: Duration.Duration | undefined;
   /**
    * The session the call comes from, when the tool may be allowed for it (`Approval.GrantKind` `session`): its context
    * key, whether it is allowed already, and how to allow it.
    */
   readonly session?:
     | {
-        readonly contextId: McpContexts.ContextId;
+        /** Lazily ensures the session's `mcp_contexts` row only when a web-app approval is actually needed. */
+        readonly ensureContextId: Effect.Effect<McpContexts.ContextId, Database.DatabaseError>;
         readonly allowed: boolean;
         readonly allow: Effect.Effect<void>;
       }
     | undefined;
 }
 
-/** A wait in words: `5 minutes`, `90 seconds`. */
-const durationInWords = (duration: Duration.Duration): string => {
-  const seconds = Math.round(Duration.toSeconds(duration));
-  const [count, unit] = seconds % 60 === 0 ? [seconds / 60, "minute"] : [seconds, "second"];
-  return `${count} ${unit}${count === 1 ? "" : "s"}`;
-};
+/** What `Approvals.ask` decided: run now, ask the client inline, or detach as a pending background call. */
+export type AskOutcome = Data.TaggedEnum<{
+  Proceed: Record<never, never>;
+  InputRequired: { readonly input: McpServer.InputRequired };
+  PendingApproval: {
+    readonly approvalId: Approval.ApprovalId;
+    readonly url: string;
+    readonly expiresAt: DateTime.Utc;
+  };
+}>;
+export const AskOutcome = Data.taggedEnum<AskOutcome>();
 
 /**
  * Waits for the user's decision on a pending approval in the web app, telling the client meanwhile where to decide:
  * a log message once, and progress every `waitTickMillis` when the client asked for progress. `None` when no decision
- * came within `ServerConfig.approvalWait`. Interrupted when the client cancels the call or goes away; the approval
- * stays as it is, for a retry.
+ * came within `maxWait` (default `ServerConfig.backgroundAfter`). Interrupted when the client cancels the call or goes
+ * away; the approval stays as it is.
  */
 export const waitForApproval = Effect.fn("Approvals.waitForApproval")(function* (
   approvals: Approvals["Service"],
   toolCall: McpServer.ToolCall,
   approvalId: Approval.ApprovalId,
   url: string,
+  maxWait: Duration.Duration = approvals.backgroundAfter,
 ): Effect.fn.Return<Option.Option<Settled>> {
-  if (Duration.isZero(approvals.approvalWait)) {
+  if (Duration.isZero(maxWait)) {
     return Option.none();
   }
   const message = `Waiting for approval: ${url}`;
   const started = yield* Clock.currentTimeMillis;
-  const total = Duration.toSeconds(approvals.approvalWait);
+  const total = Duration.toSeconds(maxWait);
   yield* toolCall.log({ level: "notice", logger: "agx-hub", data: message });
   const tick = Effect.flatMap(Clock.currentTimeMillis, (now) =>
     toolCall.progress({ progress: (now - started) / 1000, total, message }),
   );
   return yield* approvals
-    .awaitDecision(approvalId, tick)
+    .awaitDecision(approvalId, tick, maxWait)
     .pipe(
       Effect.catchCause((cause) =>
         Effect.as(Effect.logWarning("Could not wait for an approval", cause), Option.none<Settled>()),
@@ -237,31 +249,30 @@ export const waitForApproval = Effect.fn("Approvals.waitForApproval")(function* 
 /**
  * Asks the user to allow an `ask` call: through an elicitation when the harness answers one inline, else (or when
  * the elicitation was cancelled rather than declined: the client may not have shown it) through an approval in the
- * web app, which the call waits for (`waitForApproval`), and which lets one identical retry through when the call
- * gave up waiting. `None` lets the call run; `Some` is the elicitation to answer with. A refusal fails with the tool
- * error to answer.
+ * web app, which the call waits for (`waitForApproval`). When no decision arrives in time, it answers
+ * `PendingApproval` so the caller can detach it as a durable background call.
  */
 export const ask = Effect.fn("Approvals.ask")(function* (
   approvals: Approvals["Service"],
   request: Ask,
-): Effect.fn.Return<Option.Option<McpServer.InputRequired>, McpError.McpToolError | Failure> {
+): Effect.fn.Return<AskOutcome, McpError.McpToolError | Failure> {
   const { call, args, toolCall, finish, session } = request;
   const tool = call.tool;
   const refuse = (text: string) => Effect.fail(McpError.toolError(tool, text));
   if (session?.allowed === true) {
-    return Option.none();
+    return AskOutcome.Proceed();
   }
   const remember = session !== undefined;
   const answer = toolCall.canElicit ? toolCall.elicited(approvalElicitation) : Option.none<McpServer.Elicited>();
   if (toolCall.canElicit && Option.isNone(answer)) {
     const shown = Object.keys(args).length === 0 ? null : yield* preview(args, messagePreviewChars);
-    return Option.some(
-      new McpServer.InputRequired({
+    return AskOutcome.InputRequired({
+      input: new McpServer.InputRequired({
         elicitations: {
           [approvalElicitation]: { message: request.question(shown), requestedSchema: approvalForm(remember) },
         },
       }),
-    );
+    });
   }
   // A cancelled elicitation is no answer: the client may have dismissed it unseen, so the web app asks instead.
   if (Option.isSome(answer) && answer.value.action !== "cancel") {
@@ -285,14 +296,15 @@ export const ask = Effect.fn("Approvals.ask")(function* (
     if (session !== undefined && "remember" in decided.value && decided.value.remember === "session") {
       yield* session.allow;
     }
-    return Option.none();
+    return AskOutcome.Proceed();
   }
-  const check = yield* approvals.check(call, args, session?.contextId ?? null);
+  const contextId = session === undefined ? null : yield* session.ensureContextId;
+  const check = yield* approvals.check(call, args, contextId);
   if (Check.guards.Approved(check)) {
-    return Option.none();
+    return AskOutcome.Proceed();
   }
   const url = request.approvalUrl(check.approvalId);
-  const waited = yield* waitForApproval(approvals, toolCall, check.approvalId, url).pipe(
+  const waited = yield* waitForApproval(approvals, toolCall, check.approvalId, url, request.maxWait).pipe(
     Effect.onInterrupt(() => finish("cancelled")),
   );
   if (Option.isSome(waited)) {
@@ -302,25 +314,21 @@ export const ask = Effect.fn("Approvals.ask")(function* (
       return yield* refuse(`The user denied the call of ${tool}`);
     }
     if (decision.status === "approved" && (yield* approvals.use(check.approvalId))) {
-      return Option.none();
+      return AskOutcome.Proceed();
     }
-  }
-  yield* finish("approval_required");
-  return yield* refuse(
-    Option.match(waited, {
-      onNone: () =>
-        `${request.subject} needs your approval` +
-        (Duration.isZero(approvals.approvalWait)
-          ? ""
-          : `, which did not come within ${durationInWords(approvals.approvalWait)}`) +
-        `. Approve it at ${url}, then call it again with the same arguments within ${approvedMillis / 60_000} ` +
-        `minutes.`,
-      // Used by an identical call in between, or run out: this one does not run on it.
-      onSome: () =>
-        `${request.subject} was approved, but the approval was used up or ran out before this call could use ` +
+    yield* finish("approval_required");
+    return yield* refuse(
+      `${request.subject} was approved, but the approval was used up or ran out before this call could use ` +
         `it, so it did not run. Call it again to be asked again.`,
-    }),
-  );
+    );
+  }
+  const state = yield* approvals.findState(check.approvalId);
+  const fallbackExpiry = DateTime.add(DateTime.toUtc(DateTime.makeUnsafe(yield* Clock.currentTimeMillis)), {
+    minutes: 15,
+  });
+  const expiresAt = Option.match(state, { onNone: () => fallbackExpiry, onSome: (row) => row.expiresAt });
+  yield* finish("approval_required");
+  return AskOutcome.PendingApproval({ approvalId: check.approvalId, url, expiresAt });
 });
 
 /** How the user decided an approval a call waited for. */
@@ -362,16 +370,19 @@ export class Approvals extends Context.Service<
       approvalId: Approval.ApprovalId,
       decision: Approval.Decision,
     ) => Effect.Effect<Decided, Approval.ApprovalNotFound | Session.InvalidRequest | Failure>;
-    /** How long a call waits for a decision (`ServerConfig.approvalWait`). */
-    readonly approvalWait: Duration.Duration;
+    /** How long a call waits inline before detaching (`ServerConfig.backgroundAfter`). */
+    readonly backgroundAfter: Duration.Duration;
     /**
-     * Waits until the approval is no longer pending, up to `approvalWait`; `None` when it still is by then. Runs `tick`
-     * at the start and every `waitTickMillis` while it waits.
+     * Waits until the approval is no longer pending, up to `maxWait` (default `backgroundAfter`); `None` when it still
+     * is by then. Runs `tick` at the start and every `waitTickMillis` while it waits.
      */
     readonly awaitDecision: (
       approvalId: Approval.ApprovalId,
       tick: Effect.Effect<void>,
+      maxWait?: Duration.Duration,
     ) => Effect.Effect<Option.Option<Settled>, Failure>;
+    /** Current stored state and expiry of an approval, if it exists. */
+    readonly findState: (approvalId: Approval.ApprovalId) => Effect.Effect<Option.Option<ApprovalStore.State>, Failure>;
     /** Uses up this approved call's approval while it is valid; `false` when it is not (used already, run out). */
     readonly use: (approvalId: Approval.ApprovalId) => Effect.Effect<boolean, Failure>;
   }
