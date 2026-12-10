@@ -1,6 +1,6 @@
 /**
  * Durable background tool calls: auto-backgrounding long-running or approval-held calls, explicit background starts,
- * session-scoped listing/status/waiting, HTTPS webhook notifications with HMAC-SHA256 signatures and SSRF protection,
+ * session-scoped listing/status/waiting, Standard Webhooks HTTPS notifications (HMAC-SHA256) with SSRF protection,
  * and restart recovery.
  */
 import type * as Approval from "@agx-hub/domain/Approval";

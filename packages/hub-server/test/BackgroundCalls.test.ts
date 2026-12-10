@@ -19,7 +19,7 @@ import * as DateTime from "effect/DateTime";
 import * as Deferred from "effect/Deferred";
 import * as Duration from "effect/Duration";
 import * as Effect from "effect/Effect";
-import * as Hex from "effect/encoding/Hex";
+import * as Base64 from "effect/encoding/Base64";
 import * as Exit from "effect/Exit";
 import * as Fiber from "effect/Fiber";
 import * as Layer from "effect/Layer";
@@ -189,7 +189,10 @@ interface RecordedWebhook {
   readonly url: string;
   readonly rawBody: string;
   readonly payload: BackgroundCalls.WebhookPayload | null;
-  readonly signature: string | null;
+  readonly webhookId: string | null;
+  readonly webhookTimestamp: string | null;
+  readonly webhookSignature: string | null;
+  readonly legacyHubSignature: string | null;
 }
 
 interface FakeWebhookReceiver {
@@ -256,12 +259,18 @@ const makeWebhookBoundary = Effect.gen(function* () {
           const bodyBytes = Predicate.isTagged(request.body, "Uint8Array") ? request.body.body : new Uint8Array();
           const rawBody = new TextDecoder().decode(bodyBytes);
           const payload = yield* decodeWebhookJson(rawBody).pipe(Effect.orElseSucceed(() => null));
-          const signature = Option.getOrNull(Headers.get(request.headers, "x-hub-signature-256"));
+          const webhookId = Option.getOrNull(Headers.get(request.headers, "webhook-id"));
+          const webhookTimestamp = Option.getOrNull(Headers.get(request.headers, "webhook-timestamp"));
+          const webhookSignature = Option.getOrNull(Headers.get(request.headers, "webhook-signature"));
+          const legacyHubSignature = Option.getOrNull(Headers.get(request.headers, "x-hub-signature-256"));
           const attemptIndex = yield* Ref.modify(attemptsByUrl, (map) => {
             const next = (map.get(url.href) ?? 0) + 1;
             return [next, new Map(map).set(url.href, next)] as const;
           });
-          yield* Ref.update(received, (all) => [...all, { url: url.href, rawBody, payload, signature }]);
+          yield* Ref.update(received, (all) => [
+            ...all,
+            { url: url.href, rawBody, payload, webhookId, webhookTimestamp, webhookSignature, legacyHubSignature },
+          ]);
           const respond = yield* Ref.get(responder);
           return yield* Effect.try({
             try: () => HttpClientResponse.fromWeb(request, respond(url.href, attemptIndex)),
@@ -362,13 +371,18 @@ const addMcpServer = Effect.fn("addMcpServer")(function* (
   });
 });
 
-const verifyHmacSha256 = (signingKey: string, rawBody: string, headerValue: string | null) =>
+const computeStandardWebhookSignature = (
+  rawKeyBytes: Uint8Array,
+  webhookId: string,
+  webhookTimestamp: string,
+  rawBody: string,
+) =>
   Effect.gen(function* () {
     const mac = yield* Mac.Mac;
     const encoder = new TextEncoder();
-    const key = yield* Mac.key(Mac.hmacSha256, encoder.encode(signingKey));
-    const expected = `sha256=${Hex.encode(yield* mac.sign(key, encoder.encode(rawBody)))}`;
-    return headerValue === expected;
+    const key = yield* Mac.key(Mac.hmacSha256, rawKeyBytes);
+    const signedBytes = encoder.encode(`${webhookId}.${webhookTimestamp}.${rawBody}`);
+    return `v1,${Base64.encode(yield* mac.sign(key, signedBytes))}`;
   }).pipe(Effect.provide(Mac.layerWebCrypto.pipe(Layer.provide(SecureRandom.layerWebCrypto))));
 
 const waitForWebhooks = (boundary: FakeWebhookReceiver, count: number) =>
@@ -1420,13 +1434,14 @@ describe("background calls: start, wait, list, and ownership", () => {
 });
 
 describe("background calls: hub_call_watch, webhooks, and SSRF protection", () => {
-  it.effect("delivers HMAC-SHA256 signed webhooks with signing_key and fires immediately for settled calls", () =>
+  it.effect("delivers Standard Webhooks signed POSTs with webhook-id, webhook-timestamp, and webhook-signature", () =>
     Effect.gen(function* () {
       const slow = yield* makeSlowUpstream;
       const boundary = yield* makeWebhookBoundary;
       const ctx = yield* Layer.build(buildServer(TestDatabase.layer, boundary));
 
       yield* Effect.gen(function* () {
+        yield* TestClock.setTime(1_700_000_000_750);
         const sql = yield* SqlClient.SqlClient;
         const { userId, membership, secret } = yield* TestServer.harness("wh-sign");
         yield* addMcpServer(membership, userId, "slow", `${slow.origin}/up/slow/mcp`);
@@ -1437,7 +1452,11 @@ describe("background calls: hub_call_watch, webhooks, and SSRF protection", () =
             .structuredContent,
         )).call_id;
 
-        const signingKey = "whsec-super-signing-key";
+        const rawKeyBytes = new Uint8Array([
+          0x01, 0x23, 0x45, 0x67, 0x89, 0xab, 0xcd, 0xef, 0xfe, 0xdc, 0xba, 0x98, 0x76, 0x54, 0x32, 0x10, 0x90, 0xa1,
+          0xb2, 0xc3, 0xd4, 0xe5, 0xf6, 0x07,
+        ]);
+        const signingKey = `whsec_${Base64.encode(rawKeyBytes)}`;
         const watchReg = yield* decodeWatch(
           (yield* client.callTool("hub_call_watch", {
             call_id: callId,
@@ -1463,17 +1482,275 @@ describe("background calls: hub_call_watch, webhooks, and SSRF protection", () =
           status: "completed",
           result: { content: [{ type: "text", text: "done: signed" }] },
         });
-        expect(yield* verifyHmacSha256(signingKey, hook?.rawBody ?? "", hook?.signature ?? null)).toBe(true);
-        expect(yield* verifyHmacSha256("wrong-key", hook?.rawBody ?? "", hook?.signature ?? null)).toBe(false);
+        expect(hook?.legacyHubSignature).toBeNull();
+        expect(hook?.webhookId).toBe(`msg_${watchReg.watch_id}`);
+        expect(hook?.webhookTimestamp).toBe("1700000000");
 
-        // Already-settled call POSTs immediately
-        yield* client.callTool("hub_call_watch", {
-          call_id: callId,
-          callback_url: "https://hooks.example.com/already-done",
+        const expectedSig = yield* computeStandardWebhookSignature(
+          rawKeyBytes,
+          hook?.webhookId ?? "",
+          hook?.webhookTimestamp ?? "",
+          hook?.rawBody ?? "",
+        );
+        expect(hook?.webhookSignature).toBe(expectedSig);
+
+        const utf8KeySig = yield* computeStandardWebhookSignature(
+          new TextEncoder().encode(signingKey),
+          hook?.webhookId ?? "",
+          hook?.webhookTimestamp ?? "",
+          hook?.rawBody ?? "",
+        );
+        expect(hook?.webhookSignature).not.toBe(utf8KeySig);
+
+        const wrongKeySig = yield* computeStandardWebhookSignature(
+          new Uint8Array([1, 2, 3, 4]),
+          hook?.webhookId ?? "",
+          hook?.webhookTimestamp ?? "",
+          hook?.rawBody ?? "",
+        );
+        expect(hook?.webhookSignature).not.toBe(wrongKeySig);
+      }).pipe(Effect.provide(ctx));
+    }).pipe(Effect.scoped),
+  );
+
+  it.effect(
+    "delivers unsigned webhooks immediately for settled calls with webhook-id and webhook-timestamp and omits webhook-signature",
+    () =>
+      Effect.gen(function* () {
+        const slow = yield* makeSlowUpstream;
+        const boundary = yield* makeWebhookBoundary;
+        const ctx = yield* Layer.build(buildServer(TestDatabase.layer, boundary));
+
+        yield* Effect.gen(function* () {
+          yield* TestClock.setTime(1_700_000_123_456);
+          const { userId, membership, secret } = yield* TestServer.harness("wh-unsigned");
+          yield* addMcpServer(membership, userId, "slow", `${slow.origin}/up/slow/mcp`);
+          const client = yield* TestServer.connect(secret);
+
+          const callId = (yield* decodeDetached(
+            (yield* client.callTool("hub_call_start", { server: "slow", tool: "work", arguments: { key: "unsigned" } }))
+              .structuredContent,
+          )).call_id;
+          yield* slow.release("unsigned");
+          yield* waitForCallStatus(client, callId, "completed");
+
+          const watchReg = yield* decodeWatch(
+            (yield* client.callTool("hub_call_watch", {
+              call_id: callId,
+              callback_url: "https://hooks.example.com/already-done",
+            })).structuredContent,
+          );
+          const delivered = yield* waitForWebhooks(boundary, 1);
+          const hook = delivered[0];
+          expect(hook?.url).toBe("https://hooks.example.com/already-done");
+          expect(hook?.webhookId).toBe(`msg_${watchReg.watch_id}`);
+          expect(hook?.webhookTimestamp).toBe("1700000123");
+          expect(hook?.webhookSignature).toBeNull();
+          expect(hook?.legacyHubSignature).toBeNull();
+        }).pipe(Effect.provide(ctx));
+      }).pipe(Effect.scoped),
+  );
+
+  it.effect("accepts both whsec_<base64> and plain <base64> signing keys for the same underlying key bytes", () =>
+    Effect.gen(function* () {
+      const slow = yield* makeSlowUpstream;
+      const boundary = yield* makeWebhookBoundary;
+      const ctx = yield* Layer.build(buildServer(TestDatabase.layer, boundary));
+
+      yield* Effect.gen(function* () {
+        yield* TestClock.setTime(1_700_000_500_000);
+        const { userId, membership, secret } = yield* TestServer.harness("wh-key-formats");
+        yield* addMcpServer(membership, userId, "slow", `${slow.origin}/up/slow/mcp`);
+        const client = yield* TestServer.connect(secret);
+
+        const callId = (yield* decodeDetached(
+          (yield* client.callTool("hub_call_start", { server: "slow", tool: "work", arguments: { key: "formats" } }))
+            .structuredContent,
+        )).call_id;
+        yield* slow.release("formats");
+        yield* waitForCallStatus(client, callId, "completed");
+
+        const rawKeyBytes = new Uint8Array([0xde, 0xad, 0xbe, 0xef, 0x10, 0x20, 0x30, 0x40, 0x55, 0xaa, 0xff, 0x00]);
+        const plainBase64 = Base64.encode(rawKeyBytes);
+        const prefixedKey = `whsec_${plainBase64}`;
+
+        const prefixedWatch = yield* decodeWatch(
+          (yield* client.callTool("hub_call_watch", {
+            call_id: callId,
+            callback_url: "https://hooks.example.com/prefixed",
+            signing_key: prefixedKey,
+          })).structuredContent,
+        );
+        const plainWatch = yield* decodeWatch(
+          (yield* client.callTool("hub_call_watch", {
+            call_id: callId,
+            callback_url: "https://hooks.example.com/plain",
+            signing_key: plainBase64,
+          })).structuredContent,
+        );
+
+        const hooks = yield* waitForWebhooks(boundary, 2);
+        const prefixedHook = hooks.find((h) => h.url === "https://hooks.example.com/prefixed");
+        const plainHook = hooks.find((h) => h.url === "https://hooks.example.com/plain");
+        expect(prefixedHook?.webhookId).toBe(`msg_${prefixedWatch.watch_id}`);
+        expect(plainHook?.webhookId).toBe(`msg_${plainWatch.watch_id}`);
+
+        const expectedPrefixed = yield* computeStandardWebhookSignature(
+          rawKeyBytes,
+          prefixedHook?.webhookId ?? "",
+          prefixedHook?.webhookTimestamp ?? "",
+          prefixedHook?.rawBody ?? "",
+        );
+        const expectedPlain = yield* computeStandardWebhookSignature(
+          rawKeyBytes,
+          plainHook?.webhookId ?? "",
+          plainHook?.webhookTimestamp ?? "",
+          plainHook?.rawBody ?? "",
+        );
+        expect(prefixedHook?.webhookSignature).toBe(expectedPrefixed);
+        expect(plainHook?.webhookSignature).toBe(expectedPlain);
+
+        // Neither key was used as raw UTF-8 text.
+        const utf8PlainSig = yield* computeStandardWebhookSignature(
+          new TextEncoder().encode(plainBase64),
+          plainHook?.webhookId ?? "",
+          plainHook?.webhookTimestamp ?? "",
+          plainHook?.rawBody ?? "",
+        );
+        expect(plainHook?.webhookSignature).not.toBe(utf8PlainSig);
+      }).pipe(Effect.provide(ctx));
+    }).pipe(Effect.scoped),
+  );
+
+  it.effect("keeps webhook-id identical across retries while refreshing webhook-timestamp and webhook-signature", () =>
+    Effect.gen(function* () {
+      const slow = yield* makeSlowUpstream;
+      const boundary = yield* makeWebhookBoundary;
+      const ctx = yield* Layer.build(buildServer(TestDatabase.layer, boundary));
+
+      yield* Effect.gen(function* () {
+        yield* TestClock.setTime(1_700_000_000_000);
+        const { userId, membership, secret } = yield* TestServer.harness("wh-retry-sig");
+        yield* addMcpServer(membership, userId, "slow", `${slow.origin}/up/slow/mcp`);
+        const client = yield* TestServer.connect(secret);
+
+        const callId = (yield* decodeDetached(
+          (yield* client.callTool("hub_call_start", { server: "slow", tool: "work", arguments: { key: "retry-sig" } }))
+            .structuredContent,
+        )).call_id;
+        yield* slow.release("retry-sig");
+        yield* waitForCallStatus(client, callId, "completed");
+
+        yield* Ref.set(boundary.responder, (_url, attempt) =>
+          attempt < 3 ? new Response("err", { status: 500 }) : new Response("ok", { status: 200 }),
+        );
+
+        const rawKeyBytes = new Uint8Array([0x0a, 0x1b, 0x2c, 0x3d, 0x4e, 0x5f, 0x60, 0x71, 0x82, 0x93, 0xa4, 0xb5]);
+        const watchReg = yield* decodeWatch(
+          (yield* client.callTool("hub_call_watch", {
+            call_id: callId,
+            callback_url: "https://hooks.example.com/flaky-signed",
+            signing_key: `whsec_${Base64.encode(rawKeyBytes)}`,
+          })).structuredContent,
+        );
+
+        yield* waitForWatchAttempts(client, callId, "https://hooks.example.com/flaky-signed", 1);
+        yield* TestClock.adjust("5 seconds");
+        yield* waitForWatchAttempts(client, callId, "https://hooks.example.com/flaky-signed", 2);
+        yield* TestClock.adjust("15 seconds");
+        const delivered = yield* waitForWatchAttempts(client, callId, "https://hooks.example.com/flaky-signed", 3);
+        expect(delivered).toMatchObject({ status: "delivered", attempts: 3, last_status_code: 200 });
+
+        const attempts = yield* waitForWebhooks(boundary, 3);
+        expect(attempts.map((a) => a.webhookId)).toEqual([
+          `msg_${watchReg.watch_id}`,
+          `msg_${watchReg.watch_id}`,
+          `msg_${watchReg.watch_id}`,
+        ]);
+        expect(attempts.map((a) => a.webhookTimestamp)).toEqual(["1700000000", "1700000005", "1700000020"]);
+        expect(new Set(attempts.map((a) => a.webhookSignature)).size).toBe(3);
+
+        for (const attempt of attempts) {
+          expect(attempt.legacyHubSignature).toBeNull();
+          const expected = yield* computeStandardWebhookSignature(
+            rawKeyBytes,
+            attempt.webhookId ?? "",
+            attempt.webhookTimestamp ?? "",
+            attempt.rawBody,
+          );
+          expect(attempt.webhookSignature).toBe(expected);
+        }
+      }).pipe(Effect.provide(ctx));
+    }).pipe(Effect.scoped),
+  );
+
+  it.effect("rejects malformed signing_key values with InvalidWatch on hub_call_watch", () =>
+    Effect.gen(function* () {
+      const slow = yield* makeSlowUpstream;
+      const boundary = yield* makeWebhookBoundary;
+      const ctx = yield* Layer.build(buildServer(TestDatabase.layer, boundary));
+
+      yield* Effect.gen(function* () {
+        const backgroundCalls = yield* BackgroundCalls.BackgroundCalls;
+        const contexts = yield* McpContexts.McpContexts;
+        const sql = yield* SqlClient.SqlClient;
+        const { userId, membership, clientId, tokenId, secret } = yield* TestServer.harness("wh-bad-key");
+        yield* addMcpServer(membership, userId, "slow", `${slow.origin}/up/slow/mcp`);
+        const client = yield* TestServer.connect(secret);
+
+        const callId = (yield* decodeDetached(
+          (yield* client.callTool("hub_call_start", { server: "slow", tool: "work", arguments: { key: "bad-key" } }))
+            .structuredContent,
+        )).call_id;
+
+        const contextId = yield* contexts.ensure({
+          userId,
+          clientId,
+          apiTokenId: tokenId,
+          oauthClientId: null,
+          launch: null,
         });
-        const afterImmediate = yield* waitForWebhooks(boundary, 2);
-        expect(afterImmediate[1]?.url).toBe("https://hooks.example.com/already-done");
-        expect(afterImmediate[1]?.signature).toBeNull();
+
+        for (const badKey of [
+          "",
+          "whsec_",
+          "whsec_not-valid-base64!",
+          "plain-non-base64-text",
+          "whsec_SGVsbG8",
+          "whsec_SGVs\nbG8=",
+          "whsec_SGVs-bG8=",
+          "====",
+        ]) {
+          const toolErr = yield* client
+            .callTool("hub_call_watch", {
+              call_id: callId,
+              callback_url: "https://hooks.example.com/bad-key",
+              signing_key: badKey,
+            })
+            .pipe(Effect.flip);
+          expect(toolErr.message).toMatch(/Standard Webhooks|whsec_<base64>/);
+
+          const serviceErr = yield* backgroundCalls
+            .watch(
+              { userId, contextId },
+              {
+                callId,
+                callbackUrl: "https://hooks.example.com/bad-key",
+                signingKey: badKey,
+              },
+            )
+            .pipe(Effect.flip);
+          expect(serviceErr._tag).toBe("InvalidWatch");
+          expect(serviceErr.message).toMatch(/Standard Webhooks|whsec_<base64>/);
+        }
+
+        const [countRow] = yield* sql<{ count: string }>`
+          SELECT count(*)::text AS count FROM background_call_watches WHERE call_id = ${callId}
+        `;
+        expect(Number(countRow?.count)).toBe(0);
+
+        yield* slow.release("bad-key");
+        yield* waitForCallStatus(client, callId, "completed");
       }).pipe(Effect.provide(ctx));
     }).pipe(Effect.scoped),
   );

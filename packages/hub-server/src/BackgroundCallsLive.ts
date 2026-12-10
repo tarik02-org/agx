@@ -13,7 +13,7 @@ import * as DateTime from "effect/DateTime";
 import * as Deferred from "effect/Deferred";
 import * as Duration from "effect/Duration";
 import * as Effect from "effect/Effect";
-import * as Hex from "effect/encoding/Hex";
+import * as Base64 from "effect/encoding/Base64";
 import * as Exit from "effect/Exit";
 import * as Fiber from "effect/Fiber";
 import * as Layer from "effect/Layer";
@@ -258,6 +258,21 @@ const parseUrl = (raw: string): Effect.Effect<URL, InvalidWatch> =>
     catch: () => new InvalidWatch({ message: `Invalid callback_url: ${raw}` }),
   });
 
+const signingKeyPrefix = "whsec_";
+const invalidSigningKeyMessage = "signing_key must be a Standard Webhooks key (whsec_<base64> or base64)";
+
+const decodeSigningKey = (raw: string): Effect.Effect<Uint8Array, InvalidWatch> => {
+  const encoded = raw.startsWith(signingKeyPrefix) ? raw.slice(signingKeyPrefix.length) : raw;
+  if (encoded.length === 0 || /[\r\n]/.test(encoded)) {
+    return Effect.fail(new InvalidWatch({ message: invalidSigningKeyMessage }));
+  }
+  const decoded = Base64.decode(encoded);
+  if (Result.isFailure(decoded) || decoded.success.byteLength === 0) {
+    return Effect.fail(new InvalidWatch({ message: invalidSigningKeyMessage }));
+  }
+  return Effect.succeed(decoded.success);
+};
+
 const failedStatuses = new Set<BackgroundCallStore.CallStatus>(["failed", "denied", "expired"]);
 
 const toWatchSummary = (watch: BackgroundCallStore.StoredWatch): WatchSummary => ({
@@ -484,7 +499,7 @@ export const makeBackgroundCalls = Effect.fn("makeBackgroundCalls")(function* ()
 
   const deliverWatch = Effect.fn("BackgroundCalls.deliverWatch")(function* (
     watch: BackgroundCallStore.StoredWatch,
-  ): Effect.fn.Return<void, Failure | CryptoError.CryptoError> {
+  ): Effect.fn.Return<void, Failure | CryptoError.CryptoError | InvalidWatch> {
     const found = yield* store.findById(watch.callId);
     if (Option.isNone(found)) {
       return;
@@ -512,13 +527,23 @@ export const makeBackgroundCalls = Effect.fn("makeBackgroundCalls")(function* ()
     const bodyBytes = utf8Encoder.encode(rawBody);
     const secret = yield* openSecret(watch.id, watch.sealedSecret);
 
+    const webhookId = `msg_${watch.id}`;
+    const webhookTimestamp = Math.floor((yield* Clock.currentTimeMillis) / 1000).toString();
+
     let request = HttpClientRequest.post(watch.callbackUrl).pipe(
       HttpClientRequest.bodyUint8Array(bodyBytes, "application/json"),
+      HttpClientRequest.setHeader("webhook-id", webhookId),
+      HttpClientRequest.setHeader("webhook-timestamp", webhookTimestamp),
     );
     if (secret !== null) {
-      const key = yield* Mac.key(Mac.hmacSha256, utf8Encoder.encode(secret));
-      const signature = Hex.encode(yield* mac.sign(key, bodyBytes));
-      request = HttpClientRequest.setHeader(request, "X-Hub-Signature-256", `sha256=${signature}`);
+      const keyBytes = yield* decodeSigningKey(secret);
+      const prefixBytes = utf8Encoder.encode(`${webhookId}.${webhookTimestamp}.`);
+      const signedPayload = new Uint8Array(prefixBytes.byteLength + bodyBytes.byteLength);
+      signedPayload.set(prefixBytes, 0);
+      signedPayload.set(bodyBytes, prefixBytes.byteLength);
+      const key = yield* Mac.key(Mac.hmacSha256, keyBytes);
+      const signature = Base64.encode(yield* mac.sign(key, signedPayload));
+      request = HttpClientRequest.setHeader(request, "webhook-signature", `v1,${signature}`);
     }
 
     const attempt = yield* webhookClient.execute(request).pipe(
@@ -1294,6 +1319,9 @@ export const makeBackgroundCalls = Effect.fn("makeBackgroundCalls")(function* ()
     });
     if (Option.isNone(found)) {
       return yield* new CallNotFound({ callId: input.callId });
+    }
+    if (input.signingKey !== undefined) {
+      yield* decodeSigningKey(input.signingKey);
     }
     const normalizedUrl = yield* validateCallbackUrl(input.callbackUrl);
     const watchId = yield* makeWatchId;

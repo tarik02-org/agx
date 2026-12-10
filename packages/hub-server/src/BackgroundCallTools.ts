@@ -80,8 +80,9 @@ const WatchParameters = Schema.Struct({
     description: "HTTPS URL to receive a JSON POST when the call settles",
   }),
   signing_key: Schema.optionalKey(
-    Schema.String.check(Schema.isMinLength(1), Schema.isMaxLength(256)).annotate({
-      description: "Optional HMAC-SHA256 signing key (sent as X-Hub-Signature-256: sha256=<hex>)",
+    Schema.String.check(Schema.isMaxLength(256)).annotate({
+      description:
+        "Optional Standard Webhooks signing key (whsec_<base64> or <base64>). Signs deliveries with webhook-signature: v1,<base64> (HMAC-SHA256 over <webhook-id>.<webhook-timestamp>.<raw-body>).",
     }),
   ),
 });
@@ -315,7 +316,7 @@ export const toolsFor = (input: ToolsInput): ReadonlyArray<McpServer.Tool<never>
     name: "hub_call_watch",
     title: "Watch a background call",
     description:
-      "Registers an HTTPS callback URL to receive a JSON POST when a background call from this session settles (or immediately if already settled). Pass signing_key to sign the raw body with X-Hub-Signature-256: sha256=<hex HMAC-SHA256>.",
+      "Registers an HTTPS callback URL to receive a Standard Webhooks JSON POST (with webhook-id and webhook-timestamp headers) when a background call from this session settles (or immediately if already settled). Pass signing_key (whsec_<base64> or <base64>) to include webhook-signature: v1,<base64>.",
     parameters: WatchParameters,
     handler: (params) =>
       Effect.gen(function* () {
