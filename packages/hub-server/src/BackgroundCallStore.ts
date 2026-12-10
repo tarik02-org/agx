@@ -122,14 +122,41 @@ export interface InsertWatch {
   readonly createdAt: Date;
 }
 
+export type BoundedInsertOutcome = "inserted" | "session_limit" | "user_limit";
+
+export type BoundedPendingOutcome =
+  | { readonly outcome: "inserted"; readonly id: CallId }
+  | { readonly outcome: "existing"; readonly id: CallId }
+  | { readonly outcome: "session_limit" }
+  | { readonly outcome: "user_limit" };
+
+export interface TransitionToPendingApproval {
+  readonly id: CallId;
+  readonly approvalId: Approval.ApprovalId;
+  readonly sealedPayload: Uint8Array;
+  readonly expiresAt: Date;
+}
+
 type Failure = Database.DatabaseError;
 
 export class BackgroundCallStore extends Context.Service<
   BackgroundCallStore,
   {
     readonly insertRunning: (call: InsertRunning) => Effect.Effect<void, Failure>;
+    /** Atomically checks session/user concurrency caps and inserts a `running` call inside a serialized transaction. */
+    readonly insertRunningBounded: (
+      call: InsertRunning & { readonly maxPerSession: number; readonly maxPerUser: number },
+    ) => Effect.Effect<BoundedInsertOutcome, Failure>;
     /** Inserts a pending-approval call or returns the existing pending call ID for the same session and approval. */
     readonly upsertPendingApproval: (call: UpsertPendingApproval) => Effect.Effect<CallId, Failure>;
+    /** Atomically checks session/user caps (skipping if already pending for the same approval) and upserts. */
+    readonly upsertPendingApprovalBounded: (
+      call: UpsertPendingApproval & { readonly maxPerSession: number; readonly maxPerUser: number },
+    ) => Effect.Effect<BoundedPendingOutcome, Failure>;
+    /** Transitions an already-detached `running` call in-place to `pending_approval` instead of creating a second row. */
+    readonly transitionRunningToPendingApproval: (
+      update: TransitionToPendingApproval,
+    ) => Effect.Effect<boolean, Failure>;
     readonly findOwned: (query: {
       readonly id: CallId;
       readonly userId: Session.UserId;
@@ -191,10 +218,15 @@ export class BackgroundCallStore extends Context.Service<
     readonly failExpiredLeases: (query: {
       readonly now: Date;
       readonly errorMessage: string;
+      readonly excludeIds?: ReadonlyArray<CallId> | undefined;
     }) => Effect.Effect<ReadonlyArray<CallId>, Failure>;
     /** Deletes settled calls older than `before`; returns how many were removed. */
     readonly deleteSettled: (before: Date) => Effect.Effect<number, Failure>;
     readonly insertWatch: (watch: InsertWatch) => Effect.Effect<void, Failure>;
+    /** Atomically checks `maxWatches` and inserts a watch; returns `false` if the cap was reached. */
+    readonly insertWatchBounded: (
+      watch: InsertWatch & { readonly maxWatches: number },
+    ) => Effect.Effect<boolean, Failure>;
     readonly countWatchesByCall: (callId: CallId) => Effect.Effect<number, Failure>;
     readonly listWatchesByCall: (callId: CallId) => Effect.Effect<ReadonlyArray<StoredWatch>, Failure>;
     /** Atomically claims pending watches of settled calls due at `now`, pushing their lease to `leaseUntil`. */

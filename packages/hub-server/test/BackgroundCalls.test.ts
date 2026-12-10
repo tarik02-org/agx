@@ -41,21 +41,25 @@ import * as HttpServerResponse from "effect/http/HttpServerResponse";
 import * as Dns from "effect/net/Dns";
 import * as NetAddress from "effect/net/NetAddress";
 import * as SqlClient from "effect/sql/SqlClient";
+import * as SqlError from "effect/sql/SqlError";
 import * as TestClock from "effect/testing/TestClock";
 import * as AccessGrants from "../src/AccessGrants.ts";
 import * as Approvals from "../src/Approvals.ts";
 import { AuthLive } from "../src/AuthLive.ts";
 import { AuthConfigTest } from "../src/AuthConfigTest.ts";
 import * as BackgroundCalls from "../src/BackgroundCalls.ts";
+import { makeBackgroundCalls } from "../src/BackgroundCallsLive.ts";
 import * as BackgroundCallStore from "../src/BackgroundCallStore.ts";
 import * as BackgroundCallWorker from "../src/BackgroundCallWorker.ts";
+import { makeBackgroundCallWorker } from "../src/BackgroundCallWorkerLive.ts";
 import { BlobStoreLive } from "../src/BlobStoreLive.ts";
 import { makeCleanup } from "../src/CleanupLive.ts";
 import * as Configuration from "../src/Configuration.ts";
+import * as Database from "../src/Database.ts";
 import { EventBusTest } from "../src/EventBusTest.ts";
 import * as McpContexts from "../src/McpContexts.ts";
 import * as NetworkGuard from "../src/NetworkGuard.ts";
-import { makeNetworkGuard } from "../src/NetworkGuardLive.ts";
+import { makeCheckedLookup, makeNetworkGuard, wrapPublicHttpClient } from "../src/NetworkGuardLive.ts";
 import * as Server from "../src/Server.ts";
 import type * as ServerConfig from "../src/ServerConfig.ts";
 import { ServerConfigTest } from "../src/ServerConfigTest.ts";
@@ -271,34 +275,28 @@ const makeWebhookBoundary = Effect.gen(function* () {
     }),
   ).pipe(Layer.provide(FetchHttpClient.layer));
 
-  // Keeps the real `makeNetworkGuard` policy/DNS validation while routing synthetic `*.example.com` webhook calls to
-  // the fake receiver (connect-time Undici DNS pinning is tested separately against a real local listener).
+  // Routes synthetic `*.example.com` webhook deliveries to the in-memory receiver while reusing `wrapPublicHttpClient`
+  // and `realGuard.checkPublicHost` (real `makePublicClient` SSRF behaviour is tested separately with a fake DNS layer).
   const layerNetworkGuard = Layer.effect(
     NetworkGuard.NetworkGuard,
     Effect.gen(function* () {
       const allowed = Result.getOrThrow(NetworkGuard.parseAllowed(["127.0.0.0/8"]));
       const realGuard = yield* makeNetworkGuard(allowed);
       const fakeHttp = yield* HttpClient.HttpClient;
+      const dnsCheckedFake = HttpClient.transform(fakeHttp, (response, request) =>
+        Effect.gen(function* () {
+          const refusal = yield* realGuard.checkPublicHost(new URL(request.url).hostname);
+          if (Option.isSome(refusal)) {
+            return yield* new HttpClientError.HttpClientError({
+              reason: new HttpClientError.TransportError({ request, description: refusal.value }),
+            });
+          }
+          return yield* response;
+        }),
+      );
       return NetworkGuard.NetworkGuard.of({
         ...realGuard,
-        makePublicClient: (options) => {
-          const base =
-            options?.httpsOnly === true
-              ? HttpClient.transform(fakeHttp, (response, request) =>
-                  new URL(request.url).protocol === "https:"
-                    ? response
-                    : Effect.fail(
-                        new HttpClientError.HttpClientError({
-                          reason: new HttpClientError.TransportError({
-                            request,
-                            description: "Callback URL must use https",
-                          }),
-                        }),
-                      ),
-                )
-              : fakeHttp;
-          return Effect.succeed(realGuard.guardPublic(base));
-        },
+        makePublicClient: (options) => Effect.succeed(wrapPublicHttpClient(dnsCheckedFake, options)),
       });
     }),
   );
@@ -384,6 +382,25 @@ const waitForWebhooks = (boundary: FakeWebhookReceiver, count: number) =>
     }
     return yield* Effect.die(`Expected ${count} webhooks, got ${(yield* Ref.get(boundary.received)).length}`);
   });
+
+const dualStackCheck = (hostname: string) =>
+  hostname === "dual.test"
+    ? Effect.succeed([ip("93.184.216.34"), ip("2001:4860:4860::8888")] as const)
+    : Effect.fail(new NetworkGuard.HostRefused({ reason: `${hostname} refused` }));
+
+const fakeDbError = (operation: string, reason: string) =>
+  new Database.DatabaseError({
+    operation,
+    cause: new SqlError.SqlError({ reason: new SqlError.UnknownError({ cause: new Error(reason) }) }),
+  });
+
+const makeCustomBgLayer = (serverConfig: Partial<ServerConfig.ServerConfig["Service"]> = {}) =>
+  Layer.mergeAll(
+    AuthConfigTest(),
+    ServerConfigTest({ version: "1.2.3", ...serverConfig }),
+    SecureRandom.layerWebCrypto,
+    Mac.layerWebCrypto.pipe(Layer.provide(SecureRandom.layerWebCrypto)),
+  );
 
 const waitForCallStatus = (
   client: McpClient.McpClient["Service"],
@@ -518,13 +535,30 @@ describe("background calls: auto-backgrounding and hub tools", () => {
         yield* TestClock.adjust("5 seconds");
         const detachedAnswer = yield* Fiber.join(fiber);
         expect(Predicate.isTagged(detachedAnswer, "InputRequired")).toBe(false);
+        const detached = yield* decodeDetached(
+          Predicate.isTagged(detachedAnswer, "InputRequired") ? undefined : detachedAnswer.structuredContent,
+        );
         expect(yield* Ref.get(progressMessages)).toEqual(["before-detach"]);
         expect(yield* Ref.get(logMessages)).toEqual(["log-before"]);
 
+        const contexts = yield* McpContexts.McpContexts;
+        const contextId = yield* contexts.ensure({
+          userId,
+          clientId,
+          apiTokenId: tokenId,
+          oauthClientId: null,
+          launch: null,
+        });
         yield* Deferred.succeed(release, undefined);
-        for (let i = 0; i < 50; i++) {
-          yield* Effect.yieldNow;
-        }
+        const waited = yield* backgroundCalls.wait({
+          owner: { userId, contextId },
+          callIds: [detached.call_id],
+          mode: "all",
+          failFast: false,
+          timeoutSeconds: 5,
+        });
+        expect(waited.timed_out).toBe(false);
+        expect(waited.calls[0]?.status).toBe("completed");
         expect(yield* Ref.get(progressMessages)).toEqual(["before-detach"]);
         expect(yield* Ref.get(logMessages)).toEqual(["log-before"]);
       }).pipe(Effect.provide(ctx));
@@ -688,9 +722,8 @@ describe("background calls: deferred approvals and approval races", () => {
     }).pipe(Effect.scoped),
   );
 
-  it.effect("settles denied, failed, expired, management, and access pending_approval calls", () =>
+  it.effect("settles a denied pending_approval call as denied", () =>
     Effect.gen(function* () {
-      const slow = yield* makeSlowUpstream;
       const boundary = yield* makeWebhookBoundary;
       const ctx = yield* Layer.build(
         buildServer(TestDatabase.layer, boundary).pipe(Layer.provideMerge(FakeUpstreams.layer)),
@@ -700,42 +733,74 @@ describe("background calls: deferred approvals and approval races", () => {
         const upstreams = yield* FakeUpstreams.Origin;
         const accessGrants = yield* AccessGrants.AccessGrants;
         const approvals = yield* Approvals.Approvals;
-        const { userId, membership, secret } = yield* TestServer.harness("approvals-outcomes", { manage: true });
+        const { userId, membership, secret } = yield* TestServer.harness("approvals-denied");
         const member = { userId, membership };
-
         yield* addMcpServer(membership, userId, "alpha", `${upstreams}/up/alpha/mcp`, {
           policy: { default: "ask", tools: {} },
         });
-        yield* addMcpServer(membership, userId, "slow", `${slow.origin}/up/slow/mcp`, {
-          policy: { default: "ask", tools: {} },
-        });
-        yield* addMcpServer(membership, userId, "onreq", `${upstreams}/up/beta/mcp`, { action: "request" });
         const client = yield* TestServer.connect(secret);
 
-        // 1. Denied call
         const deniedDetached = yield* decodeDetached(
           (yield* client.callTool("alpha__echo", { text: "deny-me" })).structuredContent,
         );
         const denyApproval = (yield* approvals.list(member)).find((a) => a.status === "pending" && a.tool === "echo");
+        expect(denyApproval).toBeDefined();
         if (denyApproval !== undefined) {
           yield* accessGrants.decide(member, denyApproval.id, { approve: false });
         }
         const deniedDetail = yield* waitForCallStatus(client, deniedDetached.call_id, "denied");
         expect(deniedDetail.error).toContain("denied");
+      }).pipe(Effect.provide(ctx));
+    }).pipe(Effect.scoped),
+  );
 
-        // 2. Approved call whose upstream returns a tool error -> `failed`
+  it.effect("settles an approved upstream call that returns an error as failed", () =>
+    Effect.gen(function* () {
+      const slow = yield* makeSlowUpstream;
+      const boundary = yield* makeWebhookBoundary;
+      const ctx = yield* Layer.build(buildServer(TestDatabase.layer, boundary));
+
+      yield* Effect.gen(function* () {
+        const accessGrants = yield* AccessGrants.AccessGrants;
+        const approvals = yield* Approvals.Approvals;
+        const { userId, membership, secret } = yield* TestServer.harness("approvals-failed");
+        const member = { userId, membership };
+        yield* addMcpServer(membership, userId, "slow", `${slow.origin}/up/slow/mcp`, {
+          policy: { default: "ask", tools: {} },
+        });
+        const client = yield* TestServer.connect(secret);
+
         const failDetached = yield* decodeDetached(
           (yield* client.callTool("slow__work", { key: "fail-k", fail: true })).structuredContent,
         );
         const failApproval = (yield* approvals.list(member)).find((a) => a.status === "pending" && a.tool === "work");
+        expect(failApproval).toBeDefined();
         if (failApproval !== undefined) {
           yield* accessGrants.decide(member, failApproval.id, { approve: true });
         }
         yield* slow.release("fail-k");
         const failedDetail = yield* waitForCallStatus(client, failDetached.call_id, "failed");
         expect(failedDetail.result?.isError).toBe(true);
+      }).pipe(Effect.provide(ctx));
+    }).pipe(Effect.scoped),
+  );
 
-        // 3. Deferred `hub_request_access` -> `completed` when approved
+  it.effect("settles an approved deferred hub_request_access call as completed", () =>
+    Effect.gen(function* () {
+      const boundary = yield* makeWebhookBoundary;
+      const ctx = yield* Layer.build(
+        buildServer(TestDatabase.layer, boundary).pipe(Layer.provideMerge(FakeUpstreams.layer)),
+      );
+
+      yield* Effect.gen(function* () {
+        const upstreams = yield* FakeUpstreams.Origin;
+        const accessGrants = yield* AccessGrants.AccessGrants;
+        const approvals = yield* Approvals.Approvals;
+        const { userId, membership, secret } = yield* TestServer.harness("approvals-access");
+        const member = { userId, membership };
+        yield* addMcpServer(membership, userId, "onreq", `${upstreams}/up/beta/mcp`, { action: "request" });
+        const client = yield* TestServer.connect(secret);
+
         const accessDetached = yield* decodeDetached(
           (yield* client.callTool("hub_request_access", { resource: "onreq", reason: "need beta" })).structuredContent,
         );
@@ -743,13 +808,31 @@ describe("background calls: deferred approvals and approval races", () => {
         const accessApproval = (yield* approvals.list(member)).find(
           (a) => a.status === "pending" && a.kind === "access",
         );
+        expect(accessApproval).toBeDefined();
         if (accessApproval !== undefined) {
           yield* accessGrants.decide(member, accessApproval.id, { approve: true, grant: "session" });
         }
         const accessDone = yield* waitForCallStatus(client, accessDetached.call_id, "completed");
         expect(accessDone.result).toBeDefined();
+      }).pipe(Effect.provide(ctx));
+    }).pipe(Effect.scoped),
+  );
 
-        // 4. Unanswered pending approval expires after 15 minutes and fires registered watch
+  it.effect("expires an unanswered pending_approval call after 15 minutes and fires its watch", () =>
+    Effect.gen(function* () {
+      const boundary = yield* makeWebhookBoundary;
+      const ctx = yield* Layer.build(
+        buildServer(TestDatabase.layer, boundary).pipe(Layer.provideMerge(FakeUpstreams.layer)),
+      );
+
+      yield* Effect.gen(function* () {
+        const upstreams = yield* FakeUpstreams.Origin;
+        const { userId, membership, secret } = yield* TestServer.harness("approvals-expired");
+        yield* addMcpServer(membership, userId, "alpha", `${upstreams}/up/alpha/mcp`, {
+          policy: { default: "ask", tools: {} },
+        });
+        const client = yield* TestServer.connect(secret);
+
         const expDetached = yield* decodeDetached(
           (yield* client.callTool("alpha__echo", { text: "expire-me" })).structuredContent,
         );
@@ -910,6 +993,55 @@ describe("background calls: deferred approvals and approval races", () => {
     }).pipe(Effect.scoped),
   );
 
+  it.effect("reconcile settles a denied approval past expires_at as denied rather than expired", () =>
+    Effect.gen(function* () {
+      const boundary = yield* makeWebhookBoundary;
+      const ctx = yield* Layer.build(
+        buildServer(TestDatabase.layer, boundary).pipe(Layer.provideMerge(FakeUpstreams.layer)),
+      );
+
+      yield* Effect.gen(function* () {
+        const upstreams = yield* FakeUpstreams.Origin;
+        const sql = yield* SqlClient.SqlClient;
+        const worker = yield* BackgroundCallWorker.BackgroundCallWorker;
+        const approvals = yield* Approvals.Approvals;
+        const { userId, membership, secret } = yield* TestServer.harness("reconcile-order");
+        const member = { userId, membership };
+        yield* addMcpServer(membership, userId, "alpha", `${upstreams}/up/alpha/mcp`, {
+          policy: { default: "ask", tools: {} },
+        });
+        const client = yield* TestServer.connect(secret);
+
+        const detached = yield* decodeDetached(
+          (yield* client.callTool("alpha__echo", { text: "denied-near-expiry" })).structuredContent,
+        );
+        const apv = (yield* approvals.list(member)).find((a) => a.status === "pending" && a.tool === "echo");
+        expect(apv).toBeDefined();
+        if (apv === undefined) {
+          return;
+        }
+
+        // Unlike `approved`, `expirePending` does not skip `denied` rows — so `reconcile` MUST process decided
+        // approvals before running `sweepOnce`, otherwise this call settles as `expired` instead of `denied`.
+        const now = yield* DateTime.now;
+        const decidedAt = DateTime.toDateUtc(now);
+        const pastCallExpiry = DateTime.toDateUtc(DateTime.subtract(now, { minutes: 1 }));
+        yield* sql`
+          UPDATE approvals SET status = 'denied', decided_at = ${decidedAt} WHERE id = ${apv.id}
+        `;
+        yield* sql`
+          UPDATE background_calls SET expires_at = ${pastCallExpiry} WHERE id = ${detached.call_id}
+        `;
+
+        yield* worker.reconcile;
+        const settled = yield* decodeDetail(
+          (yield* client.callTool("hub_call_status", { call_id: detached.call_id })).structuredContent,
+        );
+        expect(settled.status).toBe("denied");
+      }).pipe(Effect.provide(ctx));
+    }).pipe(Effect.scoped),
+  );
+
   it.effect("settles a pending_approval call as expired when another call consumes its approval", () =>
     Effect.gen(function* () {
       const boundary = yield* makeWebhookBoundary;
@@ -1063,7 +1195,83 @@ describe("background calls: start, wait, list, and ownership", () => {
     }).pipe(Effect.scoped),
   );
 
-  it.effect("hub_call_wait supports all, any, at_least, fail_fast, and timeout_seconds", () =>
+  it.effect("hub_call_wait with mode=any returns as soon as any call settles", () =>
+    Effect.gen(function* () {
+      const slow = yield* makeSlowUpstream;
+      const boundary = yield* makeWebhookBoundary;
+      const ctx = yield* Layer.build(buildServer(TestDatabase.layer, boundary));
+
+      yield* Effect.gen(function* () {
+        const { userId, membership, secret } = yield* TestServer.harness("wait-any");
+        yield* addMcpServer(membership, userId, "slow", `${slow.origin}/up/slow/mcp`);
+        const client = yield* TestServer.connect(secret);
+
+        const c1 = (yield* decodeDetached(
+          (yield* client.callTool("hub_call_start", { server: "slow", tool: "work", arguments: { key: "wa1" } }))
+            .structuredContent,
+        )).call_id;
+        const c2 = (yield* decodeDetached(
+          (yield* client.callTool("hub_call_start", { server: "slow", tool: "work", arguments: { key: "wa2" } }))
+            .structuredContent,
+        )).call_id;
+
+        const anyFiber = yield* Effect.forkChild(
+          client.callTool("hub_call_wait", { call_ids: [c1, c2], mode: "any" }, { timeout: callTimeout }),
+        );
+        yield* slow.release("wa1");
+        const anyResult = yield* decodeWait((yield* Fiber.join(anyFiber)).structuredContent);
+        expect(anyResult.timed_out).toBe(false);
+        expect(anyResult.calls.map((c) => c.status)).toEqual(["completed", "running"]);
+
+        yield* slow.release("wa2");
+      }).pipe(Effect.provide(ctx));
+    }).pipe(Effect.scoped),
+  );
+
+  it.effect("hub_call_wait with mode=at_least returns once count calls settle", () =>
+    Effect.gen(function* () {
+      const slow = yield* makeSlowUpstream;
+      const boundary = yield* makeWebhookBoundary;
+      const ctx = yield* Layer.build(buildServer(TestDatabase.layer, boundary));
+
+      yield* Effect.gen(function* () {
+        const { userId, membership, secret } = yield* TestServer.harness("wait-at-least");
+        yield* addMcpServer(membership, userId, "slow", `${slow.origin}/up/slow/mcp`);
+        const client = yield* TestServer.connect(secret);
+
+        const c1 = (yield* decodeDetached(
+          (yield* client.callTool("hub_call_start", { server: "slow", tool: "work", arguments: { key: "wl1" } }))
+            .structuredContent,
+        )).call_id;
+        const c2 = (yield* decodeDetached(
+          (yield* client.callTool("hub_call_start", { server: "slow", tool: "work", arguments: { key: "wl2" } }))
+            .structuredContent,
+        )).call_id;
+        const c3 = (yield* decodeDetached(
+          (yield* client.callTool("hub_call_start", { server: "slow", tool: "work", arguments: { key: "wl3" } }))
+            .structuredContent,
+        )).call_id;
+
+        const atLeastFiber = yield* Effect.forkChild(
+          client.callTool(
+            "hub_call_wait",
+            { call_ids: [c1, c2, c3], mode: "at_least", count: 2 },
+            { timeout: callTimeout },
+          ),
+        );
+        yield* slow.release("wl1");
+        yield* slow.release("wl2");
+        const atLeastResult = yield* decodeWait((yield* Fiber.join(atLeastFiber)).structuredContent);
+        expect(atLeastResult.timed_out).toBe(false);
+        expect(atLeastResult.calls.filter((c) => c.status === "completed")).toHaveLength(2);
+        expect(atLeastResult.calls.filter((c) => c.status === "running")).toHaveLength(1);
+
+        yield* slow.release("wl3");
+      }).pipe(Effect.provide(ctx));
+    }).pipe(Effect.scoped),
+  );
+
+  it.effect("hub_call_wait with fail_fast returns immediately when any call is denied", () =>
     Effect.gen(function* () {
       const slow = yield* makeSlowUpstream;
       const boundary = yield* makeWebhookBoundary;
@@ -1075,7 +1283,7 @@ describe("background calls: start, wait, list, and ownership", () => {
         const upstreams = yield* FakeUpstreams.Origin;
         const accessGrants = yield* AccessGrants.AccessGrants;
         const approvals = yield* Approvals.Approvals;
-        const { userId, membership, secret } = yield* TestServer.harness("wait-modes");
+        const { userId, membership, secret } = yield* TestServer.harness("wait-fail-fast");
         const member = { userId, membership };
         yield* addMcpServer(membership, userId, "slow", `${slow.origin}/up/slow/mcp`);
         yield* addMcpServer(membership, userId, "alpha", `${upstreams}/up/alpha/mcp`, {
@@ -1083,57 +1291,27 @@ describe("background calls: start, wait, list, and ownership", () => {
         });
         const client = yield* TestServer.connect(secret);
 
-        const c1 = (yield* decodeDetached(
-          (yield* client.callTool("hub_call_start", { server: "slow", tool: "work", arguments: { key: "w1" } }))
+        const running = (yield* decodeDetached(
+          (yield* client.callTool("hub_call_start", { server: "slow", tool: "work", arguments: { key: "wff" } }))
             .structuredContent,
         )).call_id;
-        const c2 = (yield* decodeDetached(
-          (yield* client.callTool("hub_call_start", { server: "slow", tool: "work", arguments: { key: "w2" } }))
-            .structuredContent,
-        )).call_id;
-        const c3 = (yield* decodeDetached(
-          (yield* client.callTool("hub_call_start", { server: "slow", tool: "work", arguments: { key: "w3" } }))
-            .structuredContent,
-        )).call_id;
-
-        // `any` returns as soon as c1 settles
-        const anyFiber = yield* Effect.forkChild(
-          client.callTool("hub_call_wait", { call_ids: [c1, c2, c3], mode: "any" }, { timeout: callTimeout }),
-        );
-        yield* slow.release("w1");
-        const anyResult = yield* decodeWait((yield* Fiber.join(anyFiber)).structuredContent);
-        expect(anyResult.timed_out).toBe(false);
-        expect(anyResult.calls.map((c) => c.status)).toEqual(["completed", "running", "running"]);
-
-        // `at_least` count=2 returns once c2 settles
-        const atLeastFiber = yield* Effect.forkChild(
-          client.callTool(
-            "hub_call_wait",
-            { call_ids: [c1, c2, c3], mode: "at_least", count: 2 },
-            { timeout: callTimeout },
-          ),
-        );
-        yield* slow.release("w2");
-        const atLeastResult = yield* decodeWait((yield* Fiber.join(atLeastFiber)).structuredContent);
-        expect(atLeastResult.timed_out).toBe(false);
-        expect(atLeastResult.calls.filter((c) => c.status === "completed")).toHaveLength(2);
-
-        // `fail_fast` returns immediately when one call is denied while c3 is still running
-        const c4 = (yield* decodeDetached(
+        const pending = (yield* decodeDetached(
           (yield* client.callTool("hub_call_start", {
             server: "alpha",
             tool: "echo",
             arguments: { text: "ff" },
           })).structuredContent,
         )).call_id;
+
         const ffFiber = yield* Effect.forkChild(
           client.callTool(
             "hub_call_wait",
-            { call_ids: [c3, c4], mode: "all", fail_fast: true },
+            { call_ids: [running, pending], mode: "all", fail_fast: true },
             { timeout: callTimeout },
           ),
         );
         const apv = (yield* approvals.list(member)).find((a) => a.status === "pending");
+        expect(apv).toBeDefined();
         if (apv !== undefined) {
           yield* accessGrants.decide(member, apv.id, { approve: false });
         }
@@ -1141,12 +1319,32 @@ describe("background calls: start, wait, list, and ownership", () => {
         expect(ffResult.timed_out).toBe(false);
         expect(ffResult.calls.map((c) => c.status)).toEqual(["running", "denied"]);
 
-        // `timeout_seconds` returns `timed_out: true` with current states
+        yield* slow.release("wff");
+      }).pipe(Effect.provide(ctx));
+    }).pipe(Effect.scoped),
+  );
+
+  it.effect("hub_call_wait with timeout_seconds returns timed_out=true with current states", () =>
+    Effect.gen(function* () {
+      const slow = yield* makeSlowUpstream;
+      const boundary = yield* makeWebhookBoundary;
+      const ctx = yield* Layer.build(buildServer(TestDatabase.layer, boundary));
+
+      yield* Effect.gen(function* () {
+        const { userId, membership, secret } = yield* TestServer.harness("wait-timeout");
+        yield* addMcpServer(membership, userId, "slow", `${slow.origin}/up/slow/mcp`);
+        const client = yield* TestServer.connect(secret);
+
+        const c1 = (yield* decodeDetached(
+          (yield* client.callTool("hub_call_start", { server: "slow", tool: "work", arguments: { key: "wt1" } }))
+            .structuredContent,
+        )).call_id;
+
         const waitEntered = yield* Deferred.make<void>();
         const timeoutFiber = yield* Effect.forkChild(
           client.callTool(
             "hub_call_wait",
-            { call_ids: [c3], timeout_seconds: 2 },
+            { call_ids: [c1], timeout_seconds: 2 },
             { timeout: callTimeout, onProgress: () => Effect.asVoid(Deferred.succeed(waitEntered, undefined)) },
           ),
         );
@@ -1156,7 +1354,7 @@ describe("background calls: start, wait, list, and ownership", () => {
         expect(timeoutResult.timed_out).toBe(true);
         expect(timeoutResult.calls[0]?.status).toBe("running");
 
-        yield* slow.release("w3");
+        yield* slow.release("wt1");
       }).pipe(Effect.provide(ctx));
     }).pipe(Effect.scoped),
   );
@@ -1340,81 +1538,107 @@ describe("background calls: hub_call_watch, webhooks, and SSRF protection", () =
     }).pipe(Effect.scoped),
   );
 
-  it.effect(
-    "refuses non-HTTPS, internal, unresolvable, and HTTP-redirect callback URLs with generic transport errors",
-    () =>
-      Effect.gen(function* () {
-        const slow = yield* makeSlowUpstream;
-        const boundary = yield* makeWebhookBoundary;
-        const ctx = yield* Layer.build(buildServer(TestDatabase.layer, boundary));
+  it.effect("refuses bad callback URLs up front and hides blind-SSRF details in watch last_error", () =>
+    Effect.gen(function* () {
+      const slow = yield* makeSlowUpstream;
+      const boundary = yield* makeWebhookBoundary;
+      const ctx = yield* Layer.build(buildServer(TestDatabase.layer, boundary));
 
-        yield* Effect.gen(function* () {
-          const { userId, membership, secret } = yield* TestServer.harness("wh-ssrf");
-          yield* addMcpServer(membership, userId, "slow", `${slow.origin}/up/slow/mcp`);
-          const client = yield* TestServer.connect(secret);
+      yield* Effect.gen(function* () {
+        const { userId, membership, secret } = yield* TestServer.harness("wh-ssrf");
+        yield* addMcpServer(membership, userId, "slow", `${slow.origin}/up/slow/mcp`);
+        const client = yield* TestServer.connect(secret);
 
-          const callId = (yield* decodeDetached(
-            (yield* client.callTool("hub_call_start", { server: "slow", tool: "work", arguments: { key: "ssrf" } }))
-              .structuredContent,
-          )).call_id;
+        const callId = (yield* decodeDetached(
+          (yield* client.callTool("hub_call_start", { server: "slow", tool: "work", arguments: { key: "ssrf" } }))
+            .structuredContent,
+        )).call_id;
 
-          for (const badUrl of [
-            "http://hooks.example.com/plain",
-            "https://127.0.0.1/cb",
-            "https://localhost/cb",
-            "https://10.0.0.5/cb",
-            "https://169.254.169.254/latest",
-            "https://[::1]/cb",
-            "https://internal.example.com/cb",
-            "https://metadata.example.com/cb",
-            "https://nxdomain.example.com/cb",
-          ]) {
-            const err = yield* client
-              .callTool("hub_call_watch", { call_id: callId, callback_url: badUrl })
-              .pipe(Effect.flip);
-            expect(err.message).toMatch(/https|refused/i);
-            expect(err.message).not.toContain("127.0.0.1");
-            expect(err.message).not.toContain("169.254.169.254");
-          }
+        for (const badUrl of [
+          "http://hooks.example.com/plain",
+          "https://127.0.0.1/cb",
+          "https://localhost/cb",
+          "https://10.0.0.5/cb",
+          "https://169.254.169.254/latest",
+          "https://[::1]/cb",
+          "https://[::ffff:127.0.0.1]/cb",
+          "https://internal.example.com/cb",
+          "https://metadata.example.com/cb",
+          "https://nxdomain.example.com/cb",
+        ]) {
+          const err = yield* client
+            .callTool("hub_call_watch", { call_id: callId, callback_url: badUrl })
+            .pipe(Effect.flip);
+          expect(err.message).toMatch(/https|refused/i);
+          expect(err.message).not.toContain("127.0.0.1");
+          expect(err.message).not.toContain("169.254.169.254");
+        }
 
-          // Delivery-time DNS rebinding and HTTP redirects are blocked and collapse to a generic transport error
-          // (no blind SSRF oracle in `last_error`).
-          yield* client.callTool("hub_call_watch", {
-            call_id: callId,
-            callback_url: "https://rebind.example.com/cb",
-          });
-          yield* Ref.set(boundary.responder, (url) =>
-            url.endsWith("/redirect-http")
-              ? new Response(null, { status: 302, headers: { location: "http://hooks.example.com/leaked" } })
-              : new Response("ok", { status: 200 }),
-          );
-          yield* boundary.setRebindTarget("127.0.0.1");
-          yield* slow.release("ssrf");
-          yield* waitForCallStatus(client, callId, "completed");
+        // Delivery-time transport failure collapses to a generic message (no blind SSRF oracle in `last_error`).
+        yield* client.callTool("hub_call_watch", {
+          call_id: callId,
+          callback_url: "https://rebind.example.com/cb",
+        });
+        yield* boundary.setRebindTarget("127.0.0.1");
+        yield* slow.release("ssrf");
+        yield* waitForCallStatus(client, callId, "completed");
 
-          const rebindWatch = yield* waitForWatchAttempts(client, callId, "https://rebind.example.com/cb", 1);
-          expect(rebindWatch.last_status_code).toBeNull();
-          expect(rebindWatch.last_error).toBe(BackgroundCalls.webhookDeliveryFailedMessage);
-          expect(yield* Ref.get(boundary.received)).toEqual([]);
-
-          yield* client.callTool("hub_call_watch", {
-            call_id: callId,
-            callback_url: "https://redirect.example.com/redirect-http",
-          });
-          const redirectWatch = yield* waitForWatchAttempts(
-            client,
-            callId,
-            "https://redirect.example.com/redirect-http",
-            1,
-          );
-          expect(redirectWatch.last_status_code).toBeNull();
-          expect(redirectWatch.last_error).toBe(BackgroundCalls.webhookDeliveryFailedMessage);
-          expect((yield* Ref.get(boundary.received)).some((r) => r.url.startsWith("http://"))).toBe(false);
-        }).pipe(Effect.provide(ctx));
-      }).pipe(Effect.scoped),
+        const rebindWatch = yield* waitForWatchAttempts(client, callId, "https://rebind.example.com/cb", 1);
+        expect(rebindWatch.last_status_code).toBeNull();
+        expect(rebindWatch.last_error).toBe(BackgroundCalls.webhookDeliveryFailedMessage);
+        expect(yield* Ref.get(boundary.received)).toEqual([]);
+      }).pipe(Effect.provide(ctx));
+    }).pipe(Effect.scoped),
   );
 
-  it.effect("pins DNS resolution at TCP connect time via Undici connect.lookup and refuses failed lookups", () =>
+  it.effect("wrapPublicHttpClient refuses https-to-http redirects and redirects to internal IP literals", () =>
+    Effect.gen(function* () {
+      const seenUrls = yield* Ref.make<ReadonlyArray<string>>([]);
+      const fakeBase = HttpClient.make((request) =>
+        Effect.gen(function* () {
+          yield* Ref.update(seenUrls, (urls) => [...urls, request.url]);
+          if (request.url === "https://start.example/redir-302") {
+            return HttpClientResponse.fromWeb(
+              request,
+              new Response(null, { status: 302, headers: { location: "http://victim.example/leaked" } }),
+            );
+          }
+          if (request.url === "https://start.example/redir-307") {
+            return HttpClientResponse.fromWeb(
+              request,
+              new Response(null, { status: 307, headers: { location: "http://victim.example/leaked-post" } }),
+            );
+          }
+          if (request.url === "https://start.example/redir-ip") {
+            return HttpClientResponse.fromWeb(
+              request,
+              new Response(null, { status: 302, headers: { location: "https://[::ffff:127.0.0.1]/secret" } }),
+            );
+          }
+          return HttpClientResponse.fromWeb(request, new Response("ok", { status: 200 }));
+        }),
+      );
+      const client = wrapPublicHttpClient(fakeBase, { httpsOnly: true });
+
+      const err302 = yield* client.execute(HttpClientRequest.post("https://start.example/redir-302")).pipe(Effect.flip);
+      expect(err302.message).toContain("https");
+
+      const err307 = yield* client.execute(HttpClientRequest.post("https://start.example/redir-307")).pipe(Effect.flip);
+      expect(err307.message).toContain("https");
+
+      const errIp = yield* client.execute(HttpClientRequest.post("https://start.example/redir-ip")).pipe(Effect.flip);
+      expect(errIp.message).toContain("not a public address");
+
+      const requested = yield* Ref.get(seenUrls);
+      expect(requested).toEqual([
+        "https://start.example/redir-302",
+        "https://start.example/redir-307",
+        "https://start.example/redir-ip",
+      ]);
+    }),
+  );
+
+  it.effect("real makePublicClient refuses IPv4 literal URLs before dialing", () =>
     Effect.gen(function* () {
       const hits = yield* Ref.make(0);
       const localRoute = HttpRouter.use((router) =>
@@ -1435,63 +1659,213 @@ describe("background calls: hub_call_watch, webhooks, and SSRF protection", () =
       ).pipe(Effect.provide(localServer));
       const port = new URL(localOrigin).port;
 
-      const lookupCount = yield* Ref.make(0);
-      const rebindingDns = Layer.succeed(
+      const emptyDns = Layer.succeed(
         Dns.Dns,
         Dns.make({
-          lookup: (hostname) => {
-            const name = String(hostname).toLowerCase();
-            if (name === "fail.test") {
-              return Effect.fail(new Dns.DnsError({ reason: "NotFound", method: "lookup", hostname: name }));
-            }
-            if (name === "rebind-connect.test") {
-              return Ref.modify(lookupCount, (n) => [n + 1, n + 1] as const).pipe(
-                Effect.map((call) => (call === 1 ? [ip("93.184.216.34")] : [ip("127.0.0.1")])),
-              );
-            }
-            return Effect.succeed([ip("127.0.0.1")]);
-          },
+          lookup: (hostname) =>
+            Effect.fail(new Dns.DnsError({ reason: "NotFound", method: "lookup", hostname: String(hostname) })),
         }),
       );
 
       yield* Effect.gen(function* () {
         const guard = yield* makeNetworkGuard({ networks: [], hosts: [] });
-        const publicClient = yield* guard.makePublicClient();
+        const httpsClient = yield* guard.makePublicClient({ httpsOnly: true });
+        const plainClient = yield* guard.makePublicClient();
 
-        // 1. Pre-check succeeds on 1st lookup (93.184.216.34); connect-time lookup sees 127.0.0.1 and aborts before dialing.
-        expect(Option.isNone(yield* guard.checkPublicHost("rebind-connect.test"))).toBe(true);
-        const rebindErr = yield* publicClient
-          .get(`http://rebind-connect.test:${port}/secret-internal`)
-          .pipe(Effect.flip);
-        expect(rebindErr).toBeDefined();
-        expect(yield* Ref.get(hits)).toBe(0);
+        for (const url of [
+          `https://127.0.0.1:${port}/secret-internal`,
+          "https://10.0.0.1/cb",
+          "https://169.254.169.254/latest/meta-data/",
+          "https://172.16.0.1/cb",
+          "https://192.168.1.1/cb",
+          "https://0.0.0.0/cb",
+        ]) {
+          const err = yield* httpsClient.get(url).pipe(Effect.flip);
+          expect(err.message).toContain("not a public address");
+        }
 
-        // 2. DNS lookup failure fails closed (refused both at checkPublicHost and at connect time).
-        expect(Option.isSome(yield* guard.checkPublicHost("fail.test"))).toBe(true);
-        const dnsErr = yield* publicClient.get(`http://fail.test:${port}/secret-internal`).pipe(Effect.flip);
-        expect(dnsErr).toBeDefined();
+        const localHttpErr = yield* plainClient.get(`http://127.0.0.1:${port}/secret-internal`).pipe(Effect.flip);
+        expect(localHttpErr.message).toContain("not a public address");
         expect(yield* Ref.get(hits)).toBe(0);
-      }).pipe(Effect.provide(rebindingDns));
+      }).pipe(Effect.provide(emptyDns));
     }).pipe(Effect.scoped),
+  );
+
+  it.effect("real makePublicClient refuses IPv6 and IPv4-mapped literal URLs before dialing", () =>
+    Effect.gen(function* () {
+      const emptyDns = Layer.succeed(
+        Dns.Dns,
+        Dns.make({
+          lookup: (hostname) =>
+            Effect.fail(new Dns.DnsError({ reason: "NotFound", method: "lookup", hostname: String(hostname) })),
+        }),
+      );
+
+      yield* Effect.gen(function* () {
+        const guard = yield* makeNetworkGuard({ networks: [], hosts: [] });
+        const httpsClient = yield* guard.makePublicClient({ httpsOnly: true });
+
+        for (const url of [
+          "https://[::1]/cb",
+          "https://[::]/cb",
+          "https://[fe80::1]/cb",
+          "https://[fd00::1]/cb",
+          "https://[::ffff:127.0.0.1]/cb",
+          "https://[::ffff:10.0.0.1]/cb",
+          "https://[::ffff:169.254.169.254]/cb",
+          "https://[::ffff:7f00:1]/cb",
+        ]) {
+          const err = yield* httpsClient.get(url).pipe(Effect.flip);
+          expect(err.message).toContain("not a public address");
+        }
+        const scopedErr = yield* httpsClient.get("https://[fe80::1%25lo0]/cb").pipe(Effect.flip);
+        expect(scopedErr.message).toContain("Invalid URL");
+      }).pipe(Effect.provide(emptyDns));
+    }).pipe(Effect.scoped),
+  );
+
+  it.effect(
+    "real makePublicClient pins DNS at connect time via connect.lookup, refusing rebinding, mixed IPs, and lookup failures",
+    () =>
+      Effect.gen(function* () {
+        const hits = yield* Ref.make(0);
+        const localRoute = HttpRouter.use((router) =>
+          router.add(
+            "*",
+            "/secret-internal",
+            Effect.andThen(
+              Ref.update(hits, (n) => n + 1),
+              Effect.succeed(HttpServerResponse.text("leaked")),
+            ),
+          ),
+        );
+        const localServer = yield* Layer.build(
+          HttpRouter.serve(localRoute).pipe(Layer.provideMerge(NodeHttpServer.layerTest)),
+        );
+        const localOrigin = yield* HttpServer.addressFormattedWith((address) =>
+          Effect.succeed(address.replace("0.0.0.0", "127.0.0.1")),
+        ).pipe(Effect.provide(localServer));
+        const port = new URL(localOrigin).port;
+
+        const lookupCount = yield* Ref.make(0);
+        const rebindingDns = Layer.succeed(
+          Dns.Dns,
+          Dns.make({
+            lookup: (hostname) => {
+              const name = String(hostname).toLowerCase();
+              if (name === "fail.test") {
+                return Effect.fail(new Dns.DnsError({ reason: "NotFound", method: "lookup", hostname: name }));
+              }
+              if (name === "mixed.test") {
+                return Effect.succeed([ip("93.184.216.34"), ip("127.0.0.1")]);
+              }
+              if (name === "rebind-connect.test") {
+                return Ref.modify(lookupCount, (n) => [n + 1, n + 1] as const).pipe(
+                  Effect.map((call) => (call === 1 ? [ip("93.184.216.34")] : [ip("127.0.0.1")])),
+                );
+              }
+              return Effect.succeed([ip("127.0.0.1")]);
+            },
+          }),
+        );
+
+        yield* Effect.gen(function* () {
+          const guard = yield* makeNetworkGuard({ networks: [], hosts: [] });
+          const publicClient = yield* guard.makePublicClient();
+
+          // 1. Pre-check succeeds on 1st lookup (93.184.216.34); connect-time lookup sees 127.0.0.1 and aborts before dialing.
+          expect(Option.isNone(yield* guard.checkPublicHost("rebind-connect.test"))).toBe(true);
+          const rebindErr = yield* publicClient
+            .get(`http://rebind-connect.test:${port}/secret-internal`)
+            .pipe(Effect.flip);
+          expect(rebindErr).toBeDefined();
+          expect(yield* Ref.get(hits)).toBe(0);
+
+          // 2. Mixed `[public, internal]` DNS answer is refused at connect time.
+          const mixedErr = yield* publicClient.get(`http://mixed.test:${port}/secret-internal`).pipe(Effect.flip);
+          expect(mixedErr).toBeDefined();
+          expect(yield* Ref.get(hits)).toBe(0);
+
+          // 3. DNS lookup failure fails closed (refused both at checkPublicHost and at connect time).
+          expect(Option.isSome(yield* guard.checkPublicHost("fail.test"))).toBe(true);
+          const dnsErr = yield* publicClient.get(`http://fail.test:${port}/secret-internal`).pipe(Effect.flip);
+          expect(dnsErr).toBeDefined();
+          expect(yield* Ref.get(hits)).toBe(0);
+        }).pipe(Effect.provide(rebindingDns));
+      }).pipe(Effect.scoped),
+  );
+
+  it.effect("makeCheckedLookup supports all=true, family filtering, all=false, and refuses errors", () =>
+    Effect.gen(function* () {
+      const runCallback = Effect.runCallbackWith(yield* Effect.context<never>());
+      const lookup = makeCheckedLookup(dualStackCheck, runCallback);
+
+      const invoke = (hostname: string, options?: { readonly all?: boolean; readonly family?: number }) =>
+        Effect.callback<
+          readonly [
+            Error | null,
+            string | Array<{ readonly address: string; readonly family: number }>,
+            number | undefined,
+          ]
+        >((resume) => {
+          lookup(hostname, options, (err, address, family) => {
+            resume(Effect.succeed([err, address, family] as const));
+          });
+        });
+
+      const [allErr, allAddresses] = yield* invoke("dual.test", { all: true });
+      expect(allErr).toBeNull();
+      expect(allAddresses).toEqual([
+        { address: "93.184.216.34", family: 4 },
+        { address: "2001:4860:4860::8888", family: 6 },
+      ]);
+
+      const [v4Err, v4Addresses] = yield* invoke("dual.test", { all: true, family: 4 });
+      expect(v4Err).toBeNull();
+      expect(v4Addresses).toEqual([{ address: "93.184.216.34", family: 4 }]);
+
+      const [singleErr, singleAddr, singleFamily] = yield* invoke("dual.test", { all: false });
+      expect(singleErr).toBeNull();
+      expect(singleAddr).toBe("93.184.216.34");
+      expect(singleFamily).toBe(4);
+
+      const [badErr, badAddrs] = yield* invoke("blocked.test", { all: true });
+      expect(badErr?.message).toContain("blocked.test refused");
+      expect(badAddrs).toEqual([]);
+    }),
   );
 });
 
-describe("background calls: leases, limits, restart recovery, and cleanup", () => {
+describe("background calls: leases, reliability, limits, restart recovery, and cleanup", () => {
   it.effect(
-    "keeps renewing leases when a new running call starts as the renewal loop wakes with zero active calls",
+    "keeps renewing leases when a new running call starts while the renewal loop is paused at its idle check",
     () =>
       Effect.gen(function* () {
         const slow = yield* makeSlowUpstream;
         const boundary = yield* makeWebhookBoundary;
-        const ctx = yield* Layer.build(buildServer(TestDatabase.layer, boundary));
+        const enteredIdleGate = yield* Deferred.make<void>();
+        const releaseIdleGate = yield* Deferred.make<void>();
+        const triggered = yield* Ref.make(false);
+
+        const idleHook = Effect.gen(function* () {
+          const first = yield* Ref.modify(triggered, (already) => [!already, true] as const);
+          if (first) {
+            yield* Deferred.succeed(enteredIdleGate, undefined);
+            yield* Deferred.await(releaseIdleGate);
+          }
+        });
+
+        const ctx = yield* Layer.build(buildServer(TestDatabase.layer, boundary)).pipe(
+          Effect.provideService(BackgroundCalls.LeaseRenewIdleHook, idleHook),
+        );
 
         yield* Effect.gen(function* () {
           const backgroundCalls = yield* BackgroundCalls.BackgroundCalls;
-          const { userId, membership, secret } = yield* TestServer.harness("lease-renew");
+          const { userId, membership, secret } = yield* TestServer.harness("lease-renew-race");
           yield* addMcpServer(membership, userId, "slow", `${slow.origin}/up/slow/mcp`);
           const client = yield* TestServer.connect(secret);
 
-          // Call 1 runs and completes before the first 10s lease tick, leaving active set empty when the tick wakes.
+          // Call 1 runs and completes before the 10s lease tick, leaving `active` empty when the loop wakes.
           const c1 = (yield* decodeDetached(
             (yield* client.callTool("hub_call_start", { server: "slow", tool: "work", arguments: { key: "l1" } }))
               .structuredContent,
@@ -1499,15 +1873,24 @@ describe("background calls: leases, limits, restart recovery, and cleanup", () =
           yield* slow.release("l1");
           yield* waitForCallStatus(client, c1, "completed");
 
-          // Advance past the 10s lease tick so the old renewal fiber atomically exits, then start Call 2.
+          // Wake `renewLoop` and pause it right at the `active.size === 0` check before clearing `fiber`.
           yield* TestClock.adjust("10 seconds");
-          const c2 = (yield* decodeDetached(
-            (yield* client.callTool("hub_call_start", { server: "slow", tool: "work", arguments: { key: "l2" } }))
-              .structuredContent,
-          )).call_id;
+          yield* Deferred.await(enteredIdleGate);
+
+          // Start Call 2 while `renewLoop` is paused in that window. Because the check-and-clear is atomic inside
+          // `SynchronizedRef.modifyEffect`, `trackRunning` waits for the clear and forks a fresh renewal loop.
+          const c2Fiber = yield* Effect.forkChild(
+            client.callTool("hub_call_start", { server: "slow", tool: "work", arguments: { key: "l2" } }),
+          );
+          for (let i = 0; i < 10; i++) {
+            yield* Effect.yieldNow;
+          }
+          yield* Deferred.succeed(releaseIdleGate, undefined);
+
+          const c2 = (yield* decodeDetached((yield* Fiber.join(c2Fiber)).structuredContent)).call_id;
           yield* slow.started("l2");
 
-          // Advance 45 seconds (past the 30s leaseDuration) in 10s ticks: renewal loop must keep Call 2 alive.
+          // Advance 50 seconds (past the 30s leaseDuration) in 10s ticks: renewal loop must keep Call 2 alive.
           for (let tick = 0; tick < 5; tick++) {
             yield* TestClock.adjust("10 seconds");
             const sweep = yield* backgroundCalls.sweepOnce;
@@ -1526,7 +1909,502 @@ describe("background calls: leases, limits, restart recovery, and cleanup", () =
       }).pipe(Effect.scoped),
   );
 
-  it.effect("enforces per-session, per-user, watch, stored-result, and webhook-body limits", () =>
+  it.effect("preserves the real settle error across retries and sweepOnce instead of misreporting a hub restart", () =>
+    Effect.gen(function* () {
+      const boundary = yield* makeWebhookBoundary;
+      const ctx = yield* Layer.build(buildServer(TestDatabase.layer, boundary));
+
+      yield* Effect.gen(function* () {
+        const realStore = yield* BackgroundCallStore.BackgroundCallStore;
+        const contexts = yield* McpContexts.McpContexts;
+        const { userId, membership, clientId, tokenId } = yield* TestServer.harness("settle-fail-real-cause");
+        const key: McpContexts.Key = { userId, clientId, apiTokenId: tokenId, oauthClientId: null, launch: null };
+        const contextId = yield* contexts.ensure(key);
+
+        // Fail 6 `settle` attempts (1 initial + 4 retries + 1 first `sweepOnce`), then succeed on attempt 7.
+        const settleAttempts = yield* Ref.make(0);
+        const flakyStore = BackgroundCallStore.BackgroundCallStore.of({
+          ...realStore,
+          settle: (input) =>
+            Ref.modify(settleAttempts, (n) => [n + 1, n + 1] as const).pipe(
+              Effect.flatMap((attempt) =>
+                attempt <= 6
+                  ? Effect.fail(fakeDbError("background_calls.settle", "disk full"))
+                  : realStore.settle(input),
+              ),
+            ),
+        });
+
+        const bg = yield* makeBackgroundCalls().pipe(
+          Effect.provideService(BackgroundCallStore.BackgroundCallStore, flakyStore),
+          Effect.provide(makeCustomBgLayer()),
+        );
+
+        const started = yield* decodeDetached(
+          (yield* bg.startRunning(
+            {
+              organizationId: membership.id,
+              userId,
+              clientId,
+              contextKey: key,
+              kind: "hub",
+              server: Audit.hubServer,
+              resourceId: null,
+              connectionName: null,
+              tool: "demo_settle_fail",
+            },
+            Effect.succeed({ content: [McpSchema.text("finished")] }),
+          )).structuredContent,
+        );
+
+        // Drive through all 4 exponential settle retries (1s + 2s + 4s + 8s = 15s) plus past the 30s lease.
+        for (const step of ["1 second", "2 seconds", "4 seconds", "8 seconds", "35 seconds"] as const) {
+          yield* TestClock.adjust(step);
+        }
+
+        // First sweep: settle attempt #6 still fails, so `failExpiredLeases` MUST exclude this call (never overwrite with "restarted").
+        const firstSweep = yield* bg.sweepOnce;
+        expect(firstSweep.abandoned).toBe(0);
+        const midStatus = yield* bg.status({ userId, contextId }, started.call_id);
+        expect(midStatus.status).toBe("running");
+
+        // Second sweep: settle attempt #7 succeeds and writes the real persistence cause.
+        const secondSweep = yield* bg.sweepOnce;
+        expect(secondSweep.abandoned).toBe(0);
+        const finalStatus = yield* bg.status({ userId, contextId }, started.call_id);
+        expect(finalStatus.status).toBe("failed");
+        expect(finalStatus.error).toContain("background_calls.settle");
+        expect(finalStatus.error).not.toContain("restarted");
+      }).pipe(Effect.provide(ctx));
+    }).pipe(Effect.scoped),
+  );
+
+  it.effect("settles a claimed worker call with the real cause when approvals.use fails after claimForExecution", () =>
+    Effect.gen(function* () {
+      const boundary = yield* makeWebhookBoundary;
+      const ctx = yield* Layer.build(
+        buildServer(TestDatabase.layer, boundary).pipe(Layer.provideMerge(FakeUpstreams.layer)),
+      );
+
+      yield* Effect.gen(function* () {
+        const upstreams = yield* FakeUpstreams.Origin;
+        const sql = yield* SqlClient.SqlClient;
+        const realApprovals = yield* Approvals.Approvals;
+        const { userId, membership, secret } = yield* TestServer.harness("worker-claim-fail");
+        const member = { userId, membership };
+        yield* addMcpServer(membership, userId, "alpha", `${upstreams}/up/alpha/mcp`, {
+          policy: { default: "ask", tools: {} },
+        });
+        const client = yield* TestServer.connect(secret);
+
+        const callId = (yield* decodeDetached(
+          (yield* client.callTool("alpha__echo", { text: "post-claim-fail" })).structuredContent,
+        )).call_id;
+        const apv = (yield* realApprovals.list(member)).find((a) => a.status === "pending" && a.tool === "echo");
+        expect(apv).toBeDefined();
+        if (apv === undefined) {
+          return;
+        }
+
+        // Mark approval approved in DB without publishing the event so our custom worker handles it.
+        const now = yield* DateTime.now;
+        yield* sql`
+            UPDATE approvals
+            SET status = 'approved', granted = 'once', decided_at = ${DateTime.toDateUtc(now)},
+                expires_at = ${DateTime.toDateUtc(DateTime.add(now, { minutes: 5 }))}
+            WHERE id = ${apv.id}
+          `;
+
+        const failingApprovals = Approvals.Approvals.of({
+          ...realApprovals,
+          use: () => Effect.fail(fakeDbError("approvals.use", "db connection dropped")),
+        });
+        const customWorker = yield* makeBackgroundCallWorker().pipe(
+          Effect.provideService(Approvals.Approvals, failingApprovals),
+        );
+
+        yield* customWorker.reconcile;
+        const settled = yield* waitForCallStatus(client, callId, "failed");
+        expect(settled.error).toContain("approvals.use");
+        expect(settled.error).not.toContain("restarted");
+      }).pipe(Effect.provide(ctx));
+    }).pipe(Effect.scoped),
+  );
+
+  it.effect(
+    "reconcile isolates a corrupt approved row, settles it as failed, and still runs other rows and sweepOnce",
+    () =>
+      Effect.gen(function* () {
+        const boundary = yield* makeWebhookBoundary;
+        const ctx = yield* Layer.build(
+          buildServer(TestDatabase.layer, boundary).pipe(Layer.provideMerge(FakeUpstreams.layer)),
+        );
+
+        yield* Effect.gen(function* () {
+          const upstreams = yield* FakeUpstreams.Origin;
+          const sql = yield* SqlClient.SqlClient;
+          const approvals = yield* Approvals.Approvals;
+          const worker = yield* BackgroundCallWorker.BackgroundCallWorker;
+          const { userId, membership, secret } = yield* TestServer.harness("bug1-stall");
+          const member = { userId, membership };
+          yield* addMcpServer(membership, userId, "alpha", `${upstreams}/up/alpha/mcp`, {
+            policy: { default: "ask", tools: {} },
+          });
+          const client = yield* TestServer.connect(secret);
+
+          const badCall = (yield* decodeDetached(
+            (yield* client.callTool("alpha__echo", { text: "corrupt" })).structuredContent,
+          )).call_id;
+          const goodCall = (yield* decodeDetached(
+            (yield* client.callTool("alpha__echo", { text: "healthy" })).structuredContent,
+          )).call_id;
+          const overdueCall = (yield* decodeDetached(
+            (yield* client.callTool("alpha__echo", { text: "overdue" })).structuredContent,
+          )).call_id;
+
+          const now = yield* DateTime.now;
+          const decidedAt = DateTime.toDateUtc(now);
+          const approvedExpires = DateTime.toDateUtc(DateTime.add(now, { minutes: 5 }));
+          const past = DateTime.toDateUtc(DateTime.subtract(now, { minutes: 1 }));
+          const rows = yield* approvals.list(member);
+          const badApv = rows.find((a) => a.arguments?.text.includes("corrupt"));
+          const goodApv = rows.find((a) => a.arguments?.text.includes("healthy"));
+          expect(badApv).toBeDefined();
+          expect(goodApv).toBeDefined();
+
+          yield* sql`
+            UPDATE background_calls SET sealed_payload = ${new Uint8Array([1, 2, 3, 4])} WHERE id = ${badCall}
+          `;
+          yield* sql`
+            UPDATE approvals
+            SET status = 'approved', granted = 'once', decided_at = ${decidedAt}, expires_at = ${approvedExpires}
+            WHERE id IN (${badApv?.id ?? ""}, ${goodApv?.id ?? ""})
+          `;
+          yield* sql`UPDATE background_calls SET expires_at = ${past} WHERE id = ${overdueCall}`;
+
+          yield* worker.reconcile;
+
+          const badDetail = yield* waitForCallStatus(client, badCall, "failed");
+          expect(badDetail.error).toBeDefined();
+          const goodDetail = yield* waitForCallStatus(client, goodCall, "completed");
+          expect(goodDetail.result).toMatchObject({ content: [{ type: "text", text: "alpha: healthy" }] });
+          const overdueDetail = yield* waitForCallStatus(client, overdueCall, "expired");
+          expect(overdueDetail.status).toBe("expired");
+        }).pipe(Effect.provide(ctx));
+      }).pipe(Effect.scoped),
+  );
+
+  it.effect("settles an Access call as failed when its approval has an invalid grant kind", () =>
+    Effect.gen(function* () {
+      const boundary = yield* makeWebhookBoundary;
+      const ctx = yield* Layer.build(
+        buildServer(TestDatabase.layer, boundary).pipe(Layer.provideMerge(FakeUpstreams.layer)),
+      );
+
+      yield* Effect.gen(function* () {
+        const upstreams = yield* FakeUpstreams.Origin;
+        const sql = yield* SqlClient.SqlClient;
+        const approvals = yield* Approvals.Approvals;
+        const worker = yield* BackgroundCallWorker.BackgroundCallWorker;
+        const { userId, membership, secret } = yield* TestServer.harness("access-invalid-grant");
+        const member = { userId, membership };
+        yield* addMcpServer(membership, userId, "onreq", `${upstreams}/up/beta/mcp`, { action: "request" });
+        const client = yield* TestServer.connect(secret);
+
+        const callId = (yield* decodeDetached(
+          (yield* client.callTool("hub_request_access", { resource: "onreq", reason: "need beta" })).structuredContent,
+        )).call_id;
+        const apv = (yield* approvals.list(member)).find((a) => a.status === "pending" && a.kind === "access");
+        expect(apv).toBeDefined();
+
+        const now = yield* DateTime.now;
+        yield* sql`
+          UPDATE approvals
+          SET status = 'approved', granted = 'once', decided_at = ${DateTime.toDateUtc(now)}
+          WHERE id = ${apv?.id ?? ""}
+        `;
+        yield* worker.reconcile;
+
+        const settled = yield* waitForCallStatus(client, callId, "failed");
+        expect(settled.error).toContain("grant");
+      }).pipe(Effect.provide(ctx));
+    }).pipe(Effect.scoped),
+  );
+
+  it.effect(
+    "transitions an already-detached running call to pending_approval instead of creating a second row or failing on elicitation",
+    () =>
+      Effect.gen(function* () {
+        const boundary = yield* makeWebhookBoundary;
+        const ctx = yield* Layer.build(
+          buildServer(TestDatabase.layer, boundary, { backgroundAfter: Duration.seconds(5) }).pipe(
+            Layer.provideMerge(FakeUpstreams.layer),
+          ),
+        );
+
+        yield* Effect.gen(function* () {
+          const upstreams = yield* FakeUpstreams.Origin;
+          const sql = yield* SqlClient.SqlClient;
+          const backgroundCalls = yield* BackgroundCalls.BackgroundCalls;
+          const approvals = yield* Approvals.Approvals;
+          const accessGrants = yield* AccessGrants.AccessGrants;
+          const contexts = yield* McpContexts.McpContexts;
+          const { userId, membership, secret, clientId, tokenId } = yield* TestServer.harness("late-approval");
+          const member = { userId, membership };
+          yield* addMcpServer(membership, userId, "alpha", `${upstreams}/up/alpha/mcp`, {
+            policy: { default: "ask", tools: {} },
+          });
+          const client = yield* TestServer.connect(secret);
+          const key: McpContexts.Key = { userId, clientId, apiTokenId: tokenId, oauthClientId: null, launch: null };
+
+          const preApprovalGate = yield* Deferred.make<void>();
+          const started = yield* Deferred.make<void>();
+          const elicitingCall: McpServer.ToolCall = {
+            canElicit: true,
+            canElicitUrl: true,
+            elicited: () => Option.none(),
+            wantsProgress: false,
+            progress: () => Effect.void,
+            log: () => Effect.void,
+          };
+
+          const fiber = yield* Effect.forkChild(
+            backgroundCalls.runInline(
+              {
+                organizationId: membership.id,
+                userId,
+                clientId,
+                contextKey: key,
+                kind: "upstream",
+                server: "alpha",
+                resourceId: rid("alpha"),
+                connectionName: conn("default"),
+                tool: "echo",
+              },
+              Duration.seconds(5),
+              elicitingCall,
+              (activeCall) =>
+                Effect.gen(function* () {
+                  yield* Deferred.succeed(started, undefined);
+                  yield* Deferred.await(preApprovalGate);
+                  return yield* backgroundCalls.withApprovalWait((remaining) =>
+                    Effect.gen(function* () {
+                      const asked = yield* Approvals.ask(approvals, {
+                        call: {
+                          organizationId: membership.id,
+                          userId,
+                          client: { id: clientId, name: "late-apv" },
+                          resourceId: rid("alpha"),
+                          tool: "echo",
+                        },
+                        args: { text: "late-approval" },
+                        toolCall: activeCall,
+                        question: () => "Allow?",
+                        subject: "echo",
+                        approvalUrl: (id) => `http://localhost:4380/approvals?id=${id}`,
+                        finish: () => Effect.void,
+                        maxWait: remaining,
+                        session: {
+                          ensureContextId: contexts.ensure(key),
+                          allowed: false,
+                          allow: Effect.void,
+                        },
+                      });
+                      return yield* Approvals.AskOutcome.$match(asked, {
+                        Proceed: (): Effect.Effect<readonly [boolean, McpServer.ToolAnswer]> =>
+                          Effect.succeed([false, { content: [McpSchema.text("ok")] }]),
+                        InputRequired: ({ input }): Effect.Effect<readonly [boolean, McpServer.ToolAnswer]> =>
+                          Effect.succeed([true, input]),
+                        PendingApproval: ({ approvalId, expiresAt }) =>
+                          backgroundCalls
+                            .registerPendingApproval({
+                              organizationId: membership.id,
+                              userId,
+                              clientId,
+                              contextKey: key,
+                              approvalId,
+                              kind: "upstream",
+                              server: "alpha",
+                              resourceId: rid("alpha"),
+                              connectionName: conn("default"),
+                              tool: "echo",
+                              expiresAt,
+                              payload: BackgroundCalls.DeferredPayload.cases.Upstream.make({
+                                args: { text: "late-approval" },
+                                agent: Audit.Agent.make({
+                                  harness: null,
+                                  harnessDefinition: null,
+                                  name: "test",
+                                  version: null,
+                                  launch: null,
+                                }),
+                                servedId: "alpha",
+                                label: "Server alpha",
+                                policies: [{ default: "ask", tools: {} }],
+                              }),
+                            })
+                            .pipe(Effect.map((detached): readonly [boolean, McpServer.ToolAnswer] => [true, detached])),
+                      });
+                    }),
+                  );
+                }).pipe(
+                  Effect.catchTag("CallLimitExceeded", () => Effect.die("unexpected limit")),
+                  Effect.orDie,
+                ),
+            ),
+          );
+
+          yield* Deferred.await(started);
+          yield* TestClock.adjust("5 seconds");
+          const detachedAnswer = yield* Fiber.join(fiber);
+          expect(Predicate.isTagged(detachedAnswer, "InputRequired")).toBe(false);
+          const callId = (yield* decodeDetached(
+            Predicate.isTagged(detachedAnswer, "InputRequired") ? undefined : detachedAnswer.structuredContent,
+          )).call_id;
+
+          yield* Deferred.succeed(preApprovalGate, undefined);
+          const pendingDetail = yield* waitForCallStatus(client, callId, "pending_approval");
+          expect(pendingDetail.approval_url).toContain("/approvals?id=apv_");
+
+          const [rowCount] = yield* sql<{ count: string }>`
+            SELECT count(*)::text AS count FROM background_calls WHERE user_id = ${userId}
+          `;
+          expect(Number(rowCount?.count)).toBe(1);
+
+          const apv = (yield* approvals.list(member)).find((a) => a.status === "pending" && a.tool === "echo");
+          expect(apv).toBeDefined();
+          if (apv !== undefined) {
+            yield* accessGrants.decide(member, apv.id, { approve: true });
+          }
+          const completed = yield* waitForCallStatus(client, callId, "completed");
+          expect(completed.result).toMatchObject({ content: [{ type: "text", text: "alpha: late-approval" }] });
+        }).pipe(Effect.provide(ctx));
+      }).pipe(Effect.scoped),
+  );
+
+  it.effect("keeps a slow inline call running and returns its result when detaching hits a concurrency limit", () =>
+    Effect.gen(function* () {
+      const slow = yield* makeSlowUpstream;
+      const boundary = yield* makeWebhookBoundary;
+      const ctx = yield* Layer.build(
+        buildServer(TestDatabase.layer, boundary, {
+          backgroundAfter: Duration.seconds(5),
+          backgroundMaxConcurrentPerSession: 1,
+        }),
+      );
+
+      yield* Effect.gen(function* () {
+        const { userId, membership, secret } = yield* TestServer.harness("stay-inline-limit");
+        yield* addMcpServer(membership, userId, "slow", `${slow.origin}/up/slow/mcp`);
+        const client = yield* TestServer.connect(secret);
+
+        const blocker = (yield* decodeDetached(
+          (yield* client.callTool("hub_call_start", { server: "slow", tool: "work", arguments: { key: "blocker" } }))
+            .structuredContent,
+        )).call_id;
+        yield* slow.started("blocker");
+
+        // `hub_call_start` refuses up front without starting the tool.
+        const startErr = yield* client
+          .callTool("hub_call_start", { server: "slow", tool: "work", arguments: { key: "never-started" } })
+          .pipe(Effect.flip);
+        expect(startErr.message).toContain("limit of 1");
+        expect(yield* slow.invocations("never-started")).toBe(0);
+
+        // Direct inline call hitting `backgroundAfter` stays attached and returns its result when finished.
+        const inlineFiber = yield* Effect.forkChild(
+          client.callTool("slow__work", { key: "stay-attached" }, { timeout: callTimeout }),
+        );
+        yield* slow.started("stay-attached");
+        yield* TestClock.adjust("5 seconds");
+        for (let i = 0; i < 20; i++) {
+          yield* Effect.yieldNow;
+        }
+        yield* slow.release("stay-attached");
+
+        const result = yield* Fiber.join(inlineFiber);
+        expect(result.isError).not.toBe(true);
+        expect(textOf(result)).toBe("done: stay-attached");
+
+        yield* slow.release("blocker");
+        yield* waitForCallStatus(client, blocker, "completed");
+      }).pipe(Effect.provide(ctx));
+    }).pipe(Effect.scoped),
+  );
+
+  it.effect("keeps a slow inline call running and returns its result when detaching fails to insert into the DB", () =>
+    Effect.gen(function* () {
+      const boundary = yield* makeWebhookBoundary;
+      const ctx = yield* Layer.build(
+        buildServer(TestDatabase.layer, boundary, { backgroundAfter: Duration.seconds(5) }),
+      );
+
+      yield* Effect.gen(function* () {
+        const realStore = yield* BackgroundCallStore.BackgroundCallStore;
+        const { userId, membership, clientId, tokenId } = yield* TestServer.harness("stay-inline-db");
+        const key: McpContexts.Key = { userId, clientId, apiTokenId: tokenId, oauthClientId: null, launch: null };
+
+        const failingStore = BackgroundCallStore.BackgroundCallStore.of({
+          ...realStore,
+          insertRunningBounded: () => Effect.fail(fakeDbError("background_calls.insertRunningBounded", "db read-only")),
+        });
+        const bg = yield* makeBackgroundCalls().pipe(
+          Effect.provideService(BackgroundCallStore.BackgroundCallStore, failingStore),
+          Effect.provide(makeCustomBgLayer({ backgroundAfter: Duration.seconds(5) })),
+        );
+
+        const started = yield* Deferred.make<void>();
+        const release = yield* Deferred.make<void>();
+        const passiveCall: McpServer.ToolCall = {
+          canElicit: false,
+          canElicitUrl: false,
+          elicited: () => Option.none(),
+          wantsProgress: false,
+          progress: () => Effect.void,
+          log: () => Effect.void,
+        };
+
+        const fiber = yield* Effect.forkChild(
+          bg.runInline(
+            {
+              organizationId: membership.id,
+              userId,
+              clientId,
+              contextKey: key,
+              kind: "hub",
+              server: Audit.hubServer,
+              resourceId: null,
+              connectionName: null,
+              tool: "slow_op",
+            },
+            Duration.seconds(5),
+            passiveCall,
+            () =>
+              Effect.gen(function* () {
+                yield* Deferred.succeed(started, undefined);
+                yield* Deferred.await(release);
+                return { content: [McpSchema.text("survived-db-error")] };
+              }),
+          ),
+        );
+
+        yield* Deferred.await(started);
+        yield* TestClock.adjust("5 seconds");
+        for (let i = 0; i < 20; i++) {
+          yield* Effect.yieldNow;
+        }
+        yield* Deferred.succeed(release, undefined);
+
+        const answer = yield* Fiber.join(fiber);
+        expect(Predicate.isTagged(answer, "InputRequired")).toBe(false);
+        if (!Predicate.isTagged(answer, "InputRequired")) {
+          expect(textOf(answer)).toBe("survived-db-error");
+        }
+      }).pipe(Effect.provide(ctx));
+    }).pipe(Effect.scoped),
+  );
+
+  it.effect("enforces per-session and per-user concurrent call limits up front on hub_call_start", () =>
     Effect.gen(function* () {
       const slow = yield* makeSlowUpstream;
       const boundary = yield* makeWebhookBoundary;
@@ -1534,56 +2412,164 @@ describe("background calls: leases, limits, restart recovery, and cleanup", () =
         buildServer(TestDatabase.layer, boundary, {
           backgroundMaxConcurrentPerSession: 2,
           backgroundMaxConcurrentPerUser: 3,
+        }),
+      );
+
+      yield* Effect.gen(function* () {
+        const { userId, membership, secret } = yield* TestServer.harness("limits-calls");
+        yield* addMcpServer(membership, userId, "slow", `${slow.origin}/up/slow/mcp`);
+        const launchA = yield* TestServer.connect(secret, { launch: "la" });
+        const launchB = yield* TestServer.connect(secret, { launch: "lb" });
+
+        const s1 = (yield* decodeDetached(
+          (yield* launchA.callTool("hub_call_start", { server: "slow", tool: "work", arguments: { key: "s1" } }))
+            .structuredContent,
+        )).call_id;
+        const s2 = (yield* decodeDetached(
+          (yield* launchA.callTool("hub_call_start", { server: "slow", tool: "work", arguments: { key: "s2" } }))
+            .structuredContent,
+        )).call_id;
+
+        const sessionCapErr = yield* launchA
+          .callTool("hub_call_start", { server: "slow", tool: "work", arguments: { key: "s3-blocked" } })
+          .pipe(Effect.flip);
+        expect(sessionCapErr.message).toContain("limit of 2");
+        expect(yield* slow.invocations("s3-blocked")).toBe(0);
+
+        const s3 = (yield* decodeDetached(
+          (yield* launchB.callTool("hub_call_start", { server: "slow", tool: "work", arguments: { key: "s3b" } }))
+            .structuredContent,
+        )).call_id;
+        const userCapErr = yield* launchB
+          .callTool("hub_call_start", { server: "slow", tool: "work", arguments: { key: "s4b-blocked" } })
+          .pipe(Effect.flip);
+        expect(userCapErr.message).toContain("limit of 3");
+        expect(yield* slow.invocations("s4b-blocked")).toBe(0);
+
+        yield* slow.release("s1");
+        yield* slow.release("s2");
+        yield* slow.release("s3b");
+        yield* waitForCallStatus(launchA, s1, "completed");
+        yield* waitForCallStatus(launchA, s2, "completed");
+        yield* waitForCallStatus(launchB, s3, "completed");
+      }).pipe(Effect.provide(ctx));
+    }).pipe(Effect.scoped),
+  );
+
+  it.effect("enforces concurrent call and watch limits atomically under parallel requests", () =>
+    Effect.gen(function* () {
+      const slow = yield* makeSlowUpstream;
+      const boundary = yield* makeWebhookBoundary;
+      const ctx = yield* Layer.build(
+        buildServer(TestDatabase.layer, boundary, {
+          backgroundMaxConcurrentPerSession: 2,
           backgroundMaxWatchesPerCall: 2,
+        }),
+      );
+
+      yield* Effect.gen(function* () {
+        const sql = yield* SqlClient.SqlClient;
+        const { userId, membership, secret } = yield* TestServer.harness("limits-atomic");
+        yield* addMcpServer(membership, userId, "slow", `${slow.origin}/up/slow/mcp`);
+        const client = yield* TestServer.connect(secret);
+
+        const starts = yield* Effect.forEach(
+          Array.from({ length: 8 }, (_, index) => index),
+          (index) =>
+            client
+              .callTool("hub_call_start", { server: "slow", tool: "work", arguments: { key: `par-${index}` } })
+              .pipe(Effect.result),
+          { concurrency: "unbounded" },
+        );
+        const succeeded = starts.filter(Result.isSuccess);
+        expect(succeeded).toHaveLength(2);
+        const [activeCount] = yield* sql<{ count: string }>`
+          SELECT count(*)::text AS count FROM background_calls
+          WHERE user_id = ${userId} AND status IN ('running', 'pending_approval')
+        `;
+        expect(Number(activeCount?.count)).toBe(2);
+
+        const firstCallId = (yield* decodeDetached(succeeded[0]?.success.structuredContent)).call_id;
+        const watches = yield* Effect.forEach(
+          Array.from({ length: 8 }, (_, index) => index),
+          (index) =>
+            client
+              .callTool("hub_call_watch", {
+                call_id: firstCallId,
+                callback_url: `https://hooks.example.com/par-${index}`,
+              })
+              .pipe(Effect.result),
+          { concurrency: "unbounded" },
+        );
+        expect(watches.filter(Result.isSuccess)).toHaveLength(2);
+        const [watchCount] = yield* sql<{ count: string }>`
+          SELECT count(*)::text AS count FROM background_call_watches WHERE call_id = ${firstCallId}
+        `;
+        expect(Number(watchCount?.count)).toBe(2);
+
+        for (let index = 0; index < 8; index++) {
+          yield* slow.release(`par-${index}`);
+        }
+      }).pipe(Effect.provide(ctx));
+    }).pipe(Effect.scoped),
+  );
+
+  it.effect("enforces the per-call watch limit on hub_call_watch", () =>
+    Effect.gen(function* () {
+      const slow = yield* makeSlowUpstream;
+      const boundary = yield* makeWebhookBoundary;
+      const ctx = yield* Layer.build(buildServer(TestDatabase.layer, boundary, { backgroundMaxWatchesPerCall: 2 }));
+
+      yield* Effect.gen(function* () {
+        const { userId, membership, secret } = yield* TestServer.harness("limits-watches");
+        yield* addMcpServer(membership, userId, "slow", `${slow.origin}/up/slow/mcp`);
+        const client = yield* TestServer.connect(secret);
+
+        const callId = (yield* decodeDetached(
+          (yield* client.callTool("hub_call_start", { server: "slow", tool: "work", arguments: { key: "wcap" } }))
+            .structuredContent,
+        )).call_id;
+
+        yield* client.callTool("hub_call_watch", { call_id: callId, callback_url: "https://hooks.example.com/w1" });
+        yield* client.callTool("hub_call_watch", { call_id: callId, callback_url: "https://hooks.example.com/w2" });
+        const watchCapErr = yield* client
+          .callTool("hub_call_watch", { call_id: callId, callback_url: "https://hooks.example.com/w3" })
+          .pipe(Effect.flip);
+        expect(watchCapErr.message).toContain("maximum of 2 watches");
+
+        yield* slow.release("wcap");
+        yield* waitForCallStatus(client, callId, "completed");
+      }).pipe(Effect.provide(ctx));
+    }).pipe(Effect.scoped),
+  );
+
+  it.effect("truncates oversized stored results and webhook bodies with clear markers", () =>
+    Effect.gen(function* () {
+      const slow = yield* makeSlowUpstream;
+      const boundary = yield* makeWebhookBoundary;
+      const ctx = yield* Layer.build(
+        buildServer(TestDatabase.layer, boundary, {
           backgroundMaxResultBytes: 2048,
           backgroundMaxWebhookBytes: 1024,
         }),
       );
 
       yield* Effect.gen(function* () {
-        const { userId, membership, secret } = yield* TestServer.harness("limits");
+        const { userId, membership, secret } = yield* TestServer.harness("limits-truncate");
         yield* addMcpServer(membership, userId, "slow", `${slow.origin}/up/slow/mcp`);
-        const launchA = yield* TestServer.connect(secret, { launch: "la" });
-        const launchB = yield* TestServer.connect(secret, { launch: "lb" });
+        const client = yield* TestServer.connect(secret);
 
-        // 1. Per-session concurrent cap (2)
-        const s1 = (yield* decodeDetached(
-          (yield* launchA.callTool("hub_call_start", {
+        const callId = (yield* decodeDetached(
+          (yield* client.callTool("hub_call_start", {
             server: "slow",
             tool: "work",
             arguments: { key: "big", size: 5000 },
           })).structuredContent,
         )).call_id;
-        const s2 = (yield* decodeDetached(
-          (yield* launchA.callTool("hub_call_start", { server: "slow", tool: "work", arguments: { key: "s2" } }))
-            .structuredContent,
-        )).call_id;
-        const sessionCapErr = yield* launchA
-          .callTool("hub_call_start", { server: "slow", tool: "work", arguments: { key: "s3" } })
-          .pipe(Effect.flip);
-        expect(sessionCapErr.message).toContain("limit of 2");
+        yield* client.callTool("hub_call_watch", { call_id: callId, callback_url: "https://hooks.example.com/big" });
 
-        // 2. Per-user concurrent cap across launches (3)
-        const s3 = (yield* decodeDetached(
-          (yield* launchB.callTool("hub_call_start", { server: "slow", tool: "work", arguments: { key: "s3b" } }))
-            .structuredContent,
-        )).call_id;
-        const userCapErr = yield* launchB
-          .callTool("hub_call_start", { server: "slow", tool: "work", arguments: { key: "s4b" } })
-          .pipe(Effect.flip);
-        expect(userCapErr.message).toContain("limit of 3");
-
-        // 3. Watches-per-call cap (2)
-        yield* launchA.callTool("hub_call_watch", { call_id: s1, callback_url: "https://hooks.example.com/w1" });
-        yield* launchA.callTool("hub_call_watch", { call_id: s1, callback_url: "https://hooks.example.com/w2" });
-        const watchCapErr = yield* launchA
-          .callTool("hub_call_watch", { call_id: s1, callback_url: "https://hooks.example.com/w3" })
-          .pipe(Effect.flip);
-        expect(watchCapErr.message).toContain("maximum of 2 watches");
-
-        // 4. Oversized stored result (>2048B) and webhook body (>1024B) are truncated with clear markers
         yield* slow.release("big");
-        const bigDone = yield* waitForCallStatus(launchA, s1, "completed");
+        const bigDone = yield* waitForCallStatus(client, callId, "completed");
         const storedText = textOf(bigDone.result ?? { content: [] });
         expect(storedText).toContain("[Truncated: tool result exceeded 2048 bytes]");
         const storedEncoded = yield* Schema.encodeEffect(Schema.fromJsonString(McpSchema.CallToolResult))(
@@ -1591,155 +2577,213 @@ describe("background calls: leases, limits, restart recovery, and cleanup", () =
         );
         expect(new TextEncoder().encode(storedEncoded).byteLength).toBeLessThanOrEqual(2048);
 
-        const hooks = yield* waitForWebhooks(boundary, 2);
-        const firstHook = hooks[0];
-        expect(firstHook).toBeDefined();
-        expect(new TextEncoder().encode(firstHook?.rawBody ?? "").byteLength).toBeLessThanOrEqual(1024);
-        expect(firstHook?.payload?.truncated).toBe(true);
-        expect(textOf(firstHook?.payload?.result ?? { content: [] })).toContain("Truncated");
-
-        yield* slow.release("s2");
-        yield* slow.release("s3b");
-        yield* waitForCallStatus(launchA, s2, "completed");
-        yield* waitForCallStatus(launchB, s3, "completed");
+        const hooks = yield* waitForWebhooks(boundary, 1);
+        const hook = hooks[0];
+        expect(hook).toBeDefined();
+        expect(new TextEncoder().encode(hook?.rawBody ?? "").byteLength).toBeLessThanOrEqual(1024);
+        expect(hook?.payload?.truncated).toBe(true);
+        expect(textOf(hook?.payload?.result ?? { content: [] })).toContain("Truncated");
       }).pipe(Effect.provide(ctx));
     }).pipe(Effect.scoped),
   );
 
-  it.effect(
-    "survives restart for pending_approval, fails running calls without re-running them, and cleans up after retention",
-    () =>
-      Effect.gen(function* () {
-        const slow = yield* makeSlowUpstream;
-        const boundary = yield* makeWebhookBoundary;
-        const dbCtx = yield* Layer.build(TestDatabase.layer);
-        const sharedDb = Layer.succeed(SqlClient.SqlClient, yield* Effect.provide(SqlClient.SqlClient, dbCtx));
-        const upstreamsCtx = yield* Layer.build(FakeUpstreams.layer);
-        const upstreamsOrigin = yield* Effect.provide(FakeUpstreams.Origin, upstreamsCtx);
+  it.effect("fails in-flight running calls on graceful shutdown without re-running them and fires watches", () =>
+    Effect.gen(function* () {
+      const slow = yield* makeSlowUpstream;
+      const boundary = yield* makeWebhookBoundary;
+      const dbCtx = yield* Layer.build(TestDatabase.layer);
+      const sharedDb = Layer.succeed(SqlClient.SqlClient, yield* Effect.provide(SqlClient.SqlClient, dbCtx));
 
-        let tokenSecret = "";
-        let runningCallId = BackgroundCallStore.CallId.make("cal_placeholder");
-        let pendingCallId = BackgroundCallStore.CallId.make("cal_placeholder");
-        let pendingApprovalId: Approval.ApprovalId | undefined;
-        let ownerMember: { readonly userId: Session.UserId; readonly membership: Session.Membership } | undefined;
+      let tokenSecret = "";
+      let runningCallId = BackgroundCallStore.CallId.make("cal_placeholder");
 
-        // First server process
-        const firstScope = yield* Scope.make();
-        const firstServer = yield* Layer.buildWithScope(buildServer(sharedDb, boundary), firstScope);
-        yield* Effect.gen(function* () {
-          const approvals = yield* Approvals.Approvals;
-          const { userId, membership, secret } = yield* TestServer.harness("restart");
-          tokenSecret = secret;
-          ownerMember = { userId, membership };
-          yield* addMcpServer(membership, userId, "slow", `${slow.origin}/up/slow/mcp`);
-          yield* addMcpServer(membership, userId, "alpha", `${upstreamsOrigin}/up/alpha/mcp`, {
-            policy: { default: "ask", tools: {} },
-          });
-          const client = yield* TestServer.connect(secret);
+      const firstScope = yield* Scope.make();
+      const firstServer = yield* Layer.buildWithScope(buildServer(sharedDb, boundary), firstScope);
+      yield* Effect.gen(function* () {
+        const { userId, membership, secret } = yield* TestServer.harness("restart-running");
+        tokenSecret = secret;
+        yield* addMcpServer(membership, userId, "slow", `${slow.origin}/up/slow/mcp`);
+        const client = yield* TestServer.connect(secret);
 
-          runningCallId = (yield* decodeDetached(
-            (yield* client.callTool("hub_call_start", {
-              server: "slow",
-              tool: "work",
-              arguments: { key: "in-flight" },
-            })).structuredContent,
-          )).call_id;
-          yield* slow.started("in-flight");
-          yield* client.callTool("hub_call_watch", {
-            call_id: runningCallId,
-            callback_url: "https://hooks.example.com/abandoned",
-          });
+        runningCallId = (yield* decodeDetached(
+          (yield* client.callTool("hub_call_start", {
+            server: "slow",
+            tool: "work",
+            arguments: { key: "in-flight" },
+          })).structuredContent,
+        )).call_id;
+        yield* slow.started("in-flight");
+        yield* client.callTool("hub_call_watch", {
+          call_id: runningCallId,
+          callback_url: "https://hooks.example.com/abandoned",
+        });
+      }).pipe(Effect.provide(firstServer));
 
-          pendingCallId = (yield* decodeDetached(
-            (yield* client.callTool("alpha__echo", { text: "after-restart" })).structuredContent,
-          )).call_id;
-          yield* client.callTool("hub_call_watch", {
-            call_id: pendingCallId,
-            callback_url: "https://hooks.example.com/survived",
-          });
-          pendingApprovalId = (yield* approvals.list({ userId, membership })).find(
-            (a) => a.status === "pending" && a.tool === "echo",
-          )?.id;
-        }).pipe(Effect.provide(firstServer));
+      yield* Scope.close(firstScope, Exit.void);
 
-        // Shut down first server cleanly -> in-flight `running` call fails with restart error
-        yield* Scope.close(firstScope, Exit.void);
+      const secondServer = yield* Layer.build(buildServer(sharedDb, boundary));
+      yield* Effect.gen(function* () {
+        const client = yield* TestServer.connect(tokenSecret);
+        const abandoned = yield* decodeDetail(
+          (yield* client.callTool("hub_call_status", { call_id: runningCallId })).structuredContent,
+        );
+        expect(abandoned.status).toBe("failed");
+        expect(abandoned.error).toContain("restarted");
+        expect(yield* slow.invocations("in-flight")).toBe(1);
 
-        // Start second server process on the SAME database
-        const secondServer = yield* Layer.build(buildServer(sharedDb, boundary));
-        yield* Effect.gen(function* () {
-          const accessGrants = yield* AccessGrants.AccessGrants;
-          const backgroundCalls = yield* BackgroundCalls.BackgroundCalls;
-          const sql = yield* SqlClient.SqlClient;
-          const client = yield* TestServer.connect(tokenSecret);
+        const hooks = yield* waitForWebhooks(boundary, 1);
+        expect(hooks[0]?.payload).toMatchObject({ call_id: runningCallId, status: "failed" });
 
-          const abandoned = yield* decodeDetail(
-            (yield* client.callTool("hub_call_status", { call_id: runningCallId })).structuredContent,
-          );
-          expect(abandoned.status).toBe("failed");
-          expect(abandoned.error).toContain("restarted");
-          expect(yield* slow.invocations("in-flight")).toBe(1);
+        yield* slow.release("in-flight");
+      }).pipe(Effect.provide(secondServer));
+    }).pipe(Effect.scoped),
+  );
 
-          // Pending approval call survived restart and executes once approved
-          const stillPending = yield* decodeDetail(
-            (yield* client.callTool("hub_call_status", { call_id: pendingCallId })).structuredContent,
-          );
-          expect(stillPending.status).toBe("pending_approval");
-          if (ownerMember !== undefined && pendingApprovalId !== undefined) {
-            yield* accessGrants.decide(ownerMember, pendingApprovalId, { approve: true });
-          }
-          const survived = yield* waitForCallStatus(client, pendingCallId, "completed");
-          expect(survived.result).toMatchObject({ content: [{ type: "text", text: "alpha: after-restart" }] });
+  it.effect("survives restart for pending_approval calls and executes them once approved after restart", () =>
+    Effect.gen(function* () {
+      const boundary = yield* makeWebhookBoundary;
+      const dbCtx = yield* Layer.build(TestDatabase.layer);
+      const sharedDb = Layer.succeed(SqlClient.SqlClient, yield* Effect.provide(SqlClient.SqlClient, dbCtx));
+      const upstreamsCtx = yield* Layer.build(FakeUpstreams.layer);
+      const upstreamsOrigin = yield* Effect.provide(FakeUpstreams.Origin, upstreamsCtx);
 
-          const hooks = yield* waitForWebhooks(boundary, 2);
-          expect(hooks.map((h) => h.payload?.status ?? "").toSorted((a, b) => a.localeCompare(b))).toEqual([
-            "completed",
-            "failed",
-          ]);
+      let tokenSecret = "";
+      let pendingCallId = BackgroundCallStore.CallId.make("cal_placeholder");
+      let pendingApprovalId: Approval.ApprovalId | undefined;
+      let ownerMember: { readonly userId: Session.UserId; readonly membership: Session.Membership } | undefined;
 
-          // Simulate ungraceful crash: a `running` call with an expired lease fails on sweep
-          const crashedId = (yield* decodeDetached(
-            (yield* client.callTool("hub_call_start", {
-              server: "slow",
-              tool: "work",
-              arguments: { key: "crashed" },
-            })).structuredContent,
-          )).call_id;
-          const expiredLeaseAt = DateTime.toDateUtc(DateTime.subtract(yield* DateTime.now, { minutes: 1 }));
-          yield* sql`
-            UPDATE background_calls
-            SET owner_instance_id = 'cal_dead_instance', lease_expires_at = ${expiredLeaseAt}
-            WHERE id = ${crashedId}
-          `;
-          const sweep = yield* backgroundCalls.sweepOnce;
-          expect(sweep.abandoned).toBe(1);
-          const crashed = yield* decodeDetail(
-            (yield* client.callTool("hub_call_status", { call_id: crashedId })).structuredContent,
-          );
-          expect(crashed.status).toBe("failed");
-          expect(crashed.error).toContain("restarted");
+      const firstScope = yield* Scope.make();
+      const firstServer = yield* Layer.buildWithScope(buildServer(sharedDb, boundary), firstScope);
+      yield* Effect.gen(function* () {
+        const approvals = yield* Approvals.Approvals;
+        const { userId, membership, secret } = yield* TestServer.harness("restart-pending");
+        tokenSecret = secret;
+        ownerMember = { userId, membership };
+        yield* addMcpServer(membership, userId, "alpha", `${upstreamsOrigin}/up/alpha/mcp`, {
+          policy: { default: "ask", tools: {} },
+        });
+        const client = yield* TestServer.connect(secret);
 
-          // Retention cleanup deletes settled calls older than `backgroundCallRetention`
-          const cleanup = yield* makeCleanup({
-            auditRetention: Duration.days(90),
-            backgroundCallRetention: Duration.days(7),
-            blobGrace: Duration.days(1),
-          });
-          const oldSettledAt = DateTime.toDateUtc(DateTime.subtract(yield* DateTime.now, { days: 8 }));
-          yield* sql`
-            UPDATE background_calls
-            SET settled_at = ${oldSettledAt}
-            WHERE id = ${runningCallId}
-          `;
-          const swept = yield* cleanup.runOnce;
-          expect(swept?.backgroundCalls).toBe(1);
-          expect(
-            (yield* client.callTool("hub_call_status", { call_id: runningCallId }).pipe(Effect.flip)).message,
-          ).toContain("No background call");
+        pendingCallId = (yield* decodeDetached(
+          (yield* client.callTool("alpha__echo", { text: "after-restart" })).structuredContent,
+        )).call_id;
+        yield* client.callTool("hub_call_watch", {
+          call_id: pendingCallId,
+          callback_url: "https://hooks.example.com/survived",
+        });
+        pendingApprovalId = (yield* approvals.list({ userId, membership })).find(
+          (a) => a.status === "pending" && a.tool === "echo",
+        )?.id;
+      }).pipe(Effect.provide(firstServer));
 
-          yield* slow.release("in-flight");
-          yield* slow.release("crashed");
-        }).pipe(Effect.provide(secondServer));
-      }).pipe(Effect.scoped),
+      yield* Scope.close(firstScope, Exit.void);
+
+      const secondServer = yield* Layer.build(buildServer(sharedDb, boundary));
+      yield* Effect.gen(function* () {
+        const accessGrants = yield* AccessGrants.AccessGrants;
+        const client = yield* TestServer.connect(tokenSecret);
+
+        const stillPending = yield* decodeDetail(
+          (yield* client.callTool("hub_call_status", { call_id: pendingCallId })).structuredContent,
+        );
+        expect(stillPending.status).toBe("pending_approval");
+        if (ownerMember !== undefined && pendingApprovalId !== undefined) {
+          yield* accessGrants.decide(ownerMember, pendingApprovalId, { approve: true });
+        }
+        const survived = yield* waitForCallStatus(client, pendingCallId, "completed");
+        expect(survived.result).toMatchObject({ content: [{ type: "text", text: "alpha: after-restart" }] });
+
+        const hooks = yield* waitForWebhooks(boundary, 1);
+        expect(hooks[0]?.payload).toMatchObject({ call_id: pendingCallId, status: "completed" });
+      }).pipe(Effect.provide(secondServer));
+    }).pipe(Effect.scoped),
+  );
+
+  it.effect("fails running calls with an expired lease on sweep after an ungraceful crash", () =>
+    Effect.gen(function* () {
+      const slow = yield* makeSlowUpstream;
+      const boundary = yield* makeWebhookBoundary;
+      const ctx = yield* Layer.build(buildServer(TestDatabase.layer, boundary));
+
+      yield* Effect.gen(function* () {
+        const backgroundCalls = yield* BackgroundCalls.BackgroundCalls;
+        const sql = yield* SqlClient.SqlClient;
+        const { userId, membership, secret } = yield* TestServer.harness("crash-lease");
+        yield* addMcpServer(membership, userId, "slow", `${slow.origin}/up/slow/mcp`);
+        const client = yield* TestServer.connect(secret);
+
+        const crashedId = (yield* decodeDetached(
+          (yield* client.callTool("hub_call_start", {
+            server: "slow",
+            tool: "work",
+            arguments: { key: "crashed" },
+          })).structuredContent,
+        )).call_id;
+        const expiredLeaseAt = DateTime.toDateUtc(DateTime.subtract(yield* DateTime.now, { minutes: 1 }));
+        yield* sql`
+          UPDATE background_calls
+          SET owner_instance_id = 'cal_dead_instance', lease_expires_at = ${expiredLeaseAt}
+          WHERE id = ${crashedId}
+        `;
+
+        const sweep = yield* backgroundCalls.sweepOnce;
+        expect(sweep.abandoned).toBe(1);
+        const crashed = yield* decodeDetail(
+          (yield* client.callTool("hub_call_status", { call_id: crashedId })).structuredContent,
+        );
+        expect(crashed.status).toBe("failed");
+        expect(crashed.error).toContain("restarted");
+
+        yield* slow.release("crashed");
+      }).pipe(Effect.provide(ctx));
+    }).pipe(Effect.scoped),
+  );
+
+  it.effect("deletes settled background calls older than backgroundCallRetention while keeping recent ones", () =>
+    Effect.gen(function* () {
+      const slow = yield* makeSlowUpstream;
+      const boundary = yield* makeWebhookBoundary;
+      const ctx = yield* Layer.build(buildServer(TestDatabase.layer, boundary));
+
+      yield* Effect.gen(function* () {
+        const sql = yield* SqlClient.SqlClient;
+        const { userId, membership, secret } = yield* TestServer.harness("retention-cleanup");
+        yield* addMcpServer(membership, userId, "slow", `${slow.origin}/up/slow/mcp`);
+        const client = yield* TestServer.connect(secret);
+
+        const oldCall = (yield* decodeDetached(
+          (yield* client.callTool("hub_call_start", { server: "slow", tool: "work", arguments: { key: "old" } }))
+            .structuredContent,
+        )).call_id;
+        const freshCall = (yield* decodeDetached(
+          (yield* client.callTool("hub_call_start", { server: "slow", tool: "work", arguments: { key: "fresh" } }))
+            .structuredContent,
+        )).call_id;
+        yield* slow.release("old");
+        yield* slow.release("fresh");
+        yield* waitForCallStatus(client, oldCall, "completed");
+        yield* waitForCallStatus(client, freshCall, "completed");
+
+        const cleanup = yield* makeCleanup({
+          auditRetention: Duration.days(90),
+          backgroundCallRetention: Duration.days(7),
+          blobGrace: Duration.days(1),
+        });
+        const oldSettledAt = DateTime.toDateUtc(DateTime.subtract(yield* DateTime.now, { days: 8 }));
+        yield* sql`
+          UPDATE background_calls SET settled_at = ${oldSettledAt} WHERE id = ${oldCall}
+        `;
+        const swept = yield* cleanup.runOnce;
+        expect(swept?.backgroundCalls).toBe(1);
+
+        expect((yield* client.callTool("hub_call_status", { call_id: oldCall }).pipe(Effect.flip)).message).toContain(
+          "No background call",
+        );
+        const kept = yield* decodeDetail(
+          (yield* client.callTool("hub_call_status", { call_id: freshCall })).structuredContent,
+        );
+        expect(kept.status).toBe("completed");
+      }).pipe(Effect.provide(ctx));
+    }).pipe(Effect.scoped),
   );
 });

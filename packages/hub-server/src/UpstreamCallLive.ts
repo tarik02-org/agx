@@ -238,9 +238,9 @@ export const makeUpstreamCall = Effect.fn("makeUpstreamCall")(function* () {
         .startRunning(meta, executeWith(undefined))
         .pipe(Effect.catchTag("CallLimitExceeded", (error) => refuse(error.message)));
     }
-    return yield* backgroundCalls
-      .runInline(meta, Duration.millis(remainingMillis), call, (activeCall) => executeWith(activeCall))
-      .pipe(Effect.catchTag("CallLimitExceeded", (error) => refuse(error.message)));
+    return yield* backgroundCalls.runInline(meta, Duration.millis(remainingMillis), call, (activeCall) =>
+      executeWith(activeCall),
+    );
   });
 
   const callUpstream = (

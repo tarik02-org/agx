@@ -178,10 +178,7 @@ export const wrapHubTool = (
         call,
         (activeCall) => tool.handler(args, activeCall),
       )
-      .pipe(
-        Effect.catchTag("CallLimitExceeded", (error) => Effect.fail(McpError.toolError(tool.name, error.message))),
-        Unexpected.orDie,
-      );
+      .pipe(Unexpected.orDie);
   },
 });
 

@@ -12,11 +12,14 @@ import * as Database from "./Database.ts";
 import * as McpContexts from "./McpContexts.ts";
 import { BackgroundCallStore, CallId, CallKind, CallStatus, DeliveryStatus, WatchId } from "./BackgroundCallStore.ts";
 import type {
+  BoundedInsertOutcome,
+  BoundedPendingOutcome,
   InsertRunning,
   InsertWatch,
   SettleCall,
   StoredCall,
   StoredWatch,
+  TransitionToPendingApproval,
   UpsertPendingApproval,
 } from "./BackgroundCallStore.ts";
 
@@ -131,6 +134,49 @@ export const makeBackgroundCallStore = Effect.fn("makeBackgroundCallStore")(func
     `;
   }, Database.failsAs("BackgroundCallStore.insertRunning"));
 
+  const insertRunningBounded = Effect.fn("BackgroundCallStore.insertRunningBounded")(function* (
+    call: InsertRunning & { readonly maxPerSession: number; readonly maxPerUser: number },
+  ): Effect.fn.Return<BoundedInsertOutcome, Database.DatabaseError> {
+    return yield* sql
+      .withTransaction(
+        Effect.gen(function* () {
+          // Serialize concurrent inserts per user so MVCC snapshots cannot overshoot session or user caps.
+          yield* sql`SELECT pg_advisory_xact_lock(hashtext(${`bg_calls:${call.userId}`}))`;
+          const sessionRows = yield* decodeCount(
+            yield* sql`
+              SELECT count(*)::text AS count
+              FROM background_calls
+              WHERE user_id = ${call.userId} AND context_id = ${call.contextId}
+                AND status IN ('running', 'pending_approval')
+            `,
+          );
+          if ((sessionRows[0]?.count ?? 0) >= call.maxPerSession) {
+            return "session_limit" as const;
+          }
+          const userRows = yield* decodeCount(
+            yield* sql`
+              SELECT count(*)::text AS count
+              FROM background_calls
+              WHERE user_id = ${call.userId} AND status IN ('running', 'pending_approval')
+            `,
+          );
+          if ((userRows[0]?.count ?? 0) >= call.maxPerUser) {
+            return "user_limit" as const;
+          }
+          yield* sql`
+            INSERT INTO background_calls
+              (id, organization_id, user_id, client_id, context_id, kind, server, resource_id, connection_name, tool,
+               status, owner_instance_id, lease_expires_at, started_at)
+            VALUES (${call.id}, ${call.organizationId}, ${call.userId}, ${call.clientId}, ${call.contextId},
+                    ${call.kind}, ${call.server}, ${call.resourceId}, ${call.connectionName}, ${call.tool}, 'running',
+                    ${call.ownerInstanceId}, ${call.leaseExpiresAt}, ${call.startedAt})
+          `;
+          return "inserted" as const;
+        }),
+      )
+      .pipe(Database.failsAs("BackgroundCallStore.insertRunningBounded"));
+  });
+
   const upsertPendingApproval = Effect.fn("BackgroundCallStore.upsertPendingApproval")(function* (
     call: UpsertPendingApproval,
   ) {
@@ -153,6 +199,88 @@ export const makeBackgroundCallStore = Effect.fn("makeBackgroundCallStore")(func
     }
     return inserted.id;
   }, Database.failsAs("BackgroundCallStore.upsertPendingApproval"));
+
+  const upsertPendingApprovalBounded = Effect.fn("BackgroundCallStore.upsertPendingApprovalBounded")(function* (
+    call: UpsertPendingApproval & { readonly maxPerSession: number; readonly maxPerUser: number },
+  ): Effect.fn.Return<BoundedPendingOutcome, Database.DatabaseError> {
+    return yield* sql
+      .withTransaction(
+        Effect.gen(function* () {
+          yield* sql`SELECT pg_advisory_xact_lock(hashtext(${`bg_calls:${call.userId}`}))`;
+          const existing = yield* decodeCallIds(
+            yield* sql`
+              UPDATE background_calls
+              SET expires_at = ${call.expiresAt}
+              WHERE context_id = ${call.contextId} AND approval_id = ${call.approvalId} AND status = 'pending_approval'
+              RETURNING id
+            `,
+          );
+          if (existing[0] !== undefined) {
+            return { outcome: "existing", id: existing[0].id } as const;
+          }
+          const sessionRows = yield* decodeCount(
+            yield* sql`
+              SELECT count(*)::text AS count
+              FROM background_calls
+              WHERE user_id = ${call.userId} AND context_id = ${call.contextId}
+                AND status IN ('running', 'pending_approval')
+            `,
+          );
+          if ((sessionRows[0]?.count ?? 0) >= call.maxPerSession) {
+            return { outcome: "session_limit" } as const;
+          }
+          const userRows = yield* decodeCount(
+            yield* sql`
+              SELECT count(*)::text AS count
+              FROM background_calls
+              WHERE user_id = ${call.userId} AND status IN ('running', 'pending_approval')
+            `,
+          );
+          if ((userRows[0]?.count ?? 0) >= call.maxPerUser) {
+            return { outcome: "user_limit" } as const;
+          }
+          const rows = yield* decodeCallIds(
+            yield* sql`
+              INSERT INTO background_calls
+                (id, organization_id, user_id, client_id, context_id, approval_id, kind, server, resource_id,
+                 connection_name, tool, status, sealed_payload, expires_at, started_at)
+              VALUES (${call.id}, ${call.organizationId}, ${call.userId}, ${call.clientId}, ${call.contextId},
+                      ${call.approvalId}, ${call.kind}, ${call.server}, ${call.resourceId}, ${call.connectionName},
+                      ${call.tool}, 'pending_approval', ${call.sealedPayload}, ${call.expiresAt}, ${call.startedAt})
+              ON CONFLICT (context_id, approval_id) WHERE approval_id IS NOT NULL AND status = 'pending_approval'
+              DO UPDATE SET expires_at = excluded.expires_at
+              RETURNING id
+            `,
+          );
+          const [inserted] = rows;
+          if (inserted === undefined) {
+            return yield* Effect.die("A background call insert answered no row");
+          }
+          return { outcome: "inserted", id: inserted.id } as const;
+        }),
+      )
+      .pipe(Database.failsAs("BackgroundCallStore.upsertPendingApprovalBounded"));
+  });
+
+  const transitionRunningToPendingApproval = Effect.fn("BackgroundCallStore.transitionRunningToPendingApproval")(
+    function* (update: TransitionToPendingApproval) {
+      const rows = yield* decodeCallIds(
+        yield* sql`
+          UPDATE background_calls
+          SET status = 'pending_approval',
+              approval_id = ${update.approvalId},
+              sealed_payload = ${update.sealedPayload},
+              expires_at = ${update.expiresAt},
+              owner_instance_id = NULL,
+              lease_expires_at = NULL
+          WHERE id = ${update.id} AND status = 'running'
+          RETURNING id
+        `,
+      );
+      return rows.length > 0;
+    },
+    Database.failsAs("BackgroundCallStore.transitionRunningToPendingApproval"),
+  );
 
   const findOwnedRow = SqlSchema.findOneOption({
     Request: Schema.Struct({ id: CallId, userId: Session.UserId, contextId: McpContexts.ContextId }),
@@ -370,7 +498,12 @@ export const makeBackgroundCallStore = Effect.fn("makeBackgroundCallStore")(func
   const failExpiredLeases = Effect.fn("BackgroundCallStore.failExpiredLeases")(function* (query: {
     readonly now: Date;
     readonly errorMessage: string;
+    readonly excludeIds?: ReadonlyArray<CallId> | undefined;
   }) {
+    const excludeFilter =
+      query.excludeIds === undefined || query.excludeIds.length === 0
+        ? sql``
+        : sql`AND id NOT IN ${sql.in(query.excludeIds)}`;
     const rows = yield* decodeCallIds(
       yield* sql`
         UPDATE background_calls
@@ -380,6 +513,7 @@ export const makeBackgroundCallStore = Effect.fn("makeBackgroundCallStore")(func
             owner_instance_id = NULL,
             lease_expires_at = NULL
         WHERE status = 'running' AND lease_expires_at IS NOT NULL AND lease_expires_at <= ${query.now}
+          ${excludeFilter}
         RETURNING id
       `,
     );
@@ -407,6 +541,27 @@ export const makeBackgroundCallStore = Effect.fn("makeBackgroundCallStore")(func
               ${watch.nextAttemptAt}, ${watch.createdAt})
     `;
   }, Database.failsAs("BackgroundCallStore.insertWatch"));
+
+  const insertWatchBounded = Effect.fn("BackgroundCallStore.insertWatchBounded")(function* (
+    watch: InsertWatch & { readonly maxWatches: number },
+  ) {
+    return yield* sql
+      .withTransaction(
+        Effect.gen(function* () {
+          yield* sql`SELECT pg_advisory_xact_lock(hashtext(${`bg_watches:${watch.callId}`}))`;
+          const rows = yield* sql`
+            INSERT INTO background_call_watches
+              (id, call_id, callback_url, sealed_secret, delivery_status, next_attempt_at, created_at)
+            SELECT ${watch.id}, ${watch.callId}, ${watch.callbackUrl}, ${watch.sealedSecret}, 'pending',
+                   ${watch.nextAttemptAt}, ${watch.createdAt}
+            WHERE (SELECT count(*) FROM background_call_watches WHERE call_id = ${watch.callId}) < ${watch.maxWatches}
+            RETURNING id
+          `;
+          return rows.length > 0;
+        }),
+      )
+      .pipe(Database.failsAs("BackgroundCallStore.insertWatchBounded"));
+  });
 
   const countWatchesByCall = Effect.fn("BackgroundCallStore.countWatchesByCall")(function* (callId: CallId) {
     const rows = yield* decodeCount(
@@ -501,7 +656,10 @@ export const makeBackgroundCallStore = Effect.fn("makeBackgroundCallStore")(func
 
   return BackgroundCallStore.of({
     insertRunning,
+    insertRunningBounded,
     upsertPendingApproval,
+    upsertPendingApprovalBounded,
+    transitionRunningToPendingApproval,
     findOwned,
     findManyOwned,
     findById,
@@ -519,6 +677,7 @@ export const makeBackgroundCallStore = Effect.fn("makeBackgroundCallStore")(func
     failExpiredLeases,
     deleteSettled,
     insertWatch,
+    insertWatchBounded,
     countWatchesByCall,
     listWatchesByCall,
     claimDueWatches,

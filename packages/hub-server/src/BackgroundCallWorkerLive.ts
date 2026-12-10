@@ -5,13 +5,16 @@ import * as Resource from "@agx-hub/domain/Resource";
 import * as Selection from "@agx-hub/domain/Selection";
 import * as McpError from "@agx-hub/mcp/McpError";
 import * as McpSchema from "@agx-hub/mcp/McpSchema";
+import * as Cause from "effect/Cause";
 import * as Clock from "effect/Clock";
 import * as Config from "effect/Config";
 import * as DateTime from "effect/DateTime";
 import * as Duration from "effect/Duration";
 import * as Effect from "effect/Effect";
 import * as Layer from "effect/Layer";
+import * as Match from "effect/Match";
 import * as Option from "effect/Option";
+import * as Predicate from "effect/Predicate";
 import * as PubSub from "effect/PubSub";
 import * as Schedule from "effect/Schedule";
 import * as Schema from "effect/Schema";
@@ -32,6 +35,20 @@ import * as UpstreamTools from "./UpstreamTools.ts";
 import { BackgroundCallWorker } from "./BackgroundCallWorker.ts";
 
 const decodeApprovalId = Schema.decodeUnknownOption(Approval.ApprovalId);
+
+const causeSummary = (cause: Cause.Cause<unknown>): string => {
+  const err = Cause.findErrorOption(cause);
+  if (Option.isSome(err)) {
+    const value = err.value;
+    if (Predicate.isObject(value) && "message" in value) {
+      const message = value["message"];
+      if (Predicate.isString(message) && message !== "") {
+        return message;
+      }
+    }
+  }
+  return Cause.pretty(cause);
+};
 
 const laterDate = (duration: Duration.Duration) =>
   Effect.map(Clock.currentTimeMillis, (millis) =>
@@ -71,36 +88,50 @@ export const makeBackgroundCallWorker = Effect.fn("makeBackgroundCallWorker")(fu
     if (!claimed) {
       return;
     }
-    const used = yield* approvals.use(approvalId);
-    if (!used) {
-      yield* backgroundCalls.settle({
-        callId: call.id,
-        status: "expired",
-        error: "The approval was already used or expired before the call could run",
-      });
-      return;
-    }
-    const client = yield* clientStore.find({ userId: call.userId, clientId: call.clientId });
-    const clientName = Option.match(client, { onNone: () => call.clientId, onSome: (found) => found.name });
-    const organizationId = call.organizationId;
-    const resourceId = call.resourceId;
-    const connection = call.connectionName ?? Resource.defaultConnection;
-    yield* backgroundCalls.forkClaimedExecution(
-      call.id,
-      upstreamTools
-        .executeApproved({
-          organizationId,
-          userId: call.userId,
-          client: { id: call.clientId, name: clientName },
-          resourceId,
-          connection,
-          tool: call.tool,
-          args: payload.args,
-          agent: payload.agent,
-          label: payload.label,
-          policies: payload.policies,
-        })
-        .pipe(Unexpected.orDie),
+    yield* Effect.gen(function* () {
+      const used = yield* approvals.use(approvalId);
+      if (!used) {
+        yield* backgroundCalls.settle({
+          callId: call.id,
+          status: "expired",
+          error: "The approval was already used or expired before the call could run",
+        });
+        return;
+      }
+      const client = yield* clientStore.find({ userId: call.userId, clientId: call.clientId });
+      const clientName = Option.match(client, { onNone: () => call.clientId, onSome: (found) => found.name });
+      const organizationId = call.organizationId;
+      const resourceId = call.resourceId;
+      if (organizationId === null || resourceId === null) {
+        return;
+      }
+      const connection = call.connectionName ?? Resource.defaultConnection;
+      yield* backgroundCalls.forkClaimedExecution(
+        call.id,
+        upstreamTools
+          .executeApproved({
+            organizationId,
+            userId: call.userId,
+            client: { id: call.clientId, name: clientName },
+            resourceId,
+            connection,
+            tool: call.tool,
+            args: payload.args,
+            agent: payload.agent,
+            label: payload.label,
+            policies: payload.policies,
+          })
+          .pipe(Unexpected.orDie),
+      );
+    }).pipe(
+      Effect.catchCause((cause) =>
+        Effect.logWarning("Could not start claimed upstream background call", cause).pipe(
+          Effect.annotateLogs({ callId: call.id, approvalId }),
+          Effect.andThen(
+            backgroundCalls.failClaimed(call.id, `Could not start approved background call: ${causeSummary(cause)}`),
+          ),
+        ),
+      ),
     );
   });
 
@@ -125,87 +156,98 @@ export const makeBackgroundCallWorker = Effect.fn("makeBackgroundCallWorker")(fu
     if (!claimed) {
       return;
     }
-    const used = yield* approvals.use(approvalId);
-    if (!used) {
-      yield* backgroundCalls.settle({
-        callId: call.id,
-        status: "expired",
-        error: "The approval was already used or expired before the call could run",
-      });
-      return;
-    }
     const organizationId = call.organizationId;
-    yield* backgroundCalls.forkClaimedExecution(
-      call.id,
-      Effect.gen(function* () {
-        const user = yield* authStore.user(call.userId);
-        const membership = yield* authStore.membershipIn({ userId: call.userId, organizationId });
-        const client = yield* clientStore.find({ userId: call.userId, clientId: call.clientId });
-        const key = yield* contexts.keyOfId(call.contextId);
-        if (Option.isNone(user) || Option.isNone(membership) || Option.isNone(client) || Option.isNone(key)) {
-          return yield* McpError.toolError(
-            call.tool,
-            "The user, organization membership, client, or session is no longer valid",
+    yield* Effect.gen(function* () {
+      const used = yield* approvals.use(approvalId);
+      if (!used) {
+        yield* backgroundCalls.settle({
+          callId: call.id,
+          status: "expired",
+          error: "The approval was already used or expired before the call could run",
+        });
+        return;
+      }
+      yield* backgroundCalls.forkClaimedExecution(
+        call.id,
+        Effect.gen(function* () {
+          const user = yield* authStore.user(call.userId);
+          const membership = yield* authStore.membershipIn({ userId: call.userId, organizationId });
+          const client = yield* clientStore.find({ userId: call.userId, clientId: call.clientId });
+          const key = yield* contexts.keyOfId(call.contextId);
+          if (Option.isNone(user) || Option.isNone(membership) || Option.isNone(client) || Option.isNone(key)) {
+            return yield* McpError.toolError(
+              call.tool,
+              "The user, organization membership, client, or session is no longer valid",
+            );
+          }
+          if (!client.value.manage) {
+            return yield* McpError.toolError(call.tool, "This client no longer has permission to manage agx hub");
+          }
+          const kept = yield* contexts.get(key.value);
+          const context = Selection.Context.guards.None(kept.context) ? payload.headersContext : kept.context;
+          const harness = payload.headersHarness ?? kept.harness;
+          const tags = SelectionEngine.contextTags(
+            client.value,
+            harness,
+            ...[kept.tags, payload.headersTags].map(ContextTag.withoutReserved),
+            payload.headersHarnessDefinition === null
+              ? []
+              : [ContextTag.harnessDefinition(payload.headersHarnessDefinition)],
           );
-        }
-        if (!client.value.manage) {
-          return yield* McpError.toolError(call.tool, "This client no longer has permission to manage agx hub");
-        }
-        const kept = yield* contexts.get(key.value);
-        const context = Selection.Context.guards.None(kept.context) ? payload.headersContext : kept.context;
-        const harness = payload.headersHarness ?? kept.harness;
-        const tags = SelectionEngine.contextTags(
-          client.value,
-          harness,
-          ...[kept.tags, payload.headersTags].map(ContextTag.withoutReserved),
-          payload.headersHarnessDefinition === null
-            ? []
-            : [ContextTag.harnessDefinition(payload.headersHarnessDefinition)],
-        );
-        const selection = yield* configuration.resolve(
-          organizationId,
-          call.userId,
-          client.value,
-          context,
-          tags,
-          kept.grants.resources,
-        );
-        const credential: HarnessAuth.HarnessCredential =
-          key.value.apiTokenId !== null
-            ? HarnessAuth.HarnessCredential.cases.ApiToken.make({
-                tokenId: Client.ApiTokenId.make(key.value.apiTokenId),
-              })
-            : HarnessAuth.HarnessCredential.cases.OAuth.make({
-                oauthClientId: key.value.oauthClientId ?? "",
-                oauthClientName: null,
-              });
-        const caller: McpManagement.Caller = {
-          principal: {
-            user: user.value,
-            organization: membership.value,
-            client: {
-              id: client.value.id,
-              slug: client.value.slug,
-              name: client.value.name,
-              tags: client.value.tags,
-              toolLoading: client.value.toolLoading,
-              manage: client.value.manage,
+          const selection = yield* configuration.resolve(
+            organizationId,
+            call.userId,
+            client.value,
+            context,
+            tags,
+            kept.grants.resources,
+          );
+          const credential: HarnessAuth.HarnessCredential =
+            key.value.apiTokenId !== null
+              ? HarnessAuth.HarnessCredential.cases.ApiToken.make({
+                  tokenId: Client.ApiTokenId.make(key.value.apiTokenId),
+                })
+              : HarnessAuth.HarnessCredential.cases.OAuth.make({
+                  oauthClientId: key.value.oauthClientId ?? "",
+                  oauthClientName: null,
+                });
+          const caller: McpManagement.Caller = {
+            principal: {
+              user: user.value,
+              organization: membership.value,
+              client: {
+                id: client.value.id,
+                slug: client.value.slug,
+                name: client.value.name,
+                tags: client.value.tags,
+                toolLoading: client.value.toolLoading,
+                manage: client.value.manage,
+              },
+              credential,
             },
-            credential,
-          },
-          member: { userId: call.userId, membership: membership.value },
-          key: key.value,
-          agent: payload.agent,
-          selection,
-          headers: {
-            context: payload.headersContext,
-            tags: payload.headersTags,
-            harness: payload.headersHarness,
-            harnessDefinition: payload.headersHarnessDefinition,
-          },
-        };
-        return yield* mcpManagement.executeApproved(caller, call.tool, payload.args);
-      }).pipe(Unexpected.orDie),
+            member: { userId: call.userId, membership: membership.value },
+            key: key.value,
+            agent: payload.agent,
+            selection,
+            headers: {
+              context: payload.headersContext,
+              tags: payload.headersTags,
+              harness: payload.headersHarness,
+              harnessDefinition: payload.headersHarnessDefinition,
+            },
+          };
+          return yield* mcpManagement.executeApproved(caller, call.tool, payload.args);
+        }).pipe(Unexpected.orDie),
+      );
+    }).pipe(
+      Effect.catchCause((cause) =>
+        Effect.logWarning("Could not start claimed management background call", cause).pipe(
+          Effect.annotateLogs({ callId: call.id, approvalId }),
+          Effect.andThen(
+            backgroundCalls.failClaimed(call.id, `Could not start approved background call: ${causeSummary(cause)}`),
+          ),
+        ),
+      ),
     );
   });
 
@@ -250,43 +292,80 @@ export const makeBackgroundCallWorker = Effect.fn("makeBackgroundCallWorker")(fu
       return;
     }
     for (const call of pending) {
-      if (call.sealedPayload === null) {
-        yield* backgroundCalls.settle({
-          callId: call.id,
-          status: "failed",
-          error: "Background call payload is missing",
+      yield* Effect.gen(function* () {
+        if (call.sealedPayload === null) {
+          yield* backgroundCalls.settle({
+            callId: call.id,
+            status: "failed",
+            error: "Background call payload is missing",
+          });
+          return;
+        }
+        const payload = yield* backgroundCalls.openPayload(call.id, call.sealedPayload);
+        yield* BackgroundCalls.DeferredPayload.match(payload, {
+          Upstream: (upstream) => executeUpstream(call, approvalId, upstream),
+          Management: (management) => executeManagement(call, approvalId, management),
+          Access: (access) =>
+            Match.value(state.granted).pipe(
+              Match.whenOr("session", "hours", "always", (kind) => {
+                const how = grantedFor(kind, null, access.place);
+                return backgroundCalls
+                  .settle({
+                    callId: call.id,
+                    status: "completed",
+                    result: {
+                      content: [
+                        McpSchema.text(grantedMessage(access.resourceName, access.resourceKind, access.served, how)),
+                      ],
+                    },
+                  })
+                  .pipe(Effect.asVoid);
+              }),
+              Match.whenOr("once", null, () =>
+                backgroundCalls
+                  .settle({
+                    callId: call.id,
+                    status: "failed",
+                    error: "Access approval is missing a valid access grant",
+                  })
+                  .pipe(Effect.asVoid),
+              ),
+              Match.exhaustive,
+            ),
         });
-        continue;
-      }
-      const payload = yield* backgroundCalls.openPayload(call.id, call.sealedPayload);
-      yield* BackgroundCalls.DeferredPayload.match(payload, {
-        Upstream: (upstream) => executeUpstream(call, approvalId, upstream),
-        Management: (management) => executeManagement(call, approvalId, management),
-        Access: (access) => {
-          const kind = state.granted;
-          if (kind !== "session" && kind !== "hours" && kind !== "always") {
-            return Effect.void;
-          }
-          const how = grantedFor(kind, null, access.place);
-          return backgroundCalls
-            .settle({
-              callId: call.id,
-              status: "completed",
-              result: {
-                content: [McpSchema.text(grantedMessage(access.resourceName, access.resourceKind, access.served, how))],
-              },
-            })
-            .pipe(Effect.asVoid);
-        },
-      });
+      }).pipe(
+        // Isolate per-row failures (e.g. corrupt or incompatible sealed payload) so one bad row never stalls the worker.
+        Effect.catchCause((cause) =>
+          Effect.logWarning("Could not process approved background call", cause).pipe(
+            Effect.annotateLogs({ callId: call.id, approvalId }),
+            Effect.andThen(
+              backgroundCalls.failClaimed(
+                call.id,
+                `Could not process approved background call: ${causeSummary(cause)}`,
+              ),
+            ),
+          ),
+        ),
+      );
     }
   });
 
   const reconcile = Effect.gen(function* () {
-    // Handle decided approvals before expiring overdue rows so an approval decided near expiry is never lost.
-    const decided = yield* store.findPendingWithDecidedApproval;
+    // Handle decided approvals before expiring overdue rows so an approval decided near expiry is never lost,
+    // isolating per-row errors so one bad row can never stall `sweepOnce`.
+    const decided = yield* store.findPendingWithDecidedApproval.pipe(
+      Effect.catchCause((cause) =>
+        Effect.as(Effect.logWarning("Could not query pending calls with decided approvals", cause), []),
+      ),
+    );
     for (const row of decided) {
-      yield* handleApproval(row.approvalId);
+      yield* handleApproval(row.approvalId).pipe(
+        Effect.catchCause((cause) =>
+          Effect.logWarning("Could not reconcile decided approval for background call", cause).pipe(
+            Effect.annotateLogs({ callId: row.callId, approvalId: row.approvalId }),
+          ),
+        ),
+      );
     }
     yield* backgroundCalls.sweepOnce;
   });

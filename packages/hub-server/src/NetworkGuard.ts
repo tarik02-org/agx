@@ -65,6 +65,14 @@ export class InvalidAllowedNetwork extends Schema.TaggedError<InvalidAllowedNetw
   message: Schema.String,
 }) {}
 
+export class HostRefused extends Schema.TaggedError<HostRefused>()("HostRefused", {
+  reason: Schema.String,
+}) {
+  override get message(): string {
+    return this.reason;
+  }
+}
+
 /** The exceptions to the guard. */
 export interface Allowed {
   readonly networks: ReadonlyArray<IpNetwork.IpNetwork>;

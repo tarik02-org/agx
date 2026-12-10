@@ -16,7 +16,7 @@ import * as Dns from "effect/net/Dns";
 import * as Host from "effect/net/Host";
 import * as IpNetwork from "effect/net/IpNetwork";
 import * as NetAddress from "effect/net/NetAddress";
-import { NetworkGuard, isInternalAddress, parseAllowed, parseHost } from "./NetworkGuard.ts";
+import { HostRefused, NetworkGuard, isInternalAddress, parseAllowed, parseHost } from "./NetworkGuard.ts";
 import type { Allowed, InvalidAllowedNetwork } from "./NetworkGuard.ts";
 
 const publicOnly: Allowed = { networks: [], hosts: [] };
@@ -35,13 +35,79 @@ const toLookupAddress = (address: NetAddress.IpAddress) => ({
 
 const lookupError = (message: string, code: string) => Object.assign(new Error(message), { code });
 
+export interface CheckedLookupOptions {
+  readonly family?: number | string | undefined;
+  readonly all?: boolean | undefined;
+}
+
+export type CheckedLookupAddress = { readonly address: string; readonly family: number };
+
+export type CheckedLookupCallback = (
+  err: Error | null,
+  address: string | Array<CheckedLookupAddress>,
+  family?: number,
+) => void;
+
+/**
+ * Builds the `connect.lookup` callback used by `makePublicClient`: resolves and validates every IP through `check`
+ * right before TCP connect, failing closed on lookup errors or any non-public address.
+ */
+export const makeCheckedLookup =
+  (
+    check: (hostname: string) => Effect.Effect<ReadonlyArray<NetAddress.IpAddress>, HostRefused>,
+    runCallback: <A, E>(
+      effect: Effect.Effect<A, E>,
+      options?: { readonly onExit: (exit: Exit.Exit<A, E>) => void },
+    ) => () => void,
+  ) =>
+  (hostname: string, lookupOptions: CheckedLookupOptions | undefined, callback: CheckedLookupCallback): void => {
+    const wantAll = lookupOptions?.all === true;
+    const emptyResult = wantAll ? [] : "";
+    runCallback(check(hostname), {
+      onExit: (exit) => {
+        if (Exit.isFailure(exit)) {
+          const err = Cause.findErrorOption(exit.cause);
+          callback(
+            lookupError(
+              Option.match(err, {
+                onNone: () => `${hostname} could not be resolved`,
+                onSome: (failure) => failure.reason,
+              }),
+              "EACCES",
+            ),
+            emptyResult,
+          );
+          return;
+        }
+        const family = lookupOptions?.family;
+        const entries = exit.value
+          .map(toLookupAddress)
+          .filter((entry) => (family === 4 || family === 6 ? entry.family === family : true));
+        const [first] = entries;
+        if (first === undefined) {
+          callback(lookupError(`${hostname} could not be resolved`, "ENOTFOUND"), emptyResult);
+          return;
+        }
+        if (wantAll) {
+          callback(null, entries);
+        } else {
+          callback(null, first.address, first.family);
+        }
+      },
+    });
+  };
+
 const guardWith =
   (check: (hostname: string) => Effect.Effect<Option.Option<string>>) =>
   (client: HttpClient.HttpClient): HttpClient.HttpClient => {
     // Checked as each request (redirects included) is sent, which is why `fetch` must not follow redirects itself.
     const checked = HttpClient.transform(client, (response, request) =>
       Effect.gen(function* () {
-        const reason = yield* check(new URL(request.url).hostname);
+        const parsed = URL.parse(request.url);
+        if (parsed === null) {
+          return yield* refused(request, "Invalid URL");
+        }
+        const reason = yield* check(parsed.hostname);
         if (Option.isSome(reason)) {
           return yield* refused(request, reason.value);
         }
@@ -50,6 +116,39 @@ const guardWith =
     );
     return HttpClient.followRedirects(checked);
   };
+
+/**
+ * Enforces `httpsOnly` (when set), rejects literal internal/scoped-IPv6 addresses before dialing (since Node's
+ * `net.connect` skips `lookup` for IP literals), and re-runs the checks on every redirect hop.
+ */
+export const wrapPublicHttpClient = (
+  base: HttpClient.HttpClient,
+  options: { readonly httpsOnly?: boolean } = {},
+): HttpClient.HttpClient => {
+  const checked = HttpClient.transform(base, (response, request) =>
+    Effect.gen(function* () {
+      const parsed = URL.parse(request.url);
+      if (parsed === null) {
+        return yield* refused(request, "Invalid URL");
+      }
+      if (options.httpsOnly === true && parsed.protocol !== "https:") {
+        return yield* refused(request, "Callback URL must use https");
+      }
+      const hostParsed = parseHost(parsed.hostname);
+      if (Result.isFailure(hostParsed)) {
+        return yield* refused(request, `${parsed.hostname} is not a host name`);
+      }
+      if (NetAddress.isScopedIpv6Literal(hostParsed.success)) {
+        return yield* refused(request, `${parsed.hostname} is not a public address`);
+      }
+      if (!Host.isDomainName(hostParsed.success) && isRefusedWith(publicOnly)(hostParsed.success)) {
+        return yield* refused(request, `${parsed.hostname} is not a public address`);
+      }
+      return yield* response;
+    }),
+  );
+  return HttpClient.followRedirects(checked);
+};
 
 export const makeNetworkGuard = Effect.fn("makeNetworkGuard")(function* (allowed: Allowed) {
   const dns = yield* Dns.Dns;
@@ -61,36 +160,38 @@ export const makeNetworkGuard = Effect.fn("makeNetworkGuard")(function* (allowed
   const resolveChecked = (policy: Allowed) =>
     Effect.fn("NetworkGuard.resolveChecked")(function* (
       hostname: string,
-    ): Effect.fn.Return<ReadonlyArray<NetAddress.IpAddress>, string> {
+    ): Effect.fn.Return<ReadonlyArray<NetAddress.IpAddress>, HostRefused> {
       const parsed = parseHost(hostname);
       if (Result.isFailure(parsed)) {
-        return yield* Effect.fail(`${hostname} is not a host name`);
+        return yield* new HostRefused({ reason: `${hostname} is not a host name` });
       }
       const host = parsed.success;
       if (NetAddress.isScopedIpv6Literal(host)) {
-        return yield* Effect.fail(`${hostname} is not a public address`);
+        return yield* new HostRefused({ reason: `${hostname} is not a public address` });
       }
       const refusedIp = isRefusedWith(policy);
       if (Host.isDomainName(host)) {
         const explicitlyAllowed = policy.hosts.includes(Host.toRelative(host));
         if (!explicitlyAllowed && (host === "localhost" || host.endsWith(".localhost"))) {
-          return yield* Effect.fail(`${hostname} is not a public address`);
+          return yield* new HostRefused({ reason: `${hostname} is not a public address` });
         }
         const lookup = yield* dns.lookup(host, undefined).pipe(Effect.result);
         if (Result.isFailure(lookup) || lookup.success.length === 0) {
-          return yield* Effect.fail(`${hostname} could not be resolved`);
+          return yield* new HostRefused({ reason: `${hostname} could not be resolved` });
         }
         const addresses = lookup.success;
         if (!explicitlyAllowed) {
           const bad = addresses.find(refusedIp);
           if (bad !== undefined) {
-            return yield* Effect.fail(`${hostname} resolves to ${NetAddress.formatIp(bad)}, not a public address`);
+            return yield* new HostRefused({
+              reason: `${hostname} resolves to ${NetAddress.formatIp(bad)}, not a public address`,
+            });
           }
         }
         return addresses;
       }
       if (refusedIp(host)) {
-        return yield* Effect.fail(`${hostname} is not a public address`);
+        return yield* new HostRefused({ reason: `${hostname} is not a public address` });
       }
       return [host];
     });
@@ -107,7 +208,7 @@ export const makeNetworkGuard = Effect.fn("makeNetworkGuard")(function* (allowed
         return Option.none();
       }
       const resolved = yield* resolveChecked(policy)(hostname).pipe(Effect.result);
-      return Result.isFailure(resolved) ? Option.some(resolved.failure) : Option.none();
+      return Result.isFailure(resolved) ? Option.some(resolved.failure.reason) : Option.none();
     });
 
   const makePublicClient = (
@@ -116,68 +217,16 @@ export const makeNetworkGuard = Effect.fn("makeNetworkGuard")(function* (allowed
     Effect.gen(function* () {
       const checkPublic = resolveChecked(publicOnly);
       const runCallback = Effect.runCallbackWith(yield* Effect.context<never>());
+      const lookup = makeCheckedLookup(checkPublic, runCallback);
       // Undici's `Agent` does not follow redirects unless configured with a redirect interceptor, so
-      // `HttpClient.followRedirects` below re-validates every hop through `checked` and `connect.lookup`.
+      // `HttpClient.followRedirects` inside `wrapPublicHttpClient` re-validates every hop.
       const dispatcher = yield* NodeHttpClient.makeDispatcherOptions({
         connect: {
-          lookup: (hostname, lookupOptions, callback) => {
-            runCallback(checkPublic(hostname), {
-              onExit: (exit) => {
-                if (Exit.isFailure(exit)) {
-                  const err = Cause.findErrorOption(exit.cause);
-                  callback(
-                    lookupError(
-                      Option.getOrElse(err, () => `${hostname} could not be resolved`),
-                      "EACCES",
-                    ),
-                    "",
-                  );
-                  return;
-                }
-                const entries = exit.value
-                  .map(toLookupAddress)
-                  .filter((entry) =>
-                    lookupOptions.family === 4 || lookupOptions.family === 6
-                      ? entry.family === lookupOptions.family
-                      : true,
-                  );
-                const [first] = entries;
-                if (first === undefined) {
-                  callback(lookupError(`${hostname} could not be resolved`, "ENOTFOUND"), "");
-                  return;
-                }
-                if (lookupOptions.all === true) {
-                  callback(null, entries);
-                } else {
-                  callback(null, first.address, first.family);
-                }
-              },
-            });
-          },
+          lookup: (hostname, lookupOptions, callback) => lookup(hostname, lookupOptions, callback),
         },
       });
       const base = yield* NodeHttpClient.makeUndici.pipe(Effect.provideService(NodeHttpClient.Dispatcher, dispatcher));
-      const checked = HttpClient.transform(base, (response, request) =>
-        Effect.gen(function* () {
-          const parsed = new URL(request.url);
-          if (options.httpsOnly === true && parsed.protocol !== "https:") {
-            return yield* refused(request, "Callback URL must use https");
-          }
-          // Node's `net.connect` skips `lookup` for literal IP addresses, so validate literals here before dialing.
-          const hostParsed = parseHost(parsed.hostname);
-          if (Result.isFailure(hostParsed)) {
-            return yield* refused(request, `${parsed.hostname} is not a host name`);
-          }
-          if (NetAddress.isScopedIpv6Literal(hostParsed.success)) {
-            return yield* refused(request, `${parsed.hostname} is not a public address`);
-          }
-          if (!Host.isDomainName(hostParsed.success) && isRefusedWith(publicOnly)(hostParsed.success)) {
-            return yield* refused(request, `${parsed.hostname} is not a public address`);
-          }
-          return yield* response;
-        }),
-      );
-      return HttpClient.followRedirects(checked);
+      return wrapPublicHttpClient(base, options);
     });
 
   const checkHost = refusalWith(allowed);

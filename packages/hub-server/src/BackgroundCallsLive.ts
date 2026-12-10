@@ -46,6 +46,7 @@ import {
   DetachedResult,
   InvalidWait,
   InvalidWatch,
+  LeaseRenewIdleHook,
   WebhookPayload,
   expiredErrorMessage,
   leaseDuration,
@@ -228,6 +229,7 @@ type InlineState = Data.TaggedEnum<{
   Inline: Record<never, never>;
   Finished: { readonly exit: Exit.Exit<McpServer.ToolAnswer, McpError.McpToolError> };
   Detached: { readonly callId: BackgroundCallStore.CallId };
+  PendingApproval: { readonly callId: BackgroundCallStore.CallId };
   Cancelled: Record<never, never>;
 }>;
 const InlineState = Data.taggedEnum<InlineState>();
@@ -235,7 +237,22 @@ const InlineState = Data.taggedEnum<InlineState>();
 interface InlineBudgetState {
   readonly deadlineMillis: number;
   readonly activeApproval: Ref.Ref<Option.Option<Deferred.Deferred<boolean>>>;
+  readonly state: SynchronizedRef.SynchronizedRef<InlineState>;
 }
+
+const causeSummary = (cause: Cause.Cause<unknown>): string => {
+  const err = Cause.findErrorOption(cause);
+  if (Option.isSome(err)) {
+    const value = err.value;
+    if (Predicate.isObject(value) && "message" in value) {
+      const message = value["message"];
+      if (Predicate.isString(message) && message !== "") {
+        return message;
+      }
+    }
+  }
+  return Cause.pretty(cause);
+};
 
 const InlineBudget = Context.Reference<Option.Option<InlineBudgetState>>(
   "@agx-hub/server/BackgroundCalls/InlineBudget",
@@ -314,6 +331,8 @@ export const makeBackgroundCalls = Effect.fn("makeBackgroundCalls")(function* ()
 
   const leases = yield* SynchronizedRef.make<LeaseState>({ active: new Set(), fiber: Option.none() });
   const expiryTimers = yield* Ref.make<ReadonlySet<BackgroundCallStore.CallId>>(new Set());
+  const failedSettles = yield* Ref.make(new Map<BackgroundCallStore.CallId, string>());
+  const onIdleLeaseCheck = yield* LeaseRenewIdleHook;
 
   // Graceful shutdown: fail any `running` calls owned by this process so a restart never leaves them stuck running.
   yield* Effect.addFinalizer(() =>
@@ -339,10 +358,10 @@ export const makeBackgroundCalls = Effect.fn("makeBackgroundCalls")(function* ()
   // updates, so a newly started call can never see a dying fiber and miss lease renewal.
   const renewLoop: Effect.Effect<void> = Effect.gen(function* () {
     yield* Effect.sleep(leaseRenewInterval);
-    const keepGoing = yield* SynchronizedRef.modify(leases, (state) =>
+    const keepGoing = yield* SynchronizedRef.modifyEffect(leases, (state) =>
       state.active.size === 0
-        ? ([false, { active: state.active, fiber: Option.none() }] as const)
-        : ([true, state] as const),
+        ? Effect.as(onIdleLeaseCheck, [false, { active: state.active, fiber: Option.none() }] as const)
+        : Effect.succeed([true, state] as const),
     );
     if (!keepGoing) {
       return;
@@ -373,20 +392,13 @@ export const makeBackgroundCalls = Effect.fn("makeBackgroundCalls")(function* ()
   const resolveContextId = (meta: CallMeta) =>
     meta.contextId === undefined ? contexts.ensure(meta.contextKey) : Effect.succeed(meta.contextId);
 
-  const checkConcurrencyLimits = Effect.fn("BackgroundCalls.checkConcurrencyLimits")(function* (owner: Owner) {
-    const sessionCount = yield* store.countActiveBySession(owner);
-    if (sessionCount >= backgroundMaxConcurrentPerSession) {
-      return yield* new CallLimitExceeded({
-        message: `Session reached the limit of ${backgroundMaxConcurrentPerSession} active background calls`,
-      });
-    }
-    const userCount = yield* store.countActiveByUser(owner.userId);
-    if (userCount >= backgroundMaxConcurrentPerUser) {
-      return yield* new CallLimitExceeded({
-        message: `User reached the limit of ${backgroundMaxConcurrentPerUser} active background calls`,
-      });
-    }
-  });
+  const limitExceededFor = (outcome: "session_limit" | "user_limit") =>
+    new CallLimitExceeded({
+      message:
+        outcome === "session_limit"
+          ? `Session reached the limit of ${backgroundMaxConcurrentPerSession} active background calls`
+          : `User reached the limit of ${backgroundMaxConcurrentPerUser} active background calls`,
+    });
 
   const sealPayload = (callId: BackgroundCallStore.CallId, payload: DeferredPayload) =>
     Effect.flatMap(encodePayloadJson(payload), (json) => encryption.encryptString(json, payloadRecord(callId)));
@@ -705,6 +717,9 @@ export const makeBackgroundCalls = Effect.fn("makeBackgroundCalls")(function* ()
     yield* settle({ callId, status: "completed", result: answer });
   });
 
+  const recordSettleFailure = (callId: BackgroundCallStore.CallId, errorMessage: string) =>
+    Ref.update(failedSettles, (map) => new Map(map).set(callId, errorMessage));
+
   const settleDetached = (
     callId: BackgroundCallStore.CallId,
     exit: Exit.Exit<McpServer.ToolAnswer, McpError.McpToolError>,
@@ -712,12 +727,34 @@ export const makeBackgroundCalls = Effect.fn("makeBackgroundCalls")(function* ()
     settleExit(callId, exit).pipe(
       Effect.retry({ schedule: settleRetrySchedule, times: settleRetryTimes }),
       Effect.catchCause((cause) =>
-        Effect.logError("Could not persist background call outcome after retries", cause).pipe(
-          Effect.annotateLogs({ callId }),
+        recordSettleFailure(callId, `Could not persist background call outcome: ${causeSummary(cause)}`).pipe(
+          Effect.andThen(
+            Effect.logError("Could not persist background call outcome after retries", cause).pipe(
+              Effect.annotateLogs({ callId }),
+            ),
+          ),
         ),
       ),
       Effect.ensuring(untrackRunning(callId)),
     );
+
+  const failClaimed = Effect.fn("BackgroundCalls.failClaimed")(function* (
+    callId: BackgroundCallStore.CallId,
+    errorMessage: string,
+  ) {
+    yield* settle({ callId, status: "failed", error: errorMessage }).pipe(
+      Effect.retry({ schedule: settleRetrySchedule, times: settleRetryTimes }),
+      Effect.catchCause((cause) =>
+        recordSettleFailure(callId, errorMessage).pipe(
+          Effect.andThen(
+            Effect.logError("Could not persist claimed background call failure", cause).pipe(
+              Effect.annotateLogs({ callId, errorMessage }),
+            ),
+          ),
+        ),
+      ),
+    );
+  });
 
   const makeCallId = Effect.map(
     RandomId.make("cal_").pipe(Effect.provideService(SecureRandom.SecureRandom, random)),
@@ -736,6 +773,12 @@ export const makeBackgroundCalls = Effect.fn("makeBackgroundCalls")(function* ()
       const budget = yield* InlineBudget;
       if (Option.isNone(budget)) {
         const [, value] = yield* run(backgroundAfter);
+        return value;
+      }
+      const currentState = yield* SynchronizedRef.get(budget.value.state);
+      // If the call already detached as `running` before reaching approval, do not wait inline; transition in-place.
+      if (InlineState.$is("Detached")(currentState) || InlineState.$is("PendingApproval")(currentState)) {
+        const [, value] = yield* run(Duration.zero);
         return value;
       }
       const gate = yield* Deferred.make<boolean>();
@@ -776,15 +819,26 @@ export const makeBackgroundCalls = Effect.fn("makeBackgroundCalls")(function* ()
     const deadlineMillis = (yield* Clock.currentTimeMillis) + Duration.toMillis(maxWait);
     const activeApproval = yield* Ref.make<Option.Option<Deferred.Deferred<boolean>>>(Option.none());
     const attached = yield* Ref.make(true);
+    let attachedSync = true;
     const state = yield* SynchronizedRef.make<InlineState>(InlineState.Inline());
     const done = yield* Deferred.make<Exit.Exit<McpServer.ToolAnswer, McpError.McpToolError>>();
 
-    // Gate progress and log forwarding so notifications stop as soon as the call detaches from the HTTP request.
+    const detachClient = Effect.sync(() => {
+      attachedSync = false;
+    }).pipe(Effect.andThen(Ref.set(attached, false)));
+
+    // Gate progress, logs, and elicitation so once detached the call never notifies or asks for interactive input.
     const activeCall: McpServer.ToolCall = {
-      canElicit: toolCall.canElicit,
-      canElicitUrl: toolCall.canElicitUrl,
+      get canElicit() {
+        return attachedSync && toolCall.canElicit;
+      },
+      get canElicitUrl() {
+        return attachedSync && toolCall.canElicitUrl;
+      },
       elicited: toolCall.elicited,
-      wantsProgress: toolCall.wantsProgress,
+      get wantsProgress() {
+        return attachedSync && toolCall.wantsProgress;
+      },
       progress: (notification) =>
         Effect.flatMap(Ref.get(attached), (ok) => (ok ? toolCall.progress(notification) : Effect.void)),
       log: (notification) => Effect.flatMap(Ref.get(attached), (ok) => (ok ? toolCall.log(notification) : Effect.void)),
@@ -792,24 +846,45 @@ export const makeBackgroundCalls = Effect.fn("makeBackgroundCalls")(function* ()
 
     const runner = Effect.gen(function* () {
       const exit = yield* Effect.exit(
-        execute(activeCall).pipe(Effect.provideService(InlineBudget, Option.some({ deadlineMillis, activeApproval }))),
+        execute(activeCall).pipe(
+          Effect.provideService(InlineBudget, Option.some({ deadlineMillis, activeApproval, state })),
+        ),
       );
-      const detachedId = yield* SynchronizedRef.modify(state, (current) =>
+      type RunnerAction =
+        | { readonly kind: "finish" }
+        | { readonly kind: "settle"; readonly callId: BackgroundCallStore.CallId }
+        | { readonly kind: "pending_approval" };
+      const action = yield* SynchronizedRef.modify(state, (current): readonly [RunnerAction, InlineState] =>
         InlineState.$match(current, {
-          Inline: () => [Option.none<BackgroundCallStore.CallId>(), InlineState.Finished({ exit })] as const,
-          Finished: () => [Option.none<BackgroundCallStore.CallId>(), current] as const,
-          Detached: ({ callId }) => [Option.some(callId), current] as const,
-          Cancelled: () => [Option.none<BackgroundCallStore.CallId>(), current] as const,
+          Inline: (): readonly [RunnerAction, InlineState] => [{ kind: "finish" }, InlineState.Finished({ exit })],
+          Finished: (): readonly [RunnerAction, InlineState] => [{ kind: "finish" }, current],
+          Detached: ({ callId }): readonly [RunnerAction, InlineState] => [{ kind: "settle", callId }, current],
+          PendingApproval: (): readonly [RunnerAction, InlineState] => [{ kind: "pending_approval" }, current],
+          Cancelled: (): readonly [RunnerAction, InlineState] => [{ kind: "finish" }, current],
         }),
       );
-      if (Option.isSome(detachedId)) {
-        yield* settleDetached(detachedId.value, exit);
-      } else {
+      if (action.kind === "settle") {
+        yield* settleDetached(action.callId, exit);
+      } else if (action.kind === "finish") {
         yield* Deferred.succeed(done, exit);
       }
     });
 
     const fiber = yield* Effect.forkIn(runner, serviceScope);
+
+    const cancelInline = SynchronizedRef.modifyEffect(state, (current) =>
+      InlineState.$match(current, {
+        Inline: () =>
+          detachClient.pipe(
+            Effect.andThen(Fiber.interrupt(fiber)),
+            Effect.as([undefined, InlineState.Cancelled()] as const),
+          ),
+        Finished: () => Effect.succeed([undefined, current] as const),
+        Detached: () => Effect.succeed([undefined, current] as const),
+        PendingApproval: () => Effect.succeed([undefined, current] as const),
+        Cancelled: () => Effect.succeed([undefined, current] as const),
+      }),
+    );
 
     const waitUntilDetach: Effect.Effect<Option.Option<Exit.Exit<McpServer.ToolAnswer, McpError.McpToolError>>> =
       Effect.gen(function* () {
@@ -830,22 +905,7 @@ export const makeBackgroundCalls = Effect.fn("makeBackgroundCalls")(function* ()
         return Option.none();
       });
 
-    const waited = yield* waitUntilDetach.pipe(
-      Effect.onInterrupt(() =>
-        SynchronizedRef.modifyEffect(state, (current) =>
-          InlineState.$match(current, {
-            Inline: () =>
-              Ref.set(attached, false).pipe(
-                Effect.andThen(Fiber.interrupt(fiber)),
-                Effect.as([undefined, InlineState.Cancelled()] as const),
-              ),
-            Finished: () => Effect.succeed([undefined, current] as const),
-            Detached: () => Effect.succeed([undefined, current] as const),
-            Cancelled: () => Effect.succeed([undefined, current] as const),
-          }),
-        ),
-      ),
-    );
+    const waited = yield* waitUntilDetach.pipe(Effect.onInterrupt(() => cancelInline));
 
     if (Option.isSome(waited)) {
       return yield* waited.value;
@@ -854,9 +914,10 @@ export const makeBackgroundCalls = Effect.fn("makeBackgroundCalls")(function* ()
     type DetachResult =
       | { readonly kind: "finished"; readonly exit: Exit.Exit<McpServer.ToolAnswer, McpError.McpToolError> }
       | { readonly kind: "detached"; readonly callId: BackgroundCallStore.CallId }
-      | { readonly kind: "failed"; readonly error: CallLimitExceeded | Failure };
+      | { readonly kind: "stay_inline" };
 
-    // Uninterruptible so neither an interrupt nor a DB/limit failure can leave a leaked fiber or untracked row.
+    // Uninterruptible so an interrupt cannot leave an untracked row. If detaching is refused (limit reached or DB
+    // error), keep the already-running tool attached and return its result inline instead of killing it.
     const transition = yield* Effect.uninterruptible(
       SynchronizedRef.modifyEffect(state, (current) =>
         InlineState.$match(current, {
@@ -864,16 +925,16 @@ export const makeBackgroundCalls = Effect.fn("makeBackgroundCalls")(function* ()
             Effect.succeed([{ kind: "finished", exit }, current] as const),
           Detached: ({ callId }): Effect.Effect<readonly [DetachResult, InlineState]> =>
             Effect.succeed([{ kind: "detached", callId }, current] as const),
+          PendingApproval: ({ callId }): Effect.Effect<readonly [DetachResult, InlineState]> =>
+            Effect.succeed([{ kind: "detached", callId }, current] as const),
           Cancelled: (): Effect.Effect<readonly [DetachResult, InlineState]> =>
             Effect.die("An inline call was cancelled while detaching"),
           Inline: (): Effect.Effect<readonly [DetachResult, InlineState]> =>
             Effect.gen(function* () {
-              yield* Ref.set(attached, false);
               const persisted = yield* Effect.gen(function* () {
                 const contextId = yield* resolveContextId(meta);
-                yield* checkConcurrencyLimits({ userId: meta.userId, contextId });
                 const callId = yield* makeCallId;
-                yield* store.insertRunning({
+                const outcome = yield* store.insertRunningBounded({
                   id: callId,
                   organizationId: meta.organizationId,
                   userId: meta.userId,
@@ -887,14 +948,23 @@ export const makeBackgroundCalls = Effect.fn("makeBackgroundCalls")(function* ()
                   ownerInstanceId: instanceId,
                   leaseExpiresAt: yield* laterDate(leaseDuration),
                   startedAt: yield* nowDate,
+                  maxPerSession: backgroundMaxConcurrentPerSession,
+                  maxPerUser: backgroundMaxConcurrentPerUser,
                 });
+                if (outcome !== "inserted") {
+                  return yield* limitExceededFor(outcome);
+                }
                 yield* trackRunning(callId);
                 return callId;
               }).pipe(Effect.result);
               if (Result.isFailure(persisted)) {
-                yield* Fiber.interrupt(fiber);
-                return [{ kind: "failed", error: persisted.failure }, InlineState.Cancelled()] as const;
+                yield* Effect.logWarning(
+                  "Could not detach background call; keeping it attached inline",
+                  persisted.failure,
+                );
+                return [{ kind: "stay_inline" }, current] as const;
               }
+              yield* detachClient;
               return [
                 { kind: "detached", callId: persisted.success },
                 InlineState.Detached({ callId: persisted.success }),
@@ -907,8 +977,9 @@ export const makeBackgroundCalls = Effect.fn("makeBackgroundCalls")(function* ()
     if (transition.kind === "finished") {
       return yield* transition.exit;
     }
-    if (transition.kind === "failed") {
-      return yield* transition.error;
+    if (transition.kind === "stay_inline") {
+      const exit = yield* Deferred.await(done).pipe(Effect.onInterrupt(() => cancelInline));
+      return yield* exit;
     }
     return yield* formatDetached("running", transition.callId, meta.server, meta.tool);
   });
@@ -918,11 +989,10 @@ export const makeBackgroundCalls = Effect.fn("makeBackgroundCalls")(function* ()
     execute: Effect.Effect<McpServer.ToolAnswer, McpError.McpToolError>,
   ) {
     const contextId = yield* resolveContextId(meta);
-    yield* checkConcurrencyLimits({ userId: meta.userId, contextId });
     const callId = yield* makeCallId;
     yield* Effect.uninterruptible(
       Effect.gen(function* () {
-        yield* store.insertRunning({
+        const outcome = yield* store.insertRunningBounded({
           id: callId,
           organizationId: meta.organizationId,
           userId: meta.userId,
@@ -936,7 +1006,12 @@ export const makeBackgroundCalls = Effect.fn("makeBackgroundCalls")(function* ()
           ownerInstanceId: instanceId,
           leaseExpiresAt: yield* laterDate(leaseDuration),
           startedAt: yield* nowDate,
+          maxPerSession: backgroundMaxConcurrentPerSession,
+          maxPerUser: backgroundMaxConcurrentPerUser,
         });
+        if (outcome !== "inserted") {
+          return yield* limitExceededFor(outcome);
+        }
         yield* trackRunning(callId);
         yield* Effect.forkIn(
           Effect.exit(execute).pipe(Effect.flatMap((exit) => settleDetached(callId, exit))),
@@ -950,29 +1025,53 @@ export const makeBackgroundCalls = Effect.fn("makeBackgroundCalls")(function* ()
   const registerPendingApproval = Effect.fn("BackgroundCalls.registerPendingApproval")(function* (
     input: PendingApprovalInput,
   ) {
-    const contextId = yield* resolveContextId(input);
-    const existing = yield* store.findPendingByContextAndApproval({ contextId, approvalId: input.approvalId });
-    if (Option.isNone(existing)) {
-      yield* checkConcurrencyLimits({ userId: input.userId, contextId });
+    const budget = yield* InlineBudget;
+    let callId: BackgroundCallStore.CallId | undefined;
+    if (Option.isSome(budget)) {
+      const currentState = yield* SynchronizedRef.get(budget.value.state);
+      if (InlineState.$is("Detached")(currentState)) {
+        const detachedId = currentState.callId;
+        const sealedPayload = yield* sealPayload(detachedId, input.payload);
+        const transitioned = yield* store.transitionRunningToPendingApproval({
+          id: detachedId,
+          approvalId: input.approvalId,
+          sealedPayload,
+          expiresAt: DateTime.toDateUtc(input.expiresAt),
+        });
+        if (transitioned) {
+          yield* SynchronizedRef.set(budget.value.state, InlineState.PendingApproval({ callId: detachedId }));
+          yield* untrackRunning(detachedId);
+          callId = detachedId;
+        }
+      }
     }
-    const candidateId = yield* makeCallId;
-    const sealedPayload = yield* sealPayload(candidateId, input.payload);
-    const callId = yield* store.upsertPendingApproval({
-      id: candidateId,
-      organizationId: input.organizationId,
-      userId: input.userId,
-      clientId: input.clientId,
-      contextId,
-      approvalId: input.approvalId,
-      kind: input.kind,
-      server: input.server,
-      resourceId: input.resourceId,
-      connectionName: input.connectionName,
-      tool: input.tool,
-      sealedPayload,
-      expiresAt: DateTime.toDateUtc(input.expiresAt),
-      startedAt: yield* nowDate,
-    });
+    if (callId === undefined) {
+      const contextId = yield* resolveContextId(input);
+      const candidateId = yield* makeCallId;
+      const sealedPayload = yield* sealPayload(candidateId, input.payload);
+      const bounded = yield* store.upsertPendingApprovalBounded({
+        id: candidateId,
+        organizationId: input.organizationId,
+        userId: input.userId,
+        clientId: input.clientId,
+        contextId,
+        approvalId: input.approvalId,
+        kind: input.kind,
+        server: input.server,
+        resourceId: input.resourceId,
+        connectionName: input.connectionName,
+        tool: input.tool,
+        sealedPayload,
+        expiresAt: DateTime.toDateUtc(input.expiresAt),
+        startedAt: yield* nowDate,
+        maxPerSession: backgroundMaxConcurrentPerSession,
+        maxPerUser: backgroundMaxConcurrentPerUser,
+      });
+      if (bounded.outcome === "session_limit" || bounded.outcome === "user_limit") {
+        return yield* limitExceededFor(bounded.outcome);
+      }
+      callId = bounded.id;
+    }
     yield* scheduleExpiryTimer(callId, input.expiresAt);
     // If the approval was decided between `waitForApproval` timing out and the upsert, wake the worker immediately.
     const approvalState = yield* approvals.findState(input.approvalId);
@@ -1149,26 +1248,26 @@ export const makeBackgroundCalls = Effect.fn("makeBackgroundCalls")(function* ()
     if (Option.isNone(found)) {
       return yield* new CallNotFound({ callId: input.callId });
     }
-    const watchCount = yield* store.countWatchesByCall(input.callId);
-    if (watchCount >= backgroundMaxWatchesPerCall) {
-      return yield* new InvalidWatch({
-        message: `Call ${input.callId} already has the maximum of ${backgroundMaxWatchesPerCall} watches`,
-      });
-    }
     const normalizedUrl = yield* validateCallbackUrl(input.callbackUrl);
     const watchId = yield* makeWatchId;
     const sealedSecret = input.signingKey === undefined ? null : yield* sealSecret(watchId, input.signingKey);
     const now = yield* nowDate;
     const call = found.value;
     const alreadySettled = BackgroundCallStore.isSettledStatus(call.status);
-    yield* store.insertWatch({
+    const inserted = yield* store.insertWatchBounded({
       id: watchId,
       callId: call.id,
       callbackUrl: normalizedUrl,
       sealedSecret,
       nextAttemptAt: alreadySettled ? now : null,
       createdAt: now,
+      maxWatches: backgroundMaxWatchesPerCall,
     });
+    if (!inserted) {
+      return yield* new InvalidWatch({
+        message: `Call ${input.callId} already has the maximum of ${backgroundMaxWatchesPerCall} watches`,
+      });
+    }
     if (alreadySettled) {
       yield* triggerWebhooks(call.id);
     } else if (call.status === "pending_approval" && call.expiresAt !== null) {
@@ -1185,12 +1284,39 @@ export const makeBackgroundCalls = Effect.fn("makeBackgroundCalls")(function* ()
 
   const sweepOnce = Effect.gen(function* () {
     const expired = yield* expirePendingNow();
+    // Flush any previously failed settle writes with their real error before failing expired leases as a restart.
+    const pendingFailed = [...(yield* Ref.get(failedSettles))];
+    for (const [callId, errorMessage] of pendingFailed) {
+      const settled = yield* store
+        .settle({
+          id: callId,
+          status: "failed",
+          sealedResult: null,
+          errorMessage,
+          settledAt: yield* nowDate,
+        })
+        .pipe(Effect.result);
+      if (Result.isSuccess(settled)) {
+        yield* Ref.update(failedSettles, (map) => {
+          const next = new Map(map);
+          next.delete(callId);
+          return next;
+        });
+        if (settled.success) {
+          yield* events.publish(EventBus.Event.cases.CallSettled.make({ callId }));
+          yield* triggerWebhooks(callId);
+        }
+      }
+    }
+    const stillFailed = [...(yield* Ref.get(failedSettles)).keys()];
     const abandonedIds = yield* store.failExpiredLeases({
       now: yield* nowDate,
       errorMessage: restartErrorMessage,
+      excludeIds: stillFailed,
     });
     for (const callId of abandonedIds) {
       yield* events.publish(EventBus.Event.cases.CallSettled.make({ callId }));
+      yield* triggerWebhooks(callId);
     }
     const webhooksAttempted = yield* dispatchDueWatches();
     return { expired, abandoned: abandonedIds.length, webhooksAttempted };
@@ -1209,6 +1335,7 @@ export const makeBackgroundCalls = Effect.fn("makeBackgroundCalls")(function* ()
     wait,
     watch,
     forkClaimedExecution,
+    failClaimed,
     openPayload,
     settle,
     sweepOnce,

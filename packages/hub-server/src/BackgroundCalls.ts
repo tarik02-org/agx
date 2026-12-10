@@ -18,7 +18,7 @@ import type * as McpServer from "@agx-hub/mcp/McpServer";
 import * as Context from "effect/Context";
 import type * as DateTime from "effect/DateTime";
 import * as Duration from "effect/Duration";
-import type * as Effect from "effect/Effect";
+import * as Effect from "effect/Effect";
 import * as Schema from "effect/Schema";
 import * as BackgroundCallStore from "./BackgroundCallStore.ts";
 import type * as Database from "./Database.ts";
@@ -60,6 +60,15 @@ export const webhookDeliveryFailedMessage = "Webhook delivery failed";
 /** Default and maximum timeout for `hub_call_wait`, kept under common proxy timeouts. */
 export const defaultWaitTimeoutSeconds = 240;
 export const maxWaitTimeoutSeconds = 270;
+
+/**
+ * Optional hook run inside the lease renewal loop's idle check before exiting, letting tests synchronize with the
+ * check-and-clear boundary deterministically. No-op in production.
+ */
+export const LeaseRenewIdleHook = Context.Reference<Effect.Effect<void>>(
+  "@agx-hub/server/BackgroundCalls/LeaseRenewIdleHook",
+  { defaultValue: () => Effect.void },
+);
 
 /**
  * Sealed execution payload kept for `pending_approval` calls so they survive restarts and execute once approved.
@@ -223,17 +232,18 @@ export class BackgroundCalls extends Context.Service<
     /** Configured inline wait before auto-backgrounding (`ServerConfig.backgroundAfter`). */
     readonly backgroundAfter: Duration.Duration;
     /**
-     * Runs a tool inline up to `maxWait`. Passes an attached `ToolCall` whose `progress`/`log` stop forwarding once
-     * detached. If the call finishes in time, returns the result or error directly; if it still runs at `maxWait`,
-     * detaches it atomically into a durable `running` background call and returns a non-error `DetachedResult`.
-     * When `maxWait` is zero, runs inline without detaching.
+     * Runs a tool inline up to `maxWait`. Passes an attached `ToolCall` whose `progress`/`log` stop forwarding and
+     * `canElicit` becomes `false` once detached. If the call finishes in time, returns the result or error directly;
+     * if it still runs at `maxWait`, detaches it atomically into a durable `running` background call and returns a
+     * non-error `DetachedResult`. If detaching fails (limit reached or DB error), keeps the call running attached and
+     * returns its result inline instead of interrupting it. When `maxWait` is zero, runs inline without detaching.
      */
     readonly runInline: (
       meta: CallMeta,
       maxWait: Duration.Duration,
       toolCall: McpServer.ToolCall,
       execute: (activeCall: McpServer.ToolCall) => Effect.Effect<McpServer.ToolAnswer, McpError.McpToolError>,
-    ) => Effect.Effect<McpServer.ToolAnswer, McpError.McpToolError | CallLimitExceeded | Failure>;
+    ) => Effect.Effect<McpServer.ToolAnswer, McpError.McpToolError | Schema.SchemaError>;
     /**
      * Coordinates an approval wait inside a `runInline`-wrapped tool: passes the remaining inline budget to `run` and
      * pauses outer `running` detachment while `run` owns the approval wait. `run` returns `[handedOff, value]`, where
@@ -293,6 +303,11 @@ export class BackgroundCalls extends Context.Service<
       callId: BackgroundCallStore.CallId,
       execute: Effect.Effect<McpSchema.CallToolResult, McpError.McpToolError>,
     ) => Effect.Effect<void>;
+    /**
+     * Settles a claimed `running` call as `failed` with bounded retries; if persistence still fails, records the real
+     * cause so subsequent sweeps write it instead of misreporting a hub restart.
+     */
+    readonly failClaimed: (callId: BackgroundCallStore.CallId, errorMessage: string) => Effect.Effect<void>;
     /** Unseals a stored `DeferredPayload` for a pending-approval call. */
     readonly openPayload: (
       callId: BackgroundCallStore.CallId,
