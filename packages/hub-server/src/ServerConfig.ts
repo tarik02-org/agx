@@ -15,5 +15,15 @@ export class ServerConfig extends Context.Service<
      * approval-held calls at once without waiting.
      */
     readonly backgroundAfter: Duration.Duration;
+    /** Maximum active (`running` or `pending_approval`) background calls per session (`mcp_contexts` row). */
+    readonly backgroundMaxConcurrentPerSession: number;
+    /** Maximum active (`running` or `pending_approval`) background calls across all sessions of one user. */
+    readonly backgroundMaxConcurrentPerUser: number;
+    /** Maximum UTF-8 byte length of a stored background call result JSON before truncation. */
+    readonly backgroundMaxResultBytes: number;
+    /** Maximum UTF-8 byte length of an outbound webhook JSON payload before truncation. */
+    readonly backgroundMaxWebhookBytes: number;
+    /** Maximum webhook watches registered on a single background call. */
+    readonly backgroundMaxWatchesPerCall: number;
   }
 >()("@agx-hub/server/ServerConfig") {}

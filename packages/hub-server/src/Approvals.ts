@@ -194,7 +194,8 @@ export interface Ask {
    */
   readonly session?:
     | {
-        readonly contextId: McpContexts.ContextId;
+        /** Lazily ensures the session's `mcp_contexts` row only when a web-app approval is actually needed. */
+        readonly ensureContextId: Effect.Effect<McpContexts.ContextId, Database.DatabaseError>;
         readonly allowed: boolean;
         readonly allow: Effect.Effect<void>;
       }
@@ -297,7 +298,8 @@ export const ask = Effect.fn("Approvals.ask")(function* (
     }
     return AskOutcome.Proceed();
   }
-  const check = yield* approvals.check(call, args, session?.contextId ?? null);
+  const contextId = session === undefined ? null : yield* session.ensureContextId;
+  const check = yield* approvals.check(call, args, contextId);
   if (Check.guards.Approved(check)) {
     return AskOutcome.Proceed();
   }

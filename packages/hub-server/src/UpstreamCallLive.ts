@@ -153,12 +153,11 @@ export const makeUpstreamCall = Effect.fn("makeUpstreamCall")(function* () {
       return yield* refuse(`The tool ${tool} of ${server.label} is blocked by agx hub's policy`);
     }
 
-    const contextId = yield* contexts.ensure(session.key);
     const meta: BackgroundCalls.CallMeta = {
       organizationId,
       userId: principal.user.id,
       clientId: principal.client.id,
-      contextId,
+      contextKey: session.key,
       kind: "upstream",
       server: server.servedId,
       resourceId: server.resource.id,
@@ -177,7 +176,7 @@ export const makeUpstreamCall = Effect.fn("makeUpstreamCall")(function* () {
         finish,
         maxWait: explicitBackground ? Duration.zero : approvals.backgroundAfter,
         session: {
-          contextId,
+          ensureContextId: contexts.ensure(session.key),
           allowed: session.grants.tools.some(
             (granted) => granted.resourceId === server.resource.id && granted.tool === tool,
           ),
@@ -190,49 +189,58 @@ export const makeUpstreamCall = Effect.fn("makeUpstreamCall")(function* () {
         Proceed: () => Effect.succeed<McpServer.ToolAnswer | null>(null),
         InputRequired: ({ input }) => Effect.succeed<McpServer.ToolAnswer | null>(input),
         PendingApproval: ({ approvalId, expiresAt }) =>
-          backgroundCalls.registerPendingApproval({
-            ...meta,
-            approvalId,
-            expiresAt,
-            payload: BackgroundCalls.DeferredPayload.cases.Upstream.make({
-              args,
-              agent: session.agent,
-              servedId: server.servedId,
-              label: server.label,
-              policies: [...server.policies],
-            }),
-          }),
+          backgroundCalls
+            .registerPendingApproval({
+              ...meta,
+              approvalId,
+              expiresAt,
+              payload: BackgroundCalls.DeferredPayload.cases.Upstream.make({
+                args,
+                agent: session.agent,
+                servedId: server.servedId,
+                label: server.label,
+                policies: [...server.policies],
+              }),
+            })
+            .pipe(Effect.catchTag("CallLimitExceeded", (error) => refuse(error.message))),
       });
       if (handled !== null) {
         return handled;
       }
     }
 
-    const execute = executeDirect({
-      audit,
-      poolKey: server.key,
-      spec: server.spec,
-      label: server.label,
-      tool,
-      args,
-      // A pool reached with a shared credential or none carries calls of several users.
-      logOwner: server.key.personal ? principal.user.id : undefined,
-      toolCall: explicitBackground ? undefined : call,
-    }).pipe(Unexpected.orDie);
+    const executeWith = (activeCall?: McpServer.ToolCall) =>
+      executeDirect({
+        audit,
+        poolKey: server.key,
+        spec: server.spec,
+        label: server.label,
+        tool,
+        args,
+        // A pool reached with a shared credential or none carries calls of several users.
+        logOwner: server.key.personal ? principal.user.id : undefined,
+        toolCall: activeCall,
+      }).pipe(Unexpected.orDie);
 
     if (explicitBackground) {
-      return yield* backgroundCalls.startRunning(meta, execute);
+      return yield* backgroundCalls
+        .startRunning(meta, executeWith(undefined))
+        .pipe(Effect.catchTag("CallLimitExceeded", (error) => refuse(error.message)));
     }
     const maxWait = backgroundCalls.backgroundAfter;
     if (Duration.isZero(maxWait)) {
-      return yield* execute;
+      return yield* executeWith(call);
     }
     const elapsed = (yield* Clock.currentTimeMillis) - started;
     const remainingMillis = Math.max(0, Duration.toMillis(maxWait) - elapsed);
     if (remainingMillis === 0) {
-      return yield* backgroundCalls.startRunning(meta, execute);
+      return yield* backgroundCalls
+        .startRunning(meta, executeWith(undefined))
+        .pipe(Effect.catchTag("CallLimitExceeded", (error) => refuse(error.message)));
     }
-    return yield* backgroundCalls.runInline(meta, Duration.millis(remainingMillis), execute);
+    return yield* backgroundCalls
+      .runInline(meta, Duration.millis(remainingMillis), call, (activeCall) => executeWith(activeCall))
+      .pipe(Effect.catchTag("CallLimitExceeded", (error) => refuse(error.message)));
   });
 
   const callUpstream = (

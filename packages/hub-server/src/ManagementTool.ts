@@ -82,6 +82,14 @@ export interface Context {
     what: ReadonlyArray<string>,
     finish: (outcome: Audit.Outcome) => Effect.Effect<void>,
   ) => Effect.Effect<Option.Option<McpServer.ToolAnswer>, McpError.McpToolError | Unexpected.Unexpected>;
+  /**
+   * Runs a management tool's post-approval work: inline normally, or immediately detached into a `running` background
+   * call when invoked via `hub_call_start`.
+   */
+  readonly execute: (
+    tool: string,
+    run: Effect.Effect<McpServer.ToolAnswer, McpError.McpToolError>,
+  ) => Effect.Effect<McpServer.ToolAnswer, McpError.McpToolError | Unexpected.Unexpected>;
 }
 
 const jsonAnswer = McpServer.jsonResult(Schema.Json);

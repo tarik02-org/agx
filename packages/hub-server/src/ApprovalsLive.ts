@@ -105,6 +105,8 @@ export const makeApprovals = Effect.fn("makeApprovals")(function* () {
     };
     const used = yield* store.useApprovedCall(key);
     if (Option.isSome(used)) {
+      // Notify any pending background call linked to this approval that another call consumed it.
+      yield* events.publish(EventBus.Event.cases.ApprovalDecided.make({ approvalId: used.value }));
       return Check.cases.Approved.make({ approvalId: used.value });
     }
     const pending = yield* store.findPendingCall(key);
@@ -255,7 +257,11 @@ export const makeApprovals = Effect.fn("makeApprovals")(function* () {
   });
 
   const use = Effect.fn("Approvals.use")(function* (approvalId: Approval.ApprovalId) {
-    return yield* store.use({ approvalId, now: DateTime.toDateUtc(yield* now) });
+    const used = yield* store.use({ approvalId, now: DateTime.toDateUtc(yield* now) });
+    if (used) {
+      yield* events.publish(EventBus.Event.cases.ApprovalDecided.make({ approvalId }));
+    }
+    return used;
   });
 
   return Approvals.of({

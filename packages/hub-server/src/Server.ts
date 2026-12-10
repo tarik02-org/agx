@@ -18,7 +18,8 @@ import { ClientsLive } from "./ClientsLive.ts";
 import { McpChangesLive } from "./McpChangesLive.ts";
 import { McpContextsLive } from "./McpContextsLive.ts";
 import * as McpEndpoint from "./McpEndpoint.ts";
-import { McpManagementLive } from "./McpManagementLive.ts";
+import * as McpManagementLiveModule from "./McpManagementLive.ts";
+import type * as NetworkGuard from "./NetworkGuard.ts";
 import { NetworkGuardLive } from "./NetworkGuardLive.ts";
 import * as OAuthHandlers from "./OAuthHandlers.ts";
 import * as OrganizationHandlers from "./OrganizationHandlers.ts";
@@ -65,50 +66,53 @@ import * as WebApp from "./WebApp.ts";
  * (`Encryption`), the `HttpClient` upstream servers are reached with, the blob store and platform (`git`, files)
  * skill imports use, and the `EventBus` replicas share changes on.
  */
-export const layerServices = BackgroundCallWorkerLive.pipe(
-  Layer.provideMerge(Layer.mergeAll(McpChangesLive, McpManagementLive)),
-  Layer.provideMerge(Layer.mergeAll(UpstreamToolsLive, SecretRequestsLive)),
-  Layer.provideMerge(AccessGrantsLive),
-  Layer.provideMerge(
-    Layer.mergeAll(
-      UpstreamCredentialsLive,
-      UpstreamProbeLive,
-      ApprovalsLive,
-      AuditLogLive,
-      BackgroundCallsLive,
-      SkillsServingLive,
-      LocalSkillsLive,
+export const layerServicesWith = <E, R>(networkGuard: Layer.Layer<NetworkGuard.NetworkGuard, E, R>) =>
+  BackgroundCallWorkerLive.pipe(
+    Layer.provideMerge(Layer.mergeAll(McpChangesLive, McpManagementLiveModule.McpManagementLive)),
+    Layer.provideMerge(Layer.mergeAll(UpstreamToolsLive, SecretRequestsLive)),
+    Layer.provideMerge(AccessGrantsLive),
+    Layer.provideMerge(BackgroundCallsLive),
+    Layer.provideMerge(
+      Layer.mergeAll(
+        UpstreamCredentialsLive,
+        UpstreamProbeLive,
+        ApprovalsLive,
+        AuditLogLive,
+        SkillsServingLive,
+        LocalSkillsLive,
+      ),
     ),
-  ),
-  Layer.provideMerge(SkillSourcesLive),
-  Layer.provideMerge(SkillStoreLive),
-  Layer.provideMerge(GitLive),
-  Layer.provideMerge(Layer.mergeAll(HarnessAuthLive, ConfigurationLive)),
-  Layer.provideMerge(Layer.mergeAll(ClientsLive, OrganizationsLive, McpContextsLive, NetworkGuardLive, McpHttpLive)),
-  // Repositories: the only modules that query the database.
-  Layer.provideMerge(
-    Layer.mergeAll(
-      TransactionsLive,
-      CredentialStoreLive,
-      UpstreamOAuthStoreLive,
-      ServerSecretStoreLive,
-      SecretRequestStoreLive,
-      SkillSourceStoreLive,
-      SkillVersionStoreLive,
-      ApprovalStoreLive,
-      AuditStoreLive,
-      AuthStoreLive,
-      BackgroundCallStoreLive,
-      ClientStoreLive,
-      McpContextStoreLive,
-      ResourceStoreLive,
-      BundleStoreLive,
-      RuleStoreLive,
-      ConfigRevisionStoreLive,
-      EventLogStoreLive,
+    Layer.provideMerge(SkillSourcesLive),
+    Layer.provideMerge(SkillStoreLive),
+    Layer.provideMerge(GitLive),
+    Layer.provideMerge(Layer.mergeAll(HarnessAuthLive, ConfigurationLive)),
+    Layer.provideMerge(Layer.mergeAll(ClientsLive, OrganizationsLive, McpContextsLive, networkGuard, McpHttpLive)),
+    // Repositories: the only modules that query the database.
+    Layer.provideMerge(
+      Layer.mergeAll(
+        TransactionsLive,
+        CredentialStoreLive,
+        UpstreamOAuthStoreLive,
+        ServerSecretStoreLive,
+        SecretRequestStoreLive,
+        SkillSourceStoreLive,
+        SkillVersionStoreLive,
+        ApprovalStoreLive,
+        AuditStoreLive,
+        AuthStoreLive,
+        BackgroundCallStoreLive,
+        ClientStoreLive,
+        McpContextStoreLive,
+        ResourceStoreLive,
+        BundleStoreLive,
+        RuleStoreLive,
+        ConfigRevisionStoreLive,
+        EventLogStoreLive,
+      ),
     ),
-  ),
-);
+  );
+
+export const layerServices = layerServicesWith(NetworkGuardLive);
 
 const layerApi = HttpApiBuilder.layer(HubApi.HubApi, { openapiPath: "/api/openapi.json" }).pipe(
   Layer.provide([
@@ -127,17 +131,20 @@ const layerApi = HttpApiBuilder.layer(HubApi.HubApi, { openapiPath: "/api/openap
  * Every route the server answers, without the HTTP listener, so tests can mount it on a test server: the API, Better
  * Auth's routes and the MCP endpoint.
  */
-export const layerRoutes = Layer.mergeAll(layerApi, Auth.routes, McpEndpoint.routes, UpstreamHandlers.callback).pipe(
-  Layer.provide(
-    Layer.unwrap(
-      Effect.gen(function* () {
-        const config = yield* ServerConfig.ServerConfig;
-        return McpServerLive({ name: "agx-hub", version: config.version });
-      }),
+export const layerRoutesWith = <E, R>(networkGuard: Layer.Layer<NetworkGuard.NetworkGuard, E, R>) =>
+  Layer.mergeAll(layerApi, Auth.routes, McpEndpoint.routes, UpstreamHandlers.callback).pipe(
+    Layer.provide(
+      Layer.unwrap(
+        Effect.gen(function* () {
+          const config = yield* ServerConfig.ServerConfig;
+          return McpServerLive({ name: "agx-hub", version: config.version });
+        }),
+      ),
     ),
-  ),
-  Layer.provide(layerServices),
-);
+    Layer.provide(layerServicesWith(networkGuard)),
+  );
+
+export const layerRoutes = layerRoutesWith(NetworkGuardLive);
 
 /** The server with the built web app beside its routes, and its background workers: skill auto-updater, background call sweeper, and cleanup. */
 export const layer = Layer.mergeAll(

@@ -13,7 +13,6 @@ import * as Schema from "effect/Schema";
 import * as BackgroundCallStore from "./BackgroundCallStore.ts";
 import * as BackgroundCalls from "./BackgroundCalls.ts";
 import type * as HarnessAuth from "./HarnessAuth.ts";
-import * as ManagementInput from "./ManagementInput.ts";
 import type * as McpContexts from "./McpContexts.ts";
 import * as Unexpected from "./Unexpected.ts";
 import type * as UpstreamServing from "./UpstreamServing.ts";
@@ -80,9 +79,9 @@ const WatchParameters = Schema.Struct({
   callback_url: Schema.String.annotate({
     description: "HTTPS URL to receive a JSON POST when the call settles",
   }),
-  secret: Schema.optionalKey(
+  signing_key: Schema.optionalKey(
     Schema.String.check(Schema.isMinLength(1), Schema.isMaxLength(256)).annotate({
-      description: "Optional HMAC-SHA256 signing secret (sent as X-Hub-Signature-256: sha256=<hex>)",
+      description: "Optional HMAC-SHA256 signing key (sent as X-Hub-Signature-256: sha256=<hex>)",
     }),
   ),
 });
@@ -93,8 +92,6 @@ const CallToolArgs = Schema.Struct({
   arguments: Schema.optionalKey(McpSchema.ToolArguments),
 });
 const decodeCallToolArgs = Schema.decodeUnknownEffect(CallToolArgs);
-const decodeApplyParams = Schema.decodeUnknownOption(ManagementInput.ApplyParameters);
-const decodeEditSkillParams = Schema.decodeUnknownOption(ManagementInput.EditSkillParameters);
 
 const WaitResultSchema = Schema.Struct({
   timed_out: Schema.Boolean,
@@ -136,7 +133,7 @@ const backgroundToolCall: McpServer.ToolCall = {
 
 export interface HubToolEntry {
   readonly tool: McpServer.Tool<never>;
-  /** Variant used when `hub_call_start` invokes an approval-gated hub tool directly. */
+  /** Variant used when `hub_call_start` invokes an approval-gated hub tool so it always returns a `call_id`. */
   readonly backgroundTool?: McpServer.Tool<never> | undefined;
   readonly kind: BackgroundCallStore.CallKind;
 }
@@ -150,27 +147,10 @@ export interface ToolsInput {
   readonly hubTools: ReadonlyMap<string, HubToolEntry>;
 }
 
-/** Whether a hub tool invocation will hit a web-app approval gate before running. */
-const needsHubApproval = (toolName: string, args: McpSchema.ToolArguments): boolean => {
-  if (toolName === "hub_request_access") {
-    return true;
-  }
-  if (toolName === "hub_apply") {
-    const parsed = decodeApplyParams(args);
-    return Option.isSome(parsed) && parsed.value.changes.some(ManagementInput.isDestructive);
-  }
-  if (toolName === "hub_edit_skill") {
-    const parsed = decodeEditSkillParams(args);
-    return Option.isSome(parsed) && parsed.value.action === "delete";
-  }
-  return false;
-};
-
 /** Wraps a hub-owned tool so long-running executions auto-background after `backgroundAfter`. */
 export const wrapHubTool = (
   principal: HarnessAuth.Principal,
   key: McpContexts.Key,
-  contexts: McpContexts.McpContexts["Service"],
   backgroundCalls: BackgroundCalls.BackgroundCalls["Service"],
   kind: BackgroundCallStore.CallKind,
   tool: McpServer.Tool<never>,
@@ -181,14 +161,13 @@ export const wrapHubTool = (
     if (Duration.isZero(maxWait)) {
       return tool.handler(args, call);
     }
-    return Effect.gen(function* () {
-      const contextId = yield* contexts.ensure(key);
-      return yield* backgroundCalls.runInline(
+    return backgroundCalls
+      .runInline(
         {
           organizationId: principal.organization?.id ?? null,
           userId: principal.user.id,
           clientId: principal.client.id,
-          contextId,
+          contextKey: key,
           kind,
           server: Audit.hubServer,
           resourceId: null,
@@ -196,18 +175,22 @@ export const wrapHubTool = (
           tool: tool.name,
         },
         maxWait,
-        tool.handler(args, call),
+        call,
+        (activeCall) => tool.handler(args, activeCall),
+      )
+      .pipe(
+        Effect.catchTag("CallLimitExceeded", (error) => Effect.fail(McpError.toolError(tool.name, error.message))),
+        Unexpected.orDie,
       );
-    }).pipe(Unexpected.orDie);
   },
 });
 
 export const toolsFor = (input: ToolsInput): ReadonlyArray<McpServer.Tool<never>> => {
   const { principal, key, backgroundCalls, contexts, upstream, hubTools } = input;
-  const owner = Effect.map(contexts.ensure(key), (contextId): BackgroundCalls.Owner => ({
-    userId: principal.user.id,
-    contextId,
-  }));
+  const findOwner = Effect.map(
+    contexts.findId(key),
+    Option.map((contextId): BackgroundCalls.Owner => ({ userId: principal.user.id, contextId })),
+  );
 
   const callStart = McpServer.tool({
     name: "hub_call_start",
@@ -235,16 +218,15 @@ export const toolsFor = (input: ToolsInput): ReadonlyArray<McpServer.Tool<never>
         if (entry === undefined) {
           return yield* McpError.toolError("hub_call_start", `Tool ${params.tool} is not available in this session`);
         }
-        if (entry.backgroundTool !== undefined && needsHubApproval(params.tool, args)) {
+        if (entry.backgroundTool !== undefined) {
           return yield* entry.backgroundTool.handler(args, backgroundToolCall);
         }
-        const contextId = yield* contexts.ensure(key);
         return yield* backgroundCalls.startRunning(
           {
             organizationId: principal.organization?.id ?? null,
             userId: principal.user.id,
             clientId: principal.client.id,
-            contextId,
+            contextKey: key,
             kind: entry.kind,
             server: Audit.hubServer,
             resourceId: null,
@@ -253,7 +235,12 @@ export const toolsFor = (input: ToolsInput): ReadonlyArray<McpServer.Tool<never>
           },
           entry.tool.handler(args, backgroundToolCall),
         );
-      }).pipe(Unexpected.orDie),
+      }).pipe(
+        Effect.catchTag("CallLimitExceeded", (error) =>
+          Effect.fail(McpError.toolError("hub_call_start", error.message)),
+        ),
+        Unexpected.orDie,
+      ),
   });
 
   const callStatus = McpServer.tool({
@@ -265,7 +252,11 @@ export const toolsFor = (input: ToolsInput): ReadonlyArray<McpServer.Tool<never>
     parameters: StatusParameters,
     handler: (params) =>
       Effect.gen(function* () {
-        const detail = yield* backgroundCalls.status(yield* owner, params.call_id);
+        const owner = yield* findOwner;
+        if (Option.isNone(owner)) {
+          return yield* new BackgroundCalls.CallNotFound({ callId: params.call_id });
+        }
+        const detail = yield* backgroundCalls.status(owner.value, params.call_id);
         return yield* statusResult(detail);
       }).pipe(
         Effect.catchTag("CallNotFound", (error) => Effect.fail(McpError.toolError("hub_call_status", error.message))),
@@ -281,8 +272,12 @@ export const toolsFor = (input: ToolsInput): ReadonlyArray<McpServer.Tool<never>
     parameters: WaitParameters,
     handler: (params, call) =>
       Effect.gen(function* () {
+        const owner = yield* findOwner;
+        if (Option.isNone(owner)) {
+          return yield* new BackgroundCalls.CallNotFound({ callId: params.call_ids[0] ?? "" });
+        }
         const waited = yield* backgroundCalls.wait({
-          owner: yield* owner,
+          owner: owner.value,
           callIds: params.call_ids,
           mode: params.mode ?? "all",
           count: params.count,
@@ -308,9 +303,13 @@ export const toolsFor = (input: ToolsInput): ReadonlyArray<McpServer.Tool<never>
     parameters: ListParameters,
     handler: (params) =>
       Effect.gen(function* () {
+        const owner = yield* findOwner;
+        if (Option.isNone(owner)) {
+          return yield* listResult({ calls: [] });
+        }
         const statuses =
           params.status === undefined ? undefined : Array.isArray(params.status) ? params.status : [params.status];
-        const calls = yield* backgroundCalls.list(yield* owner, { statuses, limit: params.limit ?? 50 });
+        const calls = yield* backgroundCalls.list(owner.value, { statuses, limit: params.limit ?? 50 });
         return yield* listResult({ calls });
       }).pipe(Unexpected.orDie),
   });
@@ -319,14 +318,18 @@ export const toolsFor = (input: ToolsInput): ReadonlyArray<McpServer.Tool<never>
     name: "hub_call_watch",
     title: "Watch a background call",
     description:
-      "Registers an HTTPS callback URL to receive a JSON POST when a background call from this session settles (or immediately if already settled). Pass secret to sign the raw body with X-Hub-Signature-256: sha256=<hex HMAC-SHA256>.",
+      "Registers an HTTPS callback URL to receive a JSON POST when a background call from this session settles (or immediately if already settled). Pass signing_key to sign the raw body with X-Hub-Signature-256: sha256=<hex HMAC-SHA256>.",
     parameters: WatchParameters,
     handler: (params) =>
       Effect.gen(function* () {
-        const registered = yield* backgroundCalls.watch(yield* owner, {
+        const owner = yield* findOwner;
+        if (Option.isNone(owner)) {
+          return yield* new BackgroundCalls.CallNotFound({ callId: params.call_id });
+        }
+        const registered = yield* backgroundCalls.watch(owner.value, {
           callId: params.call_id,
           callbackUrl: params.callback_url,
-          secret: params.secret,
+          signingKey: params.signing_key,
         });
         return yield* watchResult(registered);
       }).pipe(

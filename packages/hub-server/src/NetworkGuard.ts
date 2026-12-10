@@ -1,19 +1,21 @@
 /**
- * Keeps requests to member-named URLs (probing an MCP server, OAuth discovery and its authorization server) off
- * agx hub's own network: loopback, private, link-local and other non-public addresses are refused, by the URL's host
- * and by every address its name resolves to, on each redirect too. `AGX_HUB_ALLOWED_NETWORKS` names exceptions: a
- * network lets the addresses in it through, a host name lets that name through whatever it resolves to. A list rather
- * than an off switch, because the need is usually narrow: upstream servers on the deployment's own network, or a host
- * whose fake-IP DNS proxy answers public names with addresses in a reserved range.
+ * Keeps requests to member-named URLs (probing an MCP server, OAuth discovery and its authorization server, and
+ * background call webhooks) off agx hub's own network: loopback, private, link-local and other non-public addresses
+ * are refused, by the URL's host and by every address its name resolves to, on each redirect too.
+ * `AGX_HUB_ALLOWED_NETWORKS` names exceptions: a network lets the addresses in it through, a host name lets that name
+ * through whatever it resolves to. A list rather than an off switch, because the need is usually narrow: upstream
+ * servers on the deployment's own network, or a host whose fake-IP DNS proxy answers public names with addresses in a
+ * reserved range.
  *
- * The name is resolved apart from the connection, so a name that answers differently the second time (DNS rebinding)
- * gets through; pinning the address would need a connector of agx hub's own under `fetch`.
+ * `makePublicClient` pins DNS resolution at TCP connect time through Undici's `connect.lookup`, refusing failed lookups
+ * and any non-public address before dialing so DNS rebinding between check and connect cannot bypass the guard.
  */
 import * as Context from "effect/Context";
 import type * as Effect from "effect/Effect";
 import type * as Option from "effect/Option";
 import * as Result from "effect/Result";
 import * as Schema from "effect/Schema";
+import type * as Scope from "effect/Scope";
 import type * as HttpClient from "effect/http/HttpClient";
 import * as Host from "effect/net/Host";
 import * as IpNetwork from "effect/net/IpNetwork";
@@ -45,6 +47,13 @@ export class NetworkGuard extends Context.Service<
     readonly guard: (client: HttpClient.HttpClient) => HttpClient.HttpClient;
     /** `client` refusing all non-public addresses regardless of `AGX_HUB_ALLOWED_NETWORKS`, redirects included. */
     readonly guardPublic: (client: HttpClient.HttpClient) => HttpClient.HttpClient;
+    /**
+     * Scoped Undici-backed `HttpClient` that validates every resolved address at TCP connect time (`connect.lookup`)
+     * under strict public-only rules, refusing failed lookups and redirects to disallowed targets.
+     */
+    readonly makePublicClient: (options?: {
+      readonly httpsOnly?: boolean;
+    }) => Effect.Effect<HttpClient.HttpClient, never, Scope.Scope>;
     /** Why `hostname` is refused (resolving DNS too); `None` when allowed. */
     readonly checkHost: (hostname: string) => Effect.Effect<Option.Option<string>>;
     /** Why `hostname` is refused under strict public-only rules (resolving DNS too); `None` when public. */

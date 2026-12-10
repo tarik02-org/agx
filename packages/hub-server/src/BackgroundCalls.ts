@@ -51,6 +51,12 @@ export const restartErrorMessage = "The hub restarted while this call was runnin
 /** Error recorded when a pending-approval call expires without a decision. */
 export const expiredErrorMessage = "The approval request expired without a decision.";
 
+/** Error recorded when another call consumed the linked approval before the background worker ran. */
+export const approvalUsedErrorMessage = "The approval was used by another call.";
+
+/** Generic error recorded in `last_error` on transport failures to avoid leaking internal network details. */
+export const webhookDeliveryFailedMessage = "Webhook delivery failed";
+
 /** Default and maximum timeout for `hub_call_wait`, kept under common proxy timeouts. */
 export const defaultWaitTimeoutSeconds = 240;
 export const maxWaitTimeoutSeconds = 270;
@@ -136,6 +142,7 @@ export const WebhookPayload = Schema.Struct({
   status: BackgroundCallStore.SettledStatus,
   result: Schema.optionalKey(McpSchema.CallToolResult),
   error: Schema.optionalKey(Schema.String),
+  truncated: Schema.optionalKey(Schema.Boolean),
   settled_at: Schema.String,
 });
 export type WebhookPayload = typeof WebhookPayload.Type;
@@ -147,6 +154,10 @@ export class CallNotFound extends Schema.TaggedError<CallNotFound>()("CallNotFou
     return `No background call ${this.callId} was found in this session`;
   }
 }
+
+export class CallLimitExceeded extends Schema.TaggedError<CallLimitExceeded>()("CallLimitExceeded", {
+  message: Schema.String,
+}) {}
 
 export class InvalidWatch extends Schema.TaggedError<InvalidWatch>()("InvalidWatch", {
   message: Schema.String,
@@ -162,10 +173,13 @@ export interface Owner {
   readonly contextId: McpContexts.ContextId;
 }
 
-/** Metadata of a tool call that may detach or start in the background. */
-export interface CallMeta extends Owner {
+/** Metadata of a tool call that may detach or start in the background; `contextKey` is ensured only on detach/start. */
+export interface CallMeta {
   readonly organizationId: Session.OrganizationId | null;
+  readonly userId: Session.UserId;
   readonly clientId: Client.ClientId;
+  readonly contextKey: McpContexts.Key;
+  readonly contextId?: McpContexts.ContextId | undefined;
   readonly kind: BackgroundCallStore.CallKind;
   readonly server: string;
   readonly resourceId: Resource.ResourceId | null;
@@ -209,26 +223,39 @@ export class BackgroundCalls extends Context.Service<
     /** Configured inline wait before auto-backgrounding (`ServerConfig.backgroundAfter`). */
     readonly backgroundAfter: Duration.Duration;
     /**
-     * Runs a tool inline up to `maxWait`. If it finishes in time, returns the result or error directly; if it still
-     * runs at `maxWait`, detaches it into a durable `running` background call and returns a non-error `DetachedResult`.
+     * Runs a tool inline up to `maxWait`. Passes an attached `ToolCall` whose `progress`/`log` stop forwarding once
+     * detached. If the call finishes in time, returns the result or error directly; if it still runs at `maxWait`,
+     * detaches it atomically into a durable `running` background call and returns a non-error `DetachedResult`.
      * When `maxWait` is zero, runs inline without detaching.
      */
     readonly runInline: (
       meta: CallMeta,
       maxWait: Duration.Duration,
-      execute: Effect.Effect<McpServer.ToolAnswer, McpError.McpToolError>,
-    ) => Effect.Effect<McpServer.ToolAnswer, McpError.McpToolError | Failure>;
+      toolCall: McpServer.ToolCall,
+      execute: (activeCall: McpServer.ToolCall) => Effect.Effect<McpServer.ToolAnswer, McpError.McpToolError>,
+    ) => Effect.Effect<McpServer.ToolAnswer, McpError.McpToolError | CallLimitExceeded | Failure>;
+    /**
+     * Coordinates an approval wait inside a `runInline`-wrapped tool: passes the remaining inline budget to `run` and
+     * pauses outer `running` detachment while `run` owns the approval wait. `run` returns `[handedOff, value]`, where
+     * `handedOff` is `true` if the tool is finishing with an approval outcome (elicitation or `pending_approval`).
+     */
+    readonly withApprovalWait: <A, E, R>(
+      run: (remaining: Duration.Duration) => Effect.Effect<readonly [boolean, A], E, R>,
+    ) => Effect.Effect<A, E, R>;
     /**
      * Starts a tool immediately in the background on the hub's long-lived scope and returns the `DetachedResult`.
      */
     readonly startRunning: (
       meta: CallMeta,
       execute: Effect.Effect<McpServer.ToolAnswer, McpError.McpToolError>,
-    ) => Effect.Effect<McpSchema.CallToolResult, Failure>;
+    ) => Effect.Effect<McpSchema.CallToolResult, CallLimitExceeded | Failure>;
     /**
      * Persists (or deduplicates) a `pending_approval` background call and returns the non-error `DetachedResult`.
+     * If the linked approval was already decided before the upsert, immediately notifies the worker.
      */
-    readonly registerPendingApproval: (input: PendingApprovalInput) => Effect.Effect<McpSchema.CallToolResult, Failure>;
+    readonly registerPendingApproval: (
+      input: PendingApprovalInput,
+    ) => Effect.Effect<McpSchema.CallToolResult, CallLimitExceeded | Failure>;
     /** Formats a `DetachedResult` as an MCP tool result with structured content and short explanatory text. */
     readonly formatDetached: (
       status: "running" | "pending_approval",
@@ -258,7 +285,7 @@ export class BackgroundCalls extends Context.Service<
       input: {
         readonly callId: BackgroundCallStore.CallId;
         readonly callbackUrl: string;
-        readonly secret?: string | undefined;
+        readonly signingKey?: string | undefined;
       },
     ) => Effect.Effect<WatchRegistered, CallNotFound | InvalidWatch | Failure>;
     /** Runs a claimed deferred call on the long-lived scope, tracking its lease and settling its outcome. */

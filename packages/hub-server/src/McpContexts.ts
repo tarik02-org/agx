@@ -189,6 +189,8 @@ export class McpContexts extends Context.Service<
       harness: Harness.HarnessName | null,
       agent: AgentInfo | null,
     ) => Effect.Effect<void, Database.DatabaseError>;
+    /** The ID of the row kept under `key`, if one exists (without creating one). */
+    readonly findId: (key: Key) => Effect.Effect<Option.Option<ContextId>, Database.DatabaseError>;
     /** The ID of the row kept under `key`, made (with no context) if there is none yet. */
     readonly ensure: (key: Key) => Effect.Effect<ContextId, Database.DatabaseError>;
     /** The key of a kept row; `None` when it went with its credential. */

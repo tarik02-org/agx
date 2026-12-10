@@ -279,9 +279,32 @@ export const makeAccessGrants = Effect.fn("makeAccessGrants")(function* () {
           );
           const found = requestable.find(({ entry }) => entry.resource.id === params.resource);
           if (found === undefined) {
-            return onAlready === undefined
-              ? yield* refuse(`${params.resource} is not on request here; see the server instructions for what is`)
-              : text(`${onAlready.resource.name} is on already.`);
+            if (onAlready === undefined) {
+              return yield* refuse(
+                `${params.resource} is not on request here; see the server instructions for what is`,
+              );
+            }
+            const already = text(`${onAlready.resource.name} is on already.`);
+            if (session.background === true) {
+              return yield* backgroundCalls
+                .startRunning(
+                  {
+                    organizationId: member.membership.id,
+                    userId: member.userId,
+                    clientId: principal.client.id,
+                    contextKey: key,
+                    kind: "access",
+                    server: Audit.hubServer,
+                    resourceId: onAlready.resource.id,
+                    connectionName:
+                      params.connection === undefined ? null : Resource.ConnectionName.make(params.connection),
+                    tool: "hub_request_access",
+                  },
+                  Effect.succeed(already),
+                )
+                .pipe(Effect.catchTag("CallLimitExceeded", (error) => refuse(error.message)));
+            }
+            return already;
           }
           const connection = params.connection ?? found.connections[0] ?? Resource.defaultConnection;
           if (!found.connections.includes(connection)) {
@@ -346,41 +369,52 @@ export const makeAccessGrants = Effect.fn("makeAccessGrants")(function* () {
           });
           const url = `${origin}/approvals?id=${approvalId}`;
           // Deciding applies the grant (`decide`); the call only answers what was decided.
-          const maxWait = session.background === true ? Duration.zero : approvals.backgroundAfter;
-          const waited = yield* Approvals.waitForApproval(approvals, call, approvalId, url, maxWait);
-          if (Option.isSome(waited)) {
-            const { status, grant: kind } = waited.value;
-            if (status === "denied") {
-              return yield* refuse(`The user denied access to ${resource.name}`);
-            }
-            if (status === "approved" && (kind === "session" || kind === "hours" || kind === "always")) {
-              return allowed(kind === "hours" ? `for some hours ${placeLabel(place)}` : grantedFor(kind, null, place));
-            }
-          }
-          const state = yield* approvals.findState(approvalId);
-          const fallbackExpiry = DateTime.add(DateTime.toUtc(DateTime.makeUnsafe(yield* Clock.currentTimeMillis)), {
-            hours: 24,
-          });
-          const expiresAt = Option.match(state, { onNone: () => fallbackExpiry, onSome: (row) => row.expiresAt });
-          return yield* backgroundCalls.registerPendingApproval({
-            organizationId: member.membership.id,
-            userId: member.userId,
-            clientId: principal.client.id,
-            contextId,
-            approvalId,
-            kind: "access",
-            server: Audit.hubServer,
-            resourceId: resource.id,
-            connectionName: connection,
-            tool: "hub_request_access",
-            expiresAt,
-            payload: BackgroundCalls.DeferredPayload.cases.Access.make({
-              resourceName: resource.name,
-              resourceKind: Resource.kindOf(resource.spec),
-              served,
-              place,
+          return yield* backgroundCalls.withApprovalWait((remaining) =>
+            Effect.gen(function* () {
+              const maxWait = session.background === true ? Duration.zero : remaining;
+              const waited = yield* Approvals.waitForApproval(approvals, call, approvalId, url, maxWait);
+              if (Option.isSome(waited)) {
+                const { status, grant: kind } = waited.value;
+                if (status === "denied") {
+                  return yield* refuse(`The user denied access to ${resource.name}`);
+                }
+                if (status === "approved" && (kind === "session" || kind === "hours" || kind === "always")) {
+                  return [
+                    true,
+                    allowed(kind === "hours" ? `for some hours ${placeLabel(place)}` : grantedFor(kind, null, place)),
+                  ] as const;
+                }
+              }
+              const state = yield* approvals.findState(approvalId);
+              const fallbackExpiry = DateTime.add(DateTime.toUtc(DateTime.makeUnsafe(yield* Clock.currentTimeMillis)), {
+                hours: 24,
+              });
+              const expiresAt = Option.match(state, { onNone: () => fallbackExpiry, onSome: (row) => row.expiresAt });
+              const detached = yield* backgroundCalls
+                .registerPendingApproval({
+                  organizationId: member.membership.id,
+                  userId: member.userId,
+                  clientId: principal.client.id,
+                  contextKey: key,
+                  contextId,
+                  approvalId,
+                  kind: "access",
+                  server: Audit.hubServer,
+                  resourceId: resource.id,
+                  connectionName: connection,
+                  tool: "hub_request_access",
+                  expiresAt,
+                  payload: BackgroundCalls.DeferredPayload.cases.Access.make({
+                    resourceName: resource.name,
+                    resourceKind: Resource.kindOf(resource.spec),
+                    served,
+                    place,
+                  }),
+                })
+                .pipe(Effect.catchTag("CallLimitExceeded", (error) => refuse(error.message)));
+              return [true, detached] as const;
             }),
-          });
+          );
         }).pipe(
           // The member's own rule, for a resource their selection offers on request: the configuration's refusals are for
           // rules a member may not write, which this is not.

@@ -424,11 +424,7 @@ describe("agx hub's management tools", () => {
         expect(unreachable).toContain("does not answer");
 
         // No management tool takes a secret: an extra token argument is not part of any schema.
-        // (`hub_call_watch` takes an optional HMAC-SHA256 webhook signing secret, not an upstream credential.)
         for (const tool of yield* client.listTools) {
-          if (tool.name === "hub_call_watch") {
-            continue;
-          }
           expect(yield* Schema.encodeEffect(Schema.fromJsonString(Schema.Unknown))(tool.inputSchema)).not.toMatch(
             /"(token|secret|password|headers)"/,
           );

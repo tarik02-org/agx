@@ -634,8 +634,8 @@ export const routes = HttpRouter.use((router) =>
         );
         const skills = yield* preparedSkills.serve(instructions.overflow);
 
-        const wrapHub = (kind: "hub" | "management", tool: McpServer.Tool<never>) =>
-          BackgroundCallTools.wrapHubTool(principal, key, contexts, backgroundCalls, kind, tool);
+        const wrapHub = (kind: "hub" | "management" | "access", tool: McpServer.Tool<never>) =>
+          BackgroundCallTools.wrapHubTool(principal, key, backgroundCalls, kind, tool);
         const whoamiBound: McpServer.Tool<never> = {
           ...whoami,
           handler: (args, call) =>
@@ -644,11 +644,8 @@ export const routes = HttpRouter.use((router) =>
         const wrappedWhoami = wrapHub("hub", whoamiBound);
         const wrappedGetContext = wrapHub("hub", getContext);
         const wrappedSetContext = wrapHub("hub", setContext);
-        // `hub_apply` and `hub_edit_skill` manage their own approval wait, so wrapping them at the top level would
-        // race their approval timeout. Non-destructive management tools auto-background via `wrapHub`.
-        const managementTools = rawManagementTools.map((tool) =>
-          tool.name === "hub_apply" || tool.name === "hub_edit_skill" ? tool : wrapHub("management", tool),
-        );
+        const managementTools = rawManagementTools.map((tool) => wrapHub("management", tool));
+        const requestTools = rawRequestTools.map((tool) => wrapHub("access", tool));
         const wrappedSkillsTools = skills.tools.map((tool) => wrapHub("hub", tool));
         const wrappedUpstreamTools = upstream.tools.map((tool) =>
           tool.name === "hub_search_tools" ? wrapHub("hub", tool) : tool,
@@ -693,7 +690,7 @@ export const routes = HttpRouter.use((router) =>
               wrappedSetContext,
               ...callTools,
               ...managementTools,
-              ...rawRequestTools,
+              ...requestTools,
               ...wrappedUpstreamTools,
               ...wrappedSkillsTools,
             ],

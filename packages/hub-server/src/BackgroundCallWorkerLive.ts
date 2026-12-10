@@ -240,7 +240,13 @@ export const makeBackgroundCallWorker = Effect.fn("makeBackgroundCallWorker")(fu
       return;
     }
     if (state.status === "used") {
-      // Used already by an inline call before detach or another worker.
+      for (const call of pending) {
+        yield* backgroundCalls.settle({
+          callId: call.id,
+          status: "expired",
+          error: BackgroundCalls.approvalUsedErrorMessage,
+        });
+      }
       return;
     }
     for (const call of pending) {
@@ -277,11 +283,12 @@ export const makeBackgroundCallWorker = Effect.fn("makeBackgroundCallWorker")(fu
   });
 
   const reconcile = Effect.gen(function* () {
-    yield* backgroundCalls.sweepOnce;
+    // Handle decided approvals before expiring overdue rows so an approval decided near expiry is never lost.
     const decided = yield* store.findPendingWithDecidedApproval;
     for (const row of decided) {
       yield* handleApproval(row.approvalId);
     }
+    yield* backgroundCalls.sweepOnce;
   });
 
   // Subscribe before startup reconciliation so no `ApprovalDecided` event in between is missed.

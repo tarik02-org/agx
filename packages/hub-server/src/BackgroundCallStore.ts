@@ -150,7 +150,16 @@ export class BackgroundCallStore extends Context.Service<
     readonly findPendingByApproval: (
       approvalId: Approval.ApprovalId,
     ) => Effect.Effect<ReadonlyArray<StoredCall>, Failure>;
-    /** Pending calls whose linked approval was already approved or denied (crash reconciliation). */
+    readonly findPendingByContextAndApproval: (query: {
+      readonly contextId: McpContexts.ContextId;
+      readonly approvalId: Approval.ApprovalId;
+    }) => Effect.Effect<Option.Option<CallId>, Failure>;
+    readonly countActiveBySession: (query: {
+      readonly userId: Session.UserId;
+      readonly contextId: McpContexts.ContextId;
+    }) => Effect.Effect<number, Failure>;
+    readonly countActiveByUser: (userId: Session.UserId) => Effect.Effect<number, Failure>;
+    /** Pending calls whose linked approval was already approved, denied, or used (crash/race reconciliation). */
     readonly findPendingWithDecidedApproval: Effect.Effect<
       ReadonlyArray<{ readonly callId: CallId; readonly approvalId: Approval.ApprovalId }>,
       Failure
@@ -186,6 +195,7 @@ export class BackgroundCallStore extends Context.Service<
     /** Deletes settled calls older than `before`; returns how many were removed. */
     readonly deleteSettled: (before: Date) => Effect.Effect<number, Failure>;
     readonly insertWatch: (watch: InsertWatch) => Effect.Effect<void, Failure>;
+    readonly countWatchesByCall: (callId: CallId) => Effect.Effect<number, Failure>;
     readonly listWatchesByCall: (callId: CallId) => Effect.Effect<ReadonlyArray<StoredWatch>, Failure>;
     /** Atomically claims pending watches of settled calls due at `now`, pushing their lease to `leaseUntil`. */
     readonly claimDueWatches: (query: {

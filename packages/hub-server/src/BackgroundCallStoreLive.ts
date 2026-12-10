@@ -97,6 +97,7 @@ const toStoredWatch = (row: WatchRow): StoredWatch => ({
 });
 
 const decodeCallIds = Schema.decodeUnknownEffect(Schema.Array(Schema.Struct({ id: CallId })));
+const decodeCount = Schema.decodeUnknownEffect(Schema.Array(Schema.Struct({ count: Schema.FiniteFromString })));
 const decodeCalls = Schema.decodeUnknownEffect(Schema.Array(CallRow));
 const decodeWatches = Schema.decodeUnknownEffect(Schema.Array(WatchRow));
 const decodePendingDecided = Schema.decodeUnknownEffect(
@@ -229,13 +230,54 @@ export const makeBackgroundCallStore = Effect.fn("makeBackgroundCallStore")(func
     return rows.map(toStoredCall);
   }, Database.failsAs("BackgroundCallStore.findPendingByApproval"));
 
+  const findPendingByContextAndApproval = Effect.fn("BackgroundCallStore.findPendingByContextAndApproval")(
+    function* (query: { readonly contextId: McpContexts.ContextId; readonly approvalId: Approval.ApprovalId }) {
+      const rows = yield* decodeCallIds(
+        yield* sql`
+        SELECT id
+        FROM background_calls
+        WHERE context_id = ${query.contextId} AND approval_id = ${query.approvalId} AND status = 'pending_approval'
+        LIMIT 1
+      `,
+      );
+      return Option.fromUndefinedOr(rows[0]?.id);
+    },
+    Database.failsAs("BackgroundCallStore.findPendingByContextAndApproval"),
+  );
+
+  const countActiveBySession = Effect.fn("BackgroundCallStore.countActiveBySession")(function* (query: {
+    readonly userId: Session.UserId;
+    readonly contextId: McpContexts.ContextId;
+  }) {
+    const rows = yield* decodeCount(
+      yield* sql`
+        SELECT count(*)::text AS count
+        FROM background_calls
+        WHERE user_id = ${query.userId} AND context_id = ${query.contextId}
+          AND status IN ('running', 'pending_approval')
+      `,
+    );
+    return rows[0]?.count ?? 0;
+  }, Database.failsAs("BackgroundCallStore.countActiveBySession"));
+
+  const countActiveByUser = Effect.fn("BackgroundCallStore.countActiveByUser")(function* (userId: Session.UserId) {
+    const rows = yield* decodeCount(
+      yield* sql`
+        SELECT count(*)::text AS count
+        FROM background_calls
+        WHERE user_id = ${userId} AND status IN ('running', 'pending_approval')
+      `,
+    );
+    return rows[0]?.count ?? 0;
+  }, Database.failsAs("BackgroundCallStore.countActiveByUser"));
+
   const findPendingWithDecidedApproval = Effect.gen(function* () {
     const rows = yield* decodePendingDecided(
       yield* sql`
         SELECT c.id AS call_id, c.approval_id
         FROM background_calls c
         JOIN approvals a ON a.id = c.approval_id
-        WHERE c.status = 'pending_approval' AND a.status IN ('approved', 'denied')
+        WHERE c.status = 'pending_approval' AND a.status IN ('approved', 'denied', 'used')
         ORDER BY c.started_at ASC
       `,
     );
@@ -277,15 +319,18 @@ export const makeBackgroundCallStore = Effect.fn("makeBackgroundCallStore")(func
   }) {
     const rows = yield* decodeCallIds(
       yield* sql`
-        UPDATE background_calls
+        UPDATE background_calls c
         SET status = 'expired',
-            settled_at = coalesce(expires_at, ${query.now}),
+            settled_at = coalesce(c.expires_at, ${query.now}),
             error_message = ${query.errorMessage},
             owner_instance_id = NULL,
             lease_expires_at = NULL
-        WHERE status = 'pending_approval'
-          AND ((expires_at IS NOT NULL AND expires_at <= ${query.now}) OR approval_id IS NULL)
-        RETURNING id
+        WHERE c.status = 'pending_approval'
+          AND ((c.expires_at IS NOT NULL AND c.expires_at <= ${query.now}) OR c.approval_id IS NULL)
+          AND NOT EXISTS (
+            SELECT 1 FROM approvals a WHERE a.id = c.approval_id AND a.status = 'approved'
+          )
+        RETURNING c.id
       `,
     );
     return rows.map((row) => row.id);
@@ -362,6 +407,13 @@ export const makeBackgroundCallStore = Effect.fn("makeBackgroundCallStore")(func
               ${watch.nextAttemptAt}, ${watch.createdAt})
     `;
   }, Database.failsAs("BackgroundCallStore.insertWatch"));
+
+  const countWatchesByCall = Effect.fn("BackgroundCallStore.countWatchesByCall")(function* (callId: CallId) {
+    const rows = yield* decodeCount(
+      yield* sql`SELECT count(*)::text AS count FROM background_call_watches WHERE call_id = ${callId}`,
+    );
+    return rows[0]?.count ?? 0;
+  }, Database.failsAs("BackgroundCallStore.countWatchesByCall"));
 
   const listWatchesByCall = Effect.fn("BackgroundCallStore.listWatchesByCall")(function* (callId: CallId) {
     const rows = yield* decodeWatches(yield* sql`${selectWatches} WHERE call_id = ${callId} ORDER BY created_at ASC`);
@@ -455,6 +507,9 @@ export const makeBackgroundCallStore = Effect.fn("makeBackgroundCallStore")(func
     findById,
     listOwned,
     findPendingByApproval,
+    findPendingByContextAndApproval,
+    countActiveBySession,
+    countActiveByUser,
     findPendingWithDecidedApproval,
     claimForExecution,
     settle,
@@ -464,6 +519,7 @@ export const makeBackgroundCallStore = Effect.fn("makeBackgroundCallStore")(func
     failExpiredLeases,
     deleteSettled,
     insertWatch,
+    countWatchesByCall,
     listWatchesByCall,
     claimDueWatches,
     markWatchDelivered,
