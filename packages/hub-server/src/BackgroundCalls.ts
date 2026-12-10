@@ -15,10 +15,13 @@ import type * as Session from "@agx-hub/domain/Session";
 import type * as McpError from "@agx-hub/mcp/McpError";
 import * as McpSchema from "@agx-hub/mcp/McpSchema";
 import type * as McpServer from "@agx-hub/mcp/McpServer";
+import * as Cause from "effect/Cause";
 import * as Context from "effect/Context";
 import type * as DateTime from "effect/DateTime";
 import * as Duration from "effect/Duration";
 import * as Effect from "effect/Effect";
+import * as Option from "effect/Option";
+import * as Predicate from "effect/Predicate";
 import * as Schema from "effect/Schema";
 import * as BackgroundCallStore from "./BackgroundCallStore.ts";
 import type * as Database from "./Database.ts";
@@ -168,6 +171,29 @@ export class CallLimitExceeded extends Schema.TaggedError<CallLimitExceeded>()("
   message: Schema.String,
 }) {}
 
+export class CallAlreadySettled extends Schema.TaggedError<CallAlreadySettled>()("CallAlreadySettled", {
+  callId: BackgroundCallStore.CallId,
+}) {
+  override get message(): string {
+    return `Background call ${this.callId} already settled before awaiting approval`;
+  }
+}
+
+/** Extracts a concise human-readable message from a Cause, falling back to `Cause.pretty`. */
+export const causeSummary = (cause: Cause.Cause<unknown>): string => {
+  const err = Cause.findErrorOption(cause);
+  if (Option.isSome(err)) {
+    const value = err.value;
+    if (Predicate.isObject(value) && "message" in value) {
+      const message = value["message"];
+      if (Predicate.isString(message) && message !== "") {
+        return message;
+      }
+    }
+  }
+  return Cause.pretty(cause);
+};
+
 export class InvalidWatch extends Schema.TaggedError<InvalidWatch>()("InvalidWatch", {
   message: Schema.String,
 }) {}
@@ -265,7 +291,7 @@ export class BackgroundCalls extends Context.Service<
      */
     readonly registerPendingApproval: (
       input: PendingApprovalInput,
-    ) => Effect.Effect<McpSchema.CallToolResult, CallLimitExceeded | Failure>;
+    ) => Effect.Effect<McpSchema.CallToolResult, CallLimitExceeded | CallAlreadySettled | Failure>;
     /** Formats a `DetachedResult` as an MCP tool result with structured content and short explanatory text. */
     readonly formatDetached: (
       status: "running" | "pending_approval",

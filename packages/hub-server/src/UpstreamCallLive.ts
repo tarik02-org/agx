@@ -202,7 +202,12 @@ export const makeUpstreamCall = Effect.fn("makeUpstreamCall")(function* () {
                 policies: [...server.policies],
               }),
             })
-            .pipe(Effect.catchTag("CallLimitExceeded", (error) => refuse(error.message))),
+            .pipe(
+              Effect.catchTags({
+                CallLimitExceeded: (error) => refuse(error.message),
+                CallAlreadySettled: (error) => refuse(error.message),
+              }),
+            ),
       });
       if (handled !== null) {
         return handled;

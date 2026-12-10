@@ -40,6 +40,7 @@ import * as RandomId from "./RandomId.ts";
 import * as ServerConfig from "./ServerConfig.ts";
 import {
   BackgroundCalls,
+  CallAlreadySettled,
   CallLimitExceeded,
   CallNotFound,
   DeferredPayload,
@@ -48,6 +49,7 @@ import {
   InvalidWatch,
   LeaseRenewIdleHook,
   WebhookPayload,
+  causeSummary,
   expiredErrorMessage,
   leaseDuration,
   leaseRenewInterval,
@@ -239,20 +241,6 @@ interface InlineBudgetState {
   readonly activeApproval: Ref.Ref<Option.Option<Deferred.Deferred<boolean>>>;
   readonly state: SynchronizedRef.SynchronizedRef<InlineState>;
 }
-
-const causeSummary = (cause: Cause.Cause<unknown>): string => {
-  const err = Cause.findErrorOption(cause);
-  if (Option.isSome(err)) {
-    const value = err.value;
-    if (Predicate.isObject(value) && "message" in value) {
-      const message = value["message"];
-      if (Predicate.isString(message) && message !== "") {
-        return message;
-      }
-    }
-  }
-  return Cause.pretty(cause);
-};
 
 const InlineBudget = Context.Reference<Option.Option<InlineBudgetState>>(
   "@agx-hub/server/BackgroundCalls/InlineBudget",
@@ -775,14 +763,21 @@ export const makeBackgroundCalls = Effect.fn("makeBackgroundCalls")(function* ()
         const [, value] = yield* run(backgroundAfter);
         return value;
       }
-      const currentState = yield* SynchronizedRef.get(budget.value.state);
-      // If the call already detached as `running` before reaching approval, do not wait inline; transition in-place.
-      if (InlineState.$is("Detached")(currentState) || InlineState.$is("PendingApproval")(currentState)) {
+      // Serialize against any in-flight `runInline` detach transition so we wait for it to finish before deciding
+      // whether this call is already detached or still inline.
+      const gate = yield* SynchronizedRef.modifyEffect(budget.value.state, (current) =>
+        InlineState.$is("Detached")(current) || InlineState.$is("PendingApproval")(current)
+          ? Effect.succeed([Option.none<Deferred.Deferred<boolean>>(), current] as const)
+          : Deferred.make<boolean>().pipe(
+              Effect.tap((created) => Ref.set(budget.value.activeApproval, Option.some(created))),
+              Effect.map((created) => [Option.some(created), current] as const),
+            ),
+      );
+      if (Option.isNone(gate)) {
         const [, value] = yield* run(Duration.zero);
         return value;
       }
-      const gate = yield* Deferred.make<boolean>();
-      yield* Ref.set(budget.value.activeApproval, Option.some(gate));
+      const activeGate = gate.value;
       const now = yield* Clock.currentTimeMillis;
       const remaining = Duration.millis(Math.max(0, budget.value.deadlineMillis - now));
       const exit = yield* Effect.exit(run(remaining)).pipe(
@@ -790,7 +785,7 @@ export const makeBackgroundCalls = Effect.fn("makeBackgroundCalls")(function* ()
           Ref.set(budget.value.activeApproval, Option.none()).pipe(
             Effect.andThen(
               Deferred.succeed(
-                gate,
+                activeGate,
                 Exit.match(runExit, {
                   onFailure: () => true,
                   onSuccess: (result) => (Exit.isSuccess(result) ? result.value[0] : true),
@@ -914,74 +909,96 @@ export const makeBackgroundCalls = Effect.fn("makeBackgroundCalls")(function* ()
     type DetachResult =
       | { readonly kind: "finished"; readonly exit: Exit.Exit<McpServer.ToolAnswer, McpError.McpToolError> }
       | { readonly kind: "detached"; readonly callId: BackgroundCallStore.CallId }
+      | { readonly kind: "wait_approval"; readonly gate: Deferred.Deferred<boolean> }
       | { readonly kind: "stay_inline" };
 
-    // Uninterruptible so an interrupt cannot leave an untracked row. If detaching is refused (limit reached or DB
-    // error), keep the already-running tool attached and return its result inline instead of killing it.
-    const transition = yield* Effect.uninterruptible(
-      SynchronizedRef.modifyEffect(state, (current) =>
-        InlineState.$match(current, {
-          Finished: ({ exit }): Effect.Effect<readonly [DetachResult, InlineState]> =>
-            Effect.succeed([{ kind: "finished", exit }, current] as const),
-          Detached: ({ callId }): Effect.Effect<readonly [DetachResult, InlineState]> =>
-            Effect.succeed([{ kind: "detached", callId }, current] as const),
-          PendingApproval: ({ callId }): Effect.Effect<readonly [DetachResult, InlineState]> =>
-            Effect.succeed([{ kind: "detached", callId }, current] as const),
-          Cancelled: (): Effect.Effect<readonly [DetachResult, InlineState]> =>
-            Effect.die("An inline call was cancelled while detaching"),
-          Inline: (): Effect.Effect<readonly [DetachResult, InlineState]> =>
-            Effect.gen(function* () {
-              const persisted = yield* Effect.gen(function* () {
-                const contextId = yield* resolveContextId(meta);
-                const callId = yield* makeCallId;
-                const outcome = yield* store.insertRunningBounded({
-                  id: callId,
-                  organizationId: meta.organizationId,
-                  userId: meta.userId,
-                  clientId: meta.clientId,
-                  contextId,
-                  kind: meta.kind,
-                  server: meta.server,
-                  resourceId: meta.resourceId,
-                  connectionName: meta.connectionName,
-                  tool: meta.tool,
-                  ownerInstanceId: instanceId,
-                  leaseExpiresAt: yield* laterDate(leaseDuration),
-                  startedAt: yield* nowDate,
-                  maxPerSession: backgroundMaxConcurrentPerSession,
-                  maxPerUser: backgroundMaxConcurrentPerUser,
-                });
-                if (outcome !== "inserted") {
-                  return yield* limitExceededFor(outcome);
-                }
-                yield* trackRunning(callId);
-                return callId;
-              }).pipe(Effect.result);
-              if (Result.isFailure(persisted)) {
-                yield* Effect.logWarning(
-                  "Could not detach background call; keeping it attached inline",
-                  persisted.failure,
-                );
-                return [{ kind: "stay_inline" }, current] as const;
-              }
-              yield* detachClient;
-              return [
-                { kind: "detached", callId: persisted.success },
-                InlineState.Detached({ callId: persisted.success }),
-              ] as const;
+    const detachOrWait: Effect.Effect<McpServer.ToolAnswer, McpError.McpToolError | Schema.SchemaError> = Effect.gen(
+      function* () {
+        // Uninterruptible so an interrupt cannot leave an untracked row. If detaching is refused (limit reached or DB
+        // error), keep the already-running tool attached and return its result inline instead of killing it.
+        const transition = yield* Effect.uninterruptible(
+          SynchronizedRef.modifyEffect(state, (current) =>
+            InlineState.$match(current, {
+              Finished: ({ exit }): Effect.Effect<readonly [DetachResult, InlineState]> =>
+                Effect.succeed([{ kind: "finished", exit }, current] as const),
+              Detached: ({ callId }): Effect.Effect<readonly [DetachResult, InlineState]> =>
+                Effect.succeed([{ kind: "detached", callId }, current] as const),
+              PendingApproval: ({ callId }): Effect.Effect<readonly [DetachResult, InlineState]> =>
+                Effect.succeed([{ kind: "detached", callId }, current] as const),
+              Cancelled: (): Effect.Effect<readonly [DetachResult, InlineState]> =>
+                Effect.die("An inline call was cancelled while detaching"),
+              Inline: (): Effect.Effect<readonly [DetachResult, InlineState]> =>
+                Effect.gen(function* () {
+                  const approvalGate = yield* Ref.get(activeApproval);
+                  if (Option.isSome(approvalGate)) {
+                    return [{ kind: "wait_approval", gate: approvalGate.value }, current] as const;
+                  }
+                  const persisted = yield* Effect.gen(function* () {
+                    const contextId = yield* resolveContextId(meta);
+                    const callId = yield* makeCallId;
+                    const outcome = yield* store.insertRunningBounded({
+                      id: callId,
+                      organizationId: meta.organizationId,
+                      userId: meta.userId,
+                      clientId: meta.clientId,
+                      contextId,
+                      kind: meta.kind,
+                      server: meta.server,
+                      resourceId: meta.resourceId,
+                      connectionName: meta.connectionName,
+                      tool: meta.tool,
+                      ownerInstanceId: instanceId,
+                      leaseExpiresAt: yield* laterDate(leaseDuration),
+                      startedAt: yield* nowDate,
+                      maxPerSession: backgroundMaxConcurrentPerSession,
+                      maxPerUser: backgroundMaxConcurrentPerUser,
+                    });
+                    if (outcome !== "inserted") {
+                      return yield* limitExceededFor(outcome);
+                    }
+                    yield* trackRunning(callId);
+                    return callId;
+                  }).pipe(Effect.result);
+                  if (Result.isFailure(persisted)) {
+                    yield* Effect.logWarning(
+                      "Could not detach background call; keeping it attached inline",
+                      persisted.failure,
+                    );
+                    return [{ kind: "stay_inline" }, current] as const;
+                  }
+                  yield* detachClient;
+                  return [
+                    { kind: "detached", callId: persisted.success },
+                    InlineState.Detached({ callId: persisted.success }),
+                  ] as const;
+                }),
             }),
-        }),
-      ),
+          ),
+        );
+
+        if (transition.kind === "finished") {
+          return yield* transition.exit;
+        }
+        if (transition.kind === "wait_approval") {
+          const handedOff = yield* Deferred.await(transition.gate).pipe(Effect.onInterrupt(() => cancelInline));
+          if (handedOff) {
+            return yield* yield* Deferred.await(done).pipe(Effect.onInterrupt(() => cancelInline));
+          }
+          const nextWaited = yield* waitUntilDetach.pipe(Effect.onInterrupt(() => cancelInline));
+          if (Option.isSome(nextWaited)) {
+            return yield* nextWaited.value;
+          }
+          return yield* detachOrWait;
+        }
+        if (transition.kind === "stay_inline") {
+          const exit = yield* Deferred.await(done).pipe(Effect.onInterrupt(() => cancelInline));
+          return yield* exit;
+        }
+        return yield* formatDetached("running", transition.callId, meta.server, meta.tool);
+      },
     );
 
-    if (transition.kind === "finished") {
-      return yield* transition.exit;
-    }
-    if (transition.kind === "stay_inline") {
-      const exit = yield* Deferred.await(done).pipe(Effect.onInterrupt(() => cancelInline));
-      return yield* exit;
-    }
-    return yield* formatDetached("running", transition.callId, meta.server, meta.tool);
+    return yield* detachOrWait;
   });
 
   const startRunning = Effect.fn("BackgroundCalls.startRunning")(function* (
@@ -1025,27 +1042,57 @@ export const makeBackgroundCalls = Effect.fn("makeBackgroundCalls")(function* ()
   const registerPendingApproval = Effect.fn("BackgroundCalls.registerPendingApproval")(function* (
     input: PendingApprovalInput,
   ) {
+    type RegisterAction =
+      | { readonly kind: "transitioned"; readonly callId: BackgroundCallStore.CallId }
+      | { readonly kind: "already_settled"; readonly callId: BackgroundCallStore.CallId }
+      | { readonly kind: "upsert" };
+
     const budget = yield* InlineBudget;
-    let callId: BackgroundCallStore.CallId | undefined;
+    let action: RegisterAction = { kind: "upsert" };
     if (Option.isSome(budget)) {
-      const currentState = yield* SynchronizedRef.get(budget.value.state);
-      if (InlineState.$is("Detached")(currentState)) {
-        const detachedId = currentState.callId;
-        const sealedPayload = yield* sealPayload(detachedId, input.payload);
-        const transitioned = yield* store.transitionRunningToPendingApproval({
-          id: detachedId,
-          approvalId: input.approvalId,
-          sealedPayload,
-          expiresAt: DateTime.toDateUtc(input.expiresAt),
-        });
-        if (transitioned) {
-          yield* SynchronizedRef.set(budget.value.state, InlineState.PendingApproval({ callId: detachedId }));
-          yield* untrackRunning(detachedId);
-          callId = detachedId;
-        }
-      }
+      // Serialize with `runInline`'s detach transition so an in-flight detach finishes first and gets transitioned
+      // in-place instead of creating a duplicate row. If the detached row already settled (e.g. sweep failed it),
+      // surface `CallAlreadySettled` rather than inserting a hidden orphan row.
+      action = yield* SynchronizedRef.modifyEffect(budget.value.state, (current) =>
+        InlineState.$match(current, {
+          Detached: ({ callId: detachedId }): Effect.Effect<readonly [RegisterAction, InlineState], Failure> =>
+            Effect.gen(function* () {
+              const sealedPayload = yield* sealPayload(detachedId, input.payload);
+              const transitioned = yield* store.transitionRunningToPendingApproval({
+                id: detachedId,
+                approvalId: input.approvalId,
+                sealedPayload,
+                expiresAt: DateTime.toDateUtc(input.expiresAt),
+              });
+              yield* untrackRunning(detachedId);
+              if (!transitioned) {
+                return [{ kind: "already_settled", callId: detachedId }, current] as const;
+              }
+              return [
+                { kind: "transitioned", callId: detachedId },
+                InlineState.PendingApproval({ callId: detachedId }),
+              ] as const;
+            }),
+          PendingApproval: ({ callId }): Effect.Effect<readonly [RegisterAction, InlineState], Failure> =>
+            Effect.succeed([{ kind: "transitioned", callId }, current] as const),
+          Inline: (): Effect.Effect<readonly [RegisterAction, InlineState], Failure> =>
+            Effect.succeed([{ kind: "upsert" }, current] as const),
+          Finished: (): Effect.Effect<readonly [RegisterAction, InlineState], Failure> =>
+            Effect.succeed([{ kind: "upsert" }, current] as const),
+          Cancelled: (): Effect.Effect<readonly [RegisterAction, InlineState], Failure> =>
+            Effect.succeed([{ kind: "upsert" }, current] as const),
+        }),
+      );
     }
-    if (callId === undefined) {
+
+    if (action.kind === "already_settled") {
+      return yield* new CallAlreadySettled({ callId: action.callId });
+    }
+
+    let callId: BackgroundCallStore.CallId;
+    if (action.kind === "transitioned") {
+      callId = action.callId;
+    } else {
       const contextId = yield* resolveContextId(input);
       const candidateId = yield* makeCallId;
       const sealedPayload = yield* sealPayload(candidateId, input.payload);
@@ -1296,7 +1343,11 @@ export const makeBackgroundCalls = Effect.fn("makeBackgroundCalls")(function* ()
           settledAt: yield* nowDate,
         })
         .pipe(Effect.result);
-      if (Result.isSuccess(settled)) {
+      if (Result.isFailure(settled)) {
+        yield* Effect.logWarning("Could not flush failed background call settle", settled.failure).pipe(
+          Effect.annotateLogs({ callId }),
+        );
+      } else {
         yield* Ref.update(failedSettles, (map) => {
           const next = new Map(map);
           next.delete(callId);

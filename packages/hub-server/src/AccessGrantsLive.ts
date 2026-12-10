@@ -411,7 +411,12 @@ export const makeAccessGrants = Effect.fn("makeAccessGrants")(function* () {
                     place,
                   }),
                 })
-                .pipe(Effect.catchTag("CallLimitExceeded", (error) => refuse(error.message)));
+                .pipe(
+                  Effect.catchTags({
+                    CallLimitExceeded: (error) => refuse(error.message),
+                    CallAlreadySettled: (error) => refuse(error.message),
+                  }),
+                );
               return [true, detached] as const;
             }),
           );

@@ -142,13 +142,10 @@ type Failure = Database.DatabaseError;
 export class BackgroundCallStore extends Context.Service<
   BackgroundCallStore,
   {
-    readonly insertRunning: (call: InsertRunning) => Effect.Effect<void, Failure>;
     /** Atomically checks session/user concurrency caps and inserts a `running` call inside a serialized transaction. */
     readonly insertRunningBounded: (
       call: InsertRunning & { readonly maxPerSession: number; readonly maxPerUser: number },
     ) => Effect.Effect<BoundedInsertOutcome, Failure>;
-    /** Inserts a pending-approval call or returns the existing pending call ID for the same session and approval. */
-    readonly upsertPendingApproval: (call: UpsertPendingApproval) => Effect.Effect<CallId, Failure>;
     /** Atomically checks session/user caps (skipping if already pending for the same approval) and upserts. */
     readonly upsertPendingApprovalBounded: (
       call: UpsertPendingApproval & { readonly maxPerSession: number; readonly maxPerUser: number },
@@ -177,15 +174,6 @@ export class BackgroundCallStore extends Context.Service<
     readonly findPendingByApproval: (
       approvalId: Approval.ApprovalId,
     ) => Effect.Effect<ReadonlyArray<StoredCall>, Failure>;
-    readonly findPendingByContextAndApproval: (query: {
-      readonly contextId: McpContexts.ContextId;
-      readonly approvalId: Approval.ApprovalId;
-    }) => Effect.Effect<Option.Option<CallId>, Failure>;
-    readonly countActiveBySession: (query: {
-      readonly userId: Session.UserId;
-      readonly contextId: McpContexts.ContextId;
-    }) => Effect.Effect<number, Failure>;
-    readonly countActiveByUser: (userId: Session.UserId) => Effect.Effect<number, Failure>;
     /** Pending calls whose linked approval was already approved, denied, or used (crash/race reconciliation). */
     readonly findPendingWithDecidedApproval: Effect.Effect<
       ReadonlyArray<{ readonly callId: CallId; readonly approvalId: Approval.ApprovalId }>,
@@ -222,12 +210,10 @@ export class BackgroundCallStore extends Context.Service<
     }) => Effect.Effect<ReadonlyArray<CallId>, Failure>;
     /** Deletes settled calls older than `before`; returns how many were removed. */
     readonly deleteSettled: (before: Date) => Effect.Effect<number, Failure>;
-    readonly insertWatch: (watch: InsertWatch) => Effect.Effect<void, Failure>;
     /** Atomically checks `maxWatches` and inserts a watch; returns `false` if the cap was reached. */
     readonly insertWatchBounded: (
       watch: InsertWatch & { readonly maxWatches: number },
     ) => Effect.Effect<boolean, Failure>;
-    readonly countWatchesByCall: (callId: CallId) => Effect.Effect<number, Failure>;
     readonly listWatchesByCall: (callId: CallId) => Effect.Effect<ReadonlyArray<StoredWatch>, Failure>;
     /** Atomically claims pending watches of settled calls due at `now`, pushing their lease to `leaseUntil`. */
     readonly claimDueWatches: (query: {

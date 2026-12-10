@@ -199,9 +199,10 @@ export const makeMcpManagement = Effect.fn("makeMcpManagement")(function* () {
                       })
                       .pipe(
                         Effect.map((detached) => [true, Option.some<McpServer.ToolAnswer>(detached)] as const),
-                        Effect.catchTag("CallLimitExceeded", (error) =>
-                          Effect.fail(McpError.toolError(tool, error.message)),
-                        ),
+                        Effect.catchTags({
+                          CallLimitExceeded: (error) => Effect.fail(McpError.toolError(tool, error.message)),
+                          CallAlreadySettled: (error) => Effect.fail(McpError.toolError(tool, error.message)),
+                        }),
                       ),
                 });
               }),

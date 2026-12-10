@@ -1778,18 +1778,24 @@ describe("background calls: hub_call_watch, webhooks, and SSRF protection", () =
           const rebindErr = yield* publicClient
             .get(`http://rebind-connect.test:${port}/secret-internal`)
             .pipe(Effect.flip);
-          expect(rebindErr).toBeDefined();
+          expect(rebindErr._tag).toBe("HttpClientError");
+          expect(rebindErr.reason._tag).toBe("TransportError");
+          expect(String(rebindErr.reason.cause)).toContain("not a public address");
           expect(yield* Ref.get(hits)).toBe(0);
 
           // 2. Mixed `[public, internal]` DNS answer is refused at connect time.
           const mixedErr = yield* publicClient.get(`http://mixed.test:${port}/secret-internal`).pipe(Effect.flip);
-          expect(mixedErr).toBeDefined();
+          expect(mixedErr._tag).toBe("HttpClientError");
+          expect(mixedErr.reason._tag).toBe("TransportError");
+          expect(String(mixedErr.reason.cause)).toContain("not a public address");
           expect(yield* Ref.get(hits)).toBe(0);
 
           // 3. DNS lookup failure fails closed (refused both at checkPublicHost and at connect time).
           expect(Option.isSome(yield* guard.checkPublicHost("fail.test"))).toBe(true);
           const dnsErr = yield* publicClient.get(`http://fail.test:${port}/secret-internal`).pipe(Effect.flip);
-          expect(dnsErr).toBeDefined();
+          expect(dnsErr._tag).toBe("HttpClientError");
+          expect(dnsErr.reason._tag).toBe("TransportError");
+          expect(String(dnsErr.reason.cause)).toContain("could not be resolved");
           expect(yield* Ref.get(hits)).toBe(0);
         }).pipe(Effect.provide(rebindingDns));
       }).pipe(Effect.scoped),
@@ -2278,6 +2284,342 @@ describe("background calls: leases, reliability, limits, restart recovery, and c
           }
           const completed = yield* waitForCallStatus(client, callId, "completed");
           expect(completed.result).toMatchObject({ content: [{ type: "text", text: "alpha: late-approval" }] });
+        }).pipe(Effect.provide(ctx));
+      }).pipe(Effect.scoped),
+  );
+
+  it.effect("serializes approval wait against an in-flight detach insert so no duplicate row is created", () =>
+    Effect.gen(function* () {
+      const boundary = yield* makeWebhookBoundary;
+      const ctx = yield* Layer.build(
+        buildServer(TestDatabase.layer, boundary, { backgroundAfter: Duration.seconds(5) }).pipe(
+          Layer.provideMerge(FakeUpstreams.layer),
+        ),
+      );
+
+      yield* Effect.gen(function* () {
+        const upstreams = yield* FakeUpstreams.Origin;
+        const sql = yield* SqlClient.SqlClient;
+        const realStore = yield* BackgroundCallStore.BackgroundCallStore;
+        const approvals = yield* Approvals.Approvals;
+        const accessGrants = yield* AccessGrants.AccessGrants;
+        const contexts = yield* McpContexts.McpContexts;
+        const { userId, membership, secret, clientId, tokenId } = yield* TestServer.harness("detach-race-dup");
+        const member = { userId, membership };
+        yield* addMcpServer(membership, userId, "alpha", `${upstreams}/up/alpha/mcp`, {
+          policy: { default: "ask", tools: {} },
+        });
+        const client = yield* TestServer.connect(secret);
+        const key: McpContexts.Key = { userId, clientId, apiTokenId: tokenId, oauthClientId: null, launch: null };
+
+        // Pause `insertRunningBounded` mid-detach so the tool reaches `withApprovalWait` right inside the window.
+        const insertEntered = yield* Deferred.make<void>();
+        const releaseInsert = yield* Deferred.make<void>();
+        const gatedStore = BackgroundCallStore.BackgroundCallStore.of({
+          ...realStore,
+          insertRunningBounded: (call) =>
+            Deferred.succeed(insertEntered, undefined).pipe(
+              Effect.andThen(Deferred.await(releaseInsert)),
+              Effect.andThen(realStore.insertRunningBounded(call)),
+            ),
+        });
+        const bg = yield* makeBackgroundCalls().pipe(
+          Effect.provideService(BackgroundCallStore.BackgroundCallStore, gatedStore),
+          Effect.provide(makeCustomBgLayer({ backgroundAfter: Duration.seconds(5) })),
+        );
+
+        const started = yield* Deferred.make<void>();
+        const approvalEntered = yield* Deferred.make<void>();
+        const elicitingCall: McpServer.ToolCall = {
+          canElicit: true,
+          canElicitUrl: true,
+          elicited: () => Option.none(),
+          wantsProgress: false,
+          progress: () => Effect.void,
+          log: () => Effect.void,
+        };
+
+        const fiber = yield* Effect.forkChild(
+          bg.runInline(
+            {
+              organizationId: membership.id,
+              userId,
+              clientId,
+              contextKey: key,
+              kind: "upstream",
+              server: "alpha",
+              resourceId: rid("alpha"),
+              connectionName: conn("default"),
+              tool: "echo",
+            },
+            Duration.seconds(5),
+            elicitingCall,
+            (activeCall) =>
+              Effect.gen(function* () {
+                yield* Deferred.succeed(started, undefined);
+                // Wait until `runInline` is mid-way through `insertRunningBounded`, then enter `withApprovalWait`.
+                yield* Deferred.await(insertEntered);
+                yield* Deferred.succeed(approvalEntered, undefined);
+                return yield* bg.withApprovalWait((remaining) =>
+                  Effect.gen(function* () {
+                    const asked = yield* Approvals.ask(approvals, {
+                      call: {
+                        organizationId: membership.id,
+                        userId,
+                        client: { id: clientId, name: "detach-race" },
+                        resourceId: rid("alpha"),
+                        tool: "echo",
+                      },
+                      args: { text: "race-in-flight" },
+                      toolCall: activeCall,
+                      question: () => "Allow?",
+                      subject: "echo",
+                      approvalUrl: (id) => `http://localhost:4380/approvals?id=${id}`,
+                      finish: () => Effect.void,
+                      maxWait: remaining,
+                      session: {
+                        ensureContextId: contexts.ensure(key),
+                        allowed: false,
+                        allow: Effect.void,
+                      },
+                    });
+                    return yield* Approvals.AskOutcome.$match(asked, {
+                      Proceed: (): Effect.Effect<readonly [boolean, McpServer.ToolAnswer]> =>
+                        Effect.succeed([false, { content: [McpSchema.text("ok")] }]),
+                      InputRequired: ({ input }): Effect.Effect<readonly [boolean, McpServer.ToolAnswer]> =>
+                        Effect.succeed([true, input]),
+                      PendingApproval: ({ approvalId, expiresAt }) =>
+                        bg
+                          .registerPendingApproval({
+                            organizationId: membership.id,
+                            userId,
+                            clientId,
+                            contextKey: key,
+                            approvalId,
+                            kind: "upstream",
+                            server: "alpha",
+                            resourceId: rid("alpha"),
+                            connectionName: conn("default"),
+                            tool: "echo",
+                            expiresAt,
+                            payload: BackgroundCalls.DeferredPayload.cases.Upstream.make({
+                              args: { text: "race-in-flight" },
+                              agent: Audit.Agent.make({
+                                harness: null,
+                                harnessDefinition: null,
+                                name: "test",
+                                version: null,
+                                launch: null,
+                              }),
+                              servedId: "alpha",
+                              label: "Server alpha",
+                              policies: [{ default: "ask", tools: {} }],
+                            }),
+                          })
+                          .pipe(Effect.map((detached): readonly [boolean, McpServer.ToolAnswer] => [true, detached])),
+                    });
+                  }),
+                );
+              }).pipe(Effect.orDie),
+          ),
+        );
+
+        yield* Deferred.await(started);
+        yield* TestClock.adjust("5 seconds");
+        yield* Deferred.await(approvalEntered);
+        for (let i = 0; i < 20; i++) {
+          yield* Effect.yieldNow;
+        }
+        yield* Deferred.succeed(releaseInsert, undefined);
+
+        const detachedAnswer = yield* Fiber.join(fiber);
+        expect(Predicate.isTagged(detachedAnswer, "InputRequired")).toBe(false);
+        const callId = (yield* decodeDetached(
+          Predicate.isTagged(detachedAnswer, "InputRequired") ? undefined : detachedAnswer.structuredContent,
+        )).call_id;
+
+        const pendingDetail = yield* waitForCallStatus(client, callId, "pending_approval");
+        expect(pendingDetail.approval_url).toContain("/approvals?id=apv_");
+
+        const [rowCount] = yield* sql<{ count: string }>`
+            SELECT count(*)::text AS count FROM background_calls WHERE user_id = ${userId}
+          `;
+        expect(Number(rowCount?.count)).toBe(1);
+
+        const apv = (yield* approvals.list(member)).find((a) => a.status === "pending" && a.tool === "echo");
+        expect(apv).toBeDefined();
+        if (apv !== undefined) {
+          yield* accessGrants.decide(member, apv.id, { approve: true });
+        }
+        const completed = yield* waitForCallStatus(client, callId, "completed");
+        expect(completed.result).toMatchObject({ content: [{ type: "text", text: "alpha: race-in-flight" }] });
+      }).pipe(Effect.provide(ctx));
+    }).pipe(Effect.scoped),
+  );
+
+  it.effect(
+    "does not create a hidden orphan row when a detached call already settled before transitioning to pending_approval",
+    () =>
+      Effect.gen(function* () {
+        const boundary = yield* makeWebhookBoundary;
+        const ctx = yield* Layer.build(
+          buildServer(TestDatabase.layer, boundary, { backgroundAfter: Duration.seconds(5) }).pipe(
+            Layer.provideMerge(FakeUpstreams.layer),
+          ),
+        );
+
+        yield* Effect.gen(function* () {
+          const upstreams = yield* FakeUpstreams.Origin;
+          const sql = yield* SqlClient.SqlClient;
+          const backgroundCalls = yield* BackgroundCalls.BackgroundCalls;
+          const approvals = yield* Approvals.Approvals;
+          const contexts = yield* McpContexts.McpContexts;
+          const { userId, membership, secret, clientId, tokenId } = yield* TestServer.harness("orphan-transition");
+          yield* addMcpServer(membership, userId, "alpha", `${upstreams}/up/alpha/mcp`, {
+            policy: { default: "ask", tools: {} },
+          });
+          const client = yield* TestServer.connect(secret);
+          const key: McpContexts.Key = { userId, clientId, apiTokenId: tokenId, oauthClientId: null, launch: null };
+
+          const started = yield* Deferred.make<void>();
+          const preApprovalGate = yield* Deferred.make<void>();
+          const registerOutcome = yield* Deferred.make<Result.Result<McpSchema.CallToolResult, unknown>>();
+          const passiveCall: McpServer.ToolCall = {
+            canElicit: false,
+            canElicitUrl: false,
+            elicited: () => Option.none(),
+            wantsProgress: false,
+            progress: () => Effect.void,
+            log: () => Effect.void,
+          };
+
+          const fiber = yield* Effect.forkChild(
+            backgroundCalls.runInline(
+              {
+                organizationId: membership.id,
+                userId,
+                clientId,
+                contextKey: key,
+                kind: "upstream",
+                server: "alpha",
+                resourceId: rid("alpha"),
+                connectionName: conn("default"),
+                tool: "echo",
+              },
+              Duration.seconds(5),
+              passiveCall,
+              (activeCall) =>
+                Effect.gen(function* () {
+                  yield* Deferred.succeed(started, undefined);
+                  yield* Deferred.await(preApprovalGate);
+                  return yield* backgroundCalls.withApprovalWait((remaining) =>
+                    Effect.gen(function* () {
+                      const asked = yield* Approvals.ask(approvals, {
+                        call: {
+                          organizationId: membership.id,
+                          userId,
+                          client: { id: clientId, name: "orphan" },
+                          resourceId: rid("alpha"),
+                          tool: "echo",
+                        },
+                        args: { text: "after-failed-lease" },
+                        toolCall: activeCall,
+                        question: () => "Allow?",
+                        subject: "echo",
+                        approvalUrl: (id) => `http://localhost:4380/approvals?id=${id}`,
+                        finish: () => Effect.void,
+                        maxWait: remaining,
+                        session: {
+                          ensureContextId: contexts.ensure(key),
+                          allowed: false,
+                          allow: Effect.void,
+                        },
+                      });
+                      return yield* Approvals.AskOutcome.$match(asked, {
+                        Proceed: (): Effect.Effect<readonly [boolean, McpServer.ToolAnswer]> =>
+                          Effect.succeed([false, { content: [McpSchema.text("ok")] }]),
+                        InputRequired: ({ input }): Effect.Effect<readonly [boolean, McpServer.ToolAnswer]> =>
+                          Effect.succeed([true, input]),
+                        PendingApproval: ({ approvalId, expiresAt }) =>
+                          backgroundCalls
+                            .registerPendingApproval({
+                              organizationId: membership.id,
+                              userId,
+                              clientId,
+                              contextKey: key,
+                              approvalId,
+                              kind: "upstream",
+                              server: "alpha",
+                              resourceId: rid("alpha"),
+                              connectionName: conn("default"),
+                              tool: "echo",
+                              expiresAt,
+                              payload: BackgroundCalls.DeferredPayload.cases.Upstream.make({
+                                args: { text: "after-failed-lease" },
+                                agent: Audit.Agent.make({
+                                  harness: null,
+                                  harnessDefinition: null,
+                                  name: "test",
+                                  version: null,
+                                  launch: null,
+                                }),
+                                servedId: "alpha",
+                                label: "Server alpha",
+                                policies: [{ default: "ask", tools: {} }],
+                              }),
+                            })
+                            .pipe(
+                              Effect.result,
+                              Effect.tap((outcome) => Deferred.succeed(registerOutcome, outcome)),
+                              Effect.flatMap((outcome) =>
+                                Result.isSuccess(outcome)
+                                  ? Effect.succeed([true, outcome.success] as const)
+                                  : Effect.succeed([
+                                      true,
+                                      { content: [McpSchema.text("already settled")], isError: true },
+                                    ] as const),
+                              ),
+                            ),
+                      });
+                    }),
+                  );
+                }).pipe(Effect.orDie),
+            ),
+          );
+
+          yield* Deferred.await(started);
+          yield* TestClock.adjust("5 seconds");
+          const detachedAnswer = yield* Fiber.join(fiber);
+          expect(Predicate.isTagged(detachedAnswer, "InputRequired")).toBe(false);
+          const callId = (yield* decodeDetached(
+            Predicate.isTagged(detachedAnswer, "InputRequired") ? undefined : detachedAnswer.structuredContent,
+          )).call_id;
+
+          // Fail the detached `running` row before the background fiber reaches `registerPendingApproval`.
+          const pastLease = DateTime.toDateUtc(DateTime.subtract(yield* DateTime.now, { minutes: 1 }));
+          yield* sql`
+            UPDATE background_calls SET lease_expires_at = ${pastLease} WHERE id = ${callId}
+          `;
+          const swept = yield* backgroundCalls.sweepOnce;
+          expect(swept.abandoned).toBe(1);
+
+          yield* Deferred.succeed(preApprovalGate, undefined);
+          const outcome = yield* Deferred.await(registerOutcome);
+          expect(Result.isFailure(outcome)).toBe(true);
+          if (Result.isFailure(outcome)) {
+            expect(Predicate.isTagged(outcome.failure, "CallAlreadySettled")).toBe(true);
+          }
+
+          // Must NOT have inserted a second hidden row; the original call remains failed.
+          const [rowCount] = yield* sql<{ count: string }>`
+            SELECT count(*)::text AS count FROM background_calls WHERE user_id = ${userId}
+          `;
+          expect(Number(rowCount?.count)).toBe(1);
+          const status = yield* decodeDetail(
+            (yield* client.callTool("hub_call_status", { call_id: callId })).structuredContent,
+          );
+          expect(status.status).toBe("failed");
+          expect(status.error).toContain("restarted");
         }).pipe(Effect.provide(ctx));
       }).pipe(Effect.scoped),
   );

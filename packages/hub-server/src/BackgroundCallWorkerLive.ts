@@ -5,7 +5,6 @@ import * as Resource from "@agx-hub/domain/Resource";
 import * as Selection from "@agx-hub/domain/Selection";
 import * as McpError from "@agx-hub/mcp/McpError";
 import * as McpSchema from "@agx-hub/mcp/McpSchema";
-import * as Cause from "effect/Cause";
 import * as Clock from "effect/Clock";
 import * as Config from "effect/Config";
 import * as DateTime from "effect/DateTime";
@@ -14,7 +13,6 @@ import * as Effect from "effect/Effect";
 import * as Layer from "effect/Layer";
 import * as Match from "effect/Match";
 import * as Option from "effect/Option";
-import * as Predicate from "effect/Predicate";
 import * as PubSub from "effect/PubSub";
 import * as Schedule from "effect/Schedule";
 import * as Schema from "effect/Schema";
@@ -35,20 +33,6 @@ import * as UpstreamTools from "./UpstreamTools.ts";
 import { BackgroundCallWorker } from "./BackgroundCallWorker.ts";
 
 const decodeApprovalId = Schema.decodeUnknownOption(Approval.ApprovalId);
-
-const causeSummary = (cause: Cause.Cause<unknown>): string => {
-  const err = Cause.findErrorOption(cause);
-  if (Option.isSome(err)) {
-    const value = err.value;
-    if (Predicate.isObject(value) && "message" in value) {
-      const message = value["message"];
-      if (Predicate.isString(message) && message !== "") {
-        return message;
-      }
-    }
-  }
-  return Cause.pretty(cause);
-};
 
 const laterDate = (duration: Duration.Duration) =>
   Effect.map(Clock.currentTimeMillis, (millis) =>
@@ -72,7 +56,8 @@ export const makeBackgroundCallWorker = Effect.fn("makeBackgroundCallWorker")(fu
     approvalId: Approval.ApprovalId,
     payload: typeof BackgroundCalls.DeferredPayload.cases.Upstream.Type,
   ) {
-    if (call.organizationId === null || call.resourceId === null) {
+    const { organizationId, resourceId } = call;
+    if (organizationId === null || resourceId === null) {
       yield* backgroundCalls.settle({
         callId: call.id,
         status: "failed",
@@ -100,11 +85,6 @@ export const makeBackgroundCallWorker = Effect.fn("makeBackgroundCallWorker")(fu
       }
       const client = yield* clientStore.find({ userId: call.userId, clientId: call.clientId });
       const clientName = Option.match(client, { onNone: () => call.clientId, onSome: (found) => found.name });
-      const organizationId = call.organizationId;
-      const resourceId = call.resourceId;
-      if (organizationId === null || resourceId === null) {
-        return;
-      }
       const connection = call.connectionName ?? Resource.defaultConnection;
       yield* backgroundCalls.forkClaimedExecution(
         call.id,
@@ -128,7 +108,10 @@ export const makeBackgroundCallWorker = Effect.fn("makeBackgroundCallWorker")(fu
         Effect.logWarning("Could not start claimed upstream background call", cause).pipe(
           Effect.annotateLogs({ callId: call.id, approvalId }),
           Effect.andThen(
-            backgroundCalls.failClaimed(call.id, `Could not start approved background call: ${causeSummary(cause)}`),
+            backgroundCalls.failClaimed(
+              call.id,
+              `Could not start approved background call: ${BackgroundCalls.causeSummary(cause)}`,
+            ),
           ),
         ),
       ),
@@ -244,7 +227,10 @@ export const makeBackgroundCallWorker = Effect.fn("makeBackgroundCallWorker")(fu
         Effect.logWarning("Could not start claimed management background call", cause).pipe(
           Effect.annotateLogs({ callId: call.id, approvalId }),
           Effect.andThen(
-            backgroundCalls.failClaimed(call.id, `Could not start approved background call: ${causeSummary(cause)}`),
+            backgroundCalls.failClaimed(
+              call.id,
+              `Could not start approved background call: ${BackgroundCalls.causeSummary(cause)}`,
+            ),
           ),
         ),
       ),
@@ -341,7 +327,7 @@ export const makeBackgroundCallWorker = Effect.fn("makeBackgroundCallWorker")(fu
             Effect.andThen(
               backgroundCalls.failClaimed(
                 call.id,
-                `Could not process approved background call: ${causeSummary(cause)}`,
+                `Could not process approved background call: ${BackgroundCalls.causeSummary(cause)}`,
               ),
             ),
           ),
