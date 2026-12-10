@@ -34,6 +34,9 @@ import * as SkillUpdater from "./SkillUpdater.ts";
 import * as SystemHandlers from "./SystemHandlers.ts";
 import { ApprovalsLive } from "./ApprovalsLive.ts";
 import { AuditLogLive } from "./AuditLogLive.ts";
+import { BackgroundCallsLive } from "./BackgroundCallsLive.ts";
+import { BackgroundCallStoreLive } from "./BackgroundCallStoreLive.ts";
+import { BackgroundCallSweeperLive, BackgroundCallWorkerLive } from "./BackgroundCallWorkerLive.ts";
 import { UpstreamCredentialsLive } from "./UpstreamCredentialsLive.ts";
 import * as UpstreamHandlers from "./UpstreamHandlers.ts";
 import { UpstreamProbeLive } from "./UpstreamProbeLive.ts";
@@ -62,7 +65,8 @@ import * as WebApp from "./WebApp.ts";
  * (`Encryption`), the `HttpClient` upstream servers are reached with, the blob store and platform (`git`, files)
  * skill imports use, and the `EventBus` replicas share changes on.
  */
-export const layerServices = Layer.mergeAll(McpChangesLive, McpManagementLive).pipe(
+export const layerServices = BackgroundCallWorkerLive.pipe(
+  Layer.provideMerge(Layer.mergeAll(McpChangesLive, McpManagementLive)),
   Layer.provideMerge(Layer.mergeAll(UpstreamToolsLive, SecretRequestsLive)),
   Layer.provideMerge(AccessGrantsLive),
   Layer.provideMerge(
@@ -71,6 +75,7 @@ export const layerServices = Layer.mergeAll(McpChangesLive, McpManagementLive).p
       UpstreamProbeLive,
       ApprovalsLive,
       AuditLogLive,
+      BackgroundCallsLive,
       SkillsServingLive,
       LocalSkillsLive,
     ),
@@ -93,6 +98,7 @@ export const layerServices = Layer.mergeAll(McpChangesLive, McpManagementLive).p
       ApprovalStoreLive,
       AuditStoreLive,
       AuthStoreLive,
+      BackgroundCallStoreLive,
       ClientStoreLive,
       McpContextStoreLive,
       ResourceStoreLive,
@@ -133,10 +139,11 @@ export const layerRoutes = Layer.mergeAll(layerApi, Auth.routes, McpEndpoint.rou
   Layer.provide(layerServices),
 );
 
-/** The server with the built web app beside its routes, and its background workers: the skill auto-updater and cleanup. */
+/** The server with the built web app beside its routes, and its background workers: skill auto-updater, background call sweeper, and cleanup. */
 export const layer = Layer.mergeAll(
   HttpRouter.serve(Layer.merge(layerRoutes, WebApp.routes)),
   SkillUpdater.layer.pipe(Layer.provide(layerServices)),
+  BackgroundCallSweeperLive.pipe(Layer.provide(layerServices)),
   CleanupLive,
 );
 

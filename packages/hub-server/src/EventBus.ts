@@ -67,6 +67,8 @@ export const Event = Schema.TaggedUnion({
   CallCancelled: { call: Schema.String },
   /** The user decided an approval (`Approvals`): a call waiting for it, on whichever replica, goes on. */
   ApprovalDecided: { approvalId: Schema.String },
+  /** A background call reached a terminal status (`BackgroundCalls`): waiters on any replica wake up. */
+  CallSettled: { callId: Schema.String },
   /** Local only: this replica may have missed events it cannot replay (its listener was away too long). */
   Resync: {},
 });

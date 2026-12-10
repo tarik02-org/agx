@@ -1,18 +1,22 @@
 import * as Resource from "@agx-hub/domain/Resource";
 import type * as Credential from "@agx-hub/domain/Credential";
 import type * as Team from "@agx-hub/domain/Team";
+import * as McpError from "@agx-hub/mcp/McpError";
 import * as Effect from "effect/Effect";
 import * as Layer from "effect/Layer";
+import * as Option from "effect/Option";
 import type { McpHttp } from "@agx-hub/mcp/McpHttp";
 import type * as AccessGrants from "./AccessGrants.ts";
 import type * as AuthConfig from "./AuthConfig.ts";
+import type * as BackgroundCalls from "./BackgroundCalls.ts";
 import * as Configuration from "./Configuration.ts";
 import type * as EventBus from "./EventBus.ts";
 import type * as McpContexts from "./McpContexts.ts";
 import * as Organizations from "./Organizations.ts";
 import type * as ServerConfig from "./ServerConfig.ts";
 import type * as Approvals from "./Approvals.ts";
-import type * as AuditLog from "./AuditLog.ts";
+import * as AuditLog from "./AuditLog.ts";
+import * as UpstreamCall from "./UpstreamCall.ts";
 import { UpstreamCallLive } from "./UpstreamCallLive.ts";
 import * as UpstreamCredentials from "./UpstreamCredentials.ts";
 import * as UpstreamPool from "./UpstreamPool.ts";
@@ -22,6 +26,7 @@ import { UpstreamServingLive } from "./UpstreamServingLive.ts";
 import * as UpstreamAccess from "./UpstreamAccess.ts";
 import * as MemberAccess from "./MemberAccess.ts";
 import { UpstreamTools } from "./UpstreamTools.ts";
+import type { ApprovedCall } from "./UpstreamTools.ts";
 
 export const makeUpstreamTools = Effect.fn("makeUpstreamTools")(function* () {
   const credentials = yield* UpstreamCredentials.UpstreamCredentials;
@@ -29,6 +34,8 @@ export const makeUpstreamTools = Effect.fn("makeUpstreamTools")(function* () {
   const organizations = yield* Organizations.Organizations;
   const pool = yield* UpstreamPool.UpstreamPool;
   const serving = yield* UpstreamServing.UpstreamServing;
+  const callUpstream = yield* UpstreamCall.UpstreamCall;
+  const auditLog = yield* AuditLog.AuditLog;
 
   const preview = Effect.fn("UpstreamTools.preview")(function* (
     member: MemberAccess.Member,
@@ -96,11 +103,83 @@ export const makeUpstreamTools = Effect.fn("makeUpstreamTools")(function* () {
     });
   });
 
+  const executeApproved = Effect.fn("UpstreamTools.executeApproved")(function* (approved: ApprovedCall) {
+    const audit: AuditLog.Call = {
+      organizationId: approved.organizationId,
+      userId: approved.userId,
+      client: approved.client,
+      resourceId: approved.resourceId,
+      tool: approved.tool,
+      agent: approved.agent,
+    };
+    const failWith = (outcome: "blocked" | "failed", message: string) =>
+      auditLog.record(audit, outcome, 0).pipe(
+        Effect.catchCause((cause) => Effect.logWarning("Could not record a tool call", cause)),
+        Effect.andThen(Effect.fail(McpError.toolError(approved.tool, message))),
+      );
+    const membership = yield* organizations.membership(approved.userId);
+    if (Option.isNone(membership) || membership.value.id !== approved.organizationId) {
+      return yield* failWith("failed", "The caller is no longer a member of the organization");
+    }
+    const resources = yield* configuration.listResources(approved.organizationId);
+    const resource = resources.find((candidate) => candidate.id === approved.resourceId);
+    if (
+      resource === undefined ||
+      !Resource.ResourceSpec.guards.McpServer(resource.spec) ||
+      !MemberAccess.visibleTo(resource, approved.userId, MemberAccess.isManager(membership.value))
+    ) {
+      return yield* failWith("failed", `The server ${approved.label} is no longer available`);
+    }
+    const spec = resource.spec;
+    if (Resource.toolPolicy([spec.policy, ...approved.policies], approved.tool) === "block") {
+      return yield* failWith(
+        "blocked",
+        `The tool ${approved.tool} of ${approved.label} is blocked by agx hub's policy`,
+      );
+    }
+    const teams: ReadonlyArray<{ readonly id: Team.TeamId }> = yield* organizations.teamsOf(
+      approved.organizationId,
+      approved.userId,
+    );
+    const access = yield* credentials.access(
+      { organizationId: approved.organizationId, userId: approved.userId, teamIds: teams.map((team) => team.id) },
+      spec,
+      resource,
+      approved.connection,
+    );
+    return yield* UpstreamAccess.Access.match(access, {
+      NeedsConnection: ({ kinds }) =>
+        failWith(
+          "failed",
+          kinds.includes("oauth")
+            ? `Sign in to ${approved.label} in agx hub to use it`
+            : `Enter your ${kinds.includes("bearer") ? "token" : "headers"} for ${approved.label} in agx hub to use it`,
+        ),
+      Unavailable: ({ reason }) => failWith("failed", reason),
+      Ready: ({ credentialId, key, via }) =>
+        callUpstream.executeDirect({
+          audit,
+          poolKey: new UpstreamPool.PoolKey({
+            url: spec.url,
+            credentialId,
+            accessKey: key,
+            personal: via === "personal",
+          }),
+          spec,
+          label: approved.label,
+          tool: approved.tool,
+          args: approved.args,
+          logOwner: via === "personal" ? approved.userId : undefined,
+        }),
+    });
+  });
+
   return UpstreamTools.of({
     forConnection: serving.forConnection,
     invalidate: pool.invalidate,
     invalidateAll: pool.invalidateAll,
     preview,
+    executeApproved,
   });
 });
 
@@ -118,6 +197,7 @@ export const UpstreamToolsLive: Layer.Layer<
   | ServerConfig.ServerConfig
   | EventBus.EventBus
   | AccessGrants.AccessGrants
+  | BackgroundCalls.BackgroundCalls
 > = Layer.effect(UpstreamTools, makeUpstreamTools()).pipe(
-  Layer.provide(UpstreamServingLive.pipe(Layer.provide(UpstreamCallLive), Layer.provideMerge(UpstreamPoolLive))),
+  Layer.provide(UpstreamServingLive.pipe(Layer.provideMerge(UpstreamCallLive), Layer.provideMerge(UpstreamPoolLive))),
 );

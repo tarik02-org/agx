@@ -18,45 +18,17 @@ import type { Allowed, InvalidAllowedNetwork } from "./NetworkGuard.ts";
 const refused = (request: HttpClientRequest.HttpClientRequest, description: string) =>
   new HttpClientError.HttpClientError({ reason: new HttpClientError.TransportError({ request, description }) });
 
-export const makeNetworkGuard = Effect.fn("makeNetworkGuard")(function* (allowed: Allowed) {
-  const dns = yield* Dns.Dns;
+const isRefusedWith = (policy: Allowed) => (address: NetAddress.IpAddress) =>
+  isInternalAddress(address) &&
+  !policy.networks.some((network) => IpNetwork.contains(network, NetAddress.toCanonical(address)));
 
-  const isRefused = (address: NetAddress.IpAddress) =>
-    isInternalAddress(address) &&
-    !allowed.networks.some((network) => IpNetwork.contains(network, NetAddress.toCanonical(address)));
-
-  /** Why a host may not be reached, if it may not. */
-  const refusal = Effect.fn("NetworkGuard.refusal")(function* (hostname: string) {
-    const parsed = parseHost(hostname);
-    if (Result.isFailure(parsed)) {
-      return Option.some(`${hostname} is not a host name`);
-    }
-    const host = parsed.success;
-    if (NetAddress.isScopedIpv6Literal(host)) {
-      return Option.some(`${hostname} is not a public address`);
-    }
-    if (Host.isDomainName(host)) {
-      if (allowed.hosts.includes(Host.toRelative(host))) {
-        return Option.none();
-      }
-      if (host === "localhost" || host.endsWith(".localhost")) {
-        return Option.some(`${hostname} is not a public address`);
-      }
-      // A failed lookup leaves the request to fail on its own.
-      const addresses = yield* dns.lookup(host, undefined).pipe(Effect.orElseSucceed(() => []));
-      return Option.map(
-        Option.fromUndefinedOr(addresses.find(isRefused)),
-        (address) => `${hostname} resolves to ${NetAddress.formatIp(address)}, not a public address`,
-      );
-    }
-    return isRefused(host) ? Option.some(`${hostname} is not a public address`) : Option.none();
-  });
-
-  const guard = (client: HttpClient.HttpClient): HttpClient.HttpClient => {
+const guardWith =
+  (check: (hostname: string) => Effect.Effect<Option.Option<string>>) =>
+  (client: HttpClient.HttpClient): HttpClient.HttpClient => {
     // Checked as each request (redirects included) is sent, which is why `fetch` must not follow redirects itself.
     const checked = HttpClient.transform(client, (response, request) =>
       Effect.gen(function* () {
-        const reason = yield* refusal(new URL(request.url).hostname);
+        const reason = yield* check(new URL(request.url).hostname);
         if (Option.isSome(reason)) {
           return yield* refused(request, reason.value);
         }
@@ -66,7 +38,47 @@ export const makeNetworkGuard = Effect.fn("makeNetworkGuard")(function* (allowed
     return HttpClient.followRedirects(checked);
   };
 
-  return NetworkGuard.of({ guard });
+export const makeNetworkGuard = Effect.fn("makeNetworkGuard")(function* (allowed: Allowed) {
+  const dns = yield* Dns.Dns;
+
+  /** Why a host may not be reached under `policy`, if it may not. */
+  const refusalWith = (policy: Allowed) =>
+    Effect.fn("NetworkGuard.refusal")(function* (hostname: string) {
+      const parsed = parseHost(hostname);
+      if (Result.isFailure(parsed)) {
+        return Option.some(`${hostname} is not a host name`);
+      }
+      const host = parsed.success;
+      if (NetAddress.isScopedIpv6Literal(host)) {
+        return Option.some(`${hostname} is not a public address`);
+      }
+      const refusedIp = isRefusedWith(policy);
+      if (Host.isDomainName(host)) {
+        if (policy.hosts.includes(Host.toRelative(host))) {
+          return Option.none();
+        }
+        if (host === "localhost" || host.endsWith(".localhost")) {
+          return Option.some(`${hostname} is not a public address`);
+        }
+        // A failed lookup leaves the request to fail on its own.
+        const addresses = yield* dns.lookup(host, undefined).pipe(Effect.orElseSucceed(() => []));
+        return Option.map(
+          Option.fromUndefinedOr(addresses.find(refusedIp)),
+          (address) => `${hostname} resolves to ${NetAddress.formatIp(address)}, not a public address`,
+        );
+      }
+      return refusedIp(host) ? Option.some(`${hostname} is not a public address`) : Option.none();
+    });
+
+  const checkHost = refusalWith(allowed);
+  const checkPublicHost = refusalWith({ networks: [], hosts: [] });
+
+  return NetworkGuard.of({
+    guard: guardWith(checkHost),
+    guardPublic: guardWith(checkPublicHost),
+    checkHost,
+    checkPublicHost,
+  });
 });
 
 /** `AGX_HUB_ALLOWED_NETWORKS`, comma-separated (default none). */

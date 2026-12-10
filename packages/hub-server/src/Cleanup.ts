@@ -35,12 +35,15 @@ import type * as Database from "./Database.ts";
 export interface Options {
   /** How long the audit log keeps a call. */
   readonly auditRetention: Duration.Duration;
+  /** How long settled background call outcomes (and their watches) are kept. */
+  readonly backgroundCallRetention: Duration.Duration;
   /** How long an unreferenced blob is kept after it was stored (or last put again). */
   readonly blobGrace: Duration.Duration;
 }
 
 export const defaults: Options = {
   auditRetention: Duration.days(90),
+  backgroundCallRetention: Duration.days(7),
   blobGrace: Duration.days(1),
 };
 
@@ -49,6 +52,7 @@ export interface Report {
   readonly oauthFlows: number;
   readonly secretRequests: number;
   readonly approvals: number;
+  readonly backgroundCalls: number;
   readonly expiredRules: number;
   /** Rules, personal resources and clients of people who left the organization, and rules left without a target. */
   readonly departed: number;
@@ -85,4 +89,9 @@ export class Cleanup extends Context.Service<
 /** How long the audit log keeps a call: `AGX_HUB_AUDIT_RETENTION`, by default 90 days. */
 export const auditRetention = Config.Duration("AGX_HUB_AUDIT_RETENTION").pipe(
   Config.withDefault(defaults.auditRetention),
+);
+
+/** How long settled background call outcomes are kept: `AGX_HUB_BACKGROUND_CALL_RETENTION`, by default 7 days. */
+export const backgroundCallRetention = Config.Duration("AGX_HUB_BACKGROUND_CALL_RETENTION").pipe(
+  Config.withDefault(defaults.backgroundCallRetention),
 );

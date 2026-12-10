@@ -29,23 +29,36 @@ export const Route = createFileRoute("/approvals")({
   component: ApprovalsPage,
 });
 
-const statusVariant = (status: Approval.ApprovalStatus) =>
-  Match.value(status).pipe(
+const statusVariant = (approval: Approval.Approval) => {
+  if (approval.status === "used" && approval.callStatus === "failed") {
+    return "destructive" as const;
+  }
+  if (approval.status === "used" && approval.callStatus === "running") {
+    return "secondary" as const;
+  }
+  return Match.value(approval.status).pipe(
     Match.when("pending", () => "default" as const),
     Match.when("approved", () => "secondary" as const),
     Match.when("denied", () => "destructive" as const),
     Match.whenOr("used", "expired", () => "outline" as const),
     Match.exhaustive,
   );
+};
 
 /**
- * A status in words. A call's approval is used by the call that waited for it, or by its retry: until then it is
- * approved but nothing ran yet.
+ * A status in words. When a detached background call ran on an approval, shows whether it is still running, finished,
+ * or failed.
  */
 const statusLabel = (approval: Approval.Approval): string =>
   Match.value(approval.status).pipe(
     Match.when("approved", () => (approval.kind === "call" ? "approved, not used yet" : "approved")),
-    Match.when("used", () => "approved · done"),
+    Match.when("used", () =>
+      Match.value(approval.callStatus).pipe(
+        Match.when("running", () => "approved · running"),
+        Match.when("failed", () => "approved · failed"),
+        Match.orElse(() => "approved · done"),
+      ),
+    ),
     Match.orElse((status) => status),
   );
 
@@ -56,7 +69,7 @@ function ApprovalsPage() {
     <>
       <PageHeader
         title="Approvals"
-        description="What harnesses that cannot ask you themselves wait for: calls of tools whose policy is ask, which wait a few minutes for you and then run, allowed once (else the same call, retried within five minutes) or for the rest of that session; and access to resources on request, allowed for the session, for some hours or always where it was asked (as a rule of yours)."
+        description="What harnesses that cannot ask you themselves wait for: calls of ask-first tools and destructive changes, which detach after a short wait and run in the background once you approve them (allowed once or for the rest of that session); and access to resources on request, allowed for the session, for some hours or always where it was asked (as a rule of yours)."
       />
       <LoadAlert query={approvals} what="the approvals" className="mb-4" />
       {approvals.isPending ? <ListSkeleton /> : null}
@@ -166,7 +179,7 @@ function ApprovalRow({
       <TableCell className="text-sm text-muted-foreground">{formatDate(approval.createdAt)}</TableCell>
       <TableCell>
         <div className="flex flex-wrap gap-1">
-          <Badge variant={statusVariant(approval.status)}>{statusLabel(approval)}</Badge>
+          <Badge variant={statusVariant(approval)}>{statusLabel(approval)}</Badge>
           {approval.grant === null ? null : (
             <Badge variant="outline" className="font-normal">
               {grantLabels[approval.grant]}

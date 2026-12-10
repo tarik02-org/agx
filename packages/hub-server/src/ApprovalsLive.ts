@@ -58,6 +58,7 @@ const toApproval = (now: DateTime.Utc, row: Stored, args: Approval.ArgumentsPrev
     DateTime.isLessThanOrEqualTo(row.expiresAt, now)
       ? "expired"
       : row.status,
+  callStatus: row.callStatus,
   grant: row.granted,
   createdAt: row.createdAt,
   decidedAt: row.decidedAt,
@@ -70,7 +71,7 @@ export const makeApprovals = Effect.fn("makeApprovals")(function* () {
   const digest = yield* Digest.Digest;
   const encryption = yield* Encryption.Encryption;
   const events = yield* EventBus.EventBus;
-  const { approvalWait } = yield* ServerConfig.ServerConfig;
+  const { backgroundAfter } = yield* ServerConfig.ServerConfig;
 
   /** Seals a preview under its approval's ID. */
   const seal = (id: string, shown: Approval.ArgumentsPreview) =>
@@ -229,6 +230,7 @@ export const makeApprovals = Effect.fn("makeApprovals")(function* () {
   const awaitDecision = Effect.fn("Approvals.awaitDecision")(function* (
     approvalId: Approval.ApprovalId,
     tick: Effect.Effect<void>,
+    maxWait: Duration.Duration = backgroundAfter,
   ) {
     // Subscribed before the first read, so a decision in between is heard.
     const subscription = yield* events.subscribe;
@@ -245,8 +247,12 @@ export const makeApprovals = Effect.fn("makeApprovals")(function* () {
         onNone: () => tick.pipe(Effect.andThen(next), Effect.andThen(loop)),
       }),
     );
-    return yield* Effect.timeoutOption(loop, approvalWait);
+    return yield* Effect.timeoutOption(loop, maxWait);
   }, Effect.scoped);
+
+  const findState = Effect.fn("Approvals.findState")(function* (approvalId: Approval.ApprovalId) {
+    return yield* store.findState(approvalId);
+  });
 
   const use = Effect.fn("Approvals.use")(function* (approvalId: Approval.ApprovalId) {
     return yield* store.use({ approvalId, now: DateTime.toDateUtc(yield* now) });
@@ -257,8 +263,9 @@ export const makeApprovals = Effect.fn("makeApprovals")(function* () {
     requestAccess,
     list,
     decide,
-    approvalWait,
+    backgroundAfter,
     awaitDecision,
+    findState,
     use,
   });
 });

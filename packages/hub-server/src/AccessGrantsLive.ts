@@ -1,3 +1,4 @@
+import * as Audit from "@agx-hub/domain/Audit";
 import * as Bundle from "@agx-hub/domain/Bundle";
 import * as Resource from "@agx-hub/domain/Resource";
 import * as Rule from "@agx-hub/domain/Rule";
@@ -5,13 +6,17 @@ import * as Approval from "@agx-hub/domain/Approval";
 import * as McpError from "@agx-hub/mcp/McpError";
 import * as McpSchema from "@agx-hub/mcp/McpSchema";
 import * as McpServer from "@agx-hub/mcp/McpServer";
+import * as Clock from "effect/Clock";
 import * as DateTime from "effect/DateTime";
+import * as Duration from "effect/Duration";
 import * as Effect from "effect/Effect";
 import * as Layer from "effect/Layer";
 import * as Match from "effect/Match";
 import * as Option from "effect/Option";
 import * as Schema from "effect/Schema";
 import * as AuthConfig from "./AuthConfig.ts";
+import * as BackgroundCallStore from "./BackgroundCallStore.ts";
+import * as BackgroundCalls from "./BackgroundCalls.ts";
 import * as Configuration from "./Configuration.ts";
 import * as EventBus from "./EventBus.ts";
 import * as McpContexts from "./McpContexts.ts";
@@ -80,8 +85,20 @@ const text = (value: string): McpSchema.CallToolResult => ({ content: [McpSchema
 
 const refuse = (message: string) => Effect.fail(McpError.toolError("hub_request_access", message));
 
+export const grantedMessage = (
+  resourceName: string,
+  resourceKind: Resource.ResourceKind,
+  served: string,
+  how: string,
+): string =>
+  `The user allowed ${resourceName} ${how}.` +
+  (resourceKind === "mcp_server"
+    ? ` Its tools are listed as ${served}__<tool> once your tool list refreshes; call them through ` +
+      `hub_call_tool with server ${served} meanwhile.`
+    : "");
+
 /** How long and where a grant allows something, in words. */
-const grantedFor = (kind: Grant["kind"], hours: number | null, place: Rule.Conditions): string =>
+export const grantedFor = (kind: Grant["kind"], hours: number | null, place: Rule.Conditions): string =>
   Match.value(kind).pipe(
     Match.when("session", () => "for this session"),
     Match.when("hours", () => `for ${hours ?? defaultHours} hours ${placeLabel(place)}`),
@@ -94,6 +111,8 @@ export const makeAccessGrants = Effect.fn("makeAccessGrants")(function* () {
   const configuration = yield* Configuration.Configuration;
   const contexts = yield* McpContexts.McpContexts;
   const approvals = yield* Approvals.Approvals;
+  const backgroundCalls = yield* BackgroundCalls.BackgroundCalls;
+  const callStore = yield* BackgroundCallStore.BackgroundCallStore;
   const events = yield* EventBus.EventBus;
   const origin = (yield* AuthConfig.AuthConfig).publicUrl.origin;
 
@@ -180,6 +199,51 @@ export const makeAccessGrants = Effect.fn("makeAccessGrants")(function* () {
     return approval;
   });
 
+  /**
+   * Settles background calls that do not need deferred execution right on decision: denied calls (of any kind) and
+   * approved access requests (whose grant `applyDecision` just applied). Approved upstream/management calls are
+   * claimed and executed by `BackgroundCallWorker` on `ApprovalDecided`.
+   */
+  const settleImmediate = Effect.fn("AccessGrants.settleImmediate")(function* (
+    approval: Approval.Approval,
+    hours: number | null,
+  ) {
+    const pending = yield* callStore.findPendingByApproval(approval.id);
+    if (pending.length === 0) {
+      return;
+    }
+    if (approval.status === "denied") {
+      for (const call of pending) {
+        const message =
+          call.kind === "access"
+            ? `The user denied access to ${approval.serverName}`
+            : `The user denied the call of ${call.tool}`;
+        yield* backgroundCalls.settle({ callId: call.id, status: "denied", error: message });
+      }
+      return;
+    }
+    if (approval.status === "approved" && approval.kind === "access") {
+      const kind = approval.grant;
+      if (kind !== "session" && kind !== "hours" && kind !== "always") {
+        return;
+      }
+      for (const call of pending) {
+        if (call.sealedPayload === null) {
+          continue;
+        }
+        const payload = yield* backgroundCalls.openPayload(call.id, call.sealedPayload);
+        if (BackgroundCalls.DeferredPayload.guards.Access(payload)) {
+          const how = grantedFor(kind, hours, payload.place);
+          yield* backgroundCalls.settle({
+            callId: call.id,
+            status: "completed",
+            result: text(grantedMessage(payload.resourceName, payload.resourceKind, payload.served, how)),
+          });
+        }
+      }
+    }
+  });
+
   /** Records the decision and applies its grant; then a call waiting for it, on whichever replica, goes on. */
   const decide = Effect.fn("AccessGrants.decide")(function* (
     member: MemberAccess.Member,
@@ -187,6 +251,7 @@ export const makeAccessGrants = Effect.fn("makeAccessGrants")(function* () {
     decision: Approval.Decision,
   ) {
     const approval = yield* applyDecision(member, approvalId, decision);
+    yield* settleImmediate(approval, decision.grant === "hours" ? (decision.hours ?? null) : null);
     yield* events.publish(EventBus.Event.cases.ApprovalDecided.make({ approvalId }));
     return approval;
   });
@@ -229,21 +294,16 @@ export const makeAccessGrants = Effect.fn("makeAccessGrants")(function* () {
           const first = SelectionEngine.defaultFirst([...found.entry.connections, connection])[0];
           const served = first === connection ? resource.id : `${resource.id}-${connection}`;
           const allowed = (how: string) =>
-            text(
-              `The user allowed ${resource.name} ${how}.` +
-                (Resource.ResourceSpec.guards.McpServer(resource.spec)
-                  ? ` Its tools are listed as ${served}__<tool> once your tool list refreshes; call them through ` +
-                    `hub_call_tool with server ${served} meanwhile.`
-                  : ""),
-            );
+            text(grantedMessage(resource.name, Resource.kindOf(resource.spec), served, how));
           const granted = (kind: Grant["kind"], hours: number | null) =>
             Effect.as(
               grant({ member, key, resourceId: resource.id, connection, kind, hours, place }),
               allowed(grantedFor(kind, hours, place)),
             );
 
-          const answer = call.canElicit ? call.elicited(requestElicitation) : Option.none<McpServer.Elicited>();
-          if (call.canElicit && Option.isNone(answer)) {
+          const canElicit = session.background === true ? false : call.canElicit;
+          const answer = canElicit ? call.elicited(requestElicitation) : Option.none<McpServer.Elicited>();
+          if (canElicit && Option.isNone(answer)) {
             return new McpServer.InputRequired({
               elicitations: {
                 [requestElicitation]: {
@@ -273,6 +333,7 @@ export const makeAccessGrants = Effect.fn("makeAccessGrants")(function* () {
               : yield* granted(choice, choice === "hours" ? (decided.value.hours ?? defaultHours) : null);
           }
 
+          const contextId = yield* contexts.ensure(key);
           const approvalId = yield* approvals.requestAccess({
             organizationId: member.membership.id,
             userId: member.userId,
@@ -281,11 +342,12 @@ export const makeAccessGrants = Effect.fn("makeAccessGrants")(function* () {
             connection,
             reason: params.reason,
             place,
-            contextId: yield* contexts.ensure(key),
+            contextId,
           });
           const url = `${origin}/approvals?id=${approvalId}`;
           // Deciding applies the grant (`decide`); the call only answers what was decided.
-          const waited = yield* Approvals.waitForApproval(approvals, call, approvalId, url);
+          const maxWait = session.background === true ? Duration.zero : approvals.backgroundAfter;
+          const waited = yield* Approvals.waitForApproval(approvals, call, approvalId, url, maxWait);
           if (Option.isSome(waited)) {
             const { status, grant: kind } = waited.value;
             if (status === "denied") {
@@ -295,14 +357,30 @@ export const makeAccessGrants = Effect.fn("makeAccessGrants")(function* () {
               return allowed(kind === "hours" ? `for some hours ${placeLabel(place)}` : grantedFor(kind, null, place));
             }
           }
-          return text(
-            `Asked the user for ${resource.name}. They decide at ${url}: give them ` +
-              `this link. Once they allow it, agx hub signals tools/list_changed` +
-              (Resource.ResourceSpec.guards.McpServer(resource.spec)
-                ? ` and its tools can be called through hub_call_tool with server ${served}`
-                : "") +
-              `; call hub_request_access again to see whether they have decided.`,
-          );
+          const state = yield* approvals.findState(approvalId);
+          const fallbackExpiry = DateTime.add(DateTime.toUtc(DateTime.makeUnsafe(yield* Clock.currentTimeMillis)), {
+            hours: 24,
+          });
+          const expiresAt = Option.match(state, { onNone: () => fallbackExpiry, onSome: (row) => row.expiresAt });
+          return yield* backgroundCalls.registerPendingApproval({
+            organizationId: member.membership.id,
+            userId: member.userId,
+            clientId: principal.client.id,
+            contextId,
+            approvalId,
+            kind: "access",
+            server: Audit.hubServer,
+            resourceId: resource.id,
+            connectionName: connection,
+            tool: "hub_request_access",
+            expiresAt,
+            payload: BackgroundCalls.DeferredPayload.cases.Access.make({
+              resourceName: resource.name,
+              resourceKind: Resource.kindOf(resource.spec),
+              served,
+              place,
+            }),
+          });
         }).pipe(
           // The member's own rule, for a resource their selection offers on request: the configuration's refusals are for
           // rules a member may not write, which this is not.
@@ -328,6 +406,8 @@ export const AccessGrantsLive: Layer.Layer<
   | Configuration.Configuration
   | McpContexts.McpContexts
   | Approvals.Approvals
+  | BackgroundCalls.BackgroundCalls
+  | BackgroundCallStore.BackgroundCallStore
   | EventBus.EventBus
   | AuthConfig.AuthConfig
   | Transactions.Transactions

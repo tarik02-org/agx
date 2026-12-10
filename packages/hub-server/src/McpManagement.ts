@@ -16,8 +16,11 @@
  */
 import type * as Selection from "@agx-hub/domain/Selection";
 import type * as Audit from "@agx-hub/domain/Audit";
+import type * as McpError from "@agx-hub/mcp/McpError";
+import type * as McpSchema from "@agx-hub/mcp/McpSchema";
 import type * as McpServer from "@agx-hub/mcp/McpServer";
 import * as Context from "effect/Context";
+import type * as Effect from "effect/Effect";
 import type * as HarnessAuth from "./HarnessAuth.ts";
 import type * as McpContexts from "./McpContexts.ts";
 import type * as MemberAccess from "./MemberAccess.ts";
@@ -39,12 +42,25 @@ export interface Caller {
   readonly agent: Audit.Agent;
   /** The selection the connection was served with this request. */
   readonly selection: Selection.Selection;
+  /** Context headers from the request, preserved if a destructive call detaches for approval. */
+  readonly headers: McpContexts.FromHeaders;
+}
+
+export interface ToolsOptions {
+  /** When true, destructive calls detach to `pending_approval` immediately without waiting inline. */
+  readonly background?: boolean | undefined;
 }
 
 export class McpManagement extends Context.Service<
   McpManagement,
   {
     /** The management tools for a connection whose credential may manage agx hub, in an organization. */
-    readonly toolsFor: (caller: Caller) => ReadonlyArray<McpServer.Tool<never>>;
+    readonly toolsFor: (caller: Caller, options?: ToolsOptions) => ReadonlyArray<McpServer.Tool<never>>;
+    /** Executes a previously approved destructive management tool without prompting again. */
+    readonly executeApproved: (
+      caller: Caller,
+      tool: string,
+      args: McpSchema.ToolArguments,
+    ) => Effect.Effect<McpSchema.CallToolResult, McpError.McpToolError>;
   }
 >()("@agx-hub/server/McpManagement") {}

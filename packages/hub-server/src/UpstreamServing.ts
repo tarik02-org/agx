@@ -24,6 +24,7 @@
 import type * as Resource from "@agx-hub/domain/Resource";
 import type * as Selection from "@agx-hub/domain/Selection";
 import type * as Audit from "@agx-hub/domain/Audit";
+import type * as McpError from "@agx-hub/mcp/McpError";
 import type * as McpSchema from "@agx-hub/mcp/McpSchema";
 import type * as McpServer from "@agx-hub/mcp/McpServer";
 import * as Context from "effect/Context";
@@ -96,6 +97,12 @@ export interface Upstream {
   readonly servers: ReadonlyArray<ServerReport>;
   /** The ready servers by URL: what events about upstream servers are matched against. */
   readonly serverIds: ReadonlyMap<string, ReadonlyArray<string>>;
+  /** Starts an upstream tool explicitly in the background by served server ID and tool name (`hub_call_start`). */
+  readonly startTool: (
+    serverId: string,
+    tool: string,
+    args: McpSchema.ToolArguments,
+  ) => Effect.Effect<McpSchema.CallToolResult, McpError.McpToolError>;
   /**
    * Keeps the ready servers' connections open, listening to their servers, until the scope closes, and subscribes to
    * the proxied resource URIs the filter names. Failures are logged, not raised: a listener carries on without them.

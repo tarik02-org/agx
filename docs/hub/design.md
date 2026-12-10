@@ -135,7 +135,7 @@ flowchart TD
   E -- yes --> Q["elicitation with the arguments"]
   Q -- "approve (once / session)" --> U
   Q -- decline / wrong form --> D["denied"]
-  E -- no --> A["pending approval;<br/>the call waits (AGX_HUB_APPROVAL_WAIT),<br/>logging the link to Approvals"]
+  E -- no --> A["pending approval;<br/>the call waits (AGX_HUB_BACKGROUND_AFTER),<br/>logging the link to Approvals"]
   Q -- "cancelled (not shown)" --> A
   A -- "user approves in web app (once / session)" --> U
   A -- "user denies" --> D
@@ -161,7 +161,7 @@ flowchart TD
 
 - An `ask` tool is granted once or for the session, never by a rule: rules only tighten, and loosening is the server's own policy.
 - Calls forward progress and log messages, are cancelled upstream when the harness cancels (from any replica), and time out after the server's `callTimeoutSeconds` (default 120).
-- A call waiting for a decision keeps its request open (the 2025 response stream or the 2026-07-28 POST's SSE response) and tells the harness `Waiting for approval: <link>` as a log message, and as progress every 10 seconds when the harness sent a progress token, which also keeps the request busy. Deciding publishes `ApprovalDecided` on the `EventBus`, which wakes the call on whichever replica serves it; the call also reads the approval again every 10 seconds, in case the event was lost. An approved call uses its approval up itself (the Approvals page shows it `approved · done`), so it runs once. `AGX_HUB_APPROVAL_WAIT` (default 5 minutes) bounds the wait: it must stay below the tool-call timeout of the harnesses in use (Claude Code's `MCP_TOOL_TIMEOUT`, for one), or the harness gives up first and the approval waits for a retry.
+- A call waiting for a decision keeps its request open (the 2025 response stream or the 2026-07-28 POST's SSE response) and tells the harness `Waiting for approval: <link>` as a log message, and as progress every 10 seconds when the harness sent a progress token, which also keeps the request busy. Deciding publishes `ApprovalDecided` on the `EventBus`, which wakes the call on whichever replica serves it; the call also reads the approval again every 10 seconds, in case the event was lost. `AGX_HUB_BACKGROUND_AFTER` (default 45 seconds) bounds the inline wait (for both approval waits and long-running tool executions): once elapsed, the call detaches into a durable background call (`background_calls`) and returns `{ status: "running" | "pending_approval", call_id, server, tool, next }` so proxies and clients never time out. When a `pending_approval` call is approved later (even after a hub restart), `BackgroundCallWorker` consumes the approval, executes it with the user's connection at that time, stores the outcome, publishes `CallSettled`, and delivers any registered HTTPS webhooks (`hub_call_watch`).
 - An elicitation the harness cancelled (rather than declined) is no answer: some harnesses dismiss forms they do not show. The call falls back to waiting for the web app.
 - An approval stores a preview of the arguments, secret-looking values hidden, sealed with the master key.
 - Destructive management changes (deleting a resource, bundle or skill; dropping a connection) take the same `ask` path; management calls that change something are logged as `agx hub / <tool>`.

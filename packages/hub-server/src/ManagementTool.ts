@@ -71,14 +71,17 @@ export interface Context {
       finish: (outcome: Audit.Outcome) => Effect.Effect<void>,
     ) => Effect.Effect<McpServer.ToolAnswer, McpError.McpToolError, R>,
   ) => Effect.Effect<McpServer.ToolAnswer, McpError.McpToolError, R>;
-  /** Asks the user before a destructive change, as an `ask` tool does; `Some` is the elicitation to answer with. */
+  /**
+   * Asks the user before a destructive change, as an `ask` tool does; `Some` is either the elicitation to answer with
+   * or a detached `pending_approval` result.
+   */
   readonly approve: (
     tool: string,
     args: McpSchema.ToolArguments,
     call: McpServer.ToolCall,
     what: ReadonlyArray<string>,
     finish: (outcome: Audit.Outcome) => Effect.Effect<void>,
-  ) => Effect.Effect<Option.Option<McpServer.InputRequired>, McpError.McpToolError | Unexpected.Unexpected>;
+  ) => Effect.Effect<Option.Option<McpServer.ToolAnswer>, McpError.McpToolError | Unexpected.Unexpected>;
 }
 
 const jsonAnswer = McpServer.jsonResult(Schema.Json);

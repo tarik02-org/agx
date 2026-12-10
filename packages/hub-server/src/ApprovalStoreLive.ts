@@ -28,6 +28,7 @@ const ApprovalRow = Schema.Struct({
   tool: Schema.String,
   sealed_arguments: Schema.NullOr(Schema.Uint8Array),
   status: Status,
+  call_status: Schema.NullOr(Approval.CallExecutionStatus),
   connection_name: Schema.NullOr(Resource.ConnectionName),
   reason: Schema.NullOr(Schema.String),
   place: Schema.NullOr(Rule.Conditions),
@@ -49,6 +50,7 @@ const toStored = (row: ApprovalRow): Stored => ({
   tool: row.tool,
   sealedArguments: row.sealed_arguments,
   status: row.status,
+  callStatus: row.call_status,
   connection: row.connection_name,
   reason: row.reason,
   place: row.place,
@@ -78,10 +80,17 @@ export const makeApprovalStore = Effect.fn("makeApprovalStore")(function* () {
   const selectApprovals = sql`
     SELECT a.id, a.kind, a.client_id, m.name AS client_name, a.resource_id, coalesce(r.name, 'agx hub') AS server_name,
            a.tool, a.sealed_arguments, a.status, a.connection_name, a.reason, a.place, a.context_id, a.granted,
-           a.created_at, a.decided_at, a.expires_at
+           a.created_at, a.decided_at, a.expires_at, bc.call_status
     FROM approvals a
     JOIN clients m ON m.id = a.client_id
     LEFT JOIN resources r ON r.organization_id = a.organization_id AND r.id = a.resource_id
+    LEFT JOIN LATERAL (
+      SELECT status AS call_status
+      FROM background_calls
+      WHERE approval_id = a.id AND status IN ('running', 'completed', 'failed')
+      ORDER BY started_at DESC
+      LIMIT 1
+    ) bc ON true
   `;
 
   const findApprovals = SqlSchema.findAll({

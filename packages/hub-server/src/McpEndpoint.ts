@@ -17,6 +17,8 @@ import * as HttpServerResponse from "effect/http/HttpServerResponse";
 import * as AccessGrants from "./AccessGrants.ts";
 import * as Auth from "./Auth.ts";
 import * as AuthConfig from "./AuthConfig.ts";
+import * as BackgroundCallTools from "./BackgroundCallTools.ts";
+import * as BackgroundCalls from "./BackgroundCalls.ts";
 import * as Configuration from "./Configuration.ts";
 import * as EventBus from "./EventBus.ts";
 import * as HarnessAuth from "./HarnessAuth.ts";
@@ -429,6 +431,7 @@ export const routes = HttpRouter.use((router) =>
     const upstreamTools = yield* UpstreamTools.UpstreamTools;
     const management = yield* McpManagement.McpManagement;
     const accessGrants = yield* AccessGrants.AccessGrants;
+    const backgroundCalls = yield* BackgroundCalls.BackgroundCalls;
     const { instructionsBudget } = yield* ServerConfig.ServerConfig;
     // One notifier per context key, so changes reach only the streams of the connections they concern; events from
     // any replica arrive through the bus (see `McpChanges`).
@@ -590,45 +593,109 @@ export const routes = HttpRouter.use((router) =>
         });
 
         const preparedSkills = yield* skillsServing.forSelection(principal.organization?.id ?? null, selection);
-        // Only a credential the user let manage agx hub gets the management tools, and only in an organization.
-        const managementTools =
+        const managementCaller: McpManagement.Caller | null =
           principal.client.manage && principal.organization !== null
-            ? management.toolsFor({
+            ? {
                 principal,
                 member: { userId: principal.user.id, membership: principal.organization },
                 key,
                 agent,
                 selection,
-              })
-            : [];
+                headers,
+              }
+            : null;
+        // Only a credential the user let manage agx hub gets the management tools, and only in an organization.
+        const rawManagementTools = managementCaller !== null ? management.toolsFor(managementCaller) : [];
+        const backgroundManagementByName = new Map(
+          (managementCaller !== null ? management.toolsFor(managementCaller, { background: true }) : []).map((tool) => [
+            tool.name,
+            tool,
+          ]),
+        );
         const member =
           principal.organization === null ? null : { userId: principal.user.id, membership: principal.organization };
-        const requestTools =
-          member !== null && (AccessGrants.requestableOf(selection).length > 0 || kept.grants.resources.length > 0)
-            ? [accessGrants.requestTool({ principal, member, key, selection })]
-            : [];
+        const hasRequestAccess =
+          member !== null && (AccessGrants.requestableOf(selection).length > 0 || kept.grants.resources.length > 0);
+        const rawRequestTools = hasRequestAccess
+          ? [accessGrants.requestTool({ principal, member, key, selection })]
+          : [];
+        const backgroundRequestTool = hasRequestAccess
+          ? accessGrants.requestTool({ principal, member, key, selection, background: true })
+          : undefined;
         const fullInstructions = McpContexts.wantsFullInstructions(request.headers);
         const instructions = ServerInstructions.assemble(
           {
             instructions: instructionsOf(selection),
             onRequest: AccessGrants.instructionsOf(selection),
             skills: preparedSkills.line,
-            management: managementTools.length === 0 ? undefined : McpManagement.instructions,
+            management: rawManagementTools.length === 0 ? undefined : McpManagement.instructions,
           },
           fullInstructions ? Number.POSITIVE_INFINITY : instructionsBudget,
         );
         const skills = yield* preparedSkills.serve(instructions.overflow);
 
+        const wrapHub = (kind: "hub" | "management", tool: McpServer.Tool<never>) =>
+          BackgroundCallTools.wrapHubTool(principal, key, contexts, backgroundCalls, kind, tool);
+        const whoamiBound: McpServer.Tool<never> = {
+          ...whoami,
+          handler: (args, call) =>
+            whoami.handler(args, call).pipe(Effect.provideService(HarnessAuth.CurrentPrincipal, principal)),
+        };
+        const wrappedWhoami = wrapHub("hub", whoamiBound);
+        const wrappedGetContext = wrapHub("hub", getContext);
+        const wrappedSetContext = wrapHub("hub", setContext);
+        // `hub_apply` and `hub_edit_skill` manage their own approval wait, so wrapping them at the top level would
+        // race their approval timeout. Non-destructive management tools auto-background via `wrapHub`.
+        const managementTools = rawManagementTools.map((tool) =>
+          tool.name === "hub_apply" || tool.name === "hub_edit_skill" ? tool : wrapHub("management", tool),
+        );
+        const wrappedSkillsTools = skills.tools.map((tool) => wrapHub("hub", tool));
+        const wrappedUpstreamTools = upstream.tools.map((tool) =>
+          tool.name === "hub_search_tools" ? wrapHub("hub", tool) : tool,
+        );
+
+        const hubTools = new Map<string, BackgroundCallTools.HubToolEntry>();
+        for (const tool of [whoamiBound, getContext, setContext, ...skills.tools]) {
+          hubTools.set(tool.name, { tool, kind: "hub" });
+        }
+        for (const tool of rawManagementTools) {
+          hubTools.set(tool.name, {
+            tool,
+            backgroundTool:
+              tool.name === "hub_apply" || tool.name === "hub_edit_skill"
+                ? backgroundManagementByName.get(tool.name)
+                : undefined,
+            kind: "management",
+          });
+        }
+        for (const tool of rawRequestTools) {
+          hubTools.set(tool.name, { tool, backgroundTool: backgroundRequestTool, kind: "access" });
+        }
+        for (const tool of upstream.tools) {
+          if (tool.name === "hub_search_tools" || tool.name === "hub_call_tool") {
+            hubTools.set(tool.name, { tool, kind: "hub" });
+          }
+        }
+        const callTools = BackgroundCallTools.toolsFor({
+          principal,
+          key,
+          backgroundCalls,
+          contexts,
+          upstream,
+          hubTools,
+        });
+
         return yield* server
           .serve({
             tools: [
-              whoami,
-              getContext,
-              setContext,
+              wrappedWhoami,
+              wrappedGetContext,
+              wrappedSetContext,
+              ...callTools,
               ...managementTools,
-              ...requestTools,
-              ...upstream.tools,
-              ...skills.tools,
+              ...rawRequestTools,
+              ...wrappedUpstreamTools,
+              ...wrappedSkillsTools,
             ],
             prompts: [PromptServing.promptsOf(selection), upstream.prompts],
             resources: [upstream.resources],

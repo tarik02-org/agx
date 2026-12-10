@@ -103,7 +103,7 @@ const waitingCall = (client: McpClient.McpClient["Service"], text: string) =>
 
 describe("calls waiting for approval in the web app", () => {
   it.layer(
-    TestServer.layerWith({}, { approvalWait: Duration.minutes(5) }).pipe(Layer.provideMerge(FakeUpstreams.layer)),
+    TestServer.layerWith({}, { backgroundAfter: Duration.minutes(5) }).pipe(Layer.provideMerge(FakeUpstreams.layer)),
   )((it) => {
     for (const versionNegotiation of eras) {
       it.effect(`run once when approved while they wait (${versionNegotiation})`, () =>
@@ -144,7 +144,7 @@ describe("calls waiting for approval in the web app", () => {
       }).pipe(Effect.scoped),
     );
 
-    it.effect("answer the link when no decision comes in time, and let one retry through on a later approval", () =>
+    it.effect("detach to pending_approval when no decision comes in time, and execute when approved later", () =>
       Effect.gen(function* () {
         const grants = yield* AccessGrants.AccessGrants;
         const { userId, membership, member, secret } = yield* TestServer.harness("wait-late");
@@ -154,15 +154,31 @@ describe("calls waiting for approval in the web app", () => {
         const { fiber } = yield* waitingCall(client, "c");
         const pending = yield* approvalIn(member, "pending");
         yield* TestClock.adjust("5 minutes");
-        const late = yield* Fiber.join(fiber).pipe(Effect.flip);
-        expect(late.message).toContain("which did not come within 5 minutes");
-        expect(late.message).toContain(`http://localhost:4380/approvals?id=${pending.id}`);
-        expect(late.message).toContain("call it again with the same arguments");
+        const late = yield* Fiber.join(fiber);
+        expect(late.isError).not.toBe(true);
+        expect(late.structuredContent).toMatchObject({
+          status: "pending_approval",
+          server: "gated",
+          tool: "echo",
+          approval_url: `http://localhost:4380/approvals?id=${pending.id}`,
+        });
+        expect(textOf(late)).toContain(`http://localhost:4380/approvals?id=${pending.id}`);
         expect(yield* outcomes(member, 1)).toEqual(["approval_required"]);
 
+        // SAFETY: detached tool result carries `call_id` in structuredContent.
+        const callId = (late.structuredContent as { call_id: string }).call_id;
         yield* grants.decide(member, pending.id, { approve: true, grant: "once" });
-        expect((yield* approvalIn(member, "approved")).id).toBe(pending.id);
-        expect(textOf(yield* client.callTool("gated__echo", { text: "c" }, { timeout: callTimeout }))).toBe("alpha: c");
+        const waited = yield* client.callTool("hub_call_wait", { call_ids: [callId], timeout_seconds: 10 });
+        expect(waited.structuredContent).toMatchObject({
+          timed_out: false,
+          calls: [
+            {
+              call_id: callId,
+              status: "completed",
+              result: { content: [{ type: "text", text: "alpha: c" }] },
+            },
+          ],
+        });
         expect((yield* approvalIn(member, "used")).id).toBe(pending.id);
       }).pipe(Effect.scoped),
     );

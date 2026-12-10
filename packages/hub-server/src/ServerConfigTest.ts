@@ -11,8 +11,8 @@ export const ServerConfigTest = (overrides: Partial<ServerConfig["Service"]> = {
       port: 0,
       version: "test",
       instructionsBudget: ServerInstructions.defaultBudget,
-      // Calls that need approval answer the link at once, unless a test waits for the decision on purpose.
-      approvalWait: Duration.zero,
+      // Approval-held calls detach immediately unless a test overrides `backgroundAfter` to wait inline.
+      backgroundAfter: Duration.zero,
       ...overrides,
     }),
   );

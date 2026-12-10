@@ -18,6 +18,7 @@ import * as TestClock from "effect/testing/TestClock";
 import * as FetchHttpClient from "effect/http/FetchHttpClient";
 import * as Headers from "effect/http/Headers";
 import * as HttpClient from "effect/http/HttpClient";
+import * as AccessGrants from "../src/AccessGrants.ts";
 import * as Clients from "../src/Clients.ts";
 import * as Configuration from "../src/Configuration.ts";
 import * as Encryption from "../src/Encryption.ts";
@@ -170,6 +171,11 @@ describe("upstream servers through /mcp", () => {
           "hub_whoami",
           "hub_get_context",
           "hub_set_context",
+          "hub_call_start",
+          "hub_call_status",
+          "hub_call_wait",
+          "hub_call_list",
+          "hub_call_watch",
           "alpha__echo",
           UpstreamServing.namespacedName("alpha", "odd name!"),
           "beta__search_issues",
@@ -191,6 +197,11 @@ describe("upstream servers through /mcp", () => {
           "hub_whoami",
           "hub_get_context",
           "hub_set_context",
+          "hub_call_start",
+          "hub_call_status",
+          "hub_call_wait",
+          "hub_call_list",
+          "hub_call_watch",
           "hub_search_tools",
           "hub_call_tool",
         ]);
@@ -217,6 +228,11 @@ describe("upstream servers through /mcp", () => {
           "hub_whoami",
           "hub_get_context",
           "hub_set_context",
+          "hub_call_start",
+          "hub_call_status",
+          "hub_call_wait",
+          "hub_call_list",
+          "hub_call_watch",
           "hub_search_tools",
           "hub_call_tool",
         ]);
@@ -305,62 +321,88 @@ describe("upstream servers through /mcp", () => {
       }).pipe(Effect.scoped),
     );
 
-    it.effect(
-      "asks for approval in the web app when the harness cannot elicit, and lets one identical retry through",
-      () =>
-        Effect.gen(function* () {
-          const approvals = yield* Approvals.Approvals;
-          const sql = yield* SqlClient.SqlClient;
-          const { userId, membership, member, secret } = yield* setup("ask");
-          yield* addServer(membership, userId, "gated", {
-            path: "/up/alpha/mcp",
-            policy: { default: "ask", tools: {} },
-          });
-          const client = yield* TestServer.connect(secret);
+    it.effect("detaches ask calls for web-app approval, executes once when approved, and expires undecided ones", () =>
+      Effect.gen(function* () {
+        const approvals = yield* Approvals.Approvals;
+        const grants = yield* AccessGrants.AccessGrants;
+        const sql = yield* SqlClient.SqlClient;
+        const { userId, membership, member, secret } = yield* setup("ask");
+        yield* addServer(membership, userId, "gated", {
+          path: "/up/alpha/mcp",
+          policy: { default: "ask", tools: {} },
+        });
+        const client = yield* TestServer.connect(secret);
 
-          const first = yield* client.callTool("gated__echo", { text: "a" }).pipe(Effect.flip);
-          expect(first.message).toContain("http://localhost:4380/approvals?id=apv_");
-          const [pending] = yield* approvals.list(member);
-          expect(pending).toMatchObject({
-            resourceId: "gated",
-            tool: "echo",
-            status: "pending",
-            arguments: { text: '{\n  "text": "a"\n}', truncated: false },
-          });
-          // asking again with the same arguments waits on the same approval
-          yield* client.callTool("gated__echo", { text: "a" }).pipe(Effect.flip);
-          expect(yield* approvals.list(member)).toHaveLength(1);
+        const first = yield* client.callTool("gated__echo", { text: "a" });
+        expect(textOf(first)).toContain("http://localhost:4380/approvals?id=apv_");
+        expect(first.structuredContent).toMatchObject({
+          status: "pending_approval",
+          server: "gated",
+          tool: "echo",
+        });
+        // SAFETY: detached tool result carries `call_id` in structuredContent.
+        const firstCallId = (first.structuredContent as { call_id: string }).call_id;
+        const [pending] = yield* approvals.list(member);
+        expect(pending).toMatchObject({
+          resourceId: "gated",
+          tool: "echo",
+          status: "pending",
+          arguments: { text: '{\n  "text": "a"\n}', truncated: false },
+        });
+        // asking again with the same arguments deduplicates to the same pending approval and call_id
+        const dup = yield* client.callTool("gated__echo", { text: "a" });
+        expect(dup.structuredContent).toMatchObject({ status: "pending_approval", call_id: firstCallId });
+        expect(yield* approvals.list(member)).toHaveLength(1);
 
-          const approval = pending ?? (yield* Effect.die("no approval"));
-          // the approval stores the call's hash, and its arguments only sealed
-          const [row] = yield* sql<{ arguments_hash: string; sealed_arguments: Uint8Array }>`
+        const approval = pending ?? (yield* Effect.die("no approval"));
+        // the approval stores the call's hash, and its arguments only sealed
+        const [row] = yield* sql<{ arguments_hash: string; sealed_arguments: Uint8Array }>`
           SELECT arguments_hash, sealed_arguments FROM approvals WHERE id = ${approval.id}
         `;
-          expect(row?.arguments_hash).toBe(yield* Approvals.argumentsHash(rid("gated"), "echo", { text: "a" }));
-          expect(new TextDecoder().decode(row?.sealed_arguments)).not.toContain('"text"');
+        expect(row?.arguments_hash).toBe(yield* Approvals.argumentsHash(rid("gated"), "echo", { text: "a" }));
+        expect(new TextDecoder().decode(row?.sealed_arguments)).not.toContain('"text"');
 
-          yield* TestClock.adjust("1 minute");
-          expect((yield* approvals.decide(member, approval.id, { approve: true })).approval.status).toBe("approved");
-          // other arguments do not use the approval: they ask anew
-          const other = yield* client.callTool("gated__echo", { text: "rm -rf /" }).pipe(Effect.flip);
-          expect(other.message).toContain("needs your approval");
-          expect((yield* approvals.list(member)).map((entry) => [entry.arguments?.text, entry.status])).toEqual([
-            ['{\n  "text": "rm -rf /"\n}', "pending"],
-            ['{\n  "text": "a"\n}', "approved"],
-          ]);
-          // the same arguments go through, once
-          expect(textOf(yield* client.callTool("gated__echo", { text: "a" }))).toBe("alpha: a");
-          yield* client.callTool("gated__echo", { text: "a" }).pipe(Effect.flip);
-          const after = yield* approvals.list(member);
-          expect(after.map((entry) => entry.status)).toEqual(["pending", "pending", "used"]);
-          expect((yield* approvals.decide(member, approval.id, { approve: true }).pipe(Effect.flip))._tag).toBe(
-            "InvalidRequest",
-          );
+        yield* TestClock.adjust("1 minute");
+        yield* grants.decide(member, approval.id, { approve: true, grant: "once" });
+        // approving executes the pending background call and stores its result
+        const waited = yield* client.callTool("hub_call_wait", { call_ids: [firstCallId], timeout_seconds: 10 });
+        expect(waited.structuredContent).toMatchObject({
+          timed_out: false,
+          calls: [
+            {
+              call_id: firstCallId,
+              status: "completed",
+              result: { content: [{ type: "text", text: "alpha: a" }] },
+            },
+          ],
+        });
 
-          // an approval expires unused
-          yield* TestClock.adjust("16 minutes");
-          expect((yield* approvals.list(member))[0]?.status).toBe("expired");
-        }).pipe(Effect.provide(Digest.layerWebCrypto), Effect.scoped),
+        // other arguments ask anew
+        const other = yield* client.callTool("gated__echo", { text: "rm -rf /" });
+        expect(other.structuredContent).toMatchObject({ status: "pending_approval", server: "gated", tool: "echo" });
+        expect((yield* approvals.list(member)).map((entry) => [entry.arguments?.text, entry.status])).toEqual([
+          ['{\n  "text": "rm -rf /"\n}', "pending"],
+          ['{\n  "text": "a"\n}', "used"],
+        ]);
+        // the approval was used up: calling again with the same arguments asks anew
+        const again = yield* client.callTool("gated__echo", { text: "a" });
+        expect(again.structuredContent).toMatchObject({ status: "pending_approval" });
+        const after = yield* approvals.list(member);
+        expect(after.map((entry) => entry.status)).toEqual(["pending", "pending", "used"]);
+        expect((yield* approvals.decide(member, approval.id, { approve: true }).pipe(Effect.flip))._tag).toBe(
+          "InvalidRequest",
+        );
+
+        // an undecided approval and its pending call expire
+        yield* TestClock.adjust("16 minutes");
+        expect((yield* approvals.list(member))[0]?.status).toBe("expired");
+        // SAFETY: detached tool result carries `call_id` in structuredContent.
+        const againCallId = (again.structuredContent as { call_id: string }).call_id;
+        expect((yield* client.callTool("hub_call_status", { call_id: againCallId })).structuredContent).toMatchObject({
+          call_id: againCallId,
+          status: "expired",
+        });
+      }).pipe(Effect.provide(Digest.layerWebCrypto), Effect.scoped),
     );
 
     it.effect("shows an approval's arguments with secrets hidden, truncated when big", () =>
@@ -373,13 +415,12 @@ describe("upstream servers through /mcp", () => {
         });
         const client = yield* TestServer.connect(secret);
         const title = "x".repeat(10_000);
-        yield* client
-          .callTool("hub_call_tool", {
-            server: "gated",
-            tool: "create_issue",
-            arguments: { title, apiKey: "sk-live-1" },
-          })
-          .pipe(Effect.flip);
+        const firstBig = yield* client.callTool("hub_call_tool", {
+          server: "gated",
+          tool: "create_issue",
+          arguments: { title, apiKey: "sk-live-1" },
+        });
+        expect(firstBig.structuredContent).toMatchObject({ status: "pending_approval" });
         const [big] = yield* approvals.list(member);
         expect(big?.arguments?.truncated).toBe(true);
         expect(big?.arguments?.text.length).toBeLessThanOrEqual(Approvals.previewChars + 2);
@@ -387,13 +428,12 @@ describe("upstream servers through /mcp", () => {
         // newest first: the next one is asked for later
         yield* TestClock.adjust("1 second");
 
-        yield* client
-          .callTool("hub_call_tool", {
-            server: "gated",
-            tool: "create_issue",
-            arguments: { title: "small", auth: { accessToken: "at-secret", user: "me" }, max_tokens: 5 },
-          })
-          .pipe(Effect.flip);
+        const firstSmall = yield* client.callTool("hub_call_tool", {
+          server: "gated",
+          tool: "create_issue",
+          arguments: { title: "small", auth: { accessToken: "at-secret", user: "me" }, max_tokens: 5 },
+        });
+        expect(firstSmall.structuredContent).toMatchObject({ status: "pending_approval" });
         const [small] = yield* approvals.list(member);
         expect(small?.arguments).toEqual({
           text: '{\n  "title": "small",\n  "auth": {\n    "accessToken": "[redacted]",\n    "user": "me"\n  },\n  "max_tokens": 5\n}',
@@ -401,7 +441,8 @@ describe("upstream servers through /mcp", () => {
         });
         yield* TestClock.adjust("1 second");
         // a call without arguments shows them empty
-        yield* client.callTool("hub_call_tool", { server: "gated", tool: "search_issues" }).pipe(Effect.flip);
+        const emptyArgs = yield* client.callTool("hub_call_tool", { server: "gated", tool: "search_issues" });
+        expect(emptyArgs.structuredContent).toMatchObject({ status: "pending_approval" });
         expect((yield* approvals.list(member))[0]?.arguments).toEqual({ text: "{}", truncated: false });
       }).pipe(Effect.scoped),
     );
@@ -476,10 +517,13 @@ describe("upstream servers through /mcp", () => {
           .pipe(Effect.flip);
         expect(no.message).toContain("declined");
         // a cancelled elicitation is no answer: the client may not have shown it, so the web app asks instead
-        const cancelled = yield* (yield* answering({ action: "cancel" }))
-          .callTool("gated__echo", { text: "c" })
-          .pipe(Effect.flip);
-        expect(cancelled.message).toContain("http://localhost:4380/approvals?id=apv_");
+        const cancelled = yield* (yield* answering({ action: "cancel" })).callTool("gated__echo", { text: "c" });
+        expect(textOf(cancelled)).toContain("http://localhost:4380/approvals?id=apv_");
+        expect(cancelled.structuredContent).toMatchObject({
+          status: "pending_approval",
+          server: "gated",
+          tool: "echo",
+        });
         // none ran upstream
         expect((yield* auditLog.list(member, 10)).map((entry) => entry.outcome)).toEqual([
           "approval_required",

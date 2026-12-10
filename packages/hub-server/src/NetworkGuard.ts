@@ -10,6 +10,8 @@
  * gets through; pinning the address would need a connector of agx hub's own under `fetch`.
  */
 import * as Context from "effect/Context";
+import type * as Effect from "effect/Effect";
+import type * as Option from "effect/Option";
 import * as Result from "effect/Result";
 import * as Schema from "effect/Schema";
 import type * as HttpClient from "effect/http/HttpClient";
@@ -41,6 +43,12 @@ export class NetworkGuard extends Context.Service<
   {
     /** `client` refusing internal addresses outside the allowed ones, redirects included. */
     readonly guard: (client: HttpClient.HttpClient) => HttpClient.HttpClient;
+    /** `client` refusing all non-public addresses regardless of `AGX_HUB_ALLOWED_NETWORKS`, redirects included. */
+    readonly guardPublic: (client: HttpClient.HttpClient) => HttpClient.HttpClient;
+    /** Why `hostname` is refused (resolving DNS too); `None` when allowed. */
+    readonly checkHost: (hostname: string) => Effect.Effect<Option.Option<string>>;
+    /** Why `hostname` is refused under strict public-only rules (resolving DNS too); `None` when public. */
+    readonly checkPublicHost: (hostname: string) => Effect.Effect<Option.Option<string>>;
   }
 >()("@agx-hub/server/NetworkGuard") {}
 
