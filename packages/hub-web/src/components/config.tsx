@@ -5,6 +5,7 @@ import * as Resource from "@agx-hub/domain/Resource";
 import * as Rule from "@agx-hub/domain/Rule";
 import type * as Selection from "@agx-hub/domain/Selection";
 import { useQuery } from "@tanstack/react-query";
+import { Link } from "@tanstack/react-router";
 import * as DateTime from "effect/DateTime";
 import * as Match from "effect/Match";
 import * as Api from "#/api/Api.ts";
@@ -338,21 +339,25 @@ export const targetKey = (item: Bundle.Item): string =>
     ? `${itemKey(item)}@${item.connection}`
     : itemKey(item);
 
-/** One target as a compact chip: a resource by name (a skill as invoked) with its connection, a bundle, a tag. */
+/** One target as a compact clickable chip: a resource by name (a skill as invoked) with its connection, a bundle, or a label. */
 function TargetChip({
   item,
   names,
   highlight = false,
+  showPrefix = true,
 }: {
   readonly item: Bundle.Item;
   readonly names: Names;
   /** The target the list is about (a resource's Who gets it). */
   readonly highlight?: boolean | undefined;
+  /** Whether to prefix bundle/label chips with "bundle" / "label" (omitted when grouped under a heading). */
+  readonly showPrefix?: boolean | undefined;
 }) {
-  const content = Bundle.Item.match(item, {
+  const variant = highlight ? "default" : "outline";
+  return Bundle.Item.match(item, {
     Resource: (ref) => {
       const resource = names.resources.find((candidate) => candidate.id === ref.resourceId);
-      return (
+      const body = (
         <>
           {resource === undefined ? (
             <span className="truncate text-destructive">missing {ref.resourceId}</span>
@@ -364,42 +369,84 @@ function TargetChip({
           )}
         </>
       );
+      if (resource === undefined) {
+        return (
+          <Badge variant={variant} className="max-w-64 font-normal">
+            {body}
+          </Badge>
+        );
+      }
+      return Resource.ResourceSpec.guards.McpServer(resource.spec) ? (
+        <Badge
+          variant={variant}
+          className="max-w-64 font-normal"
+          render={<Link to="/servers/$resourceId" params={{ resourceId: resource.id }} search={{}} />}
+        >
+          {body}
+        </Badge>
+      ) : (
+        <Badge
+          variant={variant}
+          className="max-w-64 font-normal"
+          render={<Link to="/catalog/$resourceId" params={{ resourceId: resource.id }} search={{}} />}
+        >
+          {body}
+        </Badge>
+      );
     },
     Bundle: (ref) => {
       const bundle = names.bundles.find((candidate) => candidate.id === ref.bundleId);
-      return (
+      const body = (
         <>
-          <span className="text-muted-foreground">bundle</span>
+          {showPrefix ? <span className="text-muted-foreground">bundle</span> : null}
           <span className={cn("truncate", bundle === undefined && "text-destructive")}>
             {bundle?.name ?? ref.bundleId}
           </span>
         </>
       );
+      return bundle === undefined ? (
+        <Badge variant={variant} className="max-w-64 font-normal">
+          {body}
+        </Badge>
+      ) : (
+        <Badge
+          variant={variant}
+          className="max-w-64 font-normal"
+          render={<Link to="/bundles/$bundleId" params={{ bundleId: bundle.id }} search={{}} />}
+        >
+          {body}
+        </Badge>
+      );
     },
-    Label: ({ label }) => (
-      <>
-        <span className="text-muted-foreground">label</span>
-        <span className="truncate font-mono">{label}</span>
-      </>
-    ),
+    Label: ({ label }) => {
+      const count = names.labelCount(label);
+      return (
+        <Badge
+          variant={variant}
+          className="max-w-64 font-normal"
+          title={`${count} resource${count === 1 ? "" : "s"} now`}
+        >
+          {showPrefix ? <span className="text-muted-foreground">label</span> : null}
+          <span className="truncate font-mono">{label}</span>
+          <span className="text-muted-foreground">{count}</span>
+        </Badge>
+      );
+    },
   });
-  return (
-    <Badge variant={highlight ? "default" : "outline"} className="max-w-64 font-normal">
-      {content}
-    </Badge>
-  );
 }
 
-/** A rule's targets as chips; `highlight` marks the ones equal to it. */
+/** A rule's or bundle's targets as chips; `highlight` marks the ones equal to it. */
 export function TargetChips({
   targets,
   names,
   highlight,
+  showPrefix = true,
   className,
 }: {
   readonly targets: ReadonlyArray<Bundle.Item>;
   readonly names: Names;
   readonly highlight?: Bundle.Item | undefined;
+  readonly showPrefix?: boolean | undefined;
   readonly className?: string | undefined;
 }) {
   return (
@@ -410,6 +457,7 @@ export function TargetChips({
           item={item}
           names={names}
           highlight={highlight !== undefined && itemKey(highlight) === itemKey(item)}
+          showPrefix={showPrefix}
         />
       ))}
     </span>

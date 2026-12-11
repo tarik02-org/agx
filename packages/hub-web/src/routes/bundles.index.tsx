@@ -7,8 +7,10 @@ import * as Api from "#/api/Api.ts";
 import * as Bundles from "#/api/Bundles.ts";
 import { runtime } from "#/api/runtime.ts";
 import { BundleForm, bundleDeleted } from "#/components/bundle-form.tsx";
-import { ItemLabel, itemKey, useManages, useNames } from "#/components/config.tsx";
+import { TargetChips, useManages, useNames } from "#/components/config.tsx";
 import type { Names } from "#/components/config.tsx";
+import { targetKindOf } from "#/components/items-field.tsx";
+import type { TargetKind } from "#/components/items-field.tsx";
 import { ConfirmDialog } from "#/components/confirm.tsx";
 import { LoadAlert } from "#/components/errors.tsx";
 import { EmptyState, ListSkeleton, ListToolbar } from "#/components/list.tsx";
@@ -157,6 +159,16 @@ function BundlesPage() {
   );
 }
 
+const bundleGroupOrder: ReadonlyArray<{ readonly kind: TargetKind; readonly label: string }> = [
+  { kind: "mcp_server", label: "MCP servers" },
+  { kind: "skill", label: "Skills" },
+  { kind: "instructions", label: "Instructions" },
+  { kind: "prompt", label: "Prompts" },
+  { kind: "bundle", label: "Bundles" },
+  { kind: "label", label: "Labels" },
+  { kind: "missing", label: "Missing" },
+];
+
 function BundleRow({
   bundle,
   names,
@@ -168,6 +180,10 @@ function BundleRow({
   readonly manages: boolean;
   readonly onDelete: () => void;
 }) {
+  const groups = bundleGroupOrder.flatMap((group) => {
+    const items = bundle.items.filter((item) => targetKindOf(item, names) === group.kind);
+    return items.length === 0 ? [] : [{ ...group, items }];
+  });
   return (
     <div className="flex items-start gap-3 px-4 py-3">
       <div className="grid min-w-0 flex-1 gap-3 md:grid-cols-[minmax(0,16rem)_minmax(0,1fr)]">
@@ -184,15 +200,14 @@ function BundleRow({
             <div className="mt-1 line-clamp-2 text-xs break-words text-muted-foreground">{bundle.description}</div>
           )}
         </div>
-        <div className="min-w-0 text-sm">
-          {bundle.items.length === 0 ? <span className="text-muted-foreground">Empty</span> : null}
-          <ul className="grid gap-1">
-            {bundle.items.map((item) => (
-              <li key={itemKey(item)} className="min-w-0 truncate">
-                <ItemLabel item={item} names={names} />
-              </li>
-            ))}
-          </ul>
+        <div className="grid min-w-0 gap-2 text-sm">
+          {groups.length === 0 ? <span className="text-muted-foreground">Empty</span> : null}
+          {groups.map((group) => (
+            <div key={group.kind} className="grid gap-1 sm:grid-cols-[5.5rem_minmax(0,1fr)] sm:items-baseline">
+              <span className="text-xs font-medium text-muted-foreground">{group.label}</span>
+              <TargetChips targets={group.items} names={names} showPrefix={false} />
+            </div>
+          ))}
         </div>
       </div>
       <div className="flex shrink-0">
