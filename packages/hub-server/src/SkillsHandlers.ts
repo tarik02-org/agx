@@ -111,11 +111,11 @@ export const layer = HttpApiBuilder.group(HubApi.HubApi, "skills", (handlers) =>
             // What one writes is on for them: their own rule, joined with any of the same conditions.
             resource: (resourceId) =>
               Effect.asVoid(
-                configuration.createRule(membership, viewer.userId, {
+                configuration.setState(membership, viewer.userId, {
                   owner: Rule.Owner.cases.User.make({}),
                   when: payload.turnOnWhen ?? {},
-                  on: [Bundle.Item.cases.Resource.make({ resourceId })],
-                  mode: "default",
+                  action: "add",
+                  targets: [Bundle.Item.cases.Resource.make({ resourceId })],
                 }),
               ).pipe(
                 // The writer's own rule, on the resource just made for them: nothing in it is refused or missing.
@@ -124,7 +124,9 @@ export const layer = HttpApiBuilder.group(HubApi.HubApi, "skills", (handlers) =>
                   MemberNotFound: Effect.die,
                   ResourceNotFound: Effect.die,
                   BundleNotFound: Effect.die,
+                  NamedContextNotFound: Effect.die,
                   TeamNotFound: Effect.die,
+                  ClientNotFound: Effect.die,
                 }),
               ),
           });

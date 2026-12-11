@@ -19,7 +19,7 @@ import { Badge } from "#/components/ui/badge.tsx";
 import { Button, buttonVariants } from "#/components/ui/button.tsx";
 import { Card, CardContent, CardDescription, CardHeader, CardTitle } from "#/components/ui/card.tsx";
 import { SelectControl } from "#/components/choice.tsx";
-import { DialogBody, DialogDescription, DialogFooter, DialogHeader, DialogTitle } from "#/components/ui/dialog.tsx";
+import { DialogBody, DialogDescription, DialogHeader, DialogTitle } from "#/components/ui/dialog.tsx";
 import { cn } from "cn";
 
 const MembersSearch = Schema.Struct({
@@ -247,7 +247,16 @@ function Invite({ myRole, onInvited }: { readonly myRole: Session.Role; readonly
   });
   return (
     <form className="contents" noValidate onSubmit={submitHandler(form)}>
-      <DialogHeader>
+      <DialogHeader
+        actions={
+          <form.AppForm>
+            <form.SubmitButton pendingLabel="Inviting…">
+              <Mail />
+              Invite
+            </form.SubmitButton>
+          </form.AppForm>
+        }
+      >
         <DialogTitle>Invite someone</DialogTitle>
         <DialogDescription>
           agx hub sends no email yet: copy the invitation link from the list and send it yourself.
@@ -266,14 +275,6 @@ function Invite({ myRole, onInvited }: { readonly myRole: Session.Role; readonly
           )}
         </form.AppField>
       </DialogBody>
-      <DialogFooter>
-        <form.AppForm>
-          <form.SubmitButton pendingLabel="Inviting…">
-            <Mail />
-            Invite
-          </form.SubmitButton>
-        </form.AppForm>
-      </DialogFooter>
     </form>
   );
 }

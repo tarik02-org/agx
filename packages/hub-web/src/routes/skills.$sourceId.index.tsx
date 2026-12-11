@@ -28,7 +28,7 @@ import { Button } from "#/components/ui/button.tsx";
 import { SkillName } from "#/components/skill-name.tsx";
 import { CredentialSearch, GitSourceFields, gitSourceFields, subpathOf } from "#/components/skill-source-fields.tsx";
 import { Card, CardContent, CardHeader, CardTitle } from "#/components/ui/card.tsx";
-import { DialogBody, DialogDescription, DialogFooter, DialogHeader, DialogTitle } from "#/components/ui/dialog.tsx";
+import { DialogBody, DialogDescription, DialogHeader, DialogTitle } from "#/components/ui/dialog.tsx";
 import { Table, TableBody, TableCell, TableHead, TableHeader, TableRow } from "#/components/ui/table.tsx";
 
 const SourceDialogs = Schema.Struct({
@@ -385,7 +385,15 @@ function EditSource({ source, onSaved }: { readonly source: Skill.SkillSource; r
   });
   return (
     <form className="contents" noValidate onSubmit={submitHandler(form)}>
-      <DialogHeader>
+      <DialogHeader
+        actions={
+          <form.AppForm>
+            <form.SubmitButton pendingLabel={git === null ? "Saving…" : "Saving and importing…"}>
+              Save
+            </form.SubmitButton>
+          </form.AppForm>
+        }
+      >
         <DialogTitle className="break-words">Edit {source.name}</DialogTitle>
         {git === null ? null : (
           <DialogDescription>
@@ -408,11 +416,6 @@ function EditSource({ source, onSaved }: { readonly source: Skill.SkillSource; r
           </>
         )}
       </DialogBody>
-      <DialogFooter>
-        <form.AppForm>
-          <form.SubmitButton pendingLabel={git === null ? "Saving…" : "Saving and importing…"}>Save</form.SubmitButton>
-        </form.AppForm>
-      </DialogFooter>
     </form>
   );
 }

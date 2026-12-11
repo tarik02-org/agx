@@ -56,6 +56,7 @@ import { ClientStoreLive } from "./ClientStoreLive.ts";
 import { McpContextStoreLive } from "./McpContextStoreLive.ts";
 import { ResourceStoreLive } from "./ResourceStoreLive.ts";
 import { BundleStoreLive } from "./BundleStoreLive.ts";
+import { ContextStoreLive } from "./ContextStoreLive.ts";
 import { RuleStoreLive } from "./RuleStoreLive.ts";
 import { ConfigRevisionStoreLive } from "./ConfigRevisionStoreLive.ts";
 import { EventLogStoreLive } from "./EventLogStoreLive.ts";
@@ -105,6 +106,7 @@ export const layerServicesWith = <E, R>(networkGuard: Layer.Layer<NetworkGuard.N
         McpContextStoreLive,
         ResourceStoreLive,
         BundleStoreLive,
+        ContextStoreLive,
         RuleStoreLive,
         ConfigRevisionStoreLive,
         EventLogStoreLive,

@@ -27,6 +27,7 @@ import type { ReactNode } from "react";
 import * as Api from "#/api/Api.ts";
 import * as Auth from "#/api/Auth.ts";
 import { runtime } from "#/api/runtime.ts";
+import { useTeamMode } from "#/components/config.tsx";
 import { LoadAlert } from "#/components/errors.tsx";
 import { LogoMark, Wordmark } from "#/components/logo.tsx";
 import { ThemeToggle } from "#/components/theme-toggle.tsx";
@@ -40,6 +41,7 @@ export const isPublicPath = (pathname: string) => publicPaths.some((path) => pat
 
 type NavPath =
   | "/"
+  | "/rules"
   | "/setup"
   | "/servers"
   | "/skills"
@@ -62,16 +64,15 @@ interface NavItem {
   readonly icon: LucideIcon;
 }
 
-/**
- * The sidebar, for one person first: your setup and what you add, your sign-ins and activity, then the organization's
- * pages, then you.
- */
-const nav: ReadonlyArray<{ readonly label: string | null; readonly items: ReadonlyArray<NavItem> }> = [
+const navFor = (
+  teamMode: boolean,
+  hasBundles: boolean,
+): ReadonlyArray<{ readonly label: string | null; readonly items: ReadonlyArray<NavItem> }> => [
   {
     label: null,
     items: [
       { to: "/", label: "Home", icon: House },
-      { to: "/setup", label: "My setup", icon: SlidersHorizontal },
+      { to: "/rules", label: "Rules & Contexts", icon: SlidersHorizontal },
     ],
   },
   {
@@ -81,30 +82,35 @@ const nav: ReadonlyArray<{ readonly label: string | null; readonly items: Readon
       { to: "/skills", label: "Skills", icon: Sparkles },
       { to: "/instructions", label: "Instructions", icon: ScrollText },
       { to: "/prompts", label: "Prompts", icon: MessageSquareText },
-      { to: "/bundles", label: "Bundles", icon: Package },
+      ...(teamMode || hasBundles ? [{ to: "/bundles" as const, label: "Bundles", icon: Package }] : []),
     ],
   },
   {
-    label: "Connections",
+    label: "Activity",
     items: [
-      { to: "/connections", label: "Sign-ins & credentials", icon: KeyRound },
+      ...(teamMode ? [{ to: "/connections" as const, label: "Sign-ins & credentials", icon: KeyRound }] : []),
       { to: "/approvals", label: "Approvals", icon: ShieldCheck },
       { to: "/audit", label: "Tool calls", icon: History },
     ],
   },
-  {
-    label: "Organization",
-    items: [
-      { to: "/access", label: "Who gets what", icon: Building2 },
-      { to: "/members", label: "Members", icon: Users },
-      { to: "/teams", label: "Teams", icon: UsersRound },
-      { to: "/settings", label: "Settings", icon: Settings },
-    ],
-  },
+  ...(teamMode
+    ? [
+        {
+          label: "Organization",
+          items: [
+            { to: "/access" as const, label: "Who gets what", icon: Building2 },
+            { to: "/members" as const, label: "Members", icon: Users },
+            { to: "/teams" as const, label: "Teams", icon: UsersRound },
+            { to: "/settings" as const, label: "Settings", icon: Settings },
+          ],
+        },
+      ]
+    : []),
   {
     label: "You",
     items: [
       { to: "/clients", label: "Clients", icon: Monitor },
+      ...(teamMode ? [] : [{ to: "/settings" as const, label: "Settings", icon: Settings }]),
       { to: "/account", label: "Account", icon: CircleUserRound },
     ],
   },
@@ -126,7 +132,10 @@ function SidebarContent({
   readonly onNavigate?: () => void;
 }) {
   const me = useQuery(Api.me);
+  const bundles = useQuery(Api.bundles);
+  const teamMode = useTeamMode();
   const counts = useCounts();
+  const nav = navFor(teamMode, (bundles.data?.length ?? 0) > 0);
   return (
     <div className="flex h-full min-h-0 flex-col">
       <Link to="/" className="flex h-14 shrink-0 items-center gap-2 px-5" onClick={onNavigate}>

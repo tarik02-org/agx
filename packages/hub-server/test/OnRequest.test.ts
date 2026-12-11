@@ -64,6 +64,7 @@ const offerServer = Effect.fn("offerServer")(function* (
     null,
   );
   yield* configuration.createRule(membership, userId, {
+    name: `Offer ${id}`,
     owner: Rule.Owner.cases.Org.make({}),
     [Rule.listOf[options.action ?? "request"]]: [Bundle.Item.cases.Resource.make({ resourceId: rid(id) })],
     mode: "default",
@@ -115,7 +116,7 @@ describe("resources on request", () => {
           resourceId: "alpha",
           connection: "default",
           reason: "to echo things",
-          place: { tags: ["client:web-laptop"] },
+          place: { signals: ["client:web-laptop"] },
           tool: "",
         });
         // asking again waits on the same request
@@ -310,7 +311,7 @@ describe("resources on request", () => {
         expect(answer).toContain("allowed Server alpha for 3 hours on inline-laptop");
         expect(answer).toContain("hub_call_tool with server alpha");
         expect(yield* toolNames(allowing)).toContain("alpha__echo");
-        expect(yield* ownRules(member)).toMatchObject([{ when: { tags: ["client:inline-laptop"] } }]);
+        expect(yield* ownRules(member)).toMatchObject([{ when: { signals: ["client:inline-laptop"] } }]);
         // inline answers leave nothing on the Approvals page
         expect(yield* approvals.list(member)).toEqual([]);
       }).pipe(Effect.scoped),
@@ -326,25 +327,25 @@ describe("resources on request", () => {
           action: "add",
           policy: { default: "allow", tools: { danger: "block" } },
         });
-        // the user's own rule can only tighten: allowing danger here does nothing, asking for echo does
+        // the user's own standalone policy rule can only tighten: allowing danger here does nothing, asking for echo does
         yield* configuration.createRule(membership, userId, {
+          name: "Tighten alpha",
           owner: Rule.Owner.cases.User.make({}),
-          on: [Bundle.Item.cases.Resource.make({ resourceId: rid("alpha") })],
           mode: "default",
           tighten: { [rid("alpha")]: { default: "allow", tools: { danger: "allow", echo: "ask" } } },
         });
         const [rule] = yield* ownRules(member);
         expect(rule?.tighten).toEqual({ alpha: { default: "allow", tools: { echo: "ask" } } });
-        // a removal tightens nothing, and a tightening names a server among the rule's targets
-        const misplaced = yield* configuration
+        // a rule with neither targets nor tightenings is refused
+        const empty = yield* configuration
           .createRule(membership, userId, {
+            name: "Empty rule",
             owner: Rule.Owner.cases.User.make({}),
-            off: [Bundle.Item.cases.Resource.make({ resourceId: rid("alpha") })],
             mode: "default",
-            tighten: { [rid("alpha")]: { default: "ask", tools: {} } },
+            tighten: { [rid("alpha")]: { default: "allow", tools: {} } },
           })
           .pipe(Effect.flip);
-        expect(misplaced._tag).toBe("InvalidRequest");
+        expect(empty._tag).toBe("InvalidRequest");
 
         const client = yield* TestServer.connect(secret);
         const names = yield* toolNames(client);

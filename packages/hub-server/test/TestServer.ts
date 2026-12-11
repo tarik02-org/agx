@@ -198,7 +198,7 @@ export const createToken = Effect.fn("TestServer.createToken")(function* (
     readonly client: Client.ClientChoice;
     readonly manage?: boolean;
     readonly toolLoading?: Client.ToolLoading;
-    readonly tags?: ReadonlyArray<string>;
+    readonly signals?: ReadonlyArray<string>;
   },
   organizationId: Session.OrganizationId | null,
 ) {

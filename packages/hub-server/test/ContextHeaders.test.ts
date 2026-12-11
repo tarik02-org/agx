@@ -19,7 +19,7 @@ describe("context headers", () => {
         path: "/work/acme/my api",
         gitRemote: "git@github.com:acme/api.git",
       }),
-      tags: ["project:api", "work"],
+      signals: ["project:api", "work"],
       harness: null,
       harnessDefinition: null,
     });
@@ -31,7 +31,7 @@ describe("context headers", () => {
     );
     expect(parse({})).toEqual({
       context: Selection.Context.cases.None.make({}),
-      tags: [],
+      signals: [],
       harness: null,
       harnessDefinition: null,
     });
@@ -57,7 +57,12 @@ describe("context headers", () => {
         "x-agx-harness": "Claude Code",
         "x-agx-harness-definition": "codex/lb",
       }),
-    ).toEqual({ context: Selection.Context.cases.None.make({}), tags: ["ok"], harness: null, harnessDefinition: null });
+    ).toEqual({
+      context: Selection.Context.cases.None.make({}),
+      signals: ["ok"],
+      harness: null,
+      harnessDefinition: null,
+    });
     expect(parse({ "x-agx-cwd": "%2Fwork%2Fa", "x-agx-git-remote": "%" }).context).toEqual(
       Selection.Context.cases.Path.make({ path: "/work/a" }),
     );
@@ -66,7 +71,7 @@ describe("context headers", () => {
   it("let a path's Git remote match remote conditions beside path ones", () => {
     const where = {
       context: Selection.Context.cases.Path.make({ path: "/work/acme/api", gitRemote: "git@github.com:acme/api.git" }),
-      tags: [],
+      signals: [],
     };
     expect(SelectionEngine.matchConditions({ path: ["/work/acme"], gitRemote: ["github.com/acme/*"] }, where)).toEqual({
       path: ["/work/acme"],

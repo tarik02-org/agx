@@ -17,7 +17,7 @@
  * Every grant announces the session's context changed, so its harness is told `tools/list_changed`; since not every
  * harness lists again mid-session, a server granted to a session is also reachable through `hub_call_tool`.
  */
-import * as ContextTag from "@agx-hub/domain/ContextTag";
+import * as ContextSignal from "@agx-hub/domain/ContextSignal";
 import * as Resource from "@agx-hub/domain/Resource";
 import * as Rule from "@agx-hub/domain/Rule";
 import * as Selection from "@agx-hub/domain/Selection";
@@ -50,7 +50,7 @@ export const placeOf = (context: Selection.Context, clientSlug: string): Rule.Co
     GitRemote: ({ gitRemote }) =>
       Rule.conditionsOf({ gitRemote: [Glob.escape(SelectionEngine.normalizeGitRemote(gitRemote))] }),
     None: () => {
-      return Rule.conditionsOf({ tags: [ContextTag.client(clientSlug)] });
+      return Rule.conditionsOf({ signals: [ContextSignal.client(clientSlug)] });
     },
   });
 
@@ -65,6 +65,7 @@ export interface Grant {
   /** For `hours`. */
   readonly hours: number | null;
   readonly place: Rule.Conditions;
+  readonly reason?: string | undefined;
 }
 
 export class AccessGrants extends Context.Service<

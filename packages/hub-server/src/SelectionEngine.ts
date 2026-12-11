@@ -2,42 +2,28 @@
  * Resolves a selection: which resources a user gets on a client in a context, and why. Pure, so it is tested
  * exhaustively without a database; `Configuration` loads its input.
  *
- * Semantics (after agx's additive directory scopes):
+ * Semantics (Config Model v2 — Variant A strict domination DAG):
  *
- * - A rule applies when all its conditions hold (`Rule.Conditions`): each group of its tags (by key) by any of
- *   them among the context's tags (`ContextTag`), its path and Git remote patterns by any of them. A rule without
- *   conditions always applies.
- * - Rules apply by owner tier: org, then the user's teams (by name, then ID), then the user's own. Within a tier the
- *   less specific rule applies first, so the more specific one wins: fewer conditions (tag groups, path, remote)
- *   first, then the shallower matching path or remote pattern (fewer `/`-separated segments), then the older rule.
- * - A rule's targets apply list by list (`on`, `offer`, `off`, see `Rule.TargetLists`), each list in its order; each
- *   names a resource, a bundle or a tag. So a rule turning a bundle on and one resource of it off leaves that one off.
- *   A tag reaches every resource that has it when the selection is resolved, so resources tagged later are included. A bundle expands, recursively, into its resources before the
- *   rule applies, so removing a bundle removes each of its resources and a deeper rule can remove one resource an
- *   inherited bundle added (and a still deeper one add it back).
- * - `add` (the `on` list) turns resources on; for an org or team rule its cascade mode decides how: `default` on, `enforce` on and
- *   immune to every later removal, `optional` only offered (off until a later rule adds it). A user's own additions
- *   are `default`.
- * - `remove` (the `off` list) turns resources off, unless they are enforced: then the removal is recorded as `blocked`.
- * - `request` (the `offer` list) puts resources on request: off, but listed as requestable (`Selection.requestable`), so the harness sees
- *   them and may ask the user for them. It follows the same precedence as `add` and `remove`; an enforced resource
- *   stays on (`blocked`). A grant of the connection's session (`Input.grants`) turns a connection that ends up on
- *   request on, after every rule; it does nothing to one that is on or off.
- * - Tool policy: a rule may tighten the policy of MCP servers it turns on or offers (`Rule.Tightenings`). Every
- *   applying rule's tightening counts, whatever later rules turn on or off, and a call gets the strictest of them and
- *   the server's own (`Selection.policiesOf`, `Resource.toolPolicy`): `block` there is final.
- * - A rule past its `expiresAt` (at `Input.now`) does not apply, nor does a grant past its own.
- * - A missing resource or bundle, or a bundle cycle, is reported as an issue; the rest of the rule still applies.
- * - Selected skill resources serving different skills under one served name serve only one: the one a more specific
- *   rule turned on (a later tier or team, more conditions, a deeper pattern), then the older resource.
- *   Each one left out is a `SkillNameConflict` issue (see `SkillNames`).
- * - An MCP server is turned on with one of the user's connections: the one a resource item names, else `default`.
- *   Each connection is on or off on its own, so one server may be on with several (each served apart, see
- *   `UpstreamTools`); a removal that names none turns every connection of it off. Other kinds ignore connections.
+ * - A rule applies when it is `enabled`, unexpired, belongs to an active owner tier (`org`, one of the user's teams,
+ *   or `user`), its referenced `NamedContext` (if any) has at least one matching clause (OR across clauses, AND
+ *   within a clause), and its inline `when` conditions all hold.
+ * - Owner tiers apply strictly in order: `org`, then the user's teams (by name, then ID), then `user`.
+ * - Within a single owner tier (and per team), rule B strictly dominates rule A iff:
+ *   1. `B.priority > A.priority`, OR (`B.priority === A.priority` and):
+ *   2. `B.conditionCount > A.conditionCount`, OR (`B.conditionCount === A.conditionCount` and):
+ *   3. B and A matched the same condition dimensions (same signal key groups and path/remote presence) and B's
+ *      matched path/remote pattern is strictly deeper than A's.
+ * - Orthogonal or same-scope rules within a tier (neither dominates the other, e.g. `Work · BB` vs `Codex`, or two
+ *   `Global` rules) both belong to the tier's maximal set for a `(resource, connection)` and resolve in action phase
+ *   order: `on` -> `offer` -> `off` (`off` beats `offer` beats `on`, matching intra-rule list order).
+ * - `enforce` (on org/team `on` targets) makes a `(resource, connection)` immune to all later `off`/`offer` steps.
+ * - Tool policy tightenings apply monotonically (`block > ask > allow`) across every applying rule whose tightening
+ *   key matches the server (`<serverId>`, `label:<label>`, or `*`), without turning the server on.
  */
 import type * as Bundle from "@agx-hub/domain/Bundle";
 import type * as Client from "@agx-hub/domain/Client";
-import * as ContextTag from "@agx-hub/domain/ContextTag";
+import * as ContextSignal from "@agx-hub/domain/ContextSignal";
+import type * as NamedContext from "@agx-hub/domain/NamedContext";
 import * as Resource from "@agx-hub/domain/Resource";
 import * as Rule from "@agx-hub/domain/Rule";
 import * as Selection from "@agx-hub/domain/Selection";
@@ -61,14 +47,16 @@ export interface BundleDefinition {
 export interface Input {
   readonly resources: ReadonlyArray<Resource.Resource>;
   readonly bundles: ReadonlyArray<BundleDefinition>;
+  /** Named contexts visible to the user (org contexts + the user's personal contexts). */
+  readonly contexts?: ReadonlyArray<NamedContext.NamedContext> | undefined;
   /** The organization's org and team rules, and the user's own rules. */
   readonly rules: ReadonlyArray<StoredRule>;
   /** The user's teams; rules of other teams do not apply. */
   readonly teams: ReadonlyArray<Selection.TeamRef>;
   readonly client: Client.ClientRef | null;
   readonly context: Selection.Context;
-  /** The context's tags: the client's, the harness's and the request's (see `contextTags`). */
-  readonly tags: ReadonlyArray<ContextTag.ContextTag>;
+  /** The context's signals: the client's, the harness's and the request's (see `contextSignals`). */
+  readonly signals: ReadonlyArray<ContextSignal.ContextSignal>;
   /** What rules and grants expire against; without it none expires. */
   readonly now?: DateTime.Utc | undefined;
   /** The grants of the connection's session: resources it turned on from on request. */
@@ -82,21 +70,21 @@ export interface Grant {
   readonly expiresAt: DateTime.Utc | null;
 }
 
-/** The tags of a context, each once, sorted: what its client and harness give it, and the tags given besides. */
-export const contextTags = (
-  client: { readonly slug: string; readonly tags: ReadonlyArray<string> } | null,
+/** The signals of a context, each once, sorted: what its client and harness give it, and the signals given besides. */
+export const contextSignals = (
+  client: { readonly slug: string; readonly signals: ReadonlyArray<string> } | null,
   harness: string | null,
   ...given: ReadonlyArray<ReadonlyArray<string>>
-): ReadonlyArray<ContextTag.ContextTag> =>
-  ContextTag.union(
-    client === null ? [] : ContextTag.ofClient(client),
-    harness === null ? [] : [ContextTag.harness(harness)],
+): ReadonlyArray<ContextSignal.ContextSignal> =>
+  ContextSignal.union(
+    client === null ? [] : ContextSignal.ofClient(client),
+    harness === null ? [] : [ContextSignal.harness(harness)],
     ...given,
   );
 
 const kindOrder: Record<Resource.ResourceKind, number> = { mcp_server: 0, skill: 1, instructions: 2, prompt: 3 };
-
 const tierOrder: Record<Rule.OwnerKind, number> = { org: 0, team: 1, user: 2 };
+const actionPhase: Record<Rule.Action, number> = { add: 0, request: 1, remove: 2 };
 
 /** `/a/b/c`, `/a/b`, `/a` and `/`: a path matcher covers a directory and everything inside it. */
 const pathAndAncestors = (path: string): ReadonlyArray<string> => {
@@ -115,14 +103,11 @@ const pathAndAncestors = (path: string): ReadonlyArray<string> => {
 
 /**
  * A Git remote as `host/owner/repo`: without scheme, user, port, `.git` suffix or trailing slash, host lowercased.
- * `git@github.com:org/repo.git`, `ssh://git@github.com:22/org/repo` and `https://github.com/org/repo` are all
- * `github.com/org/repo`.
  */
 export const normalizeGitRemote = (remote: string): string => {
   let rest = remote.trim();
   const scheme = /^[a-z][a-z0-9+.-]*:\/\//i.exec(rest);
   if (scheme === null) {
-    // scp-like `user@host:path`
     const scp = /^(?:[^@/]+@)?([^:/]+):(?!\/)(.*)$/.exec(rest);
     if (scp !== null) {
       rest = `${scp[1] ?? ""}/${scp[2] ?? ""}`;
@@ -154,27 +139,27 @@ const globMatches = (pattern: string, candidates: ReadonlyArray<string>): boolea
 /** Where a connection is, as conditions see it. */
 export interface Where {
   readonly context: Selection.Context;
-  readonly tags: ReadonlyArray<string>;
+  readonly signals: ReadonlyArray<string>;
 }
 
 /**
- * The values of each of the rule's conditions that match where the connection is (for `tags`, the context's tags that
- * hold each group); `undefined` unless every condition, and every tag group, has one.
+ * The values of each of the clause's conditions that match where the connection is (for `signals`, the context's
+ * signals that hold each group); `undefined` unless every condition, and every signal group, has one.
  */
 export const matchConditions = (when: Rule.Conditions, where: Where): Rule.Conditions | undefined => {
   const { context } = where;
-  const tags = new Set(where.tags);
+  const signals = new Set(where.signals);
   const matched: { -readonly [K in Rule.ConditionKind]?: ReadonlyArray<string> } = {};
-  if (when.tags !== undefined && when.tags.length > 0) {
+  if (when.signals !== undefined && when.signals.length > 0) {
     const hits: Array<string> = [];
-    for (const group of ContextTag.groups(when.tags)) {
-      const held = group.tags.filter((tag) => tags.has(tag));
+    for (const group of ContextSignal.groups(when.signals)) {
+      const held = group.signals.filter((signal) => signals.has(signal));
       if (held.length === 0) {
         return undefined;
       }
       hits.push(...held);
     }
-    matched.tags = hits;
+    matched.signals = hits;
   }
   const path = Selection.Context.guards.Path(context) ? pathAndAncestors(context.path) : null;
   if (when.path !== undefined && when.path.length > 0) {
@@ -197,71 +182,182 @@ export const matchConditions = (when: Rule.Conditions, where: Where): Rule.Condi
   return matched;
 };
 
-/** How deep the matched path or remote patterns reach: the most segments of any. */
-const matchedDepth = (matched: Rule.Conditions): number =>
-  Math.max(
-    0,
-    ...(matched.path ?? []).map(segmentCount),
-    ...(matched.gitRemote ?? []).map((pattern) => segmentCount(normalizeGitRemote(pattern))),
-  );
+/** Combines two matched condition objects (e.g. a named context clause match and an inline refinement match). */
+const mergeMatched = (a: Rule.Conditions, b: Rule.Conditions): Rule.Conditions =>
+  Rule.conditionsOf({
+    signals: [...(a.signals ?? []), ...(b.signals ?? [])],
+    path: [...(a.path ?? []), ...(b.path ?? [])],
+    gitRemote: [...(a.gitRemote ?? []), ...(b.gitRemote ?? [])],
+  });
+
+const pathDepthOf = (matched: Rule.Conditions): number => Math.max(0, ...(matched.path ?? []).map(segmentCount));
+
+const remoteDepthOf = (matched: Rule.Conditions): number =>
+  Math.max(0, ...(matched.gitRemote ?? []).map((pattern) => segmentCount(normalizeGitRemote(pattern))));
+
+/** Specificity attributes of one matched rule, used for the strict domination DAG within an owner tier. */
+interface MatchSpec {
+  readonly priority: number;
+  readonly conditionCount: number;
+  readonly signalKeys: ReadonlyArray<string>;
+  readonly hasPath: boolean;
+  readonly pathDepth: number;
+  readonly hasRemote: boolean;
+  readonly remoteDepth: number;
+}
+
+const specOf = (rule: StoredRule, matched: Rule.Conditions): MatchSpec => ({
+  priority: rule.priority,
+  conditionCount: Rule.conditionCount(matched),
+  signalKeys: [...new Set((matched.signals ?? []).map(ContextSignal.keyOf))].toSorted(),
+  hasPath: (matched.path?.length ?? 0) > 0,
+  pathDepth: pathDepthOf(matched),
+  hasRemote: (matched.gitRemote?.length ?? 0) > 0,
+  remoteDepth: remoteDepthOf(matched),
+});
+
+const sameStrings = (a: ReadonlyArray<string>, b: ReadonlyArray<string>): boolean =>
+  a.length === b.length && a.every((value, index) => value === b[index]);
+
+/**
+ * Whether matched rule `b` strictly dominates matched rule `a` within the same owner tier:
+ * 1. higher explicit `priority`;
+ * 2. more matched conditions;
+ * 3. same matched condition dimensions (identical signal key groups and path/remote presence) with strictly deeper
+ *    path and/or Git remote pattern.
+ *
+ * Orthogonal contexts (e.g. `path` vs `harness:` signal) do NOT dominate one another.
+ */
+const dominates = (b: MatchSpec, a: MatchSpec): boolean => {
+  if (b.priority !== a.priority) {
+    return b.priority > a.priority;
+  }
+  if (b.conditionCount !== a.conditionCount) {
+    return b.conditionCount > a.conditionCount;
+  }
+  if (!sameStrings(b.signalKeys, a.signalKeys) || b.hasPath !== a.hasPath || b.hasRemote !== a.hasRemote) {
+    return false;
+  }
+  if (b.hasPath && b.hasRemote) {
+    return (
+      b.pathDepth >= a.pathDepth &&
+      b.remoteDepth >= a.remoteDepth &&
+      (b.pathDepth > a.pathDepth || b.remoteDepth > a.remoteDepth)
+    );
+  }
+  if (b.hasPath) {
+    return b.pathDepth > a.pathDepth;
+  }
+  if (b.hasRemote) {
+    return b.remoteDepth > a.remoteDepth;
+  }
+  return false;
+};
 
 interface Placed {
   readonly rule: StoredRule;
+  readonly contextName: string | null;
   readonly matched: Rule.Conditions;
-  /** Tier, team order, number of conditions, matched pattern depth, then creation order. */
-  readonly key: readonly [number, number, number, number, number];
+  readonly tier: number;
+  readonly teamPosition: number;
+  readonly spec: MatchSpec;
+  /** Topological sort key (weakest -> strongest): if B dominates A, B always sorts after A. */
+  readonly topoKey: readonly [number, number, number, number, number, number, number];
 }
 
-/** Rules in the order they apply. */
-const byKey: Order.Order<Placed> = Order.mapInput(
-  Order.Tuple([Order.Number, Order.Number, Order.Number, Order.Number, Order.Number]),
-  (placed) => placed.key,
+const byTopoKey: Order.Order<Placed> = Order.mapInput(
+  Order.Tuple([Order.Number, Order.Number, Order.Number, Order.Number, Order.Number, Order.Number, Order.Number]),
+  (placed) => placed.topoKey,
 );
 
-/** How specific a rule is: its place in the order but for its age. */
-const bySpecificity: Order.Order<Placed> = Order.mapInput(
-  Order.Tuple([Order.Number, Order.Number, Order.Number, Order.Number]),
-  ({ key: [tier, team, conditions, depth] }) => [tier, team, conditions, depth] as const,
-);
+const byClauseStrength: Order.Order<Rule.Conditions> = Order.combineAll([
+  Order.mapInput(Order.Number, Rule.conditionCount),
+  Order.mapInput(Order.Number, pathDepthOf),
+  Order.mapInput(Order.Number, remoteDepthOf),
+]);
 
-/** The rules that apply to the input, placed, in the order they apply. */
-const placeRules = (input: Input): ReadonlyArray<Placed> => {
+/** Evaluates a rule's named context (OR over clauses) combined with its inline `when` conditions. */
+const matchRule = (
+  rule: StoredRule,
+  contextsById: ReadonlyMap<string, NamedContext.NamedContext>,
+  where: Where,
+  issues: Array<Selection.Issue>,
+): { readonly matched: Rule.Conditions; readonly contextName: string | null } | undefined => {
+  const inline = matchConditions(rule.when, where);
+  if (inline === undefined) {
+    return undefined;
+  }
+  if (rule.contextId === null) {
+    return { matched: inline, contextName: null };
+  }
+  const named = contextsById.get(rule.contextId);
+  if (named === undefined) {
+    issues.push(Selection.Issue.cases.MissingContext.make({ ruleId: rule.id, contextId: rule.contextId }));
+    return undefined;
+  }
+  let best: Rule.Conditions | undefined;
+  for (const clause of named.clauses) {
+    const hit = matchConditions(clause, where);
+    if (hit === undefined) {
+      continue;
+    }
+    const combined = mergeMatched(hit, inline);
+    if (best === undefined || byClauseStrength(combined, best) > 0) {
+      best = combined;
+    }
+  }
+  return best === undefined ? undefined : { matched: best, contextName: named.name };
+};
+
+/** The rules that apply to the input, placed in topological order (weakest -> strongest). */
+const placeRules = (
+  input: Input,
+  contextsById: ReadonlyMap<string, NamedContext.NamedContext>,
+  issues: Array<Selection.Issue>,
+): ReadonlyArray<Placed> => {
   const teamOrder = new Map(input.teams.map((team, index) => [team.id, index] as const));
   const placed: Array<Placed> = [];
   for (const rule of input.rules) {
+    if (!rule.enabled) {
+      continue;
+    }
     if (input.now !== undefined && Rule.isExpired(rule, input.now)) {
       continue;
     }
-    const position = Rule.Owner.match(rule.owner, {
+    const teamPosition = Rule.Owner.match(rule.owner, {
       Org: () => 0,
       Team: ({ teamId }) => teamOrder.get(teamId),
       User: () => 0,
     });
-    const matched = position === undefined ? undefined : matchConditions(rule.when, input);
-    if (position !== undefined && matched !== undefined) {
-      placed.push({
-        rule,
-        matched,
-        key: [
-          tierOrder[Rule.ownerKindOf(rule.owner)],
-          position,
-          Rule.conditionCount(rule.when),
-          matchedDepth(matched),
-          rule.seq,
-        ],
-      });
+    if (teamPosition === undefined) {
+      continue;
     }
+    const result = matchRule(rule, contextsById, input, issues);
+    if (result === undefined) {
+      continue;
+    }
+    const tier = tierOrder[Rule.ownerKindOf(rule.owner)];
+    const spec = specOf(rule, result.matched);
+    placed.push({
+      rule,
+      contextName: result.contextName,
+      matched: result.matched,
+      tier,
+      teamPosition,
+      spec,
+      topoKey: [tier, teamPosition, spec.priority, spec.conditionCount, spec.pathDepth, spec.remoteDepth, rule.seq],
+    });
   }
-  placed.sort(byKey);
+  placed.sort(byTopoKey);
   return placed;
 };
 
 interface Reached {
   readonly resourceId: Resource.ResourceId;
-  /** The connection the resource item named; `null` when it named none or the resource was reached by a tag. */
+  /** The connection the resource item named; `null` when it named none or the resource was reached by a label. */
   readonly connection: Resource.ConnectionName | null;
   readonly via: ReadonlyArray<Bundle.BundleId>;
-  readonly tag: Resource.Tag | null;
+  readonly label: Resource.Label | null;
 }
 
 interface Expansion {
@@ -271,15 +367,14 @@ interface Expansion {
 
 /**
  * The resources an item reaches, each once, through the first path found depth-first; with the missing resources and
- * bundles and the cycles met on the way. A tag reaches every resource `tagged` lists for it, in that order; a tag
- * nothing has reaches nothing, which is no issue (resources may be tagged later).
+ * bundles and the cycles met on the way.
  */
 export const expand = (
   ruleId: Rule.RuleId,
   item: Bundle.Item,
   resources: ReadonlySet<string>,
   bundles: ReadonlyMap<string, BundleDefinition>,
-  tagged: ReadonlyMap<string, ReadonlyArray<Resource.ResourceId>> = new Map(),
+  labeled: ReadonlyMap<string, ReadonlyArray<Resource.ResourceId>> = new Map(),
 ): Expansion => {
   const reached: Array<Reached> = [];
   const seen = new Set<string>();
@@ -289,12 +384,12 @@ export const expand = (
     resourceId: Resource.ResourceId,
     connection: Resource.ConnectionName | null,
     via: ReadonlyArray<Bundle.BundleId>,
-    tag: Resource.Tag | null,
+    label: Resource.Label | null,
   ) => {
     const key = `${resourceId} ${connection ?? ""}`;
     if (!seen.has(key)) {
       seen.add(key);
-      reached.push({ resourceId, connection, via, tag });
+      reached.push({ resourceId, connection, via, label });
     }
   };
 
@@ -307,9 +402,9 @@ export const expand = (
           issues.push(Selection.Issue.cases.MissingResource.make({ ruleId, resourceId, via }));
         }
       }),
-      Match.tag("Tag", ({ tag }) => {
-        for (const resourceId of tagged.get(tag) ?? []) {
-          reach(resourceId, null, via, tag);
+      Match.tag("Label", ({ label }) => {
+        for (const resourceId of labeled.get(label) ?? []) {
+          reach(resourceId, null, via, label);
         }
       }),
       Match.tag("Bundle", ({ bundleId }) => {
@@ -451,71 +546,248 @@ const skillNameConflicts = (
   );
 };
 
+interface TierCandidate {
+  readonly placed: Placed;
+  readonly action: Rule.Action;
+  readonly mode: Rule.CascadeMode;
+  readonly via: ReadonlyArray<Bundle.BundleId>;
+  readonly label: Resource.Label | null;
+  readonly connection: Resource.ConnectionName | null;
+  readonly usesConnections: boolean;
+  readonly orderIndex: number;
+}
+
+/** Whether a rule tightening key matches an MCP server resource. */
+const tighteningMatchesServer = (key: string, resource: Resource.Resource): boolean => {
+  if (!Resource.ResourceSpec.guards.McpServer(resource.spec)) {
+    return false;
+  }
+  if (Rule.isAllTighteningKey(key)) {
+    return true;
+  }
+  const label = Rule.labelOfTighteningKey(key);
+  if (label !== undefined) {
+    return Resource.allLabels(resource).includes(label);
+  }
+  return resource.id === key;
+};
+
 /** The selection for the input, with the provenance of every resource a rule touched. */
 export const resolve = (input: Input): Selection.Selection => {
   const resourcesById = new Map(input.resources.map((resource) => [resource.id, resource] as const));
   const resourceIds: ReadonlySet<string> = new Set(resourcesById.keys());
-  const tagged = new Map<string, Array<Resource.ResourceId>>();
+  const labeled = new Map<string, Array<Resource.ResourceId>>();
   for (const resource of input.resources.toSorted(Order.mapInput(Order.String, (resource) => resource.id))) {
-    for (const tag of Resource.allTags(resource)) {
-      tagged.set(tag, [...(tagged.get(tag) ?? []), resource.id]);
+    for (const label of Resource.allLabels(resource)) {
+      labeled.set(label, [...(labeled.get(label) ?? []), resource.id]);
     }
   }
   const bundles: ReadonlyMap<string, BundleDefinition> = new Map(
     input.bundles.map((bundle) => [bundle.id, bundle] as const),
   );
+  const contextsById: ReadonlyMap<string, NamedContext.NamedContext> = new Map(
+    (input.contexts ?? []).map((context) => [context.id, context] as const),
+  );
   const states = new Map<Resource.ResourceId, ResourceState>();
   const tightenings = new Map<Resource.ResourceId, Array<Selection.Tightening>>();
   const issues: Array<Selection.Issue> = [];
 
-  const placed = placeRules(input);
-  // Each rule's rank by `bySpecificity`: rules apart only in age share one.
-  const specificity = new Map<string, number>();
+  const placed = placeRules(input, contextsById, issues);
+
+  // Rank each placed rule for SkillNameConflict tie-breaking: rules apart only in seq share one rank.
+  const specificityRank = new Map<string, number>();
   placed.forEach((entry, index) => {
     const previous = placed[index - 1];
-    const rank =
-      previous === undefined
-        ? 0
-        : (specificity.get(previous.rule.id) ?? 0) + (bySpecificity(previous, entry) === 0 ? 0 : 1);
-    specificity.set(entry.rule.id, rank);
+    const sameBucket =
+      previous !== undefined &&
+      previous.tier === entry.tier &&
+      previous.teamPosition === entry.teamPosition &&
+      previous.spec.priority === entry.spec.priority &&
+      previous.spec.conditionCount === entry.spec.conditionCount &&
+      previous.spec.pathDepth === entry.spec.pathDepth &&
+      previous.spec.remoteDepth === entry.spec.remoteDepth;
+    const rank = previous === undefined ? 0 : (specificityRank.get(previous.rule.id) ?? 0) + (sameBucket ? 0 : 1);
+    specificityRank.set(entry.rule.id, rank);
   });
-  for (const { rule, matched } of placed) {
-    for (const [id, policy] of Record.toEntries(rule.tighten)) {
-      tightenings.set(id, [...(tightenings.get(id) ?? []), { ruleId: rule.id, owner: rule.owner, matched, policy }]);
+
+  // Collect tightenings across all applying rules (standalone, label-targeted, and `*` included).
+  for (const { rule, contextName, matched } of placed) {
+    for (const [key, policy] of Record.toEntries(rule.tighten)) {
+      for (const resource of input.resources) {
+        if (!tighteningMatchesServer(key, resource)) {
+          continue;
+        }
+        const entry: Selection.Tightening = {
+          ruleId: rule.id,
+          ruleName: rule.name,
+          ruleDescription: rule.description,
+          contextId: rule.contextId,
+          contextName,
+          owner: rule.owner,
+          matched,
+          policy,
+        };
+        tightenings.set(resource.id, [...(tightenings.get(resource.id) ?? []), entry]);
+      }
     }
-    for (const { list, target } of Rule.targetsOf(rule)) {
-      const action = Rule.actionOf[list];
-      const mode = effectiveMode(rule, action);
-      const expansion = expand(rule.id, target, resourceIds, bundles, tagged);
-      issues.push(...expansion.issues);
-      for (const { resourceId, connection, via, tag } of expansion.reached) {
-        const resource = resourcesById.get(resourceId);
-        const usesConnections = resource !== undefined && Resource.ResourceSpec.guards.McpServer(resource.spec);
-        const state: ResourceState = states.get(resourceId) ?? { connections: new Map(), steps: [] };
-        states.set(resourceId, state);
-        const named = usesConnections ? connection : null;
-        // A removal naming no connection turns off each one turned on so far; anything else concerns one connection.
-        const touched =
-          action === "remove" && named === null && state.connections.size > 0
-            ? [...state.connections.keys()]
-            : [named ?? Resource.defaultConnection];
-        for (const key of touched) {
-          const current = state.connections.get(key) ?? { included: false, enforced: false, requestable: false };
-          state.connections.set(key, current);
-          const outcome = outcomeOf(action, mode, current);
-          apply(current, outcome);
-          state.steps.push({
-            ruleId: rule.id,
-            owner: rule.owner,
-            matched,
+  }
+
+  // Group placed rules by (tier, teamPosition) and resolve each tier using the strict domination DAG.
+  const tierGroups: Array<Array<Placed>> = [];
+  for (const entry of placed) {
+    const current = tierGroups.at(-1);
+    const first = current?.[0];
+    if (
+      current !== undefined &&
+      first !== undefined &&
+      first.tier === entry.tier &&
+      first.teamPosition === entry.teamPosition
+    ) {
+      current.push(entry);
+    } else {
+      tierGroups.push([entry]);
+    }
+  }
+
+  for (const group of tierGroups) {
+    // Expand every rule in this tier, collecting per-resource candidate steps.
+    const byResource = new Map<Resource.ResourceId, Array<TierCandidate>>();
+    let orderIndex = 0;
+    for (const entry of group) {
+      for (const { list, target } of Rule.targetsOf(entry.rule)) {
+        const action = Rule.actionOf[list];
+        const mode = effectiveMode(entry.rule, action);
+        const expansion = expand(entry.rule.id, target, resourceIds, bundles, labeled);
+        issues.push(...expansion.issues);
+        for (const { resourceId, connection, via, label } of expansion.reached) {
+          const resource = resourcesById.get(resourceId);
+          const usesConnections = resource !== undefined && Resource.ResourceSpec.guards.McpServer(resource.spec);
+          const listForResource = byResource.get(resourceId) ?? [];
+          listForResource.push({
+            placed: entry,
             action,
             mode,
             via,
-            tag,
-            connection: usesConnections ? key : null,
-            outcome,
+            label,
+            connection: usesConnections ? connection : null,
+            usesConnections,
+            orderIndex: orderIndex++,
           });
+          byResource.set(resourceId, listForResource);
         }
+      }
+    }
+
+    for (const [resourceId, candidates] of byResource) {
+      const state: ResourceState = states.get(resourceId) ?? { connections: new Map(), steps: [] };
+      states.set(resourceId, state);
+
+      // Partition candidates into per-connection buckets; a wildcard removal (connection === null) applies to every
+      // connection turned on prior to or within this tier (or `default` if none exist yet).
+      const allConnections = new Set<Resource.ConnectionName>(state.connections.keys());
+      for (const candidate of candidates) {
+        if (candidate.connection !== null) {
+          allConnections.add(candidate.connection);
+        } else if (candidate.action !== "remove") {
+          allConnections.add(Resource.defaultConnection);
+        }
+      }
+      if (allConnections.size === 0) {
+        allConnections.add(Resource.defaultConnection);
+      }
+
+      const tierSteps: Array<{
+        readonly isMaximal: boolean;
+        readonly phase: number;
+        readonly orderIndex: number;
+        readonly connIndex: number;
+        readonly step: Selection.Step;
+      }> = [];
+      let connIndex = 0;
+      for (const connKey of allConnections) {
+        const myConnIndex = connIndex;
+        connIndex += 1;
+        const touching = candidates.filter((candidate) =>
+          candidate.connection !== null
+            ? candidate.connection === connKey
+            : candidate.action === "remove" || connKey === Resource.defaultConnection,
+        );
+        if (touching.length === 0) {
+          continue;
+        }
+
+        // Compute maximal (undominated) candidates for this (resource, connection) in this tier.
+        // Dominated candidates run first in topological order (recording provenance and preserving `enforce`);
+        // maximal candidates run last, ordered by action phase `add` -> `request` -> `remove` (`off` beats `on`).
+        const dominated: Array<TierCandidate> = [];
+        const maximal: Array<TierCandidate> = [];
+        for (const candidate of touching) {
+          const isDominated = touching.some(
+            (other) =>
+              other.placed.rule.id !== candidate.placed.rule.id && dominates(other.placed.spec, candidate.placed.spec),
+          );
+          if (isDominated) {
+            dominated.push(candidate);
+          } else {
+            maximal.push(candidate);
+          }
+        }
+        maximal.sort((a, b) => {
+          const phaseDiff = actionPhase[a.action] - actionPhase[b.action];
+          if (phaseDiff !== 0) {
+            return phaseDiff;
+          }
+          return a.orderIndex - b.orderIndex;
+        });
+
+        const record = (candidate: TierCandidate, isMaximal: boolean) => {
+          const current = state.connections.get(connKey) ?? { included: false, enforced: false, requestable: false };
+          state.connections.set(connKey, current);
+          const outcome = outcomeOf(candidate.action, candidate.mode, current);
+          apply(current, outcome);
+          tierSteps.push({
+            isMaximal,
+            phase: isMaximal ? actionPhase[candidate.action] : 0,
+            orderIndex: candidate.orderIndex,
+            connIndex: myConnIndex,
+            step: {
+              ruleId: candidate.placed.rule.id,
+              ruleName: candidate.placed.rule.name,
+              ruleDescription: candidate.placed.rule.description,
+              contextId: candidate.placed.rule.contextId,
+              contextName: candidate.placed.contextName,
+              owner: candidate.placed.rule.owner,
+              matched: candidate.placed.matched,
+              action: candidate.action,
+              mode: candidate.mode,
+              via: candidate.via,
+              label: candidate.label,
+              connection: candidate.usesConnections ? connKey : null,
+              outcome,
+            },
+          });
+        };
+        for (const candidate of dominated) {
+          record(candidate, false);
+        }
+        for (const candidate of maximal) {
+          record(candidate, true);
+        }
+      }
+      tierSteps.sort((a, b) => {
+        if (a.isMaximal !== b.isMaximal) {
+          return a.isMaximal ? 1 : -1;
+        }
+        if (a.phase !== b.phase) {
+          return a.phase - b.phase;
+        }
+        if (a.orderIndex !== b.orderIndex) {
+          return a.orderIndex - b.orderIndex;
+        }
+        return a.connIndex - b.connIndex;
+      });
+      for (const item of tierSteps) {
+        state.steps.push(item.step);
       }
     }
   }
@@ -577,7 +849,7 @@ export const resolve = (input: Input): Selection.Selection => {
       Math.max(
         -1,
         ...entry.steps.flatMap((step) =>
-          step.outcome === "included" || step.outcome === "enforced" ? [specificity.get(step.ruleId) ?? -1] : [],
+          step.outcome === "included" || step.outcome === "enforced" ? [specificityRank.get(step.ruleId) ?? -1] : [],
         ),
       ),
     ),
@@ -586,7 +858,7 @@ export const resolve = (input: Input): Selection.Selection => {
   return {
     client: input.client,
     context: input.context,
-    tags: input.tags,
+    signals: input.signals,
     teams: input.teams,
     selected,
     requestable,
@@ -613,12 +885,12 @@ export const ownerLabel = (owner: Rule.Owner, teams: ReadonlyArray<Selection.Tea
   });
 
 /**
- * Conditions as a provenance line names them: each tag group, then the paths and remotes, `|` between the values of
- * one: `harness:codex | harness:opencode, work, path /w/*`.
+ * Conditions as a provenance line names them: each signal group, then the paths and remotes, `|` between the values
+ * of one: `harness:codex | harness:opencode, work, path /w/*`.
  */
 export const conditionsLabel = (when: Rule.Conditions): string =>
   [
-    ...ContextTag.groups(when.tags ?? []).map((group) => group.tags.join(" | ")),
+    ...ContextSignal.groups(when.signals ?? []).map((group) => group.signals.join(" | ")),
     ...(when.path === undefined ? [] : [`path ${when.path.join(" | ")}`]),
     ...(when.gitRemote === undefined ? [] : [`remote ${when.gitRemote.join(" | ")}`]),
   ].join(", ");
@@ -631,13 +903,20 @@ export const ruleLabel = (owner: Rule.Owner, matched: Rule.Conditions, selection
     : `${ownerLabel(owner, selection.teams)} when ${conditions}`;
 };
 
-/** One rule step of a resource's provenance, as a line: `team Backend: add (enforce) via bundle base -> enforced`. */
+/**
+ * One rule step of a resource's provenance, as a line:
+ * `"Backend stack" [Work] (team Backend when path /w/*): add (enforce) via base -> enforced`.
+ */
 export const describeStep = (step: Selection.Step, selection: Selection.Selection): string => {
   const mode = step.action === "add" && step.mode !== "default" ? ` (${step.mode})` : "";
   const via = step.via.length === 0 ? "" : ` via ${step.via.join(" > ")}`;
+  const label = step.label === null ? "" : ` by label ${step.label}`;
   const connection =
     step.connection === null || step.connection === Resource.defaultConnection
       ? ""
       : ` with connection ${step.connection}`;
-  return `${ruleLabel(step.owner, step.matched, selection)}: ${step.action}${mode}${connection}${via} -> ${step.outcome}`;
+  const contextPart = step.contextName === null ? "" : ` [${step.contextName}]`;
+  const where = ruleLabel(step.owner, step.matched, selection);
+  const note = step.ruleDescription === "" ? "" : ` — ${step.ruleDescription}`;
+  return `"${step.ruleName}"${contextPart} (${where}): ${step.action}${mode}${connection}${via}${label} -> ${step.outcome}${note}`;
 };

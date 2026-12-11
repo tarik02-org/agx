@@ -71,6 +71,7 @@ describe("organization isolation over the API", () => {
           null,
         );
         const rule = yield* configuration.createRule(bobs.membership, bob, {
+          name: "Enable notes",
           owner: Rule.Owner.cases.Org.make({}),
           on: [Bundle.Item.cases.Resource.make({ resourceId })],
           mode: "default",
@@ -95,7 +96,7 @@ describe("organization isolation over the API", () => {
           yield* tagOf(
             asAlice.rules.update({
               ...ruleId,
-              payload: { owner: rule.owner, off: rule.on, mode: "default" },
+              payload: { name: rule.name, owner: rule.owner, off: rule.on, mode: "default" },
             }),
           ),
         ).toBe("RuleNotFound");

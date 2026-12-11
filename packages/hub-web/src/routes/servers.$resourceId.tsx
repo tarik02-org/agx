@@ -1,14 +1,18 @@
+import * as Bundle from "@agx-hub/domain/Bundle";
+import type * as NamedContext from "@agx-hub/domain/NamedContext";
 import * as Resource from "@agx-hub/domain/Resource";
+import * as Rule from "@agx-hub/domain/Rule";
 import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
-import { createFileRoute, useNavigate, useRouter } from "@tanstack/react-router";
+import { createFileRoute, Link, useNavigate, useRouter } from "@tanstack/react-router";
 import * as Schema from "effect/Schema";
-import { Trash2 } from "lucide-react";
+import { Globe, MapPin, Trash2 } from "lucide-react";
 import { useMemo } from "react";
 import * as Api from "#/api/Api.ts";
 import * as Resources from "#/api/Resources.ts";
+import * as Rules from "#/api/Rules.ts";
 import { runtime } from "#/api/runtime.ts";
 import * as Servers from "#/api/Servers.ts";
-import { useManages } from "#/components/config.tsx";
+import { useManages, useNames, useTeamMode } from "#/components/config.tsx";
 import { ConfirmDialog } from "#/components/confirm.tsx";
 import { ErrorAlert, LoadAlert } from "#/components/errors.tsx";
 import { formSchema, submitHandler, useAppForm, useFieldContext, useFieldError } from "#/components/form.tsx";
@@ -28,23 +32,27 @@ import { changeSpec, ServerTools } from "#/components/server-tools.tsx";
 import { Sharing } from "#/components/sharing.tsx";
 import { TagBadges, tagSuggestions } from "#/components/tags.tsx";
 import { Badge } from "#/components/ui/badge.tsx";
-import { Button } from "#/components/ui/button.tsx";
-import { Card, CardContent, CardDescription, CardHeader, CardTitle } from "#/components/ui/card.tsx";
+import { Button, buttonVariants } from "#/components/ui/button.tsx";
+import { Card, CardAction, CardContent, CardDescription, CardHeader, CardTitle } from "#/components/ui/card.tsx";
 import { Tabs, TabsContent, TabsList, TabsTrigger } from "#/components/ui/tabs.tsx";
+import { ToggleGroup, ToggleGroupItem } from "#/components/ui/toggle-group.tsx";
 import { hostOf } from "#/components/server-labels.ts";
 import { RuleSearch } from "#/components/rules.tsx";
+import { cn } from "cn";
 
-const ServerTab = Schema.Literals(["overview", "auth", "tools", "sharing"]);
+const ServerTab = Schema.Literals(["configure", "settings", "overview", "auth", "tools", "sharing"]);
 type ServerTab = typeof ServerTab.Type;
+type ActiveTab = "configure" | "settings";
+
+const normalizeTab = (tab: ServerTab | undefined): ActiveTab =>
+  tab === "settings" || tab === "overview" || tab === "auth" || tab === "sharing" ? "settings" : "configure";
 
 const ServerDialogs = Schema.Struct({ delete: Schema.optional(Schema.Literal("server")) });
 
 const ServerSearch = Schema.Struct({
   tab: Schema.optional(ServerTab),
   ...ServerDialogs.fields,
-  /** The rule dialog of the Sharing tab's assignments. */
   ...RuleSearch.fields,
-  /** Set when an OAuth sign-in comes back here. */
 });
 
 export const Route = createFileRoute("/servers/$resourceId")({
@@ -66,6 +74,7 @@ function ServerPage() {
   const resources = useQuery(Api.resources);
   const me = useQuery(Api.me);
   const manages = useManages();
+  const teamMode = useTeamMode();
   const resource = resources.data?.find((candidate) => candidate.id === resourceId);
   const spec = resource === undefined ? undefined : Resource.mcpServerSpecOf(resource.spec);
 
@@ -84,12 +93,12 @@ function ServerPage() {
     );
   }
   const editable = manages || (resource.ownerId !== null && resource.ownerId === me.data?.user.id);
-  const tab = search.tab ?? "overview";
-  const setTab = (next: ServerTab) => void navigate({ search: (prev) => ({ ...prev, tab: next }), replace: true });
+  const tab = normalizeTab(search.tab);
+  const setTab = (next: ActiveTab) => void navigate({ search: (prev) => ({ ...prev, tab: next }), replace: true });
   const returnTo = router.buildLocation({
     to: "/servers/$resourceId",
     params: { resourceId: resource.id },
-    search: { tab: "auth" },
+    search: { tab: "configure" },
   }).href;
 
   return (
@@ -112,40 +121,24 @@ function ServerPage() {
           </Button>
         ) : null}
       </PageHeader>
-      <Tabs
-        value={tab}
-        onValueChange={(value) => setTab(ServerTab.literals.find((entry) => entry === value) ?? "overview")}
-      >
+      <Tabs value={tab} onValueChange={(value) => setTab(value === "settings" ? "settings" : "configure")}>
         <TabsList className="mb-4 w-full justify-start overflow-x-auto sm:w-fit">
-          <TabsTrigger value="overview" className="px-3">
-            Overview
+          <TabsTrigger value="configure" className="px-3">
+            Configure
           </TabsTrigger>
-          <TabsTrigger value="auth" className="px-3">
-            Sign-in & connections
-          </TabsTrigger>
-          <TabsTrigger value="tools" className="px-3">
-            Tools & policy
-          </TabsTrigger>
-          <TabsTrigger value="sharing" className="px-3">
-            Sharing
+          <TabsTrigger value="settings" className="px-3">
+            Auth & Settings
           </TabsTrigger>
         </TabsList>
-        <TabsContent value="overview">
-          <OverviewTab key={resource.updatedAt.epochMilliseconds} resource={resource} spec={spec} editable={editable} />
-        </TabsContent>
-        <TabsContent value="auth" className="grid gap-6">
-          <YourConnections resource={resource} returnTo={returnTo} />
-          {editable ? (
-            <AuthTab key={resource.updatedAt.epochMilliseconds} resource={resource} spec={spec} manages={manages} />
-          ) : null}
-        </TabsContent>
-        <TabsContent value="tools">
+        <TabsContent value="configure" className="grid gap-6">
+          <ServerConnectionsCard resourceId={resource.id} title="Your connections" returnTo={returnTo} />
+          <ActiveContextsCard resource={resource} />
           <Card>
             <CardHeader>
               <CardTitle>Tools & policy</CardTitle>
               <CardDescription>
-                Allow a tool, ask before each call, or hide it from harnesses.
-                {editable ? "" : " Only whoever manages this server changes the policy."}
+                Pick a preset, tune annotation rules or wildcard patterns, or override individual tools.
+                {editable ? "" : " Only whoever manages this server changes its base policy."}
               </CardDescription>
             </CardHeader>
             <CardContent>
@@ -158,12 +151,22 @@ function ServerPage() {
             </CardContent>
           </Card>
         </TabsContent>
-        <TabsContent value="sharing">
-          <Card>
-            <CardContent>
-              <Sharing resource={resource} />
-            </CardContent>
-          </Card>
+        <TabsContent value="settings" className="grid gap-6">
+          <OverviewTab key={resource.updatedAt.epochMilliseconds} resource={resource} spec={spec} editable={editable} />
+          {editable ? (
+            <AuthTab key={resource.updatedAt.epochMilliseconds} resource={resource} spec={spec} manages={manages} />
+          ) : null}
+          {teamMode || resource.ownerId === null ? (
+            <Card>
+              <CardHeader>
+                <CardTitle>Sharing & team access</CardTitle>
+                <CardDescription>Share this server with everyone or specific teams.</CardDescription>
+              </CardHeader>
+              <CardContent>
+                <Sharing resource={resource} />
+              </CardContent>
+            </Card>
+          ) : null}
         </TabsContent>
       </Tabs>
       <ConfirmDialog
@@ -177,7 +180,6 @@ function ServerPage() {
         pendingLabel="Deleting…"
         errorTitle={(shown) => `Could not delete ${shown.name}`}
         onConfirm={(shown) => runtime.runPromise(Resources.remove(shown.id))}
-        // Away first: refreshing the resources while its page is open would show it missing.
         onDone={() =>
           void goTo({ to: "/servers", search: {} }).then(() =>
             Promise.all([
@@ -193,8 +195,144 @@ function ServerPage() {
 
 const crumbs = [{ label: "MCP servers", link: { to: "/servers", search: {} } }] as const;
 
-function YourConnections({ resource, returnTo }: { readonly resource: Resource.Resource; readonly returnTo: string }) {
-  return <ServerConnectionsCard resourceId={resource.id} title="Your connections" returnTo={returnTo} />;
+type QuickState = "on" | "request" | "off";
+const actionOfState: Readonly<Record<QuickState, Rule.Action>> = { on: "add", request: "request", off: "remove" };
+
+const ruleTargetsResource = (items: ReadonlyArray<Bundle.Item>, resourceId: Resource.ResourceId): boolean =>
+  items.some((item) => Bundle.Item.guards.Resource(item) && item.resourceId === resourceId);
+
+/** Shows where this server is enabled/offered/off and provides 1-click toggles for Global and each Named Context. */
+function ActiveContextsCard({ resource }: { readonly resource: Resource.Resource }) {
+  const names = useNames();
+  const rulesQuery = useQuery(Api.rules);
+  const allRules = (rulesQuery.data ?? []).filter((rule) => rule.enabled);
+  const toggle = useMutation({
+    mutationFn: ({
+      contextId,
+      state,
+    }: {
+      readonly contextId: NamedContext.ContextId | null;
+      readonly state: QuickState;
+    }) =>
+      runtime.runPromise(
+        Rules.setState({
+          owner: Rule.Owner.cases.User.make({}),
+          contextId,
+          action: actionOfState[state],
+          targets: [Bundle.Item.cases.Resource.make({ resourceId: resource.id })],
+        }),
+      ),
+    meta: { error: { title: `Could not update ${resource.name}` }, invalidates: Api.ruleChanges },
+  });
+
+  const places: ReadonlyArray<{
+    readonly key: string;
+    readonly label: string;
+    readonly contextId: NamedContext.ContextId | null;
+    readonly icon: "global" | "context";
+  }> = [
+    { key: "global", label: "Global (everywhere)", contextId: null, icon: "global" },
+    ...names.contexts.map((ctx) => ({
+      key: ctx.id,
+      label: ctx.name,
+      contextId: ctx.id,
+      icon: "context" as const,
+    })),
+  ];
+
+  const directStateIn = (contextId: NamedContext.ContextId | null): QuickState | null => {
+    const matching = allRules.filter(
+      (rule) =>
+        rule.contextId === contextId &&
+        Rule.conditionCount(rule.when) === 0 &&
+        (ruleTargetsResource(rule.on, resource.id) ||
+          ruleTargetsResource(rule.offer, resource.id) ||
+          ruleTargetsResource(rule.off, resource.id)),
+    );
+    if (matching.some((r) => ruleTargetsResource(r.off, resource.id))) {
+      return "off";
+    }
+    if (matching.some((r) => ruleTargetsResource(r.offer, resource.id))) {
+      return "request";
+    }
+    if (matching.some((r) => ruleTargetsResource(r.on, resource.id))) {
+      return "on";
+    }
+    return null;
+  };
+
+  const mentioningRules = allRules.filter(
+    (rule) =>
+      ruleTargetsResource(rule.on, resource.id) ||
+      ruleTargetsResource(rule.offer, resource.id) ||
+      ruleTargetsResource(rule.off, resource.id),
+  );
+
+  return (
+    <Card>
+      <CardHeader>
+        <CardTitle>Active in contexts</CardTitle>
+        <CardDescription>
+          Quickly turn this server on, on request, or off globally or in any named context.
+        </CardDescription>
+        <CardAction>
+          <Link to="/rules" search={{}} className={cn(buttonVariants({ variant: "outline", size: "sm" }))}>
+            Manage rules
+          </Link>
+        </CardAction>
+      </CardHeader>
+      <CardContent className="grid gap-3">
+        <div className="divide-y rounded-lg border">
+          {places.map((place) => {
+            const current = directStateIn(place.contextId);
+            const pending = toggle.isPending && toggle.variables.contextId === place.contextId;
+            return (
+              <div key={place.key} className="flex flex-wrap items-center justify-between gap-2 px-3 py-2 text-sm">
+                <span className="flex items-center gap-2 font-medium">
+                  {place.icon === "global" ? (
+                    <Globe className="size-4 text-muted-foreground" />
+                  ) : (
+                    <MapPin className="size-4 text-muted-foreground" />
+                  )}
+                  <span>{place.label}</span>
+                </span>
+                <ToggleGroup
+                  size="sm"
+                  variant="outline"
+                  spacing={0}
+                  aria-label={`${resource.name} in ${place.label}`}
+                  value={current === null ? [] : [current]}
+                  disabled={pending}
+                  onValueChange={(next: Array<string>) => {
+                    const [picked] = next;
+                    if ((picked === "on" || picked === "request" || picked === "off") && picked !== current) {
+                      toggle.mutate({ contextId: place.contextId, state: picked });
+                    }
+                  }}
+                >
+                  <ToggleGroupItem value="on" className="h-6 px-2 text-xs">
+                    On
+                  </ToggleGroupItem>
+                  <ToggleGroupItem value="request" className="h-6 px-2 text-xs">
+                    Ask
+                  </ToggleGroupItem>
+                  <ToggleGroupItem value="off" className="h-6 px-2 text-xs">
+                    Off
+                  </ToggleGroupItem>
+                </ToggleGroup>
+              </div>
+            );
+          })}
+        </div>
+        {mentioningRules.length === 0 ? null : (
+          <p className="text-xs text-muted-foreground">
+            Referenced by {mentioningRules.length} rule{mentioningRules.length === 1 ? "" : "s"}:{" "}
+            {mentioningRules.map((r) => r.name).join(", ")}.
+          </p>
+        )}
+      </CardContent>
+    </Card>
+  );
 }
 
 const isHttpUrl = Schema.is(Resource.HttpUrl);
@@ -206,7 +344,7 @@ const OverviewForm = formSchema(
     description: Schema.String,
     url: Schema.String,
     timeout: Schema.String,
-    tags: Schema.Array(Schema.String),
+    labels: Schema.Array(Schema.String),
   },
   (value) => [
     [["name"], value.name.trim() !== "", "Give it a name"],
@@ -230,7 +368,6 @@ function OverviewTab({
 }) {
   const resources = useQuery(Api.resources);
   const save = useMutation({
-    // A new URL may list other tools.
     meta: {
       error: { title: "Could not save the server" },
       invalidates: [Api.keys.resources, Api.keys.serverToolsOf(resource.id)],
@@ -246,7 +383,7 @@ function OverviewTab({
           spec: Resource.ResourceSpec.cases.McpServer.make(
             timeout === "" ? rest : { ...rest, callTimeoutSeconds: Number(timeout) },
           ),
-          tags: value.tags,
+          labels: value.labels,
         }),
       );
     },
@@ -257,7 +394,7 @@ function OverviewTab({
       description: resource.description,
       url: spec.url,
       timeout: spec.callTimeoutSeconds === undefined ? "" : String(spec.callTimeoutSeconds),
-      tags: resource.tags,
+      labels: resource.labels,
     } satisfies typeof OverviewForm.Type,
     validators: { onChange: OverviewForm },
     onSubmit: ({ value }) =>
@@ -269,7 +406,7 @@ function OverviewTab({
   return (
     <Card>
       <CardHeader>
-        <CardTitle>Overview</CardTitle>
+        <CardTitle>Server settings</CardTitle>
         <CardDescription>
           ID <span className="font-mono">{resource.id}</span>: harnesses see its tools as{" "}
           <span className="font-mono">{resource.id}__tool</span>.
@@ -299,9 +436,9 @@ function OverviewTab({
                 )}
               </form.AppField>
             </div>
-            <form.AppField name="tags">
+            <form.AppField name="labels">
               {(field) => (
-                <field.TagsField suggestions={tagSuggestions(resources.data ?? [])} fixed={resource.autoTags} />
+                <field.TagsField suggestions={tagSuggestions(resources.data ?? [])} fixed={resource.autoLabels} />
               )}
             </form.AppField>
           </fieldset>
@@ -349,7 +486,6 @@ function AuthTab({
   const save = useMutation({
     mutationFn: (values: AuthValues) =>
       runtime.runPromise(Servers.saveAuth(resource, authSpecOf(spec, values), clientSecretsOf(values))),
-    // Other ways in reach the server differently: other connections, other tools.
     meta: {
       error: { title: "Could not save how people get in" },
       invalidates: [Api.keys.resources, ...connectionChanges],

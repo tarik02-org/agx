@@ -183,18 +183,21 @@ describe("organization members", () => {
           VALUES ('rt-leave', 'rt-leave', 'leave', ${member}, ${laptop.id}, '[]'::jsonb, now(), now() + interval '30 days')
         `;
         yield* configuration.createRule(memberMembership, member, {
+          name: "Member laptop rule",
           owner: Rule.Owner.cases.User.make({}),
-          when: { tags: [`client:${laptop.name}`] },
+          when: { signals: [`client:${laptop.name}`] },
           on: [target],
           mode: "default",
         });
         const kept = yield* configuration.createRule(ownerMembership, owner, {
+          name: "Stays rule",
           owner: Rule.Owner.cases.User.make({}),
           on: [target],
           mode: "default",
           userId: stays,
         });
         yield* configuration.createRule(ownerMembership, owner, {
+          name: "Member rule",
           owner: Rule.Owner.cases.User.make({}),
           on: [target],
           mode: "default",

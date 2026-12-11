@@ -1,9 +1,10 @@
 export * as HubApi from "./HubApi.ts";
 export * as Bundle from "./Bundle.ts";
 export * as Client from "./Client.ts";
-export * as ContextTag from "./ContextTag.ts";
+export * as ContextSignal from "./ContextSignal.ts";
 export * as Credential from "./Credential.ts";
 export * as Harness from "./Harness.ts";
+export * as NamedContext from "./NamedContext.ts";
 export * as OAuthConsent from "./OAuthConsent.ts";
 export * as Organization from "./Organization.ts";
 export * as Resource from "./Resource.ts";
