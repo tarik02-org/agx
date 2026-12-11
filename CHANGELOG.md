@@ -6,6 +6,22 @@ From 0.3.0 each release's entry is written from the changesets of the pull reque
 contains, under the version pull request; before it, release-please wrote them from pull
 request titles. See [Releasing](docs/development/releasing.md).
 
+## [0.3.0](https://github.com/tarik02-org/agx/compare/v0.2.3...v0.3.0) (2026-12-11)
+
+### Major changes
+
+- The state database starts over from one squashed schema: a `state.db` of agx 0.2 is refused with a message naming the file. Export local configuration with the earlier agx (`agx config export`), then move the file away; logins and stored secrets must be set again. MCP launch context renames `context.session` to `context.launch`, sent as `X-Agx-Launch`; `X-Agx-Harness` carries `claude-code` for Claude Code, and `X-Agx-Harness-Name` becomes `X-Agx-Harness-Definition`. The built-in `agx` server's `update_configuration` takes `add_package`, and `get_resource` returns a skill with snake_case keys. ([#99](https://github.com/tarik02-org/agx/pull/99))
+
+### Minor changes
+
+- agx hub: run long-running and approval-gated tool calls durably in the background, with `hub_call_start`, `hub_call_status`, `hub_call_wait`, `hub_call_list`, and Standard Webhooks-signed HTTPS `hub_call_watch` callbacks. Removes `AGX_HUB_APPROVAL_WAIT` (no alias) and replaces it with `AGX_HUB_BACKGROUND_AFTER`, lowering the default inline wait from 5 minutes to 45 seconds. ([#106](https://github.com/tarik02-org/agx/pull/106))
+- agx hub, the self-hosted server that gives every harness one MCP endpoint, now lives in the agx repository and is released with agx: every release, nightly and preview has the agx binaries and the hub's image, `ghcr.io/tarik02-org/agx-hub`, with one version for both. This release breaks the hub's schema, API, MCP tools and configuration: machines are clients, the hub's own tools are `hub_*` with snake_case arguments, one `AGX_HUB_SECRET` replaces the master key and auth secret, and API tokens start `agxh_`. A rule now turns targets on, offers them on request and turns them off in one batch, edited by kind in the web app, and tightens tools by name or by pattern (`delete_*`). A database of an earlier hub is not upgraded automatically. ([#99](https://github.com/tarik02-org/agx/pull/99))
+- Shorten Claude Code skill plugin prefix from `agx-managed:<name>` to `agx:<name>`. ([#108](https://github.com/tarik02-org/agx/pull/108))
+
+### Patch changes
+
+- agx hub: while a sign-in to a server waits, Register again signs in with a new client registration, for a provider that forgot agx hub's and shows its own error page. ([#105](https://github.com/tarik02-org/agx/pull/105))
+
 ## [0.2.3](https://github.com/tarik02-org/agx/compare/v0.2.2...v0.2.3) (2026-12-08)
 
 
