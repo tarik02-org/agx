@@ -39,6 +39,10 @@ func SkillNames(s *config.Snapshot) map[config.ID]string {
 // layout names the format of artifact directories; v3 keys them by content.
 const layout = "v3"
 
+// claudePluginName is included in the artifact digest so renaming it invalidates cached plugins
+// without changing layout, keeping RemoveUnusedArtifacts able to sweep older directories.
+const claudePluginName = "agx"
+
 const (
 	// unusedArtifacts is how long an artifact directory no launch uses is kept, for launches
 	// that select the same content again.
@@ -67,9 +71,10 @@ func (l Launch) Materialize() (string, error) {
 		}
 	}
 	name := layout + "-" + config.Digest(struct {
+		Plugin       string
 		Skills       []skill
 		Instructions string
-	}{selected, string(text)})
+	}{claudePluginName, selected, string(text)})
 	parent := filepath.Join(l.Cache, "artifacts")
 	dest := filepath.Join(parent, name)
 	if err := os.MkdirAll(parent, 0o700); err != nil {
@@ -107,7 +112,7 @@ func (l Launch) Materialize() (string, error) {
 	}
 	if err := os.WriteFile(
 		filepath.Join(plugin, ".claude-plugin", "plugin.json"),
-		[]byte(`{"name": "agx-managed", "version": "1.0.0"}`+"\n"),
+		[]byte(`{"name": "`+claudePluginName+`", "version": "1.0.0"}`+"\n"),
 		0o600,
 	); err != nil {
 		return "", err
