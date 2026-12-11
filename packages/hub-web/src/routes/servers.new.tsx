@@ -240,7 +240,7 @@ const ServerForm = formSchema(
     url: Schema.String,
     name: Schema.String,
     id: Schema.String,
-    tags: Schema.Array(Schema.String),
+    labels: Schema.Array(Schema.String),
   },
   (value) => [
     [["url"], isHttpUrl(value.url.trim()), "Paste the server's http:// or https:// URL"],
@@ -330,7 +330,7 @@ function ServerStep({
       url: spec?.url ?? "",
       name: draft?.name ?? "",
       id: draft?.id ?? "",
-      tags: draft?.tags ?? [],
+      labels: draft?.labels ?? [],
     } satisfies typeof ServerForm.Type,
     validators: { onChange: ServerForm },
     onSubmit: ({ value, formApi }) =>
@@ -407,7 +407,7 @@ function ServerStep({
           </form.Subscribe>
         </div>
 
-        <form.AppField name="tags">
+        <form.AppField name="labels">
           {(field) => <field.TagsField suggestions={tagSuggestions(resources.data ?? [])} />}
         </form.AppField>
       </StepCard>

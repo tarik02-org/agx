@@ -13,6 +13,11 @@ export const update = Effect.fn("Rules.update")(function* (ruleId: Rule.RuleId, 
   return yield* api.rules.update({ params: { ruleId }, payload });
 });
 
+export const edit = Effect.fn("Rules.edit")(function* (ruleId: Rule.RuleId, payload: Rule.EditRule) {
+  const api = yield* HubClient;
+  return yield* api.rules.edit({ params: { ruleId }, payload });
+});
+
 export const remove = Effect.fn("Rules.remove")(function* (ruleId: Rule.RuleId) {
   const api = yield* HubClient;
   return yield* api.rules.delete({ params: { ruleId } });

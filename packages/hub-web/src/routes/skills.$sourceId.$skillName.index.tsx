@@ -33,7 +33,7 @@ import {
 import { Badge } from "#/components/ui/badge.tsx";
 import { Button } from "#/components/ui/button.tsx";
 import { Card } from "#/components/ui/card.tsx";
-import { DialogBody, DialogDescription, DialogFooter, DialogHeader, DialogTitle } from "#/components/ui/dialog.tsx";
+import { DialogBody, DialogDescription, DialogHeader, DialogTitle } from "#/components/ui/dialog.tsx";
 import { SelectControl } from "#/components/choice.tsx";
 import { Table, TableBody, TableCell, TableHead, TableHeader, TableRow } from "#/components/ui/table.tsx";
 import { Tabs, TabsList, TabsTrigger } from "#/components/ui/tabs.tsx";
@@ -666,7 +666,13 @@ function ForkFields({
   });
   return (
     <form className="contents" noValidate onSubmit={submitHandler(form)}>
-      <DialogHeader>
+      <DialogHeader
+        actions={
+          <form.AppForm>
+            <form.SubmitButton pendingLabel="Forking…">Fork</form.SubmitButton>
+          </form.AppForm>
+        }
+      >
         <DialogTitle>Fork {skillLabel(skillName)}</DialogTitle>
         <DialogDescription>
           Copies version <CommitLabel commit={commit} /> into a local source to edit it. The fork remembers where it
@@ -715,11 +721,6 @@ function ForkFields({
           {(field) => <field.SwitchField label="Create a skill resource for the fork (unless its ID is taken)" />}
         </form.AppField>
       </DialogBody>
-      <DialogFooter>
-        <form.AppForm>
-          <form.SubmitButton pendingLabel="Forking…">Fork</form.SubmitButton>
-        </form.AppForm>
-      </DialogFooter>
     </form>
   );
 }

@@ -1,5 +1,5 @@
 import * as Client from "@agx-hub/domain/Client";
-import * as ContextTag from "@agx-hub/domain/ContextTag";
+import * as ContextSignal from "@agx-hub/domain/ContextSignal";
 import * as Organization from "@agx-hub/domain/Organization";
 import * as Resource from "@agx-hub/domain/Resource";
 import type * as Session from "@agx-hub/domain/Session";
@@ -82,7 +82,7 @@ export const makeClients = Effect.fn("makeClients")(function* () {
       userId,
       slug: Resource.slugify(request.name),
       name: request.name,
-      tags: request.tags ?? [],
+      signals: request.signals ?? [],
       toolLoading: request.toolLoading ?? "native",
       manage: request.manage ?? false,
     });
@@ -104,7 +104,7 @@ export const makeClients = Effect.fn("makeClients")(function* () {
       userId,
       clientId,
       name,
-      tags: request.tags ?? current.tags,
+      signals: request.signals ?? current.signals,
       toolLoading: request.toolLoading ?? current.toolLoading,
       manage: request.manage ?? current.manage,
     });
@@ -118,7 +118,7 @@ export const makeClients = Effect.fn("makeClients")(function* () {
     const client = yield* get(userId, clientId);
     yield* transactions.run(
       Effect.gen(function* () {
-        yield* rules.dropClientTag({ userId, tag: ContextTag.client(client.slug) });
+        yield* rules.dropClientSignal({ userId, signal: ContextSignal.client(client.slug) });
         yield* deleteClient(userId, clientId).pipe(Effect.provideContext(stores));
       }),
     );

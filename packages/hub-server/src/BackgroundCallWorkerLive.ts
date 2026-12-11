@@ -1,6 +1,6 @@
 import * as Approval from "@agx-hub/domain/Approval";
 import * as Client from "@agx-hub/domain/Client";
-import * as ContextTag from "@agx-hub/domain/ContextTag";
+import * as ContextSignal from "@agx-hub/domain/ContextSignal";
 import * as Resource from "@agx-hub/domain/Resource";
 import * as Selection from "@agx-hub/domain/Selection";
 import * as McpError from "@agx-hub/mcp/McpError";
@@ -169,20 +169,20 @@ export const makeBackgroundCallWorker = Effect.fn("makeBackgroundCallWorker")(fu
           const kept = yield* contexts.get(key.value);
           const context = Selection.Context.guards.None(kept.context) ? payload.headersContext : kept.context;
           const harness = payload.headersHarness ?? kept.harness;
-          const tags = SelectionEngine.contextTags(
+          const signals = SelectionEngine.contextSignals(
             client.value,
             harness,
-            ...[kept.tags, payload.headersTags].map(ContextTag.withoutReserved),
+            ...[kept.signals, payload.headersSignals].map(ContextSignal.withoutReserved),
             payload.headersHarnessDefinition === null
               ? []
-              : [ContextTag.harnessDefinition(payload.headersHarnessDefinition)],
+              : [ContextSignal.harnessDefinition(payload.headersHarnessDefinition)],
           );
           const selection = yield* configuration.resolve(
             organizationId,
             call.userId,
             client.value,
             context,
-            tags,
+            signals,
             kept.grants.resources,
           );
           const credential: HarnessAuth.HarnessCredential =
@@ -202,7 +202,7 @@ export const makeBackgroundCallWorker = Effect.fn("makeBackgroundCallWorker")(fu
                 id: client.value.id,
                 slug: client.value.slug,
                 name: client.value.name,
-                tags: client.value.tags,
+                signals: client.value.signals,
                 toolLoading: client.value.toolLoading,
                 manage: client.value.manage,
               },
@@ -214,7 +214,7 @@ export const makeBackgroundCallWorker = Effect.fn("makeBackgroundCallWorker")(fu
             selection,
             headers: {
               context: payload.headersContext,
-              tags: payload.headersTags,
+              signals: payload.headersSignals,
               harness: payload.headersHarness,
               harnessDefinition: payload.headersHarnessDefinition,
             },

@@ -19,7 +19,7 @@ export const addServer = (context: ManagementTool.Context): McpServer.Tool<never
       "(on for you unless enable says otherwise) and, when it needs a sign-in or token, answers the link for the " +
       "user to open. Never pass tokens: agx hub asks the user for them itself. Its tools appear in this session once " +
       "it is connected.\n" +
-      'Example: {"url":"https://mcp.linear.app/mcp","tags":["work"]}',
+      'Example: {"url":"https://mcp.linear.app/mcp","labels":["work"]}',
     annotations: { destructiveHint: false, idempotentHint: false, openWorldHint: true },
     parameters: ManagementInput.AddServerParameters,
     handler: (params) =>
@@ -52,7 +52,7 @@ export const addServer = (context: ManagementTool.Context): McpServer.Tool<never
                   auth: ServerProbe.suggestedAuth(found),
                   policy: Resource.defaultPolicy,
                 }),
-                tags: params.tags ?? [],
+                labels: params.labels ?? [],
                 personal: params.organization !== true,
               });
               yield* ManagementApply.enableResource(context, resource.id, params.enable ?? "me");

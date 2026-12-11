@@ -1,7 +1,8 @@
 import * as DateTime from "effect/DateTime";
 import * as Schema from "effect/Schema";
+import type * as Types from "effect/Types";
 import * as Bundle from "./Bundle.ts";
-import * as ContextTag from "./ContextTag.ts";
+import * as NamedContext from "./NamedContext.ts";
 import * as Resource from "./Resource.ts";
 import * as Session from "./Session.ts";
 import * as Team from "./Team.ts";
@@ -33,63 +34,19 @@ export const ownerKindOf = (owner: { readonly _tag: Owner["_tag"] }): OwnerKind 
 export const teamOf = (owner: Owner): Team.TeamId | undefined =>
   Owner.match(owner, { Org: () => undefined, Team: ({ teamId }) => teamId, User: () => undefined });
 
-const Pattern = Schema.Trimmed.check(Schema.isMinLength(1), Schema.isMaxLength(1000));
-
-const values = <S extends Schema.Top>(value: S) =>
-  Schema.optionalKey(Schema.Array(value).check(Schema.isMinLength(1), Schema.isMaxLength(50)));
-
 /**
- * When a rule applies: every condition given must hold. No condition means always.
- *
- * - `tags`: context tags (`ContextTag`), grouped by key, the part before the first `:`: `harness:codex` and
- *   `harness:opencode` form the `harness` group, `work` and `server` the group of tags without a key. Each group holds
- *   when the context has any of its tags; every group must hold. So `[harness:codex, harness:opencode, work]` is
- *   "from codex or opencode, on a client tagged work";
- * - `path`: a `/`-separated glob (`*`, `?`, `**`, `{a,b}`, `[…]`) matched against the context's path and each of its
- *   ancestors, so `/work/acme/*` also covers `/work/acme/api/src`; any of them may match;
- * - `gitRemote`: a glob over the normalized remote `host/owner/repo` (`git@github.com:org/repo.git` becomes
- *   `github.com/org/repo`), such as `github.com/org/*`; any of them may match.
+ * When a rule applies (inline conditions, or refinement on top of a named context): every condition given must hold.
+ * Empty means everywhere (or only the referenced named context's clauses).
  */
-export const Conditions = Schema.Struct({
-  tags: values(ContextTag.ContextTag),
-  path: values(Pattern),
-  gitRemote: values(Pattern),
-});
-export type Conditions = typeof Conditions.Type;
+export const Conditions = NamedContext.MatchClause;
+export type Conditions = NamedContext.MatchClause;
 
-export const conditionKinds = ["tags", "path", "gitRemote"] as const;
-export type ConditionKind = (typeof conditionKinds)[number];
+export const conditionKinds = NamedContext.clauseKinds;
+export type ConditionKind = NamedContext.ClauseKind;
 
-/**
- * Conditions from lists of values: each list without repeats and sorted, empty ones left out. Two rules apply in the
- * same places exactly when their conditions made this way are equal.
- */
-export const conditionsOf = (lists: {
-  readonly [K in ConditionKind]?: ReadonlyArray<string> | undefined;
-}): Conditions => {
-  const when: { -readonly [K in ConditionKind]?: ReadonlyArray<string> } = {};
-  for (const kind of conditionKinds) {
-    const unique = [...new Set(lists[kind] ?? [])].toSorted();
-    if (unique.length > 0) {
-      when[kind] = unique;
-    }
-  }
-  return when;
-};
-
-/** Whether two rules apply in the same places: the same values for each condition, in any order. */
-export const sameConditions = (a: Conditions, b: Conditions): boolean =>
-  conditionKinds.every((kind) => {
-    const left = new Set(a[kind] ?? []);
-    const right = new Set(b[kind] ?? []);
-    return left.size === right.size && [...left].every((value) => right.has(value));
-  });
-
-/** How many conditions a rule has, each tag group one: more is more specific. */
-export const conditionCount = (when: Conditions): number =>
-  ContextTag.groups(when.tags ?? []).length +
-  (when.path === undefined ? 0 : 1) +
-  (when.gitRemote === undefined ? 0 : 1);
+export const conditionsOf = NamedContext.clauseOf;
+export const sameConditions = NamedContext.sameClause;
+export const conditionCount = NamedContext.conditionCount;
 
 /**
  * How an addition of an org or team rule reaches members:
@@ -111,6 +68,20 @@ export type CascadeMode = typeof CascadeMode.Type;
 export const Action = Schema.Literals(["add", "request", "remove"]);
 export type Action = typeof Action.Type;
 
+/**
+ * How a rule was created:
+ *
+ * - `manual`: curated named rule with human intent; quick toggles never overwrite its name or description;
+ * - `quick`: per-context quick-toggle bucket managed by switches / `setState`;
+ * - `grant`: created from approving an access request (`hub_request_access`), storing the request's reason.
+ */
+export const RuleKind = Schema.Literals(["manual", "quick", "grant"]);
+export type RuleKind = typeof RuleKind.Type;
+
+/** Explicit priority within an owner tier: higher strictly dominates lower. Default is `0`. */
+export const Priority = Schema.Int.check(Schema.isBetween({ minimum: -1000, maximum: 1000 }));
+export type Priority = typeof Priority.Type;
+
 /** A rule's lists of targets, by what it does to them, in the order a rule applies them. */
 export const lists = ["on", "offer", "off"] as const;
 export type List = (typeof lists)[number];
@@ -122,25 +93,41 @@ export const actionOf: Readonly<Record<List, Action>> = { on: "add", offer: "req
 export const listOf: Readonly<Record<Action, List>> = { add: "on", request: "offer", remove: "off" };
 
 /**
- * A stricter tool policy for one MCP server: a floor for its tools (`default`) and policies by tool name or by
- * pattern (`Resource.ToolPattern`: `delete_*`, `*_write`, `*`). A tool's own name wins over patterns, then the
- * pattern with the most literal characters, then, between patterns as long, the stricter policy (`Resource.policyOf`).
+ * What a tightening key names: one MCP server (`github`), every MCP server carrying a resource label (`label:work`),
+ * or every selected MCP server (`*`).
+ */
+export const TighteningKey = Schema.String.check(
+  Schema.isPattern(/^(?:\*|label:[a-z0-9][a-z0-9:/._-]{0,99}|[a-z0-9][a-z0-9-]{0,62})$/, {
+    message: "Use an MCP server ID, label:<label>, or *",
+  }),
+);
+export type TighteningKey = typeof TighteningKey.Type;
+
+export const isAllTighteningKey = (key: string): boolean => key === "*";
+
+export const labelOfTighteningKey = (key: string): Resource.Label | undefined =>
+  key.startsWith("label:") ? key.slice("label:".length) : undefined;
+
+/**
+ * A stricter tool policy for MCP servers: a floor (`default`), optional annotation overrides (`readOnly`, `write`,
+ * `destructive`), and policies by tool name or pattern (`Resource.ToolPattern`). A tightening never loosens the
+ * server's own policy: calls get the strictest of the server's policy and every applying tightening.
  */
 export const Tightening = Schema.Struct({
   default: Resource.ToolPolicy,
+  annotations: Schema.optionalKey(Resource.AnnotationPolicies),
   tools: Schema.Record(Resource.ToolPattern, Resource.ToolPolicy).check(Schema.isMaxProperties(500)),
 });
 export type Tightening = typeof Tightening.Type;
 
 /**
- * Stricter tool policies a rule sets for MCP servers among the targets it turns on or offers, by resource ID. A
- * tightening never loosens: a call gets the strictest of the server's own policy and the tightenings of every rule
- * that applies (`Resource.toolPolicy`), so `allow` in one means "nothing tightened".
+ * Stricter tool policies a rule applies to matching MCP servers (`<serverId>`, `label:<label>`, or `*`). Tightenings
+ * apply if and only if a server is selected or requestable — a policy-only rule never turns a server on.
  */
-export const Tightenings = Schema.Record(Resource.ResourceId, Tightening);
+export const Tightenings = Schema.Record(TighteningKey, Tightening);
 export type Tightenings = typeof Tightenings.Type;
 
-/** Targets of one list of a rule: resources, bundles and tags, each once, in the order they were added. */
+/** Targets of one list of a rule: resources, bundles and labels, each once, in the order they were added. */
 export const TargetList = Schema.Array(Bundle.Item).check(Schema.isMaxLength(500));
 
 /** Targets of one action, at least one: what `Selection.SetState` changes. */
@@ -148,30 +135,31 @@ export const Targets = Schema.Array(Bundle.Item).check(Schema.isMinLength(1), Sc
 
 /**
  * What a rule does, list by list: the targets it turns on (`on`), offers on request (`offer`) and turns off (`off`).
- * A target is in one list at most, and a rule has at least one. A rule applies its lists in this order, so a resource
- * two of them reach through bundles or tags ends as the later says: `on` a bundle, `off` one resource in it.
+ * A target is in one list at most. A rule applies its lists in this order, so a resource two of them reach through
+ * bundles or labels ends as the later says: `on` a bundle, `off` one resource in it.
  */
 export const TargetLists = Schema.Struct({ on: TargetList, offer: TargetList, off: TargetList });
 export type TargetLists = typeof TargetLists.Type;
 
 /**
- * Turns resources, bundles and tags (its targets) on, offers them on request or turns them off for an owner when its
- * conditions hold. Owner, conditions, mode and expiry are what a rule is; an owner has one rule for each, so its
- * targets come in one batch, each in the list of what the rule does to it.
+ * A named rule: turns targets on, offers them on request, turns them off, and/or tightens MCP tool policies for an
+ * owner when its named context and/or inline conditions match.
  */
 export const Rule = Schema.Struct({
   id: RuleId,
+  name: Schema.String,
+  description: Schema.String,
+  enabled: Schema.Boolean,
+  priority: Priority,
+  kind: RuleKind,
   owner: Owner,
+  contextId: Schema.NullOr(NamedContext.ContextId),
   when: Conditions,
   ...TargetLists.fields,
   /** How what it turns on reaches members (org and team rules); `default` for everything else. */
   mode: CascadeMode,
   tighten: Tightenings,
-  /**
-   * When the rule stops applying (a grant for some hours); `null` for good. An expired rule is left out of selections
-   * and listings, and the cleanup worker deletes it. Part of what a rule is, beside owner, conditions and mode, so a
-   * time-limited grant never makes a lasting batch expire with it.
-   */
+  /** When the rule stops applying (a temporary grant); `null` for good. */
   expiresAt: Schema.NullOr(Schema.DateTimeUtcFromString),
   /** The person a user rule belongs to; `null` for org and team rules. */
   userId: Schema.NullOr(Session.UserId),
@@ -182,47 +170,47 @@ export type Rule = typeof Rule.Type;
 const listInput = Schema.optionalKey(TargetList);
 
 /**
- * A rule to add: its lists of targets (an absent one empty), at least one target in all, each in one list. When the
- * owner already has a rule with the same conditions, mode and expiry, the targets join it, each into its list here
- * (leaving another list of it), and that rule is answered: rules stay one per owner, conditions, mode and expiry.
+ * A rule to create: always creates a distinct named rule (no scope-bucket auto-merging). Must carry at least one
+ * target (`on`/`offer`/`off`) or at least one policy tightening (`tighten`).
  */
 export const CreateRule = Schema.Struct({
+  name: Resource.DisplayName,
+  description: Schema.optionalKey(Resource.Description),
+  enabled: Schema.optionalKey(Schema.Boolean),
+  priority: Schema.optionalKey(Priority),
+  kind: Schema.optionalKey(RuleKind),
   owner: Owner,
-  /** Absent means always. */
+  contextId: Schema.optionalKey(Schema.NullOr(NamedContext.ContextId)),
+  /** Absent means no inline refinement (matches everywhere when `contextId` is also absent). */
   when: Schema.optionalKey(Conditions),
   on: listInput,
   offer: listInput,
   off: listInput,
   /** How what it turns on reaches members: only org and team rules take another than `default`. */
   mode: CascadeMode,
-  /** Absent means none. Joining an existing rule, these replace its tightenings of the same servers. */
   tighten: Schema.optionalKey(Tightenings),
   /** Absent means for good. */
   expiresAt: Schema.optionalKey(Schema.NullOr(Schema.DateTimeUtcFromString)),
-  /**
-   * The member a user rule is for: owners and admins assign resources or bundles to one person. Absent, the rule is
-   * the caller's.
-   */
+  /** The member a user rule is for (owners and admins); absent means the caller. */
   userId: Schema.optional(Session.UserId),
 });
 export type CreateRule = typeof CreateRule.Type;
 
-/**
- * A rule as changed: owner, conditions, target lists and mode replaced, its ID and age kept. Whoever may delete the
- * rule and create the new one may change it; `userId` moves a user rule to another member (owners and admins). A
- * change that would make it equal another rule of the owner (same conditions, mode and expiry) is refused.
- */
+/** Replaces a rule's definition while preserving its ID and creation order. */
 export const UpdateRule = CreateRule;
 export type UpdateRule = CreateRule;
 
 /**
- * A change to one rule's batch: conditions replaced when given; targets put in a list (`on`, `offer`, `off`; one in
- * another list of the rule moves) and taken out of whichever list has them (`removeTargets`, equal ones). A rule left
- * without targets is deleted; a server it no longer turns on or offers takes its tightening with it.
+ * A patch to one rule: metadata (`name`, `description`, `enabled`, `priority`), context/conditions, target list
+ * additions/removals, and tightenings. A rule left without targets and without tightenings is deleted.
  */
 export const EditRule = Schema.Struct({
+  name: Schema.optionalKey(Resource.DisplayName),
+  description: Schema.optionalKey(Resource.Description),
+  enabled: Schema.optionalKey(Schema.Boolean),
+  priority: Schema.optionalKey(Priority),
+  contextId: Schema.optionalKey(Schema.NullOr(NamedContext.ContextId)),
   when: Schema.optionalKey(Conditions),
-  /** Replaces the tightenings of the servers named; one that tightens nothing (`allow`, no tools) drops it. */
   tighten: Schema.optionalKey(Tightenings),
   on: listInput,
   offer: listInput,
@@ -231,7 +219,7 @@ export const EditRule = Schema.Struct({
 });
 export type EditRule = typeof EditRule.Type;
 
-/** The rule after an edit; `null` when it lost its last target and was deleted. */
+/** The rule after an edit; `null` when it lost its last target and tightening and was deleted. */
 export const EditedRule = Schema.NullOr(Rule);
 export type EditedRule = typeof EditedRule.Type;
 
@@ -257,13 +245,13 @@ export const repeatedTarget = (rule: TargetLists): Bundle.Item | undefined => {
   )?.target;
 };
 
-/** Whether two targets are the same: the same resource with the same connection, bundle or tag. */
+/** Whether two targets are the same: the same resource with the same connection, bundle or label. */
 export const sameTarget = (a: Bundle.Item, b: Bundle.Item): boolean =>
   Bundle.Item.match(a, {
     Resource: ({ resourceId, connection }) =>
       Bundle.Item.guards.Resource(b) && b.resourceId === resourceId && b.connection === connection,
     Bundle: ({ bundleId }) => Bundle.Item.guards.Bundle(b) && b.bundleId === bundleId,
-    Tag: ({ tag }) => Bundle.Item.guards.Tag(b) && b.tag === tag,
+    Label: ({ label }) => Bundle.Item.guards.Label(b) && b.label === label,
   });
 
 /** Whether two owners are the same: the same tier, and for teams the same team. */
@@ -274,27 +262,69 @@ export const sameOwner = (a: Owner, b: Owner): boolean =>
 export const isExpired = (rule: { readonly expiresAt: DateTime.Utc | null }, now: DateTime.Utc): boolean =>
   rule.expiresAt !== null && DateTime.isLessThanOrEqualTo(rule.expiresAt, now);
 
-/**
- * A tightening without what tightens nothing: entries looser than its floor, and entries as strict as the floor
- * unless a stricter pattern would otherwise decide their tools (`delete_*: block` beside `delete_draft: allow`).
- */
-export const normalizeTightening = (policy: Tightening): Tightening => {
-  const shadowed = Object.entries(policy.tools).some(
-    ([tool, value]) => Resource.isWildcard(tool) && Resource.stricter(policy.default, value) !== policy.default,
-  );
-  return {
-    default: policy.default,
-    tools: Object.fromEntries(
-      Object.entries(policy.tools).filter(([, value]) =>
-        value === policy.default ? shadowed : Resource.stricter(policy.default, value) === value,
-      ),
-    ),
-  };
+/** Whether an annotation policy block has any non-redundant entries relative to `floor`. */
+const cleanAnnotations = (
+  annotations: Resource.AnnotationPolicies | undefined,
+  floor: Resource.ToolPolicy,
+): Resource.AnnotationPolicies | undefined => {
+  if (annotations === undefined) {
+    return undefined;
+  }
+  const next: Types.Mutable<Resource.AnnotationPolicies> = {};
+  if (annotations.readOnly !== undefined && annotations.readOnly !== floor) {
+    next.readOnly = annotations.readOnly;
+  }
+  if (annotations.write !== undefined && annotations.write !== floor) {
+    next.write = annotations.write;
+  }
+  if (
+    annotations.destructive !== undefined &&
+    (annotations.destructive !== floor || next.readOnly !== undefined || next.write !== undefined)
+  ) {
+    next.destructive = annotations.destructive;
+  }
+  return next.readOnly === undefined && next.write === undefined && next.destructive === undefined ? undefined : next;
 };
 
-/** Whether a tightening tightens nothing. */
-export const isNoTightening = (policy: Tightening): boolean =>
-  policy.default === "allow" && Object.values(policy.tools).every((value) => value === "allow");
+/**
+ * A tightening with redundant entries removed while keeping exceptions to its own stricter `default`, annotation
+ * rules, or wildcard patterns (e.g. `default: "block"` with `annotations: { readOnly: "allow" }` or `delete_*: "block"`
+ * with `delete_draft: "allow"`).
+ */
+export const normalizeTightening = (policy: Tightening): Tightening => {
+  const annotations = cleanAnnotations(policy.annotations, policy.default);
+  const hasStricterFallback =
+    policy.default !== "allow" ||
+    annotations?.readOnly !== undefined ||
+    annotations?.write !== undefined ||
+    annotations?.destructive !== undefined ||
+    Object.entries(policy.tools).some(
+      ([tool, value]) => Resource.isWildcard(tool) && Resource.stricter(policy.default, value) !== policy.default,
+    );
+  const tools = Object.fromEntries(
+    Object.entries(policy.tools).filter(([, value]) => (hasStricterFallback ? true : value !== "allow")),
+  );
+  return annotations === undefined
+    ? { default: policy.default, tools }
+    : { default: policy.default, annotations, tools };
+};
+
+/** Whether a tightening tightens nothing at all. */
+export const isNoTightening = (policy: Tightening): boolean => {
+  if (policy.default !== "allow") {
+    return false;
+  }
+  const ann = policy.annotations;
+  if (
+    ann !== undefined &&
+    ((ann.readOnly !== undefined && ann.readOnly !== "allow") ||
+      (ann.write !== undefined && ann.write !== "allow") ||
+      (ann.destructive !== undefined && ann.destructive !== "allow"))
+  ) {
+    return false;
+  }
+  return Object.values(policy.tools).every((value) => value === "allow");
+};
 
 export class RuleNotFound extends Schema.TaggedError<RuleNotFound>()(
   "RuleNotFound",

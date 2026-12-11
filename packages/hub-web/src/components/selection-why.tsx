@@ -48,8 +48,11 @@ const decisiveStep = (entry: Selection.Entry, state: State): Selection.Step | un
     Match.exhaustive,
   );
 
-/** Who a step's rule is by, and what of its conditions matched: `You · harness codex · work`. */
+/** Who a step's rule is by, its name, and context/conditions. */
 const shortRule = (step: Selection.Step, names: Names): string => {
+  if (step.ruleName !== "") {
+    return step.contextName === null ? step.ruleName : `${step.ruleName} · ${step.contextName}`;
+  }
   const owner = Rule.Owner.match(step.owner, {
     Org: () => "Org",
     Team: (team) => names.teamName(team.teamId),
@@ -69,8 +72,8 @@ export const whyText = (entry: Selection.Entry, state: State, names: Names): str
     return state === "on" ? "selected" : state;
   }
   const how =
-    step.tag !== null
-      ? `tag ${step.tag}`
+    step.label !== null
+      ? `label ${step.label}`
       : step.via.length > 0
         ? `bundle ${names.bundleName(step.via.at(-1) ?? "")}`
         : "";
@@ -82,6 +85,7 @@ export const issueKey = (issue: Selection.Issue): string =>
   Selection.Issue.match(issue, {
     MissingResource: (missing) => `${missing.ruleId}:resource:${missing.resourceId}:${missing.via.join("/")}`,
     MissingBundle: (missing) => `${missing.ruleId}:bundle:${missing.bundleId}:${missing.via.join("/")}`,
+    MissingContext: (missing) => `${missing.ruleId}:context:${missing.contextId}`,
     BundleCycle: (cycle) => `${cycle.ruleId}:cycle:${cycle.path.join("/")}`,
     SkillNameConflict: (conflict) => `skill:${conflict.resourceId}:${conflict.servedName}`,
   });
@@ -96,6 +100,7 @@ export const issueText = (issue: Selection.Issue, names: Names): string =>
       `A rule names bundle ${missing.bundleId}, which does not exist${
         missing.via.length === 0 ? "" : ` (via bundle ${viaText(missing.via, names)})`
       }.`,
+    MissingContext: (missing) => `A rule references context ${missing.contextId}, which does not exist.`,
     BundleCycle: (cycle) => `Bundles include themselves: ${viaText(cycle.path, names)}; the cycle is skipped.`,
     SkillNameConflict: (conflict) =>
       `Skill resources ${names.resourceName(conflict.keptBy)} and ${names.resourceName(conflict.resourceId)} serve different skills as ${skillLabel(conflict.servedName)}; ` +
@@ -159,7 +164,9 @@ function PolicyOrigin({ entry, names }: { readonly entry: Selection.Entry; reado
         <li>The server: {policyText(spec.policy)}</li>
         {entry.tightenings.map((tightening) => (
           <li key={tightening.ruleId} className="flex flex-wrap items-center gap-1.5">
-            <span>{names.ownerLabel(tightening.owner)}</span>
+            <span className="font-medium text-foreground">{tightening.ruleName}</span>
+            {tightening.contextName === null ? null : <Badge variant="outline">{tightening.contextName}</Badge>}
+            <span>({names.ownerLabel(tightening.owner)})</span>
             {Rule.conditionCount(tightening.matched) === 0 ? null : <ConditionChips when={tightening.matched} />}
             <span>tightens: {policyText(tightening.policy)}</span>
           </li>
@@ -178,21 +185,26 @@ function Steps({ steps, names }: { readonly steps: ReadonlyArray<Selection.Step>
     <ol className="grid gap-1.5 text-sm">
       {steps.map((step, index) => (
         // A rule may reach a resource more than once, through different bundles
-        <li key={`${step.ruleId}:${index}`} className="flex flex-wrap items-center gap-1.5">
-          <span>{names.ownerLabel(step.owner)}</span>
-          {Rule.conditionCount(step.matched) === 0 ? null : <ConditionChips when={step.matched} />}
-          <ActionBadge action={step.action} />
-          {step.action === "add" && cascades(step.owner) ? <ModeBadge mode={step.mode} /> : null}
-          <span className="text-muted-foreground">→</span>
-          <Badge variant={outcomeVariant(step.outcome)}>{step.outcome}</Badge>
-          {step.via.length === 0 ? null : (
-            <span className="text-muted-foreground">via bundle {viaText(step.via, names)}</span>
-          )}
-          {step.tag === null ? null : (
-            <span className="text-muted-foreground">
-              via tag <span className="font-mono text-foreground">{step.tag}</span>
-            </span>
-          )}
+        <li key={`${step.ruleId}:${index}`} className="grid gap-0.5">
+          <div className="flex flex-wrap items-center gap-1.5">
+            <span className="font-medium">{step.ruleName}</span>
+            {step.contextName === null ? null : <Badge variant="outline">{step.contextName}</Badge>}
+            <span className="text-xs text-muted-foreground">{names.ownerLabel(step.owner)}</span>
+            {Rule.conditionCount(step.matched) === 0 ? null : <ConditionChips when={step.matched} />}
+            <ActionBadge action={step.action} />
+            {step.action === "add" && cascades(step.owner) ? <ModeBadge mode={step.mode} /> : null}
+            <span className="text-muted-foreground">→</span>
+            <Badge variant={outcomeVariant(step.outcome)}>{step.outcome}</Badge>
+            {step.via.length === 0 ? null : (
+              <span className="text-muted-foreground">via bundle {viaText(step.via, names)}</span>
+            )}
+            {step.label === null ? null : (
+              <span className="text-muted-foreground">
+                via label <span className="font-mono text-foreground">{step.label}</span>
+              </span>
+            )}
+          </div>
+          {step.ruleDescription === "" ? null : <p className="text-xs text-muted-foreground">{step.ruleDescription}</p>}
         </li>
       ))}
     </ol>

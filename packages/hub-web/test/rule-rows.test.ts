@@ -5,26 +5,26 @@ import type { TargetKind } from "../src/components/items-field.tsx";
 import { conflictIn, listsOfRows, newRow, rowsOf } from "../src/components/rule-rows.ts";
 
 const R = (id: string) => Bundle.Item.cases.Resource.make({ resourceId: Resource.ResourceId.make(id) });
-const T = (tag: string) => Bundle.Item.cases.Tag.make({ tag: Resource.Tag.make(tag) });
+const L = (label: string) => Bundle.Item.cases.Label.make({ label: Resource.Label.make(label) });
 
 const kindOfResource = (id: string): TargetKind =>
   id === "github" ? "mcp_server" : id === "review" || id === "tdd" ? "skill" : "missing";
 const kindOf = (item: Bundle.Item): TargetKind =>
-  Bundle.Item.guards.Resource(item) ? kindOfResource(item.resourceId) : "tag";
+  Bundle.Item.guards.Resource(item) ? kindOfResource(item.resourceId) : "label";
 
 describe("a rule's action rows", () => {
   it("group a rule's lists by verb, then kind, and flatten back", () => {
-    const lists = { on: [T("work"), R("github"), R("review")], offer: [], off: [R("tdd"), R("gone")] };
+    const lists = { on: [L("work"), R("github"), R("review")], offer: [], off: [R("tdd"), R("gone")] };
     const rows = rowsOf(lists, kindOf);
     expect(rows.map((row) => [row.verb, row.kind, row.targets.length])).toEqual([
       ["on", "skill", 1],
       ["on", "mcp_server", 1],
-      ["on", "tag", 1],
+      ["on", "label", 1],
       ["off", "skill", 1],
       ["off", "missing", 1],
     ]);
     expect(listsOfRows(rows)).toEqual({
-      on: [R("review"), R("github"), T("work")],
+      on: [R("review"), R("github"), L("work")],
       offer: [],
       off: [R("tdd"), R("gone")],
     });

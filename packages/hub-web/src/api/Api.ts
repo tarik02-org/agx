@@ -36,11 +36,12 @@ export const keys = {
   resources: ["resources"],
   instructionHistory: (resourceId: Resource.ResourceId) => ["resources", resourceId, "history"] as const,
   bundles: ["bundles"],
+  contexts: ["contexts"],
   rules: ["rules"],
   peopleRules: ["rules", "people"],
-  /** Every selection explained; rule, resource, bundle and team changes refresh them. */
+  /** Every selection explained; rule, resource, bundle, context and team changes refresh them. */
   selection: ["selection"],
-  contextTags: ["context-tags"],
+  contextSignals: ["context-signals"],
   teams: ["teams"],
   skillSources: ["skill-sources"],
   skillSource: (sourceId: Skill.SkillSourceId) => ["skill-sources", sourceId] as const,
@@ -135,6 +136,8 @@ declare module "@tanstack/react-query" {
 
 /** What a rule change affects: the rules, and every selection explained from them. */
 export const ruleChanges = [keys.rules, keys.selection];
+/** What a named context change affects: contexts, rules (which reference contexts), and selections. */
+export const contextChanges = [keys.contexts, keys.rules, keys.selection];
 
 export const signInOptions = options(keys.signInOptions, (client) => client.system.signInOptions());
 export const me = options(keys.me, (client) => client.session.me());
@@ -151,14 +154,15 @@ export const resources = options(keys.resources, (client) => client.resources.li
 export const instructionHistory = (resourceId: Resource.ResourceId) =>
   options(keys.instructionHistory(resourceId), (client) => client.resources.history({ params: { resourceId } }));
 export const bundles = options(keys.bundles, (client) => client.bundles.list());
+export const contexts = options(keys.contexts, (client) => client.contexts.list());
 export const rules = options(keys.rules, (client) => client.rules.list());
 /** Every member's user-level rules, for owners and admins. */
 export const peopleRules = options(keys.peopleRules, (client) => client.rules.people());
 /** The selection for a request. */
 export const selection = (request: Selection.ExplainRequest) =>
   options([...keys.selection, request], (client) => client.selection.explain({ payload: request }));
-/** The context tags agx hub has seen, for tag fields to suggest; client changes refresh it. */
-export const contextTags = options(keys.contextTags, (client) => client.selection.contextTags());
+/** The context signals agx hub has seen, for signal fields to suggest; client changes refresh it. */
+export const contextSignals = options(keys.contextSignals, (client) => client.selection.contextSignals());
 export const teams = options(keys.teams, (client) => client.teams.list());
 export const skillSources = options(keys.skillSources, (client) => client.skills.list());
 export const passkeys = queryOptions({

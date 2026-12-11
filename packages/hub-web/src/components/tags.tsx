@@ -1,15 +1,15 @@
 /**
- * Tags in the web app: badges that show a resource's tags (agx hub's own marked, not removable), the suggestions a
- * tag field (`field.TagsField`) offers, and a filter over a list by one tag.
+ * Resource labels in the web app: badges that show a resource's labels (agx hub's own marked, not removable), the
+ * suggestions a label field (`field.TagsField`) offers, and a filter over a list by one label.
  */
 import * as Resource from "@agx-hub/domain/Resource";
 import { Sparkles } from "lucide-react";
 import { ComboboxControl } from "#/components/choice.tsx";
-import { tagsOf } from "#/components/config.tsx";
+import { labelsOf } from "#/components/config.tsx";
 import { Badge } from "#/components/ui/badge.tsx";
 import { cn } from "cn";
 
-/** A resource's tags: people's, then agx hub's own (marked with a spark, explained on hover). */
+/** A resource's labels: people's, then agx hub's own (marked with a spark, explained on hover). */
 export function TagBadges({
   resource,
   className,
@@ -17,17 +17,17 @@ export function TagBadges({
   auto = true,
 }: {
   readonly resource: Resource.Resource;
-  /** Whether agx hub's own tags show too. */
+  /** Whether agx hub's own labels show too. */
   readonly auto?: boolean;
   readonly className?: string | undefined;
   /** Show at most this many, then a count of the rest. */
   readonly limit?: number | undefined;
 }) {
   const all = [
-    ...resource.tags.map((tag) => ({ tag, auto: false })),
-    ...(auto ? resource.autoTags : [])
-      .filter((tag) => !resource.tags.includes(tag))
-      .map((tag) => ({ tag, auto: true })),
+    ...resource.labels.map((label) => ({ label, auto: false })),
+    ...(auto ? resource.autoLabels : [])
+      .filter((label) => !resource.labels.includes(label))
+      .map((label) => ({ label, auto: true })),
   ];
   const shown = limit === undefined ? all : all.slice(0, limit);
   if (all.length === 0) {
@@ -35,15 +35,15 @@ export function TagBadges({
   }
   return (
     <span className={cn("flex min-w-0 flex-wrap items-center gap-1", className)}>
-      {shown.map(({ tag, auto }) => (
+      {shown.map(({ label, auto }) => (
         <Badge
-          key={tag}
+          key={label}
           variant="outline"
           className="max-w-56 font-mono font-normal"
           title={auto ? "Added by agx hub" : undefined}
         >
           {auto ? <Sparkles className="text-muted-foreground" /> : null}
-          <span className="truncate">{tag}</span>
+          <span className="truncate">{label}</span>
         </Badge>
       ))}
       {shown.length < all.length ? (
@@ -53,11 +53,11 @@ export function TagBadges({
   );
 }
 
-/** The tags resources have, to suggest while tagging another. */
+/** The labels resources have, to suggest while labeling another. */
 export const tagSuggestions = (resources: ReadonlyArray<Resource.Resource>): ReadonlyArray<string> =>
-  tagsOf(resources).map((entry) => entry.tag);
+  labelsOf(resources).map((entry) => entry.label);
 
-/** Filters a list by one tag (a search parameter); offers the tags of `resources`. */
+/** Filters a list by one label (a search parameter); offers the labels of `resources`. */
 export function TagFilter({
   resources,
   value,
@@ -65,24 +65,24 @@ export function TagFilter({
 }: {
   readonly resources: ReadonlyArray<Resource.Resource>;
   readonly value: string | undefined;
-  readonly onChange: (tag: string | undefined) => void;
+  readonly onChange: (label: string | undefined) => void;
 }) {
-  const tags = tagsOf(resources);
-  if (tags.length === 0) {
+  const labels = labelsOf(resources);
+  if (labels.length === 0) {
     return null;
   }
   return (
     <ComboboxControl
-      aria-label="Filter by tag"
+      aria-label="Filter by label"
       className="sm:w-64"
       value={value ?? ""}
-      onValueChange={(tag) => onChange(tag === "" ? undefined : tag)}
-      placeholder="Filter by tag…"
+      onValueChange={(label) => onChange(label === "" ? undefined : label)}
+      placeholder="Filter by label…"
       options={[
-        { value: "", label: "All tags" },
-        ...tags.map(({ tag, count, auto }) => ({
-          value: tag,
-          label: tag,
+        { value: "", label: "All labels" },
+        ...labels.map(({ label, count, auto }) => ({
+          value: label,
+          label,
           detail: `${count} ${count === 1 ? "item" : "items"}${auto ? " · added by agx hub" : ""}`,
         })),
       ]}
@@ -90,6 +90,6 @@ export function TagFilter({
   );
 }
 
-/** Whether a resource has the tag the list is filtered by (any, without a filter). */
-export const hasTag = (resource: Resource.Resource, tag: string | undefined): boolean =>
-  tag === undefined || Resource.allTags(resource).includes(tag);
+/** Whether a resource has the label the list is filtered by (any, without a filter). */
+export const hasTag = (resource: Resource.Resource, label: string | undefined): boolean =>
+  label === undefined || Resource.allLabels(resource).includes(label);

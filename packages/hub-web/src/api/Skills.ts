@@ -21,13 +21,17 @@ export const importSource = Effect.fn("Skills.importSource")(function* (payload:
   if (!payload.createResources) {
     return source;
   }
-  const [tag] = Resource.autoTags(
+  const [label] = Resource.autoLabels(
     Resource.ResourceSpec.cases.Skill.make({ sourceId: source.id, skillName: null, servedName: null }),
     { id: source.id, repositoryUrl: source.git?.repositoryUrl ?? null },
   );
-  if (tag !== undefined) {
+  if (label !== undefined) {
     yield* api.rules.setState({
-      payload: { owner: Rule.Owner.cases.User.make({}), action: "add", targets: [Bundle.Item.cases.Tag.make({ tag })] },
+      payload: {
+        owner: Rule.Owner.cases.User.make({}),
+        action: "add",
+        targets: [Bundle.Item.cases.Label.make({ label })],
+      },
     });
   }
   return source;

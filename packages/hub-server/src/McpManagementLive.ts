@@ -192,7 +192,7 @@ export const makeMcpManagement = Effect.fn("makeMcpManagement")(function* () {
                           args,
                           agent: caller.agent,
                           headersContext: caller.headers.context,
-                          headersTags: [...caller.headers.tags],
+                          headersSignals: [...caller.headers.signals],
                           headersHarness: caller.headers.harness,
                           headersHarnessDefinition: caller.headers.harnessDefinition,
                         }),

@@ -365,6 +365,7 @@ const addMcpServer = Effect.fn("addMcpServer")(function* (
     null,
   );
   yield* configuration.createRule(membership, userId, {
+    name: `Enable ${id}`,
     owner: Rule.Owner.cases.Org.make({}),
     [Rule.listOf[options.action ?? "add"]]: [Bundle.Item.cases.Resource.make({ resourceId: rid(id) })],
     mode: "default",
@@ -1167,7 +1168,7 @@ describe("background calls: start, wait, list, and ownership", () => {
         const applyNonDestructive = yield* decodeDetached(
           (yield* client.callTool("hub_call_start", {
             tool: "hub_apply",
-            arguments: { changes: [{ op: "tag", id: "alpha", add: ["bg-tag"] }] },
+            arguments: { changes: [{ op: "label", id: "alpha", add: ["bg-label"] }] },
           })).structuredContent,
         );
         expect(applyNonDestructive.status).toBe("running");

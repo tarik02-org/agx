@@ -258,6 +258,7 @@ export const ToolPreview = Schema.Struct({
   title: Schema.NullOr(Schema.String),
   description: Schema.String,
   policy: Resource.ToolPolicy,
+  annotations: Schema.optionalKey(Resource.ToolAnnotations),
   inputSchema: Schema.Record(Schema.String, Schema.Unknown),
 });
 export type ToolPreview = typeof ToolPreview.Type;
