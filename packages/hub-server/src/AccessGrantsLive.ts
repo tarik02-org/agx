@@ -2,6 +2,7 @@ import * as Audit from "@agx-hub/domain/Audit";
 import * as Bundle from "@agx-hub/domain/Bundle";
 import * as Resource from "@agx-hub/domain/Resource";
 import * as Rule from "@agx-hub/domain/Rule";
+import type * as Selection from "@agx-hub/domain/Selection";
 import * as Approval from "@agx-hub/domain/Approval";
 import * as McpError from "@agx-hub/mcp/McpError";
 import * as McpSchema from "@agx-hub/mcp/McpSchema";
@@ -14,6 +15,7 @@ import * as Layer from "effect/Layer";
 import * as Match from "effect/Match";
 import * as Option from "effect/Option";
 import * as Schema from "effect/Schema";
+import type * as Types from "effect/Types";
 import * as AuthConfig from "./AuthConfig.ts";
 import * as BackgroundCallStore from "./BackgroundCallStore.ts";
 import * as BackgroundCalls from "./BackgroundCalls.ts";
@@ -34,8 +36,8 @@ export const placeLabel = (place: Rule.Conditions): string =>
     ? `in ${place.path.join(", ")}`
     : place.gitRemote !== undefined
       ? `in ${place.gitRemote.join(", ")}`
-      : place.tags !== undefined
-        ? `on ${place.tags.map((tag) => tag.replace(/^client:/, "")).join(", ")}`
+      : place.signals !== undefined
+        ? `on ${place.signals.map((signal) => signal.replace(/^client:/, "")).join(", ")}`
         : "everywhere";
 
 const RequestParameters = Schema.Struct({
@@ -129,21 +131,26 @@ export const makeAccessGrants = Effect.fn("makeAccessGrants")(function* () {
           tools: [],
         });
         if (grant.kind !== "session") {
+          const stateRequest: Types.Mutable<Selection.SetState> = {
+            owner: Rule.Owner.cases.User.make({}),
+            when: grant.place,
+            action: "add",
+            targets: [
+              Bundle.Item.cases.Resource.make(
+                grant.connection === Resource.defaultConnection
+                  ? { resourceId: grant.resourceId }
+                  : { resourceId: grant.resourceId, connection: grant.connection },
+              ),
+            ],
+            kind: "grant",
+            expiresAt,
+          };
+          if (grant.reason !== undefined) {
+            stateRequest.description = grant.reason;
+          }
           yield* (
             configuration
-              .setState(grant.member.membership, grant.member.userId, {
-                owner: Rule.Owner.cases.User.make({}),
-                when: grant.place,
-                action: "add",
-                targets: [
-                  Bundle.Item.cases.Resource.make(
-                    grant.connection === Resource.defaultConnection
-                      ? { resourceId: grant.resourceId }
-                      : { resourceId: grant.resourceId, connection: grant.connection },
-                  ),
-                ],
-                expiresAt,
-              })
+              .setState(grant.member.membership, grant.member.userId, stateRequest)
               // The targets name a resource, no client.
               .pipe(Effect.catchTag("ClientNotFound", Effect.die))
           );
@@ -194,6 +201,7 @@ export const makeAccessGrants = Effect.fn("makeAccessGrants")(function* () {
         kind,
         hours: decided.hours,
         place: approval.place ?? {},
+        reason: approval.reason ?? undefined,
       });
     }
     return approval;
@@ -320,7 +328,7 @@ export const makeAccessGrants = Effect.fn("makeAccessGrants")(function* () {
             text(grantedMessage(resource.name, Resource.kindOf(resource.spec), served, how));
           const granted = (kind: Grant["kind"], hours: number | null) =>
             Effect.as(
-              grant({ member, key, resourceId: resource.id, connection, kind, hours, place }),
+              grant({ member, key, resourceId: resource.id, connection, kind, hours, place, reason: params.reason }),
               allowed(grantedFor(kind, hours, place)),
             );
 
@@ -429,6 +437,7 @@ export const makeAccessGrants = Effect.fn("makeAccessGrants")(function* () {
             MemberNotFound: Effect.die,
             ResourceNotFound: Effect.die,
             BundleNotFound: Effect.die,
+            NamedContextNotFound: Effect.die,
             TeamNotFound: Effect.die,
           }),
           Unexpected.orDie,

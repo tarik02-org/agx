@@ -63,7 +63,7 @@ const skillMatches = (row: SkillRow, query: string): boolean => {
     [
       row.skill.name,
       row.skill.description,
-      ...(row.resource === undefined ? [] : [row.resource.name, ...Resource.allTags(row.resource)]),
+      ...(row.resource === undefined ? [] : [row.resource.name, ...Resource.allLabels(row.resource)]),
     ].some((text) => text.toLowerCase().includes(needle))
   );
 };

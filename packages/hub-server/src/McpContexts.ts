@@ -12,7 +12,7 @@
  * A launcher may also send the context in headers on every request (`fromHeaders`), so the first request already
  * selects by it. Those are not kept: a context set with `hub_set_context` wins over them, and their tags join the kept ones.
  */
-import * as ContextTag from "@agx-hub/domain/ContextTag";
+import * as ContextSignal from "@agx-hub/domain/ContextSignal";
 import * as Harness from "@agx-hub/domain/Harness";
 import * as Resource from "@agx-hub/domain/Resource";
 import * as Selection from "@agx-hub/domain/Selection";
@@ -59,7 +59,9 @@ export const keyOf = (principal: HarnessAuth.Principal, headers: Headers.Headers
  */
 export const pathHeader = "x-agx-cwd";
 export const gitRemoteHeader = "x-agx-git-remote";
-export const tagsHeader = "x-agx-tags";
+export const signalsHeader = "x-agx-signals";
+/** Legacy header still accepted from older launchers alongside `signalsHeader`. */
+export const legacyTagsHeader = "x-agx-tags";
 
 /**
  * The headers in which the launcher names the harness it started, as plain tokens: its built-in harness type
@@ -85,7 +87,7 @@ export const wantsFullInstructions = (headers: Headers.Headers): boolean =>
  */
 export interface FromHeaders {
   readonly context: Selection.Context;
-  readonly tags: ReadonlyArray<ContextTag.ContextTag>;
+  readonly signals: ReadonlyArray<ContextSignal.ContextSignal>;
   readonly harness: Harness.HarnessName | null;
   readonly harnessDefinition: Harness.HarnessName | null;
 }
@@ -111,22 +113,24 @@ export const fromHeaders = (headers: Headers.Headers): FromHeaders => {
   const path = value(pathHeader).pipe(Option.filter(isAbsolute), Option.flatMap(decodePath), Option.getOrUndefined);
   const gitRemote = value(gitRemoteHeader).pipe(Option.flatMap(decodeGitRemote), Option.getOrUndefined);
   const context = Selection.contextOf(path, gitRemote);
-  const tags = Headers.get(headers, tagsHeader).pipe(
-    Option.map((list) =>
-      list.split(",").flatMap((part) =>
-        decodeComponent(part).pipe(
-          Option.map((tag) => [tag.trim()]),
-          Option.getOrElse(() => []),
+  const readList = (name: string) =>
+    Headers.get(headers, name).pipe(
+      Option.map((list) =>
+        list.split(",").flatMap((part) =>
+          decodeComponent(part).pipe(
+            Option.map((signal) => [signal.trim()]),
+            Option.getOrElse(() => []),
+          ),
         ),
       ),
-    ),
-    Option.getOrElse((): ReadonlyArray<string> => []),
-  );
+      Option.getOrElse((): ReadonlyArray<string> => []),
+    );
+  const rawSignals = [...readList(signalsHeader), ...readList(legacyTagsHeader)];
   const token = (name: string) => Headers.get(headers, name).pipe(Option.flatMap(decodeHarnessName), Option.getOrNull);
   const launched = token(harnessHeader);
   return {
     context,
-    tags: ContextTag.union(ContextTag.withoutReserved(tags)),
+    signals: ContextSignal.union(ContextSignal.withoutReserved(rawSignals)),
     harness: launched,
     harnessDefinition: token(harnessDefinitionHeader),
   };
@@ -162,7 +166,7 @@ export interface AgentInfo {
  */
 export interface Kept {
   readonly context: Selection.Context;
-  readonly tags: ReadonlyArray<ContextTag.ContextTag>;
+  readonly signals: ReadonlyArray<ContextSignal.ContextSignal>;
   readonly harness: Harness.HarnessName | null;
   readonly agent: AgentInfo | null;
   readonly grants: Grants;
@@ -171,7 +175,7 @@ export interface Kept {
 /** What `hub_set_context` changes: what is given is replaced. */
 export interface Change {
   readonly context?: Selection.Context | undefined;
-  readonly tags?: ReadonlyArray<ContextTag.ContextTag> | undefined;
+  readonly signals?: ReadonlyArray<ContextSignal.ContextSignal> | undefined;
 }
 
 /** The ID of a kept context's row, which approvals of its session refer to. */

@@ -21,7 +21,7 @@ export const rowKinds: ReadonlyArray<TargetKind> = [
   "instructions",
   "prompt",
   "bundle",
-  "tag",
+  "label",
   "missing",
 ];
 

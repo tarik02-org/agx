@@ -24,7 +24,7 @@ const matches = (resource: Resource.Resource, query: string): boolean => {
   const needle = query.trim().toLowerCase();
   return (
     needle === "" ||
-    [resource.name, resource.id, resource.description, ...resource.tags, ...resource.autoTags].some((text) =>
+    [resource.name, resource.id, resource.description, ...resource.labels, ...resource.autoLabels].some((text) =>
       text.toLowerCase().includes(needle),
     )
   );

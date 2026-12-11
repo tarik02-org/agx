@@ -1,5 +1,6 @@
 import type * as Team from "@agx-hub/domain/Team";
 import * as Bundle from "@agx-hub/domain/Bundle";
+import * as NamedContext from "@agx-hub/domain/NamedContext";
 import * as Organization from "@agx-hub/domain/Organization";
 import * as Resource from "@agx-hub/domain/Resource";
 import * as Rule from "@agx-hub/domain/Rule";
@@ -26,7 +27,7 @@ const B = (id: string) => Bundle.Item.cases.Bundle.make({ bundleId: bid(id) });
 
 const server = (
   id: string,
-  ownership: Pick<Resource.CreateResource, "personal" | "draft" | "tags"> = {},
+  ownership: Pick<Resource.CreateResource, "personal" | "draft" | "labels"> = {},
 ): Resource.CreateResource => ({
   ...ownership,
   id: rid(id),
@@ -39,12 +40,12 @@ const server = (
   }),
 });
 
-const instructionsTagged = (id: string, tags: ReadonlyArray<string>): Resource.CreateResource => ({
+const instructionsLabeled = (id: string, labels: ReadonlyArray<string>): Resource.CreateResource => ({
   id: rid(id),
   name: `Instructions ${id}`,
   description: "",
   spec: Resource.ResourceSpec.cases.Instructions.make({ content: "be nice", order: 500 }),
-  tags,
+  labels,
 });
 
 const instructions = (id: string, content: string, order = 500): Resource.CreateResource => ({
@@ -59,7 +60,7 @@ const seedMember = Effect.fn("seedMember")(function* (id: string, role: Session.
   const organizations = yield* Organizations.Organizations;
   const userId = yield* TestServer.seedUser(id, { organization: { id: `org-${id}`, name: `Org ${id}`, role } });
   const membership = yield* organizations.membership(userId).pipe(Effect.flatMap(Effect.fromOption), Effect.orDie);
-  return { userId, membership };
+  return { userId, membership, member: { userId, membership } satisfies MemberAccess.Member };
 });
 
 /** Adds a member to an existing organization. */
@@ -73,7 +74,7 @@ const seedColleague = Effect.fn("seedColleague")(function* (
     organization: { id: organization.id, name: organization.name, role },
   });
   const membership = yield* organizations.membership(userId).pipe(Effect.flatMap(Effect.fromOption), Effect.orDie);
-  return { userId, membership };
+  return { userId, membership, member: { userId, membership } satisfies MemberAccess.Member };
 });
 
 const seedTeam = Effect.fn("seedTeam")(function* (
@@ -111,10 +112,10 @@ const scope = {
   org: orgScope,
   user: userScope,
   team: (teamId: Team.TeamId): Scope => ({ owner: Rule.Owner.cases.Team.make({ teamId }), when: {} }),
-  /** On the client of this slug: its `client:<slug>` tag. */
+  /** On the client of this slug: its `client:<slug>` signal. */
   client: (slug: string): Scope => ({
     owner: Rule.Owner.cases.User.make({}),
-    when: { tags: [`client:${slug}`] },
+    when: { signals: [`client:${slug}`] },
   }),
   when: (when: Rule.Conditions, owner: Rule.Owner = Rule.Owner.cases.User.make({})): Scope => ({
     owner,
@@ -122,8 +123,11 @@ const scope = {
   }),
 };
 
-const ruleOf = (where: Scope, action: Rule.Action, target: Bundle.Item, mode: Rule.CascadeMode = "default") =>
-  ({ ...where, [Rule.listOf[action]]: [target], mode }) satisfies Rule.CreateRule;
+let ruleCounter = 0;
+const ruleOf = (where: Scope, action: Rule.Action, target: Bundle.Item, mode: Rule.CascadeMode = "default") => {
+  ruleCounter += 1;
+  return { name: `Rule ${ruleCounter}`, ...where, [Rule.listOf[action]]: [target], mode } satisfies Rule.CreateRule;
+};
 
 /** The tag of the error `effect` fails with. */
 const tagOf = <A, E extends { readonly _tag: string }, R>(effect: Effect.Effect<A, E, R>) =>
@@ -194,12 +198,12 @@ describe("Configuration", () => {
           ).toEqual(another);
           // An owner or admin assigns it to its owner.
           yield* configuration.createRule(owner.membership, owner.userId, {
-            ...ruleOf(scope.when({ tags: ["harness:codex"] }), "add", R("mine")),
+            ...ruleOf(scope.when({ signals: ["harness:codex"] }), "add", R("mine")),
             userId: mia.userId,
           });
           expect(
             yield* tagOf(
-              configuration.createBundle(owner.membership, {
+              configuration.createBundle(owner.member, {
                 id: bid("with-mine"),
                 name: "With mine",
                 description: "",
@@ -278,22 +282,22 @@ describe("Configuration", () => {
       );
     });
 
-    describe("tags", () => {
-      it.effect("keeps people's tags, adds agx hub's, and lets rules and bundles select by tag", () =>
+    describe("labels", () => {
+      it.effect("keeps people's labels, adds agx hub's, and lets rules and bundles select by label", () =>
         Effect.gen(function* () {
           const configuration = yield* Configuration.Configuration;
           const sql = yield* SqlClient.SqlClient;
           const owner = yield* seedMember("tg-owner");
           const orgId = owner.membership.id;
-          const created = yield* TestServer.createResource(orgId, server("github", { tags: ["work", "code"] }), null);
-          expect(created).toMatchObject({ tags: ["work", "code"], autoTags: ["host:github.example"] });
-          // An update without tags keeps them.
+          const created = yield* TestServer.createResource(orgId, server("github", { labels: ["work", "code"] }), null);
+          expect(created).toMatchObject({ labels: ["work", "code"], autoLabels: ["host:github.example"] });
+          // An update without labels keeps them.
           const renamed = yield* TestServer.updateResource(orgId, rid("github"), {
             name: "GitHub",
             description: "",
             spec: created.spec,
           });
-          expect(renamed.tags).toEqual(["work", "code"]);
+          expect(renamed.labels).toEqual(["work", "code"]);
 
           yield* sql`
             INSERT INTO skill_sources (organization_id, id, kind, name, repository_url, policy, ref)
@@ -309,33 +313,33 @@ describe("Configuration", () => {
             },
             null,
           );
-          expect(imported.autoTags).toEqual(["repo:acme/skills"]);
+          expect(imported.autoLabels).toEqual(["repo:acme/skills"]);
 
           const context = Selection.Context.cases.None.make({});
           yield* configuration.createRule(
             owner.membership,
             owner.userId,
-            ruleOf(scope.user, "add", Bundle.Item.cases.Tag.make({ tag: "repo:acme/skills" })),
+            ruleOf(scope.user, "add", Bundle.Item.cases.Label.make({ label: "repo:acme/skills" })),
           );
           expect(ids(yield* configuration.resolve(orgId, owner.userId, null, context, []))).toEqual(["tdd"]);
-          yield* configuration.createBundle(owner.membership, {
+          yield* configuration.createBundle(owner.member, {
             id: bid("work-stuff"),
             name: "Work stuff",
             description: "",
-            items: [Bundle.Item.cases.Tag.make({ tag: "work" })],
+            items: [Bundle.Item.cases.Label.make({ label: "work" })],
           });
           yield* configuration.createRule(owner.membership, owner.userId, ruleOf(scope.org, "add", B("work-stuff")));
-          // A resource tagged after the rules is selected too.
-          yield* TestServer.createResource(orgId, instructionsTagged("style", ["work"]), null);
+          // A resource labeled after the rules is selected too.
+          yield* TestServer.createResource(orgId, instructionsLabeled("style", ["work"]), null);
           const selection = yield* configuration.resolve(orgId, owner.userId, null, context, []);
           expect(ids(selection)).toEqual(["github", "tdd", "style"]);
           expect(selection.selected.find((entry) => entry.resource.id === "style")?.steps[0]).toMatchObject({
             via: ["work-stuff"],
-            tag: "work",
+            label: "work",
           });
           expect(
             (yield* configuration.listRules(orgId, owner.userId)).flatMap((rule) => rule.on.map((t) => t._tag)),
-          ).toEqual(["Tag", "Bundle"]);
+          ).toEqual(["Label", "Bundle"]);
         }),
       );
     });
@@ -389,16 +393,16 @@ describe("Configuration", () => {
       it.effect("stores ordered items, nested bundles included", () =>
         Effect.gen(function* () {
           const configuration = yield* Configuration.Configuration;
-          const { membership } = yield* seedMember("bun-a");
+          const { membership, member } = yield* seedMember("bun-a");
           yield* TestServer.createResource(membership.id, server("github"), null);
           yield* TestServer.createResource(membership.id, server("jira"), null);
-          yield* configuration.createBundle(membership, {
+          yield* configuration.createBundle(member, {
             id: bid("base"),
             name: "Base",
             description: "",
             items: [R("jira"), R("github")],
           });
-          const web = yield* configuration.createBundle(membership, {
+          const web = yield* configuration.createBundle(member, {
             id: bid("web"),
             name: "Web",
             description: "",
@@ -406,7 +410,7 @@ describe("Configuration", () => {
           });
           expect(web.items).toEqual([B("base"), R("github")]);
 
-          const updated = yield* configuration.updateBundle(membership, bid("base"), {
+          const updated = yield* configuration.updateBundle(member, bid("base"), {
             name: "Base 2",
             description: "d",
             items: [R("github")],
@@ -426,11 +430,11 @@ describe("Configuration", () => {
       it.effect("refuses cycles, missing items and taken IDs", () =>
         Effect.gen(function* () {
           const configuration = yield* Configuration.Configuration;
-          const { membership } = yield* seedMember("bun-b");
+          const { membership, member } = yield* seedMember("bun-b");
           const make = (id: string, items: ReadonlyArray<Bundle.Item>) =>
-            configuration.createBundle(membership, { id: bid(id), name: id, description: "", items });
+            configuration.createBundle(member, { id: bid(id), name: id, description: "", items });
           const update = (id: string, items: ReadonlyArray<Bundle.Item>) =>
-            configuration.updateBundle(membership, bid(id), { name: id, description: "", items });
+            configuration.updateBundle(member, bid(id), { name: id, description: "", items });
 
           yield* make("a", []);
           yield* make("b", [B("a")]);
@@ -481,14 +485,14 @@ describe("Configuration", () => {
           expect(yield* create(owner, ruleOf(scope.user, "add", R("github"), "enforce"))).toBe("InvalidRequest");
           expect(yield* create(owner, ruleOf(org, "remove", R("github"), "optional"))).toBe("InvalidRequest");
           expect(yield* create(owner, ruleOf(scope.team(strangerTeam), "add", R("github")))).toBe("TeamNotFound");
-          // tag conditions are kept each once, sorted
-          const byTag = yield* configuration.createRule(
+          // signal conditions are kept each once, sorted
+          const bySignal = yield* configuration.createRule(
             owner.membership,
             owner.userId,
-            ruleOf(scope.when({ tags: ["server", "server", "harness:codex"] }, org.owner), "add", R("github")),
+            ruleOf(scope.when({ signals: ["server", "server", "harness:codex"] }, org.owner), "add", R("github")),
           );
-          expect(byTag.when).toEqual({ tags: ["harness:codex", "server"] });
-          yield* configuration.removeRule(owner.membership, owner.userId, byTag.id);
+          expect(bySignal.when).toEqual({ signals: ["harness:codex", "server"] });
+          yield* configuration.removeRule(owner.membership, owner.userId, bySignal.id);
           expect(yield* create(owner, ruleOf(org, "add", R("nope")))).toBe("ResourceNotFound");
           expect(yield* create(owner, ruleOf(org, "add", B("nope")))).toBe("BundleNotFound");
 
@@ -583,11 +587,10 @@ describe("Configuration", () => {
             ...ruleOf(scope.client(memberLaptop.slug), "add", R("github")),
             userId: member.userId,
           });
-          expect(onMembersLaptop).toMatchObject({ userId: member.userId, when: { tags: ["client:laptop"] } });
-          // naming oneself is the same as naming no one (other conditions: rules of an owner with the same conditions
-          // and mode are one)
+          expect(onMembersLaptop).toMatchObject({ userId: member.userId, when: { signals: ["client:laptop"] } });
+          // naming oneself is the same as naming no one
           const ownClientRule = yield* create(member, {
-            ...ruleOf(scope.when({ tags: ["client:laptop", "work"] }), "remove", R("github")),
+            ...ruleOf(scope.when({ signals: ["client:laptop", "work"] }), "remove", R("github")),
             userId: member.userId,
           });
           expect(ownClientRule.userId).toBe(member.userId);
@@ -663,10 +666,6 @@ describe("Configuration", () => {
           expect(
             yield* tagOf(update(member, first.id, { ...ruleOf(user, "add", R("jira")), userId: other.userId })),
           ).toBe("Forbidden");
-          // nor make it the twin of another of their rules
-          expect(
-            yield* tagOf(update(member, first.id, ruleOf(scope.client(memberLaptop.slug), "remove", R("github")))),
-          ).toBe("InvalidRequest");
           // others' rules are not found; the new rule is checked like a new one
           expect(yield* tagOf(update(other, first.id, ruleOf(user, "add", R("jira"))))).toBe("RuleNotFound");
           expect(yield* tagOf(update(other, clientRule.id, ruleOf(user, "add", R("jira"))))).toBe("RuleNotFound");
@@ -791,7 +790,7 @@ describe("Configuration", () => {
     });
 
     describe("client conditions", () => {
-      it.effect("match client tags, and lose a deleted client without widening a rule", () =>
+      it.effect("match client signals, and lose a deleted client without widening a rule", () =>
         Effect.gen(function* () {
           const configuration = yield* Configuration.Configuration;
           const clients = yield* Clients.Clients;
@@ -802,17 +801,19 @@ describe("Configuration", () => {
           yield* TestServer.createResource(orgId, server("sentry"), null);
           const laptop = yield* clients.create(owner.userId, { name: "laptop" }, orgId);
           const desktop = yield* clients.create(owner.userId, { name: "desktop" }, orgId);
-          const tagged = yield* clients.update(owner.userId, desktop.id, { tags: ["work", "server", "work"] });
-          expect(tagged).toMatchObject({ name: "desktop", tags: ["server", "work"] });
+          const labeledClient = yield* clients.update(owner.userId, desktop.id, {
+            signals: ["work", "server", "work"],
+          });
+          expect(labeledClient).toMatchObject({ name: "desktop", signals: ["server", "work"] });
           // renamed, the desktop keeps its slug, so rules naming it still match it
           const tower = yield* clients.update(owner.userId, desktop.id, { name: "tower" });
-          expect(tower).toMatchObject({ slug: "desktop", tags: ["server", "work"] });
+          expect(tower).toMatchObject({ slug: "desktop", signals: ["server", "work"] });
 
           const create = (when: Rule.Conditions, target: string) =>
             configuration.createRule(owner.membership, owner.userId, ruleOf(scope.when(when), "add", R(target)));
-          const onlyLaptop = yield* create({ tags: ["client:laptop", "work"] }, "github");
-          const laptopOrTower = yield* create({ tags: ["client:desktop", "client:laptop"] }, "jira");
-          const onServers = yield* create({ tags: ["server"] }, "sentry");
+          const onlyLaptop = yield* create({ signals: ["client:laptop", "work"] }, "github");
+          const laptopOrTower = yield* create({ signals: ["client:desktop", "client:laptop"] }, "jira");
+          const onServers = yield* create({ signals: ["server"] }, "sentry");
 
           const none = Selection.Context.cases.None.make({});
           const onTower = yield* configuration.resolve(
@@ -820,22 +821,22 @@ describe("Configuration", () => {
             owner.userId,
             tower,
             none,
-            SelectionEngine.contextTags(tower, null),
+            SelectionEngine.contextSignals(tower, null),
           );
           expect(ids(onTower)).toEqual(["jira", "sentry"]);
 
-          // the laptop's tag goes from the client group; a group of only it takes the rule along
+          // the laptop's signal goes from the client group; a group of only it takes the rule along
           yield* clients.remove(owner.userId, laptop.id);
           const left = yield* configuration.listRules(orgId, owner.userId);
           expect(left.map((rule) => [rule.id, rule.when])).toEqual([
-            [laptopOrTower.id, { tags: ["client:desktop"] }],
-            [onServers.id, { tags: ["server"] }],
+            [laptopOrTower.id, { signals: ["client:desktop"] }],
+            [onServers.id, { signals: ["server"] }],
           ]);
           expect(left.map((rule) => rule.id)).not.toContain(onlyLaptop.id);
         }),
       );
 
-      it.effect("merge a rule into its twin when a client's removal gives it the twin's conditions", () =>
+      it.effect("drop a deleted client signal from each named rule without merging separate rules", () =>
         Effect.gen(function* () {
           const configuration = yield* Configuration.Configuration;
           const clients = yield* Clients.Clients;
@@ -847,25 +848,135 @@ describe("Configuration", () => {
           const laptop = yield* clients.create(owner.userId, { name: "laptop" }, orgId);
           const desktop = yield* clients.create(owner.userId, { name: "desktop" }, orgId);
 
-          const create = (when: Rule.Conditions, ...targets: ReadonlyArray<string>) =>
+          const create = (name: string, when: Rule.Conditions, ...targets: ReadonlyArray<string>) =>
             configuration.createRule(owner.membership, owner.userId, {
+              name,
               ...scope.when(when),
               on: targets.map(R),
               mode: "default",
             });
-          const onLaptop = yield* create({ tags: ["client:laptop"] }, "jira", "sentry");
-          const onLaptopAtWork = yield* create({ tags: ["client:laptop", "work"] }, "github");
-          yield* create({ tags: ["client:desktop", "client:laptop", "work"] }, "sentry");
+          const onLaptop = yield* create("Laptop", { signals: ["client:laptop"] }, "jira", "sentry");
+          const onLaptopAtWork = yield* create("Laptop Work", { signals: ["client:laptop", "work"] }, "github");
+          const onEitherAtWork = yield* create(
+            "Work Machines",
+            { signals: ["client:desktop", "client:laptop", "work"] },
+            "sentry",
+          );
 
-          // the desktop goes, which leaves the last rule with the conditions of the one before: that rule takes the
-          // targets it lacked
+          // the desktop goes, leaving both named rules intact with updated signals
           yield* clients.remove(owner.userId, desktop.id);
           const left = yield* configuration.listRules(orgId, owner.userId);
           expect(left.map((rule) => [rule.id, rule.when, resourceIds(rule.on)])).toEqual([
-            [onLaptop.id, { tags: ["client:laptop"] }, ["jira", "sentry"]],
-            [onLaptopAtWork.id, { tags: ["client:laptop", "work"] }, ["github", "sentry"]],
+            [onLaptop.id, { signals: ["client:laptop"] }, ["jira", "sentry"]],
+            [onLaptopAtWork.id, { signals: ["client:laptop", "work"] }, ["github"]],
+            [onEitherAtWork.id, { signals: ["client:laptop", "work"] }, ["sentry"]],
           ]);
           expect(laptop.slug).toBe("laptop");
+        }),
+      );
+    });
+
+    describe("named contexts and personal bundles", () => {
+      it.effect("creates, updates, enforces NamedContextInUse, and resolves rules bound to a Named Context", () =>
+        Effect.gen(function* () {
+          const configuration = yield* Configuration.Configuration;
+          const owner = yield* seedMember("ctx-owner");
+          const member = yield* seedColleague("ctx-member", owner.membership, "member");
+          const peer = yield* seedColleague("ctx-peer", owner.membership, "member");
+          const orgId = owner.membership.id;
+          yield* TestServer.createResource(orgId, server("jira"), null);
+
+          const orgCtx = yield* configuration.createContext(owner.member, {
+            id: NamedContext.ContextId.make("work-acme"),
+            name: "Work · Acme",
+            description: "Acme repositories",
+            clauses: [{ path: ["/work/acme/**"] }, { gitRemote: ["github.com/acme/**"] }],
+          });
+          expect(orgCtx).toMatchObject({ name: "Work · Acme", ownerId: null });
+
+          const personalCtx = yield* configuration.createContext(member.member, {
+            id: NamedContext.ContextId.make("my-sandbox"),
+            name: "My Sandbox",
+            description: "",
+            clauses: [{ path: ["/tmp/sandbox/**"] }],
+            personal: true,
+          });
+          expect(personalCtx.ownerId).toBe(member.userId);
+          expect((yield* configuration.visibleContexts(member.member)).map((c) => c.id)).toEqual([
+            personalCtx.id,
+            orgCtx.id,
+          ]);
+          expect((yield* configuration.visibleContexts(peer.member)).map((c) => c.id)).toEqual([orgCtx.id]);
+
+          const rule = yield* configuration.createRule(member.membership, member.userId, {
+            name: "Work Jira",
+            description: "Enable Jira in Acme repos",
+            owner: Rule.Owner.cases.User.make({}),
+            contextId: orgCtx.id,
+            on: [R("jira")],
+            mode: "default",
+          });
+          expect(rule.contextId).toBe(orgCtx.id);
+
+          // Deleting a context referenced by a rule fails with NamedContextInUse.
+          expect(yield* tagOf(configuration.removeContext(owner.member, orgCtx.id))).toBe("NamedContextInUse");
+
+          const inWork = yield* configuration.resolve(
+            orgId,
+            member.userId,
+            null,
+            Selection.Context.cases.Path.make({ path: "/work/acme/api" }),
+            [],
+          );
+          expect(ids(inWork)).toEqual(["jira"]);
+          expect(inWork.selected[0]?.steps[0]).toMatchObject({
+            ruleName: "Work Jira",
+            contextId: orgCtx.id,
+            contextName: "Work · Acme",
+          });
+
+          // Removing the rule lets the context be removed cleanly.
+          yield* configuration.removeRule(member.membership, member.userId, rule.id);
+          yield* configuration.removeContext(owner.member, orgCtx.id);
+          expect((yield* configuration.visibleContexts(peer.member)).map((c) => c.id)).toEqual([]);
+        }),
+      );
+
+      it.effect("supports personal bundles with personal + org resources visible only to their owner", () =>
+        Effect.gen(function* () {
+          const configuration = yield* Configuration.Configuration;
+          const owner = yield* seedMember("pb-owner");
+          const mia = yield* seedColleague("pb-mia", owner.membership, "member");
+          const noah = yield* seedColleague("pb-noah", owner.membership, "member");
+          const orgId = owner.membership.id;
+          yield* TestServer.createResource(orgId, server("shared"), null);
+          yield* TestServer.createResource(orgId, server("personal-srv", { personal: true }), mia.userId);
+
+          const myBundle = yield* configuration.createBundle(mia.member, {
+            id: bid("mia-stack"),
+            name: "Mia Stack",
+            description: "",
+            personal: true,
+            items: [R("shared"), R("personal-srv")],
+          });
+          expect(myBundle.ownerId).toBe(mia.userId);
+          expect((yield* configuration.visibleBundles(mia.member)).map((b) => b.id)).toEqual(["mia-stack"]);
+          expect((yield* configuration.visibleBundles(noah.member)).map((b) => b.id)).toEqual([]);
+
+          yield* configuration.createRule(mia.membership, mia.userId, {
+            name: "Use Mia Stack",
+            owner: Rule.Owner.cases.User.make({}),
+            on: [B("mia-stack")],
+            mode: "default",
+          });
+          const resolved = yield* configuration.resolve(
+            orgId,
+            mia.userId,
+            null,
+            Selection.Context.cases.None.make({}),
+            [],
+          );
+          expect(ids(resolved)).toEqual(["personal-srv", "shared"]);
         }),
       );
     });
@@ -886,7 +997,7 @@ describe("Configuration", () => {
           ]) {
             yield* TestServer.createResource(orgId, request, null);
           }
-          yield* configuration.createBundle(owner.membership, {
+          yield* configuration.createBundle(owner.member, {
             id: bid("base"),
             name: "Base",
             description: "",
@@ -905,7 +1016,7 @@ describe("Configuration", () => {
           yield* asDev(ruleOf(scope.when({ path: ["/work/acme"] }), "add", R("jira")));
 
           const resolveFor = (context: Selection.Context) =>
-            configuration.resolve(orgId, dev.userId, laptop, context, SelectionEngine.contextTags(laptop, null));
+            configuration.resolve(orgId, dev.userId, laptop, context, SelectionEngine.contextSignals(laptop, null));
 
           const plain = yield* resolveFor(Selection.Context.cases.None.make({}));
           expect(plain.teams).toEqual([{ id: platform, name: "Platform" }]);

@@ -47,7 +47,7 @@ const addRule = (
   first: Bundle.Item,
   rest: ReadonlyArray<Bundle.Item>,
   { owner = Rule.Owner.cases.Org.make({}), mode = "default" }: { owner?: Rule.Owner; mode?: Rule.CascadeMode } = {},
-): Rule.CreateRule => ({ owner, on: [first, ...rest], mode });
+): Rule.CreateRule => ({ name: "Test rule", owner, on: [first, ...rest], mode });
 
 describe("deletion", () => {
   it.layer(TestServer.layerServices)((it) => {
@@ -61,7 +61,7 @@ describe("deletion", () => {
           const organizationId = owner.membership.id;
           yield* configuration.createResourceAs(owner.member, instructions("notes", "Be brief"));
           yield* configuration.createResourceAs(owner.member, instructions("style", "Be kind"));
-          yield* configuration.createBundle(owner.membership, {
+          yield* configuration.createBundle(owner.member, {
             id: bid("base"),
             name: "Base",
             description: "",

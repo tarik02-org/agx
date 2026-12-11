@@ -14,7 +14,7 @@ Out of scope: running stdio MCP servers (external HTTP servers only; a stdio ser
 
 ## 2. Clients
 
-- A client is where a user runs harnesses (a laptop, a CI job, an agent host), with a name, a stable slug made from it, its own context tags, tool loading and manage permission.
+- A client is where a user runs harnesses (a laptop, a CI job, an agent host), with a name, a stable slug made from it, its own context signals, tool loading and manage permission.
 - Every client credential belongs to a client and carries no settings of its own.
 - MCP OAuth: the consent page asks to pick an existing client or create one.
 - API tokens: created per client.
@@ -22,10 +22,11 @@ Out of scope: running stdio MCP servers (external HTTP servers only; a stdio ser
 
 ## 3. Context and scoping
 
-- A context is typed: `{ path, gitRemote? }` on the session's client or `{ gitRemote }`, plus context tags from three sources: the harness (`harness:<name>` from the launcher's `X-Agx-Harness` header, else the MCP client name, normalized; `harness-def:<definition>` from `X-Agx-Harness-Definition`), the client (`client:<slug>` and its own tags) and the request (`X-Agx-Tags`, `hub_set_context`, or per request in `_meta`).
+- A session context is typed: `{ path, gitRemote? }` on the session's client or `{ gitRemote }`, plus context signals from three sources: the harness (`harness:<name>` from the launcher's `X-Agx-Harness` header, else the MCP client name, normalized; `harness-def:<definition>` from `X-Agx-Harness-Definition`), the client (`client:<slug>` and its own signals) and the request (`X-Agx-Signals` / `X-Agx-Tags`, `hub_set_context`, or per request in `_meta`).
 - The context is trusted. A launcher sends it in request headers; the agent changes it with a `hub_set_context` tool, which wins over them; the hub then recomputes the selection and sends `tools/list_changed`. A context is kept per session: a client credential, plus the launch a launcher names in `X-Agx-Launch`.
-- A rule has an owner (org, team or the user), conditions and a batch of targets (resources, bundles, tags). Conditions: context tags, grouped by key (`harness:`, `project:`; tags without a key are one group), a group holding when any of its tags is in the context; path globs; Git remote globs (`github.com/org/*`). All conditions and groups must hold, any value of one may match, none means always. No nested boolean expressions. An owner has one rule per conditions and mode, with lists of what it turns on, offers on request and turns off; a target is in one of them.
-- Order: org → team → the user's own rules; within an owner, more conditions (tag groups, path, remote) win, then the deeper pattern, then the newer rule. Rules turn resources on, offer them or turn them off; every inclusion and removal keeps its provenance (owner and the tags and patterns that matched), so the hub can explain why a resource is present.
+- Named contexts define reusable places as an OR of match clauses (paths, Git remotes, signals).
+- A rule is a named, toggleable, prioritized object with an owner (org, team or user), optional named context + inline conditions, target lists (`on`, `offer`, `off` over resources, bundles, labels), and optional standalone or scoped MCP tool policy tightenings (`<serverId>`, `label:<label>`, `*`). Multiple named rules may coexist at the same scope.
+- Order: org → team → user tiers. Within one tier, strict domination (higher priority, more conditions, or deeper pattern on the same dimensions) wins; orthogonal or equal-scope rules resolve as `off` > `offer` > `on`. Every inclusion and removal keeps its provenance (rule name, description, context, owner, matched signals/patterns), so the hub can explain why a resource is present.
 - What a team assigns cascades with a mode:
   - `enforce`: always on, a member cannot remove it;
   - `default`: on, a member may remove it;
@@ -49,7 +50,7 @@ Out of scope: running stdio MCP servers (external HTTP servers only; a stdio ser
 ## 6. Tool aggregation
 
 - Two tool loading modes per client, not per server: native (tools listed under a namespaced name, the default; harnesses may load them on demand themselves) and search (`hub_search_tools` and `hub_call_tool`). Code mode later.
-- Per-tool policy allow / ask / block, and an audit log of calls (kept 90 days by default). Kept minimal.
+- Per-tool, wildcard pattern, and MCP annotation-aware (`readOnly`, `write`, `destructive`) policy `allow` / `ask` / `block` with one-click presets, and an audit log of calls (kept 90 days by default). Kept minimal.
 
 ## 7. Skills
 

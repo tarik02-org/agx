@@ -6,7 +6,7 @@
 import type * as Approval from "@agx-hub/domain/Approval";
 import * as Audit from "@agx-hub/domain/Audit";
 import type * as Client from "@agx-hub/domain/Client";
-import * as ContextTag from "@agx-hub/domain/ContextTag";
+import * as ContextSignal from "@agx-hub/domain/ContextSignal";
 import * as Harness from "@agx-hub/domain/Harness";
 import * as Resource from "@agx-hub/domain/Resource";
 import * as Rule from "@agx-hub/domain/Rule";
@@ -88,7 +88,7 @@ export const DeferredPayload = Schema.TaggedUnion({
     args: McpSchema.ToolArguments,
     agent: Audit.Agent,
     headersContext: Selection.Context,
-    headersTags: Schema.Array(ContextTag.ContextTag),
+    headersSignals: Schema.Array(ContextSignal.ContextSignal),
     headersHarness: Schema.NullOr(Harness.HarnessName),
     headersHarnessDefinition: Schema.NullOr(Harness.HarnessName),
   },

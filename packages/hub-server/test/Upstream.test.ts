@@ -85,6 +85,7 @@ const addServer = Effect.fn("addServer")(function* (
     null,
   );
   yield* configuration.createRule(membership, userId, {
+    name: `Enable ${id}`,
     owner: Rule.Owner.cases.Org.make({}),
     on: [Bundle.Item.cases.Resource.make({ resourceId: rid(id) })],
     mode: "default",
@@ -567,6 +568,7 @@ describe("upstream servers through /mcp", () => {
         expect(textOf(yield* before.callTool("tracker__whoami"))).toBe("tok-personal");
 
         const rule = yield* configuration.createRule(membership, userId, {
+          name: "Use client-x connection",
           owner: Rule.Owner.cases.User.make({}),
           on: [Bundle.Item.cases.Resource.make({ resourceId: rid("tracker"), connection: "client-x" })],
           mode: "default",

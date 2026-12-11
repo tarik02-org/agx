@@ -112,8 +112,8 @@ const placeText = (place: Rule.Conditions | null): string =>
       ? `in ${place.path.join(", ")}`
       : place.gitRemote !== undefined
         ? `in ${place.gitRemote.join(", ")}`
-        : place.tags !== undefined
-          ? `on ${place.tags.map((tag) => tag.replace(/^client:/, "")).join(", ")}`
+        : place.signals !== undefined
+          ? `on ${place.signals.map((signal) => signal.replace(/^client:/, "")).join(", ")}`
           : "everywhere";
 
 const grantLabels: Readonly<Record<Approval.GrantKind, string>> = {

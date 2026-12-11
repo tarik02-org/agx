@@ -11,6 +11,7 @@ import type { ReactNode } from "react";
 import * as Api from "#/api/Api.ts";
 import * as Bundles from "#/api/Bundles.ts";
 import { runtime } from "#/api/runtime.ts";
+import { useManages, useTeamMode } from "#/components/config.tsx";
 import type { Names } from "#/components/config.tsx";
 import { filled, formSchema, showOnField, submitHandler, useAppForm } from "#/components/form.tsx";
 import { ItemsField } from "#/components/items-field.tsx";
@@ -22,6 +23,7 @@ const BundleValues = Schema.Struct({
   id: Schema.String,
   name: Schema.String,
   description: Schema.String,
+  personal: Schema.Boolean,
   // mutable: TanStack Form only offers array helpers (push, move, remove) over mutable arrays
   items: Schema.mutable(Schema.Array(Schema.toType(Bundle.Item))),
 });
@@ -53,20 +55,35 @@ export function BundleForm({
   readonly onSaved: (saved: Bundle.Bundle) => void;
 }) {
   const bundles = useQuery(Api.bundles);
+  const me = useQuery(Api.me);
+  const manages = useManages();
+  const teamMode = useTeamMode();
   const takenIds = useMemo(() => new Set((bundles.data ?? []).map((candidate) => candidate.id)), [bundles.data]);
   const save = useMutation({
     meta: { error: { title: "Could not save the bundle", fields: serverFields }, invalidates: bundleChanges },
     mutationFn: (values: BundleValues) => {
       const update = { name: values.name.trim(), description: values.description.trim(), items: values.items };
       return bundle === undefined
-        ? runtime.runPromise(Bundles.create({ ...update, id: Bundle.BundleId.make(values.id) }))
+        ? runtime.runPromise(
+            Bundles.create({
+              ...update,
+              id: Bundle.BundleId.make(values.id),
+              personal: !manages || !teamMode ? true : values.personal,
+            }),
+          )
         : runtime.runPromise(Bundles.update(bundle.id, update));
     },
   });
   const [defaultValues] = useState<BundleValues>(() =>
     bundle === undefined
-      ? { id: "", name: "", description: "", items: [] }
-      : { id: bundle.id, name: bundle.name, description: bundle.description, items: [...bundle.items] },
+      ? { id: "", name: "", description: "", personal: !manages || !teamMode, items: [] }
+      : {
+          id: bundle.id,
+          name: bundle.name,
+          description: bundle.description,
+          personal: bundle.ownerId !== null,
+          items: [...bundle.items],
+        },
   );
   const form = useAppForm({
     defaultValues,
@@ -93,16 +110,31 @@ export function BundleForm({
       <form.AppField name="description">
         {(field) => <field.TextareaField label="Description" maxLength={2000} />}
       </form.AppField>
-      <form.AppField name="items">
-        {() => (
-          <ItemsField
-            names={names}
-            label="Items"
-            description="Resources, other bundles and tags; a tag reaches everything with it, also what gets it later."
-            exclude={exclude}
-          />
+      {bundle === undefined && teamMode && manages ? (
+        <form.AppField name="personal">
+          {(field) => (
+            <field.SwitchField
+              label="Personal bundle"
+              description="Only visible to you; can include your personal resources."
+            />
+          )}
+        </form.AppField>
+      ) : null}
+      <form.Subscribe selector={(state) => state.values.personal}>
+        {(personal) => (
+          <form.AppField name="items">
+            {() => (
+              <ItemsField
+                names={names}
+                label="Items"
+                description="Resources, other bundles and labels; a label reaches everything with it, also what gets it later."
+                personalOf={personal ? (me.data?.user.id ?? null) : null}
+                exclude={exclude}
+              />
+            )}
+          </form.AppField>
         )}
-      </form.AppField>
+      </form.Subscribe>
     </fieldset>
   );
   const submit: ReactNode = editable ? (

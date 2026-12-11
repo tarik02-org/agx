@@ -4,8 +4,9 @@ import * as HttpApiEndpoint from "effect/http-api/HttpApiEndpoint";
 import * as HttpApiGroup from "effect/http-api/HttpApiGroup";
 import * as Bundle from "./Bundle.ts";
 import * as Client from "./Client.ts";
-import * as ContextTag from "./ContextTag.ts";
+import * as ContextSignal from "./ContextSignal.ts";
 import * as Credential from "./Credential.ts";
+import * as NamedContext from "./NamedContext.ts";
 import * as OAuthConsent from "./OAuthConsent.ts";
 import * as Organization from "./Organization.ts";
 import * as Resource from "./Resource.ts";
@@ -277,6 +278,36 @@ export const BundlesGroup = HttpApiGroup.make("bundles")
   )
   .middleware(Session.Authentication);
 
+export const ContextsGroup = HttpApiGroup.make("contexts")
+  .add(
+    HttpApiEndpoint.get("list", "/contexts", {
+      success: Schema.Array(NamedContext.NamedContext),
+      error: Organization.NoOrganization,
+    }),
+  )
+  .add(
+    HttpApiEndpoint.post("create", "/contexts", {
+      payload: NamedContext.CreateNamedContext,
+      success: NamedContext.NamedContext,
+      error: [...configErrors, NamedContext.NamedContextIdTaken, Session.InvalidRequest],
+    }),
+  )
+  .add(
+    HttpApiEndpoint.put("update", "/contexts/:contextId", {
+      params: { contextId: NamedContext.ContextId },
+      payload: NamedContext.UpdateNamedContext,
+      success: NamedContext.NamedContext,
+      error: [...configErrors, NamedContext.NamedContextNotFound, Session.InvalidRequest],
+    }),
+  )
+  .add(
+    HttpApiEndpoint.delete("delete", "/contexts/:contextId", {
+      params: { contextId: NamedContext.ContextId },
+      error: [...configErrors, NamedContext.NamedContextNotFound, NamedContext.NamedContextInUse],
+    }),
+  )
+  .middleware(Session.Authentication);
+
 /**
  * The rules the signed-in user sees: the organization's, every team's, and their own. Owners and admins change org
  * and team rules, and see and change every member's rules (`people`); everyone changes their own.
@@ -304,6 +335,7 @@ export const RulesGroup = HttpApiGroup.make("rules")
         Organization.MemberNotFound,
         Resource.ResourceNotFound,
         Bundle.BundleNotFound,
+        NamedContext.NamedContextNotFound,
         Team.TeamNotFound,
         Client.ClientNotFound,
       ],
@@ -321,6 +353,7 @@ export const RulesGroup = HttpApiGroup.make("rules")
         Organization.MemberNotFound,
         Resource.ResourceNotFound,
         Bundle.BundleNotFound,
+        NamedContext.NamedContextNotFound,
         Team.TeamNotFound,
         Client.ClientNotFound,
       ],
@@ -338,6 +371,7 @@ export const RulesGroup = HttpApiGroup.make("rules")
         Organization.MemberNotFound,
         Resource.ResourceNotFound,
         Bundle.BundleNotFound,
+        NamedContext.NamedContextNotFound,
         Team.TeamNotFound,
         Client.ClientNotFound,
       ],
@@ -353,6 +387,7 @@ export const RulesGroup = HttpApiGroup.make("rules")
         Organization.MemberNotFound,
         Resource.ResourceNotFound,
         Bundle.BundleNotFound,
+        NamedContext.NamedContextNotFound,
         Team.TeamNotFound,
         Client.ClientNotFound,
       ],
@@ -420,8 +455,8 @@ export const SelectionGroup = HttpApiGroup.make("selection")
     }),
   )
   .add(
-    HttpApiEndpoint.get("contextTags", "/selection/context-tags", {
-      success: Schema.Array(ContextTag.KnownTag),
+    HttpApiEndpoint.get("contextSignals", "/selection/context-signals", {
+      success: Schema.Array(ContextSignal.KnownSignal),
       error: Organization.NoOrganization,
     }),
   )
@@ -780,6 +815,7 @@ export const HubApi = HttpApi.make("agx-hub")
   .add(OAuthGroup)
   .add(ResourcesGroup)
   .add(BundlesGroup)
+  .add(ContextsGroup)
   .add(RulesGroup)
   .add(TeamsGroup)
   .add(SelectionGroup)

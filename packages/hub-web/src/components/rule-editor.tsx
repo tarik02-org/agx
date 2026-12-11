@@ -1,28 +1,37 @@
 /**
- * The form of the rule dialog: whose rule it is, its conditions, then what it does as rows of actions (turn on, offer
- * on request or turn off targets of one kind each, see `rule-rows.ts`), with the mode of what it turns on, and the
- * tool policies it tightens.
+ * The form of the rule dialog: name, description, enabled switch, optional Named Context + inline condition
+ * refinement, optional priority, target actions (on / offer / off), and tool policy tightenings (for specific
+ * MCP servers, server labels, or all MCP servers `*`, including MCP annotation classes).
  */
 import * as Bundle from "@agx-hub/domain/Bundle";
+import * as NamedContext from "@agx-hub/domain/NamedContext";
 import * as Resource from "@agx-hub/domain/Resource";
 import * as Rule from "@agx-hub/domain/Rule";
 import type * as Organization from "@agx-hub/domain/Organization";
 import { useMutation, useQuery } from "@tanstack/react-query";
 import * as Match from "effect/Match";
 import * as Schema from "effect/Schema";
-import { Asterisk, Plus, Search, Wrench, X } from "lucide-react";
+import type * as Types from "effect/Types";
+import { Asterisk, ChevronDown, Plus, Search, Trash2, Wrench, X } from "lucide-react";
 import { useState } from "react";
 import * as Api from "#/api/Api.ts";
 import * as Rules from "#/api/Rules.ts";
 import { runtime } from "#/api/runtime.ts";
 import { SelectControl } from "#/components/choice.tsx";
-import { modeDetails, cascades, targetKey } from "#/components/config.tsx";
+import {
+  cascades,
+  modeDetails,
+  signalGroupsHint,
+  targetKey,
+  tighteningTargetLabel,
+  useTeamMode,
+} from "#/components/config.tsx";
 import type { Names } from "#/components/config.tsx";
 import { ItemsField, targetKindOf } from "#/components/items-field.tsx";
 import type { TargetKind } from "#/components/items-field.tsx";
 import { conflictIn, listsOfRows, newRow, rowKinds, rowsOf } from "#/components/rule-rows.ts";
 import {
-  FieldFrame,
+  filled,
   formSchema,
   listValues,
   submitHandler,
@@ -32,6 +41,7 @@ import {
 } from "#/components/form.tsx";
 import { Badge } from "#/components/ui/badge.tsx";
 import { Button } from "#/components/ui/button.tsx";
+import { Collapsible, CollapsibleContent, CollapsibleTrigger } from "#/components/ui/collapsible.tsx";
 import {
   Combobox,
   ComboboxContent,
@@ -55,31 +65,53 @@ const RowValue = Schema.Struct({
 });
 
 const RuleValues = Schema.Struct({
-  /** Whether the form chooses whose rule it is (owners and admins); otherwise it is the signed-in user's. */
+  name: Schema.String,
+  description: Schema.String,
+  enabled: Schema.Boolean,
+  priority: Schema.String,
+  /** Whether the form chooses whose rule it is (owners and admins in Team mode); otherwise it is the signed-in user's. */
   pickOwner: Schema.Boolean,
   level: Schema.Literals(["Org", "Team", "User"]),
   teamId: Schema.String,
   userId: Schema.String,
   mode: Rule.CascadeMode,
+  contextId: Schema.String,
   tighten: Schema.Record(Schema.String, Schema.toType(Rule.Tightening)),
-  tags: Schema.Array(Schema.String),
+  signals: Schema.Array(Schema.String),
   paths: Schema.Array(Schema.String),
   remotes: Schema.Array(Schema.String),
   rows: Schema.mutable(Schema.Array(RowValue)),
 });
 type RuleValues = typeof RuleValues.Type;
 
-/** What each verb does, as its select names it. */
 const verbLabels: Readonly<Record<Rule.List, string>> = {
   on: "On",
   offer: "Offer",
   off: "Off",
 };
 
+const hasAnyTightening = (tighten: Readonly<Record<string, Rule.Tightening>>): boolean =>
+  Object.values(tighten).some((policy) => !Rule.isNoTightening(policy));
+
+const isValidPriority = (value: string): boolean => {
+  const trimmed = value.trim();
+  if (trimmed === "") {
+    return true;
+  }
+  const num = Number(trimmed);
+  return Number.isInteger(num) && num >= -1000 && num <= 1000;
+};
+
 const RuleForm = formSchema(RuleValues.fields, (value) => [
+  [["name"], filled(value.name), "Give the rule a name"],
+  [["priority"], isValidPriority(value.priority), "Whole number between -1000 and 1000"],
   [["teamId"], value.level !== "Team" || value.teamId !== "", "Choose a team"],
   [["userId"], !value.pickOwner || value.level !== "User" || value.userId !== "", "Choose a person"],
-  [["rows"], Rule.targetCount(listsOfRows(value.rows)) > 0, "Add at least one target"],
+  [
+    ["rows"],
+    Rule.targetCount(listsOfRows(value.rows)) > 0 || hasAnyTightening(value.tighten),
+    "Add at least one target or a tool policy tightening",
+  ],
   ...value.rows.map((row, index) => {
     const verbs = value.rows
       .filter((other, at) => at !== index && other.verb !== row.verb)
@@ -93,9 +125,9 @@ const RuleForm = formSchema(RuleValues.fields, (value) => [
   }),
 ]);
 
-/** Where a new rule starts: its owner, conditions and what it turns on, as the page knows them. */
 export interface RuleDefaults {
   readonly owner?: Rule.Owner | undefined;
+  readonly contextId?: NamedContext.ContextId | null | undefined;
   readonly when?: Rule.Conditions | undefined;
   readonly targets?: ReadonlyArray<Bundle.Item> | undefined;
 }
@@ -109,21 +141,29 @@ const valuesOf = (
   const owner = rule?.owner ?? defaults.owner ?? Rule.Owner.cases.User.make({});
   const when = rule?.when ?? defaults.when ?? {};
   const lists = rule ?? Rule.listsOf({ on: defaults.targets });
+  const initialRows = rowsOf(lists, (item) => targetKindOf(item, names)).map((row) => ({
+    ...row,
+    targets: [...row.targets],
+  }));
   return {
+    name: rule?.name ?? "",
+    description: rule?.description ?? "",
+    enabled: rule?.enabled ?? true,
+    priority: rule === undefined || rule.priority === 0 ? "" : String(rule.priority),
     pickOwner,
     level: owner._tag,
     teamId: Rule.teamOf(owner) ?? "",
     userId: rule?.userId ?? "",
     mode: rule?.mode ?? "default",
+    contextId: rule?.contextId ?? defaults.contextId ?? "",
     tighten: rule?.tighten ?? {},
-    tags: when.tags ?? [],
+    signals: when.signals ?? [],
     paths: when.path ?? [],
     remotes: when.gitRemote ?? [],
-    rows: rowsOf(lists, (item) => targetKindOf(item, names)).map((row) => ({ ...row, targets: [...row.targets] })),
+    rows: rule !== undefined && Rule.targetCount(lists) === 0 ? [] : initialRows,
   };
 };
 
-/** Each kind a row may pick: its select label and its picker's search. */
 const kindChoices: Readonly<
   Record<TargetKind, { readonly label: string; readonly search: string; readonly empty: string }>
 > = {
@@ -132,14 +172,13 @@ const kindChoices: Readonly<
   instructions: { label: "Instructions", search: "Search instructions", empty: "No instructions match." },
   prompt: { label: "Prompts", search: "Search prompts", empty: "No prompt matches." },
   bundle: { label: "Bundles", search: "Search bundles", empty: "No bundle matches." },
-  tag: { label: "Tags", search: "Search resource tags", empty: "No tag matches." },
+  label: { label: "Labels", search: "Search resource labels", empty: "No label matches." },
   missing: { label: "Missing", search: "Search", empty: "Gone, or not yours to see." },
 };
 
 const toVerb = (value: string): Rule.List => Rule.lists.find((verb) => verb === value) ?? "on";
 const toKind = (value: string): TargetKind => rowKinds.find((kind) => kind === value) ?? "skill";
 
-/** The rule dialog's form, once the names it groups targets by are loaded. */
 export function RuleEditor(props: {
   readonly rule: Rule.Rule | undefined;
   readonly names: Names;
@@ -151,7 +190,7 @@ export function RuleEditor(props: {
     return (
       <>
         <DialogHeader>
-          <DialogTitle>{props.rule === undefined ? "Add a rule" : "Edit the rule"}</DialogTitle>
+          <DialogTitle>{props.rule === undefined ? "Add a rule" : "Edit rule"}</DialogTitle>
         </DialogHeader>
         <DialogBody>
           <Skeleton className="h-40 w-full" />
@@ -176,6 +215,14 @@ function RuleEditorForm({
   readonly onSaved: () => void;
 }) {
   const me = useQuery(Api.me);
+  const teamMode = useTeamMode();
+  // Show owner/team pickers in Team mode when managing, or if editing an existing Org/Team rule.
+  const showOwnerPicker = members !== undefined && (teamMode || (rule !== undefined && cascades(rule.owner)));
+  const [advancedOpen, setAdvancedOpen] = useState(
+    () =>
+      (rule !== undefined && (rule.priority !== 0 || Rule.conditionCount(rule.when) > 0)) ||
+      (defaults.when !== undefined && Rule.conditionCount(defaults.when) > 0),
+  );
   const save = useMutation({
     mutationFn: (payload: Rule.CreateRule) =>
       rule === undefined
@@ -186,41 +233,45 @@ function RuleEditorForm({
       invalidates: Api.ruleChanges,
     },
   });
-  const [defaultValues] = useState(() => valuesOf(rule, defaults, members !== undefined, names));
+  const [defaultValues] = useState(() => valuesOf(rule, defaults, showOwnerPicker, names));
   const form = useAppForm({
     defaultValues,
     validators: { onChange: RuleForm },
     onSubmit: ({ value }) => {
       const team = names.teams.find((candidate) => candidate.id === value.teamId);
       const owner =
-        members === undefined || value.level === "User"
+        !showOwnerPicker || value.level === "User"
           ? Rule.Owner.cases.User.make({})
           : value.level === "Team" && team !== undefined
             ? Rule.Owner.cases.Team.make({ teamId: team.id })
             : Rule.Owner.cases.Org.make({});
       const person = members?.find((member) => member.user.id === value.userId)?.user.id;
       const lists = listsOfRows(value.rows);
-      const tightenable = tightenableOf(lists);
-      // A tightening goes with its server: one the rule no longer turns on or offers tightens nothing.
       const tighten: Rule.Tightenings = Object.fromEntries(
-        Object.entries(value.tighten).flatMap(([resourceId, policy]) =>
-          tightenable.has(resourceId) && !Rule.isNoTightening(policy)
-            ? [[Resource.ResourceId.make(resourceId), policy] as const]
-            : [],
-        ),
+        Object.entries(value.tighten).flatMap(([key, policy]) => {
+          const normalized = Rule.normalizeTightening(policy);
+          return !Rule.isNoTightening(normalized) ? [[key, normalized] as const] : [];
+        }),
       );
+      const priority = value.priority.trim() === "" ? 0 : Number(value.priority.trim());
       return save
         .mutateAsync({
+          name: value.name.trim(),
+          description: value.description.trim(),
+          enabled: value.enabled,
+          priority,
+          // Editing a quick toggle in the rule editor promotes it to a curated manual rule.
+          kind: rule?.kind === "grant" ? "grant" : "manual",
           owner,
+          contextId: value.contextId === "" ? null : NamedContext.ContextId.make(value.contextId),
           when: Rule.conditionsOf({
-            tags: value.tags,
+            signals: value.signals,
             path: listValues(value.paths),
             gitRemote: listValues(value.remotes),
           }),
           ...lists,
           mode: lists.on.length > 0 && cascades(owner) ? value.mode : "default",
           tighten,
-          // A time-limited grant keeps its expiry when edited.
           expiresAt: rule?.expiresAt ?? null,
           userId: Rule.Owner.guards.User(owner) ? (person ?? rule?.userId ?? undefined) : undefined,
         })
@@ -228,22 +279,58 @@ function RuleEditorForm({
     },
   });
 
+  const contextOptions = [
+    { value: "", label: "Global (everywhere)" },
+    ...names.contexts.map((ctx) => ({
+      value: ctx.id,
+      label: ctx.name,
+      detail: ctx.description === "" ? undefined : ctx.description,
+    })),
+  ];
+
   return (
     <form className="contents" noValidate onSubmit={submitHandler(form)}>
       <DialogHeader>
-        <DialogTitle>{rule === undefined ? "Add a rule" : "Edit the rule"}</DialogTitle>
+        <DialogTitle>{rule === undefined ? "Add a rule" : `Edit "${rule.name}"`}</DialogTitle>
         <DialogDescription>
-          Turns things on, offers them, or turns them off where its conditions hold.
-          {rule === undefined ? " Merged into a rule with the same owner, conditions and mode." : null}
+          Turn resources on, offer them on request, turn them off, or tighten MCP tool policies in a context.
         </DialogDescription>
       </DialogHeader>
       <DialogBody>
-        {members === undefined ? null : (
+        <div className="grid gap-3">
+          <div className="flex flex-wrap items-start gap-3">
+            <form.AppField name="name">
+              {(field) => (
+                <field.TextField
+                  label="Name"
+                  className="min-w-48 flex-1"
+                  placeholder="e.g. Work stack, Coding defaults, Prod read-only"
+                  maxLength={120}
+                  autoFocus={rule === undefined}
+                />
+              )}
+            </form.AppField>
+            <form.AppField name="enabled">
+              {(field) => <field.SwitchField label="Enabled" className="pt-6" />}
+            </form.AppField>
+          </div>
+          <form.AppField name="description">
+            {(field) => (
+              <field.TextField
+                label="Description"
+                placeholder="Why this rule exists (shown in Explain / provenance)"
+                maxLength={500}
+              />
+            )}
+          </form.AppField>
+        </div>
+
+        {!showOwnerPicker ? null : (
           <div className="grid gap-4 sm:grid-cols-2">
             <form.AppField name="level">
               {(field) => (
                 <field.SelectField
-                  label="For"
+                  label="Owner"
                   options={[
                     { value: "Org", label: "Everyone in the organization" },
                     { value: "Team", label: "A team" },
@@ -287,62 +374,90 @@ function RuleEditorForm({
             </form.Subscribe>
           </div>
         )}
-        <Section title="When" description="All must hold; none means everywhere.">
-          <form.AppField name="tags">
-            {(field) => (
-              <field.TagsField
-                label="With context tags"
-                suggestions={names.contextTags}
-                description="harness:codex, client:laptop, work… Same key: any; different keys: all."
-              />
-            )}
+
+        <Section
+          title="Where it applies"
+          description="Pick a named context or leave Global, and optionally refine with extra signals, paths, or priority."
+        >
+          <form.AppField name="contextId">
+            {(field) => <field.SelectField label="Context" options={contextOptions} />}
           </form.AppField>
-          <div className="grid gap-4 sm:grid-cols-2">
-            <form.AppField name="paths">
-              {(field) => (
-                <field.ListField
-                  label="In paths"
-                  itemLabel="Path glob"
-                  addLabel="Add path"
-                  placeholder="/work/acme/*"
-                  maxLength={4000}
-                  description="Globs; a match covers its subtree."
-                />
-              )}
-            </form.AppField>
-            <form.AppField name="remotes">
-              {(field) => (
-                <field.ListField
-                  label="In repositories"
-                  itemLabel="Remote glob"
-                  addLabel="Add repository"
-                  placeholder="github.com/acme/*"
-                  maxLength={4000}
-                  description="Globs over host/owner/repo."
-                />
-              )}
-            </form.AppField>
-          </div>
+          <Collapsible open={advancedOpen} onOpenChange={setAdvancedOpen} className="grid gap-3">
+            <CollapsibleTrigger
+              render={<Button type="button" variant="ghost" size="sm" className="w-fit px-0 hover:bg-transparent" />}
+            >
+              Extra conditions & priority
+              <ChevronDown className={advancedOpen ? "rotate-180 transition-transform" : "transition-transform"} />
+            </CollapsibleTrigger>
+            <CollapsibleContent className="grid gap-3 border-t pt-3">
+              <form.AppField name="signals">
+                {(field) => (
+                  <field.TagsField
+                    label="With signals"
+                    noun="signal"
+                    suggestions={names.contextSignals}
+                    description={`harness:codex, client:laptop, work… ${signalGroupsHint}`}
+                  />
+                )}
+              </form.AppField>
+              <div className="grid gap-4 sm:grid-cols-2">
+                <form.AppField name="paths">
+                  {(field) => (
+                    <field.ListField
+                      label="In paths"
+                      itemLabel="Path glob"
+                      addLabel="Add path"
+                      placeholder="/work/acme/*"
+                      maxLength={4000}
+                      description="Globs; a match covers its subtree."
+                    />
+                  )}
+                </form.AppField>
+                <form.AppField name="remotes">
+                  {(field) => (
+                    <field.ListField
+                      label="In repositories"
+                      itemLabel="Remote glob"
+                      addLabel="Add repository"
+                      placeholder="github.com/acme/*"
+                      maxLength={4000}
+                      description="Globs over host/owner/repo."
+                    />
+                  )}
+                </form.AppField>
+              </div>
+              <form.AppField name="priority">
+                {(field) => (
+                  <field.TextField
+                    label="Priority"
+                    className="sm:max-w-44"
+                    inputMode="numeric"
+                    placeholder="0"
+                    description="Higher number overrides lower (default 0). Equal scope resolves Off > Offer > On."
+                  />
+                )}
+              </form.AppField>
+            </CollapsibleContent>
+          </Collapsible>
         </Section>
+
         <form.Subscribe selector={(state) => [state.values.level, state.values.userId, state.values.rows] as const}>
           {([level, userId, rows]) => {
-            // The server takes a personal resource only into its owner's rules.
             const personalOf =
-              members !== undefined && level !== "User"
+              showOwnerPicker && level !== "User"
                 ? null
                 : userId === ""
                   ? (rule?.userId ?? me.data?.user.id ?? null)
                   : userId;
-            // A target is in one row: each picker leaves out what the other rows have.
             const elsewhere = (index: number) =>
               rows.flatMap((row, at) => (at === index ? [] : row.targets.map(targetKey)));
             return (
               <>
                 <Section
-                  title="Then"
-                  description="Offer: the harness asks you before using it."
+                  title="Targets"
+                  description="Turn resources on, offer them on request, or turn them off. Optional if this rule only tightens tool policies."
                   aside={
-                    members !== undefined && level !== "User" ? (
+                    showOwnerPicker && level !== "User" ? (
                       <form.AppField name="mode">
                         {(field) => (
                           <SelectControl
@@ -369,12 +484,10 @@ function RuleEditorForm({
                       <div className="grid gap-2">
                         {rows.map((row, index) => (
                           <ActionRow
-                            // Rows have no identity of their own; the index is theirs while they stand.
                             key={index}
                             verb={row.verb}
                             kind={row.kind}
                             onVerb={(verb) => form.setFieldValue(`rows[${index}].verb`, verb)}
-                            // A row's targets are of its kind: another kind starts it empty.
                             onKind={(kind) => {
                               form.setFieldValue(`rows[${index}].kind`, kind);
                               form.setFieldValue(`rows[${index}].targets`, []);
@@ -405,7 +518,7 @@ function RuleEditorForm({
                             onClick={() => rowsField.pushValue({ ...newRow(), targets: [] })}
                           >
                             <Plus />
-                            Add action
+                            Add target action
                           </Button>
                         </div>
                       </div>
@@ -423,7 +536,7 @@ function RuleEditorForm({
       <DialogFooter>
         <form.AppForm>
           <form.SubmitButton pendingLabel={rule === undefined ? "Adding…" : "Saving…"}>
-            {rule === undefined ? "Add" : "Save"}
+            {rule === undefined ? "Add rule" : "Save"}
           </form.SubmitButton>
         </form.AppForm>
       </DialogFooter>
@@ -431,14 +544,12 @@ function RuleEditorForm({
   );
 }
 
-/** The error of the rows as a whole (no target at all), once, below them. */
 function RowsError() {
   const field = useFieldContext<ReadonlyArray<unknown>>();
   const error = useFieldError(field);
   return error === undefined ? null : <FieldError className="text-xs">{error}</FieldError>;
 }
 
-/** One action: what it does, to which kind, the targets (`children`, a picker of that kind), and its ×. */
 function ActionRow({
   verb,
   kind,
@@ -492,7 +603,6 @@ function ActionRow({
   );
 }
 
-/** A titled group of the form, with an optional control beside its title. */
 function Section({
   title,
   description,
@@ -518,11 +628,11 @@ function Section({
   );
 }
 
-/** The servers a rule may tighten: the resources it turns on or offers. */
-const tightenableOf = (lists: Rule.TargetLists): ReadonlySet<string> =>
-  new Set(
+const targetedServersOf = (lists: Rule.TargetLists): ReadonlyArray<string> => [
+  ...new Set(
     [...lists.on, ...lists.offer].flatMap((target) => (Bundle.Item.guards.Resource(target) ? [target.resourceId] : [])),
-  );
+  ),
+];
 
 const noTightening: Rule.Tightening = { default: "allow", tools: {} };
 
@@ -532,44 +642,98 @@ const floorOptions = [
   { value: "block", label: "Block every tool" },
 ];
 
+const annotationOptions = [
+  { value: "", label: "Default" },
+  { value: "allow", label: "Allow" },
+  { value: "ask", label: "Ask first" },
+  { value: "block", label: "Block" },
+];
+
 const toPolicy = (value: string): Resource.ToolPolicy | undefined =>
   Resource.ToolPolicy.literals.find((candidate) => candidate === value);
 
 /**
- * Stricter tool policies, for each MCP server the rule turns on or offers, where the rule applies: a floor for its
- * tools and ask or block per tool or per pattern (`*` any characters). Never looser: calls get the strictest of the
- * server's own policy and every applying rule's; loosening means changing the server itself.
+ * Stricter tool policies for MCP servers: supports targeting specific servers, `label:<label>`, or `*` (all MCP
+ * servers), even in standalone policy rules with no target actions.
  */
 function TighteningsField({ names, targets }: { readonly names: Names; readonly targets: Rule.TargetLists }) {
   const field = useFieldContext<Record<string, Rule.Tightening>>();
-  const tightenable = tightenableOf(targets);
-  const servers = names.resources.filter(
-    (resource) => Resource.ResourceSpec.guards.McpServer(resource.spec) && tightenable.has(resource.id),
-  );
-  if (servers.length === 0) {
-    return null;
-  }
+  const [pickKey, setPickKey] = useState("");
   const value = field.state.value;
+  const mcpServers = names.resources.filter((resource) => Resource.ResourceSpec.guards.McpServer(resource.spec));
+  const targetedServerIds = targetedServersOf(targets).filter((id) => mcpServers.some((server) => server.id === id));
+  const shownKeys = [...new Set([...Object.keys(value), ...targetedServerIds])];
+
+  const availableTargets: ReadonlyArray<{ readonly value: string; readonly label: string; readonly detail?: string }> =
+    [
+      ...(shownKeys.includes("*")
+        ? []
+        : [{ value: "*", label: "All MCP servers (*)", detail: "Tightens every active MCP server" }]),
+      ...names.labels
+        .filter(({ label }) => !shownKeys.includes(`label:${label}`))
+        .map(({ label, count }) => ({
+          value: `label:${label}`,
+          label: `Servers labeled ${label}`,
+          detail: `${count} resource${count === 1 ? "" : "s"}`,
+        })),
+      ...mcpServers
+        .filter((server) => !shownKeys.includes(server.id))
+        .map((server) => ({ value: server.id, label: server.name, detail: server.id })),
+    ];
+
   return (
-    <FieldFrame
-      label="Tighten tool policy"
-      description="Stricter than the server, by tool or pattern (delete_*). An exact name wins, then the longest pattern."
+    <Section
+      title="Tighten tool policies"
+      description="Tighten MCP servers in this context — by server, by label, or all servers (*). Rules never loosen a server's own policy."
     >
       <div className="grid gap-2">
-        {servers.map((resource) => (
-          <ServerTightening
-            key={resource.id}
-            resource={resource}
-            policy={value[resource.id] ?? noTightening}
-            onChange={(policy) => field.handleChange({ ...value, [resource.id]: policy })}
-          />
-        ))}
+        {shownKeys.map((key) => {
+          const server = mcpServers.find((candidate) => candidate.id === key);
+          return (
+            <TighteningCard
+              key={key}
+              targetKey={key}
+              label={tighteningTargetLabel(key, names)}
+              server={server}
+              policy={value[key] ?? noTightening}
+              removable={!targetedServerIds.includes(key) || !Rule.isNoTightening(value[key] ?? noTightening)}
+              onChange={(policy) => field.handleChange({ ...value, [key]: policy })}
+              onRemove={() => field.handleChange(Object.fromEntries(Object.entries(value).filter(([k]) => k !== key)))}
+            />
+          );
+        })}
+        {availableTargets.length === 0 ? null : (
+          <div className="flex flex-wrap items-center gap-2">
+            <SelectControl
+              aria-label="Add server or label to tighten"
+              size="sm"
+              className="min-w-52 flex-1 sm:max-w-xs"
+              value={pickKey}
+              onValueChange={setPickKey}
+              options={[{ value: "", label: "Add policy tightening for…" }, ...availableTargets]}
+            />
+            <Button
+              type="button"
+              size="sm"
+              variant="outline"
+              disabled={pickKey === ""}
+              onClick={() => {
+                if (pickKey !== "") {
+                  field.handleChange({ ...value, [pickKey]: noTightening });
+                  setPickKey("");
+                }
+              }}
+            >
+              <Plus />
+              Add tightening
+            </Button>
+          </div>
+        )}
       </div>
-    </FieldFrame>
+    </Section>
   );
 }
 
-/** How many of the tools a pattern matches, as a short phrase: `3 of 12 tools`; empty while they are unknown. */
 const matchText = (pattern: string, tools: ReadonlyArray<string> | undefined): string => {
   if (tools === undefined) {
     return "";
@@ -578,35 +742,118 @@ const matchText = (pattern: string, tools: ReadonlyArray<string> | undefined): s
   return `${count} of ${tools.length} tool${tools.length === 1 ? "" : "s"}`;
 };
 
-function ServerTightening({
-  resource,
+function TighteningCard({
+  targetKey: key,
+  label,
+  server,
   policy,
+  removable,
   onChange,
+  onRemove,
 }: {
-  readonly resource: Resource.Resource;
+  readonly targetKey: string;
+  readonly label: string;
+  readonly server: Resource.Resource | undefined;
   readonly policy: Rule.Tightening;
+  readonly removable: boolean;
   readonly onChange: (policy: Rule.Tightening) => void;
+  readonly onRemove: () => void;
 }) {
   const [adding, setAdding] = useState("");
   const [level, setLevel] = useState<Resource.ToolPolicy>("ask");
-  const listed = useQuery(Api.serverTools(resource.id));
-  const own = Resource.toolPolicyOf(resource.spec);
-  const tools = listed.data?.error === null ? listed.data.tools.map((tool) => tool.name) : undefined;
+  const listed = useQuery({
+    ...Api.serverTools(server?.id ?? Resource.ResourceId.make("none")),
+    enabled: server !== undefined,
+  });
+  const own = server === undefined ? Resource.defaultPolicy : Resource.toolPolicyOf(server.spec);
+  const tools =
+    server !== undefined && listed.data?.error === null ? listed.data.tools.map((tool) => tool.name) : undefined;
   const known = [...new Set([...(tools ?? []), ...Object.keys(own.tools)])].filter(
     (name) => policy.tools[name] === undefined,
   );
+
+  const makePolicy = (
+    nextDefault: Resource.ToolPolicy,
+    nextTools: Readonly<Record<string, Resource.ToolPolicy>>,
+    nextAnnotations: Resource.AnnotationPolicies | undefined = policy.annotations,
+  ): Rule.Tightening => {
+    const out: Types.Mutable<Rule.Tightening> = { default: nextDefault, tools: nextTools };
+    if (nextAnnotations !== undefined) {
+      out.annotations = nextAnnotations;
+    }
+    return out;
+  };
+
+  const setAnnotation = (field: "readOnly" | "write" | "destructive", raw: string) => {
+    const chosen = toPolicy(raw);
+    const nextAnn: Types.Mutable<Resource.AnnotationPolicies> = {};
+    if (policy.annotations?.readOnly !== undefined) {
+      nextAnn.readOnly = policy.annotations.readOnly;
+    }
+    if (policy.annotations?.write !== undefined) {
+      nextAnn.write = policy.annotations.write;
+    }
+    if (policy.annotations?.destructive !== undefined) {
+      nextAnn.destructive = policy.annotations.destructive;
+    }
+    if (chosen === undefined) {
+      delete nextAnn[field];
+    } else {
+      nextAnn[field] = chosen;
+    }
+    onChange(makePolicy(policy.default, policy.tools, Object.keys(nextAnn).length === 0 ? undefined : nextAnn));
+  };
+
   return (
-    <div className="grid gap-2 rounded-lg border p-2">
+    <div className="grid gap-2 rounded-lg border p-2.5">
       <div className="flex flex-wrap items-center gap-2 text-sm">
-        <span className="min-w-0 flex-1 truncate font-medium">{resource.name}</span>
+        <span className="min-w-0 flex-1 truncate font-medium">
+          {label}
+          {key === "*" || key.startsWith("label:") ? (
+            <span className="ml-1.5 font-mono text-xs text-muted-foreground">{key}</span>
+          ) : null}
+        </span>
         <SelectControl
-          aria-label={`Floor for ${resource.name}'s tools`}
+          aria-label={`Floor for ${label}`}
           size="sm"
           className="w-auto"
           value={policy.default}
-          onValueChange={(next) => onChange({ default: toPolicy(next) ?? "allow", tools: policy.tools })}
+          onValueChange={(next) => onChange(makePolicy(toPolicy(next) ?? "allow", policy.tools))}
           options={floorOptions}
         />
+        {removable ? (
+          <Button
+            type="button"
+            size="icon-sm"
+            variant="ghost"
+            aria-label={`Remove ${label} tightening`}
+            onClick={onRemove}
+          >
+            <Trash2 />
+          </Button>
+        ) : null}
+      </div>
+      <div className="flex flex-wrap items-center gap-2 text-xs">
+        <span className="text-muted-foreground">Annotations:</span>
+        {(
+          [
+            ["readOnly", "Read-only"],
+            ["write", "Write"],
+            ["destructive", "Destructive"],
+          ] as const
+        ).map(([field, caption]) => (
+          <label key={field} className="inline-flex items-center gap-1">
+            <span className="text-muted-foreground">{caption}</span>
+            <SelectControl
+              aria-label={`${caption} tools on ${label}`}
+              size="sm"
+              className="w-26"
+              value={policy.annotations?.[field] ?? ""}
+              onValueChange={(next) => setAnnotation(field, next)}
+              options={annotationOptions}
+            />
+          </label>
+        ))}
       </div>
       <div className="flex min-h-6 flex-wrap items-center gap-1">
         {Object.entries(policy.tools).map(([tool, value]) => (
@@ -620,10 +867,12 @@ function ServerTightening({
               className="cursor-pointer"
               aria-label={`Stop tightening ${tool}`}
               onClick={() =>
-                onChange({
-                  default: policy.default,
-                  tools: Object.fromEntries(Object.entries(policy.tools).filter(([name]) => name !== tool)),
-                })
+                onChange(
+                  makePolicy(
+                    policy.default,
+                    Object.fromEntries(Object.entries(policy.tools).filter(([name]) => name !== tool)),
+                  ),
+                )
               }
             >
               ×
@@ -631,18 +880,18 @@ function ServerTightening({
           </Badge>
         ))}
         {Object.keys(policy.tools).length === 0 ? (
-          <span className="px-1 text-xs text-muted-foreground">No tool tightened.</span>
+          <span className="px-1 text-xs text-muted-foreground">No per-tool override.</span>
         ) : null}
       </div>
       <div className="flex flex-wrap gap-2">
         <div className="min-w-0 flex-1 basis-40">
           <ToolPatternPicker
-            label={`A tool or pattern of ${resource.name}`}
+            label={`A tool or pattern of ${label}`}
             value={adding}
             onChange={setAdding}
             tools={known}
             allTools={tools}
-            pending={listed.isPending}
+            pending={server !== undefined && listed.isPending}
             empty={listed.data?.error ?? "A tool name or pattern, e.g. delete_*."}
           />
         </div>
@@ -663,7 +912,7 @@ function ServerTightening({
           variant="outline"
           disabled={!Resource.isToolPattern(adding)}
           onClick={() => {
-            onChange({ default: policy.default, tools: { ...policy.tools, [adding.trim()]: level } });
+            onChange(makePolicy(policy.default, { ...policy.tools, [adding.trim()]: level }));
             setAdding("");
           }}
         >
@@ -684,10 +933,6 @@ function ServerTightening({
   );
 }
 
-/**
- * Picks a tool of a server or types a pattern over its tools: a plain trigger showing the choice; the popup's search
- * box lists the tools it matches, and offers what is typed as a pattern (`*` any characters) with how many it matches.
- */
 function ToolPatternPicker({
   label,
   value,
@@ -698,12 +943,9 @@ function ToolPatternPicker({
   empty,
 }: {
   readonly label: string;
-  /** The tool or pattern chosen; "" for none. */
   readonly value: string;
   readonly onChange: (value: string) => void;
-  /** The tools to offer. */
   readonly tools: ReadonlyArray<string>;
-  /** The server's tools now, to count a pattern's matches; `undefined` while unknown. */
   readonly allTools: ReadonlyArray<string> | undefined;
   readonly pending: boolean;
   readonly empty: string;
@@ -711,7 +953,6 @@ function ToolPatternPicker({
   const [typed, setTyped] = useState("");
   const draft = typed.trim();
   const usable = Resource.isToolPattern(draft) && !tools.includes(draft);
-  // The typed pattern comes first: Enter takes what was typed rather than the first tool it matches.
   const items = [...(usable ? [draft] : []), ...tools];
   return (
     <Combobox<string>

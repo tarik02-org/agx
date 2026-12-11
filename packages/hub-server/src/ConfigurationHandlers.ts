@@ -85,22 +85,46 @@ const bundles = HttpApiBuilder.group(HubApi.HubApi, "bundles", (handlers) =>
   Effect.gen(function* () {
     const { member } = yield* access;
     const configuration = yield* Configuration.Configuration;
+    const asMember = Effect.map(member, ({ user, membership }): MemberAccess.Member => ({
+      userId: user.id,
+      membership,
+    }));
     return handlers
-      .handle("list", () =>
-        Effect.flatMap(member, ({ membership }) => configuration.listBundles(membership.id)).pipe(Unexpected.orDie),
-      )
+      .handle("list", () => Effect.flatMap(asMember, configuration.visibleBundles).pipe(Unexpected.orDie))
       .handle("create", ({ payload }) =>
-        Effect.flatMap(member, ({ membership }) => configuration.createBundle(membership, payload)).pipe(
+        Effect.flatMap(asMember, (found) => configuration.createBundle(found, payload)).pipe(Unexpected.orDie),
+      )
+      .handle("update", ({ params, payload }) =>
+        Effect.flatMap(asMember, (found) => configuration.updateBundle(found, params.bundleId, payload)).pipe(
           Unexpected.orDie,
         ),
       )
+      .handle("delete", ({ params }) =>
+        Effect.flatMap(asMember, (found) => configuration.removeBundle(found, params.bundleId)).pipe(Unexpected.orDie),
+      );
+  }),
+);
+
+const contexts = HttpApiBuilder.group(HubApi.HubApi, "contexts", (handlers) =>
+  Effect.gen(function* () {
+    const { member } = yield* access;
+    const configuration = yield* Configuration.Configuration;
+    const asMember = Effect.map(member, ({ user, membership }): MemberAccess.Member => ({
+      userId: user.id,
+      membership,
+    }));
+    return handlers
+      .handle("list", () => Effect.flatMap(asMember, configuration.visibleContexts).pipe(Unexpected.orDie))
+      .handle("create", ({ payload }) =>
+        Effect.flatMap(asMember, (found) => configuration.createContext(found, payload)).pipe(Unexpected.orDie),
+      )
       .handle("update", ({ params, payload }) =>
-        Effect.flatMap(member, ({ membership }) =>
-          configuration.updateBundle(membership, params.bundleId, payload),
-        ).pipe(Unexpected.orDie),
+        Effect.flatMap(asMember, (found) => configuration.updateContext(found, params.contextId, payload)).pipe(
+          Unexpected.orDie,
+        ),
       )
       .handle("delete", ({ params }) =>
-        Effect.flatMap(member, ({ membership }) => configuration.removeBundle(membership, params.bundleId)).pipe(
+        Effect.flatMap(asMember, (found) => configuration.removeContext(found, params.contextId)).pipe(
           Unexpected.orDie,
         ),
       );
@@ -260,13 +284,13 @@ const selection = HttpApiBuilder.group(HubApi.HubApi, "selection", (handlers) =>
           Unexpected.orDie,
         ),
       )
-      .handle("contextTags", () =>
-        Effect.flatMap(member, ({ user, membership }) => configuration.knownContextTags(membership, user.id)).pipe(
+      .handle("contextSignals", () =>
+        Effect.flatMap(member, ({ user, membership }) => configuration.knownContextSignals(membership, user.id)).pipe(
           Unexpected.orDie,
         ),
       );
   }),
 );
 
-/** The organization's configuration: resources, bundles, rules, teams, and the selection they resolve to. */
-export const layer = Layer.mergeAll(resources, bundles, rules, teams, selection);
+/** The organization's configuration: resources, bundles, named contexts, rules, teams, and selections. */
+export const layer = Layer.mergeAll(resources, bundles, contexts, rules, teams, selection);

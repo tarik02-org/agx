@@ -45,7 +45,7 @@ export const makeSkillStore = Effect.fn("makeSkillStore")(function* () {
       spec: Resource.ResourceSpec.cases.Skill.make({ sourceId, skillName: skill.name, servedName: skill.name }),
       ownerId,
       draft: false,
-      tags: [],
+      labels: [],
     });
     if (!inserted) {
       return yield* Effect.die(`Resource ${resourceId} was taken while a skill was imported`);

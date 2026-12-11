@@ -5,8 +5,8 @@
  * permission); its credentials only prove who is asking.
  */
 import * as Client from "@agx-hub/domain/Client";
+import * as ContextSignal from "@agx-hub/domain/ContextSignal";
 import type * as Organization from "@agx-hub/domain/Organization";
-import * as Resource from "@agx-hub/domain/Resource";
 import type * as Session from "@agx-hub/domain/Session";
 import * as Context from "effect/Context";
 import type * as Effect from "effect/Effect";
@@ -27,7 +27,7 @@ export const Settings = Schema.Struct({
   id: Client.ClientId,
   slug: Client.ClientSlug,
   name: Schema.String,
-  tags: Schema.Array(Resource.Tag),
+  signals: Schema.Array(ContextSignal.ContextSignal),
   toolLoading: Client.ToolLoading,
   manage: Schema.Boolean,
 });

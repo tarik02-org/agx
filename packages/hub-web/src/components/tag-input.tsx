@@ -28,26 +28,29 @@ export function TagInput({
   onChange,
   suggestions,
   fixed = [],
+  noun = "label",
   invalid = false,
   onBlur,
   "aria-describedby": describedBy,
 }: {
   readonly id?: string | undefined;
   readonly value: ReadonlyArray<string>;
-  readonly onChange: (tags: ReadonlyArray<string>) => void;
-  /** Tags to offer: the ones that exist elsewhere. */
+  readonly onChange: (values: ReadonlyArray<string>) => void;
+  /** Values to offer: the ones that exist elsewhere. */
   readonly suggestions: ReadonlyArray<string>;
-  /** Tags shown before the editable ones, which cannot be removed here. */
+  /** Values shown before the editable ones, which cannot be removed here. */
   readonly fixed?: ReadonlyArray<string> | undefined;
+  /** What kind of token this box edits ("label" for resource labels, "signal" for context signals). */
+  readonly noun?: "label" | "signal" | undefined;
   readonly invalid?: boolean | undefined;
   readonly onBlur?: (() => void) | undefined;
   readonly "aria-describedby"?: string | undefined;
 }) {
   const [typed, setTyped] = useState("");
-  const draft = Resource.tagOf(typed);
-  const known = [...new Set([...value, ...suggestions])].filter((tag) => !fixed.includes(tag)).toSorted();
-  const creatable = draft !== "" && Resource.isTag(draft) && !fixed.includes(draft) && !known.includes(draft);
-  // Creating comes last, so Enter on a partial query picks the existing tag it matches rather than a new one.
+  const draft = Resource.labelOf(typed);
+  const known = [...new Set([...value, ...suggestions])].filter((item) => !fixed.includes(item)).toSorted();
+  const creatable = draft !== "" && Resource.isLabel(draft) && !fixed.includes(draft) && !known.includes(draft);
+  // Creating comes last, so Enter on a partial query picks the existing item it matches rather than a new one.
   const items = [...known, ...(creatable ? [draft] : [])];
 
   return (
@@ -58,9 +61,9 @@ export function TagInput({
       inputValue={typed}
       autoHighlight
       onInputValueChange={setTyped}
-      filter={(tag, query) => tag === draft || tag.includes(Resource.tagOf(query))}
+      filter={(item, query) => item === draft || item.includes(Resource.labelOf(query))}
       onValueChange={(next) => {
-        onChange(next.filter((tag) => Resource.isTag(tag) && !fixed.includes(tag)));
+        onChange(next.filter((item) => Resource.isLabel(item) && !fixed.includes(item)));
         setTyped("");
       }}
       onOpenChange={(open) => {
@@ -96,16 +99,20 @@ export function TagInput({
           render={<Button type="button" variant="ghost" size="xs" className="text-muted-foreground" />}
         >
           <Plus />
-          Add tag
+          Add {noun}
         </ComboboxPrimitive.Trigger>
       </ComboboxChips>
       <ComboboxContent className="w-72">
-        <ComboboxInput placeholder="Find or create a tag…" aria-label="Find or create a tag" showTrigger={false}>
+        <ComboboxInput
+          placeholder={`Find or create a ${noun}…`}
+          aria-label={`Find or create a ${noun}`}
+          showTrigger={false}
+        >
           <InputGroupAddon>
             <Search />
           </InputGroupAddon>
         </ComboboxInput>
-        <ComboboxEmpty>A tag is letters, digits and : / . _ -</ComboboxEmpty>
+        <ComboboxEmpty>A {noun} is letters, digits and : / . _ -</ComboboxEmpty>
         <ComboboxList>
           {(tag: string) => (
             <ComboboxItem key={tag} value={tag}>

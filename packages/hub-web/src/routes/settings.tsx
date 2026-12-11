@@ -7,14 +7,16 @@ import { Check, Minus } from "lucide-react";
 import * as Api from "#/api/Api.ts";
 import * as OrganizationSettings from "#/api/OrganizationSettings.ts";
 import { runtime } from "#/api/runtime.ts";
-import { useManages } from "#/components/config.tsx";
+import { useManages, useTeamMode } from "#/components/config.tsx";
 import { LoadAlert } from "#/components/errors.tsx";
 import { formSchema, submitHandler, useAppForm } from "#/components/form.tsx";
 import { ListSkeleton } from "#/components/list.tsx";
 import { PageHeader, pageTitle } from "#/components/page.tsx";
 import { buttonVariants } from "#/components/ui/button.tsx";
 import { Card, CardAction, CardContent, CardDescription, CardHeader, CardTitle } from "#/components/ui/card.tsx";
+import { Switch } from "#/components/ui/switch.tsx";
 import { Table, TableBody, TableCell, TableHead, TableHeader, TableRow } from "#/components/ui/table.tsx";
+import { teamUiSetting, useStored } from "#/lib/local-storage.ts";
 import { cn } from "cn";
 
 export const Route = createFileRoute("/settings")({
@@ -52,6 +54,8 @@ function Settings() {
   const settings = useQuery(Api.settings);
   const members = useQuery(Api.members);
   const manages = useManages();
+  const teamMode = useTeamMode();
+  const [teamUi, setTeamUi] = useStored(teamUiSetting, "auto");
   const owners = (members.data ?? []).filter((member) => member.role === "owner");
 
   return (
@@ -63,6 +67,36 @@ function Settings() {
       <div className="grid max-w-3xl gap-6">
         <LoadAlert query={settings} what="the settings" />
         {settings.isPending ? <ListSkeleton rows={2} /> : null}
+        <Card>
+          <CardHeader>
+            <CardTitle>Workspace mode</CardTitle>
+            <CardDescription>
+              {teamMode
+                ? "Team & organization controls (Members, Teams, shared credentials, Who gets what) are shown in the sidebar."
+                : "Solo mode hides multi-user controls until you invite a teammate or create a team."}
+            </CardDescription>
+            <CardAction>
+              <Link to="/members" search={{}} className={cn(buttonVariants({ variant: "outline", size: "sm" }))}>
+                Invite teammate
+              </Link>
+            </CardAction>
+          </CardHeader>
+          <CardContent>
+            <label className="flex items-center justify-between gap-4 text-sm">
+              <span>
+                <span className="font-medium">Always show team & organization controls</span>
+                <span className="block text-xs text-muted-foreground">
+                  Show Members, Teams, Bundles, and shared credentials even in a single-user workspace.
+                </span>
+              </span>
+              <Switch
+                checked={teamUi === "always"}
+                onCheckedChange={(checked) => setTeamUi(checked ? "always" : "auto")}
+              />
+            </label>
+          </CardContent>
+        </Card>
+
         {settings.data === undefined ? null : (
           <Card>
             <CardHeader>
@@ -138,6 +172,36 @@ function Settings() {
                 <span className="text-muted-foreground">{owner.user.email}</span>
               </div>
             ))}
+          </CardContent>
+        </Card>
+
+        <Card>
+          <CardHeader>
+            <CardTitle>Workspace mode</CardTitle>
+            <CardDescription>
+              {teamMode
+                ? "Team & organization controls (Members, Teams, shared credentials, Who gets what) are shown in the sidebar."
+                : "Solo mode hides multi-user controls until you invite a teammate or create a team."}
+            </CardDescription>
+            <CardAction>
+              <Link to="/members" search={{}} className={cn(buttonVariants({ variant: "outline", size: "sm" }))}>
+                Invite teammate
+              </Link>
+            </CardAction>
+          </CardHeader>
+          <CardContent>
+            <label className="flex items-center justify-between gap-4 text-sm">
+              <span>
+                <span className="font-medium">Always show team & organization controls</span>
+                <span className="block text-xs text-muted-foreground">
+                  Show Members, Teams, Bundles, and shared credentials even in a single-user workspace.
+                </span>
+              </span>
+              <Switch
+                checked={teamUi === "always"}
+                onCheckedChange={(checked) => setTeamUi(checked ? "always" : "auto")}
+              />
+            </label>
           </CardContent>
         </Card>
 

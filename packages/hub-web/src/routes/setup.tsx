@@ -1,5 +1,5 @@
 import * as Bundle from "@agx-hub/domain/Bundle";
-import * as ContextTag from "@agx-hub/domain/ContextTag";
+import * as ContextSignal from "@agx-hub/domain/ContextSignal";
 import * as Rule from "@agx-hub/domain/Rule";
 import type * as Selection from "@agx-hub/domain/Selection";
 import { useMutation, useQuery } from "@tanstack/react-query";
@@ -14,7 +14,7 @@ import { runtime } from "#/api/runtime.ts";
 import { SelectControl } from "#/components/choice.tsx";
 import { specificity, useNames } from "#/components/config.tsx";
 import type { Names } from "#/components/config.tsx";
-import { ContextPicker, contextKey, ContextSearch, contextTagsOf, requestOf } from "#/components/context-picker.tsx";
+import { ContextPicker, contextKey, ContextSearch, contextSignalsOf, requestOf } from "#/components/context-picker.tsx";
 import { LoadAlert } from "#/components/errors.tsx";
 import { Loading, PageHeader, pageTitle } from "#/components/page.tsx";
 import { RuleDialog, RuleRow, RuleSearch, useRuleDialogs } from "#/components/rules.tsx";
@@ -61,11 +61,13 @@ interface Choice {
 const choicesOf = (
   context: ContextSearch,
   client:
-    | { readonly id: string; readonly slug: string; readonly name: string; readonly tags: ReadonlyArray<string> }
+    | { readonly id: string; readonly slug: string; readonly name: string; readonly signals: ReadonlyArray<string> }
     | undefined,
 ): ReadonlyArray<Choice> => {
-  const named = client === undefined ? undefined : ContextTag.client(client.slug);
-  const tagged = [...new Set([...(client?.tags ?? []), ...contextTagsOf(context)])].filter((tag) => tag !== named);
+  const named = client === undefined ? undefined : ContextSignal.client(client.slug);
+  const signaled = [...new Set([...(client?.signals ?? []), ...contextSignalsOf(context)])].filter(
+    (signal) => signal !== named,
+  );
   return [
     ...(context.path === undefined
       ? []
@@ -77,15 +79,15 @@ const choicesOf = (
       : [{ value: "project", label: `In ${context.remote}`, when: { gitRemote: [Glob.escape(context.remote)] } }]),
     ...(client === undefined || named === undefined
       ? []
-      : [{ value: "client", label: `On ${client.name}`, when: { tags: [named] } }]),
-    ...tagged.map((tag) => ({
-      value: `tag:${tag}`,
-      label: (client?.tags ?? []).includes(tag)
-        ? `On clients tagged ${tag}`
-        : ContextTag.keyOf(tag) === "harness"
-          ? `From ${tag.slice("harness:".length)}`
-          : `Tagged ${tag}`,
-      when: { tags: [tag] },
+      : [{ value: "client", label: `On ${client.name}`, when: { signals: [named] } }]),
+    ...signaled.map((signal) => ({
+      value: `signal:${signal}`,
+      label: (client?.signals ?? []).includes(signal)
+        ? `On clients with ${signal}`
+        : ContextSignal.keyOf(signal) === "harness"
+          ? `From ${signal.slice("harness:".length)}`
+          : `With signal ${signal}`,
+      when: { signals: [signal] },
     })),
     { value: "everywhere", label: "Everywhere", when: {} },
   ];
@@ -148,7 +150,7 @@ function Setup() {
     client: search.client,
     path: search.path,
     remote: search.remote,
-    tags: search.tags,
+    signals: search.signals,
   };
   const client = clients.data?.find((candidate) => candidate.id === search.client);
   const selection = useQuery({
@@ -244,7 +246,7 @@ function Setup() {
                   client: next.client,
                   path: next.path,
                   remote: next.remote,
-                  tags: next.tags,
+                  signals: next.signals,
                   at: undefined,
                 }),
               })
