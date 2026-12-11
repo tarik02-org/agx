@@ -51,7 +51,7 @@ import {
   ComboboxList,
   ComboboxTrigger,
 } from "#/components/ui/combobox.tsx";
-import { DialogBody, DialogDescription, DialogFooter, DialogHeader, DialogTitle } from "#/components/ui/dialog.tsx";
+import { DialogBody, DialogDescription, DialogHeader, DialogTitle } from "#/components/ui/dialog.tsx";
 import { FieldError } from "#/components/ui/field.tsx";
 import { InputGroupAddon } from "#/components/ui/input-group.tsx";
 import { Skeleton } from "#/components/ui/skeleton.tsx";
@@ -290,7 +290,15 @@ function RuleEditorForm({
 
   return (
     <form className="contents" noValidate onSubmit={submitHandler(form)}>
-      <DialogHeader>
+      <DialogHeader
+        actions={
+          <form.AppForm>
+            <form.SubmitButton pendingLabel={rule === undefined ? "Adding…" : "Saving…"}>
+              {rule === undefined ? "Add rule" : "Save"}
+            </form.SubmitButton>
+          </form.AppForm>
+        }
+      >
         <DialogTitle>{rule === undefined ? "Add a rule" : `Edit "${rule.name}"`}</DialogTitle>
         <DialogDescription>
           Turn resources on, offer them on request, turn them off, or tighten MCP tool policies in a context.
@@ -400,7 +408,7 @@ function RuleEditorForm({
                   />
                 )}
               </form.AppField>
-              <div className="grid gap-4 sm:grid-cols-2">
+              <div className="grid gap-3">
                 <form.AppField name="paths">
                   {(field) => (
                     <field.ListField
@@ -533,13 +541,6 @@ function RuleEditorForm({
           }}
         </form.Subscribe>
       </DialogBody>
-      <DialogFooter>
-        <form.AppForm>
-          <form.SubmitButton pendingLabel={rule === undefined ? "Adding…" : "Saving…"}>
-            {rule === undefined ? "Add rule" : "Save"}
-          </form.SubmitButton>
-        </form.AppForm>
-      </DialogFooter>
     </form>
   );
 }

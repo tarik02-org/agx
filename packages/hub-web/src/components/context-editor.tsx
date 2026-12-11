@@ -25,7 +25,7 @@ import {
 } from "#/components/form.tsx";
 import { RouteDialog, useSearchDialogs } from "#/components/route-dialog.tsx";
 import { Button } from "#/components/ui/button.tsx";
-import { DialogBody, DialogDescription, DialogFooter, DialogHeader, DialogTitle } from "#/components/ui/dialog.tsx";
+import { DialogBody, DialogDescription, DialogHeader, DialogTitle } from "#/components/ui/dialog.tsx";
 import { FieldError } from "#/components/ui/field.tsx";
 
 export const ContextDialogSearch = Schema.Struct({
@@ -154,7 +154,15 @@ export function ContextEditor({
 
   return (
     <form className="contents" noValidate onSubmit={submitHandler(form)}>
-      <DialogHeader>
+      <DialogHeader
+        actions={
+          <form.AppForm>
+            <form.SubmitButton pendingLabel={context === undefined ? "Creating…" : "Saving…"}>
+              {context === undefined ? "Create context" : "Save"}
+            </form.SubmitButton>
+          </form.AppForm>
+        }
+      >
         <DialogTitle>{context === undefined ? "New context" : `Edit ${context.name}`}</DialogTitle>
         <DialogDescription>
           A named place your rules can target. A session matches the context if any clause holds (all conditions inside
@@ -229,7 +237,7 @@ export function ContextEditor({
                       </Button>
                     ) : null}
                   </div>
-                  <div className="grid gap-3 sm:grid-cols-2">
+                  <div className="grid gap-3">
                     <form.AppField name={`clauses[${index}].paths`}>
                       {(field) => (
                         <field.ListField
@@ -270,13 +278,6 @@ export function ContextEditor({
           )}
         </form.AppField>
       </DialogBody>
-      <DialogFooter>
-        <form.AppForm>
-          <form.SubmitButton pendingLabel={context === undefined ? "Creating…" : "Saving…"}>
-            {context === undefined ? "Create context" : "Save"}
-          </form.SubmitButton>
-        </form.AppForm>
-      </DialogFooter>
     </form>
   );
 }

@@ -362,7 +362,7 @@ function ListField({
               id={index === 0 ? id : undefined}
               aria-label={`${itemLabel} ${index + 1}`}
               rows={1}
-              className="min-h-9 flex-1 resize-none font-mono break-all"
+              className="min-h-8 flex-1 resize-none py-[5px] font-mono leading-5 break-all"
               aria-invalid={error !== undefined}
               placeholder={placeholder}
               maxLength={maxLength}

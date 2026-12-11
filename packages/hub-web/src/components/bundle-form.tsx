@@ -14,8 +14,9 @@ import { runtime } from "#/api/runtime.ts";
 import { useManages, useTeamMode } from "#/components/config.tsx";
 import type { Names } from "#/components/config.tsx";
 import { filled, formSchema, showOnField, submitHandler, useAppForm } from "#/components/form.tsx";
-import { ItemsField } from "#/components/items-field.tsx";
-import { DialogBody, DialogFooter } from "#/components/ui/dialog.tsx";
+import { ItemsField, targetKindOf } from "#/components/items-field.tsx";
+import type { TargetKind } from "#/components/items-field.tsx";
+import { DialogBody, DialogHeader, DialogTitle } from "#/components/ui/dialog.tsx";
 
 const isSlug = Schema.is(Resource.Slug);
 
@@ -35,6 +36,57 @@ const BundleRules = formSchema(BundleValues.fields, (value) => [
 ]);
 
 const serverFields = { BundleIdTaken: "id" } as const;
+
+const bundleItemKinds: ReadonlyArray<{
+  readonly kind: Exclude<TargetKind, "missing">;
+  readonly label: string;
+  readonly addLabel: string;
+  readonly searchLabel: string;
+  readonly emptyLabel: string;
+}> = [
+  {
+    kind: "mcp_server",
+    label: "MCP servers",
+    addLabel: "Add server",
+    searchLabel: "Search MCP servers",
+    emptyLabel: "No MCP server matches.",
+  },
+  {
+    kind: "skill",
+    label: "Skills",
+    addLabel: "Add skill",
+    searchLabel: "Search skills",
+    emptyLabel: "No skill matches.",
+  },
+  {
+    kind: "instructions",
+    label: "Instructions",
+    addLabel: "Add instructions",
+    searchLabel: "Search instructions",
+    emptyLabel: "No instructions match.",
+  },
+  {
+    kind: "prompt",
+    label: "Prompts",
+    addLabel: "Add prompt",
+    searchLabel: "Search prompts",
+    emptyLabel: "No prompt matches.",
+  },
+  {
+    kind: "bundle",
+    label: "Bundles",
+    addLabel: "Add bundle",
+    searchLabel: "Search bundles",
+    emptyLabel: "No bundle matches.",
+  },
+  {
+    kind: "label",
+    label: "Labels",
+    addLabel: "Add label",
+    searchLabel: "Search resource labels",
+    emptyLabel: "No label matches.",
+  },
+];
 
 /** What a change to a bundle affects: the bundles, the rules' view of them, and every selection through them. */
 const bundleChanges = [Api.keys.bundles, Api.keys.selection];
@@ -120,20 +172,53 @@ export function BundleForm({
           )}
         </form.AppField>
       ) : null}
-      <form.Subscribe selector={(state) => state.values.personal}>
-        {(personal) => (
-          <form.AppField name="items">
-            {() => (
-              <ItemsField
-                names={names}
-                label="Items"
-                description="Resources, other bundles and labels; a label reaches everything with it, also what gets it later."
-                personalOf={personal ? (me.data?.user.id ?? null) : null}
-                exclude={exclude}
-              />
-            )}
-          </form.AppField>
-        )}
+      <form.Subscribe selector={(state) => [state.values.personal, state.values.items] as const}>
+        {([personal, items]) => {
+          const personalOf = personal ? (me.data?.user.id ?? null) : null;
+          const hasMissing = items.some((item) => targetKindOf(item, names) === "missing");
+          return (
+            <form.AppField name="items">
+              {() => (
+                <div className="grid gap-3">
+                  <div>
+                    <h3 className="text-sm font-medium">Items</h3>
+                    <p className="text-xs text-muted-foreground">
+                      Resources, other bundles and labels; a label reaches everything with it, also what gets it later.
+                    </p>
+                  </div>
+                  {bundleItemKinds.map((section) => (
+                    <ItemsField
+                      key={section.kind}
+                      names={names}
+                      kind={section.kind}
+                      label={section.label}
+                      addLabel={section.addLabel}
+                      searchLabel={section.searchLabel}
+                      emptyLabel={section.emptyLabel}
+                      connections={section.kind === "mcp_server" && personal}
+                      personalOf={personalOf}
+                      exclude={exclude}
+                      showError={false}
+                    />
+                  ))}
+                  {hasMissing ? (
+                    <ItemsField
+                      names={names}
+                      kind="missing"
+                      label="Missing"
+                      addLabel="Add"
+                      searchLabel="Search"
+                      emptyLabel="Gone, or not yours to see."
+                      personalOf={personalOf}
+                      exclude={exclude}
+                      showError={false}
+                    />
+                  ) : null}
+                </div>
+              )}
+            </form.AppField>
+          );
+        }}
       </form.Subscribe>
     </fieldset>
   );
@@ -145,8 +230,10 @@ export function BundleForm({
 
   return inDialog ? (
     <form className="contents" noValidate onSubmit={submitHandler(form)}>
+      <DialogHeader actions={submit}>
+        <DialogTitle>{bundle === undefined ? "New bundle" : `Edit ${bundle.name}`}</DialogTitle>
+      </DialogHeader>
       <DialogBody>{fields}</DialogBody>
-      <DialogFooter>{submit}</DialogFooter>
     </form>
   ) : (
     <form className="grid gap-4" noValidate onSubmit={submitHandler(form)}>

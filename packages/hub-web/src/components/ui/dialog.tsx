@@ -57,7 +57,7 @@ function DialogContent({
         {showCloseButton && (
           <DialogPrimitive.Close
             data-slot="dialog-close"
-            render={<Button variant="ghost" className="absolute top-2 right-2" size="icon-sm" />}
+            render={<Button variant="ghost" className="absolute top-3 right-3" size="icon" />}
           >
             <XIcon />
             <span className="sr-only">Close</span>
@@ -68,13 +68,40 @@ function DialogContent({
   );
 }
 
-function DialogHeader({ className, ...props }: React.ComponentProps<"div">) {
+function DialogHeader({
+  className,
+  actions,
+  children,
+  ...props
+}: React.ComponentProps<"div"> & {
+  /** Primary form actions placed beside the close button in the sticky header. */
+  actions?: React.ReactNode;
+}) {
+  if (actions === undefined) {
+    return (
+      <div
+        data-slot="dialog-header"
+        className={cn("flex shrink-0 flex-col gap-2 px-4 pt-4 pr-12 pb-3", className)}
+        {...props}
+      >
+        {children}
+      </div>
+    );
+  }
   return (
     <div
       data-slot="dialog-header"
-      className={cn("flex shrink-0 flex-col gap-2 px-4 pt-4 pr-12 pb-3", className)}
+      className={cn(
+        "grid shrink-0 grid-cols-[minmax(0,1fr)_auto] items-center gap-x-3 gap-y-1.5 border-b px-4 py-3 pr-13 [&>[data-slot=dialog-description]]:col-span-2",
+        className,
+      )}
       {...props}
-    />
+    >
+      {children}
+      <div data-slot="dialog-header-actions" className="col-start-2 row-start-1 flex shrink-0 items-center gap-2">
+        {actions}
+      </div>
+    </div>
   );
 }
 
@@ -84,7 +111,7 @@ function DialogBody({ className, ...props }: React.ComponentProps<"div">) {
     <div
       data-slot="dialog-body"
       className={cn(
-        "grid min-h-0 flex-1 content-start gap-4 overflow-y-auto overscroll-contain px-4 pt-1 pb-4",
+        "grid min-h-0 flex-1 content-start gap-4 overflow-y-auto overscroll-contain px-4 pt-3 pb-4",
         className,
       )}
       {...props}
@@ -119,7 +146,7 @@ function DialogTitle({ className, ...props }: DialogPrimitive.Title.Props) {
   return (
     <DialogPrimitive.Title
       data-slot="dialog-title"
-      className={cn("text-base leading-none font-medium", className)}
+      className={cn("min-w-0 text-base leading-snug font-medium", className)}
       {...props}
     />
   );

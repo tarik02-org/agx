@@ -16,7 +16,6 @@ import { PageHeader, pageTitle } from "#/components/page.tsx";
 import { RouteDialog, useSearchDialogs } from "#/components/route-dialog.tsx";
 import { Button, buttonVariants } from "#/components/ui/button.tsx";
 import { Card } from "#/components/ui/card.tsx";
-import { DialogHeader, DialogTitle } from "#/components/ui/dialog.tsx";
 import { cn } from "cn";
 
 const BundlesDialogs = Schema.Struct({
@@ -127,25 +126,20 @@ function BundlesPage() {
       )}
       <RouteDialog value={manages ? dialogs.value.new : undefined} onClose={dialogs.close} className="sm:max-w-2xl">
         {() => (
-          <>
-            <DialogHeader>
-              <DialogTitle>New bundle</DialogTitle>
-            </DialogHeader>
-            <BundleForm
-              bundle={undefined}
-              names={names}
-              inDialog
-              // Straight on to who gets it: a new bundle reaches no one yet.
-              onSaved={(saved) =>
-                void navigate({
-                  to: "/bundles/$bundleId",
-                  params: { bundleId: saved.id },
-                  search: { tab: "who" },
-                  replace: true,
-                })
-              }
-            />
-          </>
+          <BundleForm
+            bundle={undefined}
+            names={names}
+            inDialog
+            // Straight on to who gets it: a new bundle reaches no one yet.
+            onSaved={(saved) =>
+              void navigate({
+                to: "/bundles/$bundleId",
+                params: { bundleId: saved.id },
+                search: { tab: "who" },
+                replace: true,
+              })
+            }
+          />
         )}
       </RouteDialog>
       <ConfirmDialog

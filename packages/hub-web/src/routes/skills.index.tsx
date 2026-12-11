@@ -24,7 +24,7 @@ import { Badge } from "#/components/ui/badge.tsx";
 import { Button } from "#/components/ui/button.tsx";
 import { Card } from "#/components/ui/card.tsx";
 import { Collapsible, CollapsibleContent, CollapsibleTrigger } from "#/components/ui/collapsible.tsx";
-import { DialogBody, DialogFooter, DialogHeader, DialogTitle } from "#/components/ui/dialog.tsx";
+import { DialogBody, DialogHeader, DialogTitle } from "#/components/ui/dialog.tsx";
 import { cn } from "cn";
 
 const SkillsDialogs = Schema.Struct({
@@ -451,7 +451,19 @@ function AddSource() {
 
   return (
     <form className="contents" noValidate onSubmit={submitHandler(form)}>
-      <DialogHeader>
+      <DialogHeader
+        actions={
+          <form.AppForm>
+            {preview.data === undefined ? (
+              <form.SubmitButton pendingLabel="Fetching…">Preview</form.SubmitButton>
+            ) : (
+              <form.SubmitButton pendingLabel="Importing…" disabled={preview.data.skills.length === 0}>
+                {`Import ${preview.data.skills.length} skills`}
+              </form.SubmitButton>
+            )}
+          </form.AppForm>
+        }
+      >
         <DialogTitle>Add skill source</DialogTitle>
       </DialogHeader>
       <DialogBody>
@@ -515,17 +527,6 @@ function AddSource() {
           </>
         )}
       </DialogBody>
-      <DialogFooter>
-        <form.AppForm>
-          {preview.data === undefined ? (
-            <form.SubmitButton pendingLabel="Fetching…">Preview</form.SubmitButton>
-          ) : (
-            <form.SubmitButton pendingLabel="Importing…" disabled={preview.data.skills.length === 0}>
-              {`Import ${preview.data.skills.length} skills`}
-            </form.SubmitButton>
-          )}
-        </form.AppForm>
-      </DialogFooter>
     </form>
   );
 }

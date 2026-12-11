@@ -29,7 +29,7 @@ import { CommitLabel } from "#/components/skills.tsx";
 import { Alert, AlertDescription, AlertTitle } from "#/components/ui/alert.tsx";
 import { Badge } from "#/components/ui/badge.tsx";
 import { Button } from "#/components/ui/button.tsx";
-import { DialogBody, DialogFooter, DialogHeader, DialogTitle } from "#/components/ui/dialog.tsx";
+import { DialogBody, DialogHeader, DialogTitle } from "#/components/ui/dialog.tsx";
 import { Tabs, TabsList, TabsTrigger } from "#/components/ui/tabs.tsx";
 import { changesBetween, draftFilesOf, filesOf, rebased, takeAll, takeOne, withFile } from "#/lib/skill-files.ts";
 import type { Files } from "#/lib/skill-files.ts";
@@ -664,7 +664,15 @@ function SaveVersion({
   });
   return (
     <form className="contents" noValidate onSubmit={submitHandler(form)}>
-      <DialogHeader>
+      <DialogHeader
+        actions={
+          <form.AppForm>
+            <form.SubmitButton pendingLabel="Saving…" disabled={checking || problems.length > 0}>
+              Save version
+            </form.SubmitButton>
+          </form.AppForm>
+        }
+      >
         <DialogTitle>Save a new version</DialogTitle>
       </DialogHeader>
       <DialogBody>
@@ -683,13 +691,6 @@ function SaveVersion({
           </form.AppField>
         )}
       </DialogBody>
-      <DialogFooter>
-        <form.AppForm>
-          <form.SubmitButton pendingLabel="Saving…" disabled={checking || problems.length > 0}>
-            Save version
-          </form.SubmitButton>
-        </form.AppForm>
-      </DialogFooter>
     </form>
   );
 }
