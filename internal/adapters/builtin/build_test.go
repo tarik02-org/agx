@@ -206,6 +206,26 @@ func TestBuildClaude(t *testing.T) {
 	}
 }
 
+func TestBuildClaudePluginManifest(t *testing.T) {
+	f := newFixture(t)
+	if _, _, err := f.build(t, "claude", "-p", "hi"); err != nil {
+		t.Fatal(err)
+	}
+	b, err := os.ReadFile(filepath.Join(artifacts(t, f), "plugin", ".claude-plugin", "plugin.json"))
+	if err != nil {
+		t.Fatal(err)
+	}
+	var manifest struct {
+		Name string `json:"name"`
+	}
+	if err := json.Unmarshal(b, &manifest); err != nil {
+		t.Fatalf("plugin manifest JSON: %v", err)
+	}
+	if manifest.Name != "agx" {
+		t.Errorf("plugin manifest name = %q, want %q", manifest.Name, "agx")
+	}
+}
+
 func TestBuildClaudeStreamInput(t *testing.T) {
 	f := newFixture(t)
 	for _, tt := range []struct {

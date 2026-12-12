@@ -40,7 +40,7 @@ Each launch gets the resources selected for the current directory:
   `developer_instructions`, Claude `--append-system-prompt-file`, Pi
   `--append-system-prompt`). Your project's own `AGENTS.md` or `CLAUDE.md`
   still load as usual.
-- **Skills** appear under their names: `agx-managed:<name>` in Claude Code,
+- **Skills** appear under their names: `agx:<name>` in Claude Code,
   `<name>` in Pi, and as a plugin per skill in Codex.
 - **MCP servers** appear as `agx-<id>`, for example `agx-github`. The harness
   talks to them through the agx daemon, which holds their credentials. Every
