@@ -1,15 +1,17 @@
 import type * as NamedContext from "@agx-hub/domain/NamedContext";
 import * as Rule from "@agx-hub/domain/Rule";
-import { useQuery } from "@tanstack/react-query";
+import { keepPreviousData, useQuery } from "@tanstack/react-query";
 import { createFileRoute } from "@tanstack/react-router";
 import * as Match from "effect/Match";
 import * as Schema from "effect/Schema";
-import { Globe, Layers, MapPin, Pencil, Plus, SlidersHorizontal, Trash2 } from "lucide-react";
+import { Check, Globe, Layers, MapPin, Network, Pencil, Plus, SlidersHorizontal, Trash2 } from "lucide-react";
+import { useState } from "react";
 import * as Api from "#/api/Api.ts";
 import { ConditionChips, useManages, useNames, useTeamMode } from "#/components/config.tsx";
 import { ContextDialog, ContextDialogSearch, useContextDialogs } from "#/components/context-editor.tsx";
 import { ContextPicker, contextKey, ContextSearch, requestOf } from "#/components/context-picker.tsx";
 import { LoadAlert } from "#/components/errors.tsx";
+import { ExplainFlowModal } from "#/components/explain-flow.tsx";
 import { EmptyState, ListSkeleton } from "#/components/list.tsx";
 import { Loading, PageHeader, pageTitle } from "#/components/page.tsx";
 import { RuleDialog, RuleRow, RuleSearch, useRuleDialogs } from "#/components/rules.tsx";
@@ -18,12 +20,14 @@ import { Badge } from "#/components/ui/badge.tsx";
 import { Button } from "#/components/ui/button.tsx";
 import { Card, CardAction, CardContent, CardDescription, CardHeader, CardTitle } from "#/components/ui/card.tsx";
 import { Tabs, TabsContent, TabsList, TabsTrigger } from "#/components/ui/tabs.tsx";
+import { cn } from "cn";
 
 const RulesTab = Schema.Literals(["rules", "contexts", "preview"]);
 type RulesTab = typeof RulesTab.Type;
 
 const RulesPageSearch = Schema.Struct({
   tab: Schema.optional(RulesTab),
+  flow: Schema.optional(Schema.Literal("open")),
   ...RuleSearch.fields,
   ...ContextDialogSearch.fields,
   ...ContextSearch.fields,
@@ -262,7 +266,12 @@ function RulesPage() {
         </TabsContent>
 
         <TabsContent value="preview">
-          <PreviewTab />
+          <PreviewTab
+            rules={allRules}
+            contexts={allContexts}
+            onEditRule={(ruleId) => ruleDialogs.open({ rule: ruleId })}
+            onEditContext={(contextId) => contextDialogs.open({ context: contextId })}
+          />
         </TabsContent>
       </Tabs>
 
@@ -278,57 +287,195 @@ function RulesPage() {
   );
 }
 
-function PreviewTab() {
+const partitionQuickContexts = (contexts: ReadonlyArray<NamedContext.NamedContext>) => {
+  const places: Array<{
+    readonly ctx: NamedContext.NamedContext;
+    readonly path?: string | undefined;
+    readonly remote?: string | undefined;
+  }> = [];
+  const signalContexts: Array<{
+    readonly ctx: NamedContext.NamedContext;
+    readonly signals: ReadonlyArray<string>;
+  }> = [];
+  for (const ctx of contexts) {
+    const clause = ctx.clauses[0];
+    const rawPath = clause?.path?.[0];
+    const rawRemote = clause?.gitRemote?.[0];
+    if (rawPath !== undefined || rawRemote !== undefined) {
+      places.push({
+        ctx,
+        path: rawPath === undefined ? undefined : rawPath.replace(/\/\*+$/, ""),
+        remote: rawRemote === undefined ? undefined : rawRemote.replace(/\*+$/, "example"),
+      });
+    } else if (clause?.signals !== undefined && clause.signals.length > 0) {
+      signalContexts.push({ ctx, signals: clause.signals });
+    }
+  }
+  return { places, signalContexts };
+};
+
+function PreviewTab({
+  rules,
+  contexts,
+  onEditRule,
+  onEditContext,
+}: {
+  readonly rules: ReadonlyArray<Rule.Rule>;
+  readonly contexts: ReadonlyArray<NamedContext.NamedContext>;
+  readonly onEditRule: (ruleId: string) => void;
+  readonly onEditContext: (contextId: string) => void;
+}) {
   const search = Route.useSearch();
   const navigate = Route.useNavigate();
   const names = useNames();
   const clients = useQuery(Api.clients);
   const sources = useQuery(Api.skillSources);
   const connections = useQuery(Api.connections);
-  const context: ContextSearch = {
+  const flowOpen = search.flow === "open";
+  const [context, setContext] = useState<ContextSearch>(() => ({
     client: search.client,
     path: search.path,
     remote: search.remote,
     signals: search.signals,
+  }));
+  const applyContext = (next: ContextSearch) => {
+    setContext(next);
+    void navigate({
+      search: (prev) => ({
+        ...prev,
+        tab: "preview",
+        client: next.client,
+        path: next.path,
+        remote: next.remote,
+        signals: next.signals,
+      }),
+      replace: true,
+    });
   };
+  const setFlowOpen = (open: boolean) =>
+    void navigate({ search: (prev) => ({ ...prev, tab: "preview", flow: open ? "open" : undefined }), replace: true });
   const selection = useQuery({
     ...Api.selection(requestOf(context, clients.data ?? [])),
     enabled: clients.isSuccess || clients.isError,
+    placeholderData: keepPreviousData,
   });
+
+  const { places, signalContexts } = partitionQuickContexts(contexts);
+  const activeSignals = context.signals ?? [];
+  const toggleSignalGroup = (signals: ReadonlyArray<string>) => {
+    const allOn = signals.every((s) => activeSignals.includes(s));
+    const next = allOn
+      ? activeSignals.filter((s) => !signals.includes(s))
+      : [...new Set([...activeSignals, ...signals])];
+    applyContext({ ...context, signals: next.length === 0 ? undefined : next });
+  };
+
   return (
-    <div className="grid gap-6">
-      <Card>
-        <CardContent>
-          <ContextPicker
-            key={contextKey(context)}
-            search={context}
-            submitLabel="Preview"
-            onApply={(next) =>
-              void navigate({
-                search: (prev) => ({
-                  ...prev,
-                  tab: "preview",
-                  client: next.client,
-                  path: next.path,
-                  remote: next.remote,
-                  signals: next.signals,
-                }),
-              })
-            }
-          />
+    <div className="grid gap-4">
+      <Card className="gap-3 py-4">
+        <CardContent className="grid gap-3">
+          {contexts.length > 0 ? (
+            <div className="flex flex-wrap items-center gap-2 text-xs">
+              <span className="text-muted-foreground">Try context:</span>
+              <div
+                role="group"
+                aria-label="Location context"
+                className="inline-flex flex-wrap items-center gap-0.5 rounded-lg border bg-muted/50 p-0.5"
+              >
+                <button
+                  type="button"
+                  onClick={() => applyContext({ ...context, path: undefined, remote: undefined })}
+                  className={cn(
+                    "inline-flex h-6 items-center gap-1 rounded-md px-2 text-xs transition-colors",
+                    context.path === undefined && context.remote === undefined
+                      ? "bg-primary font-medium text-primary-foreground shadow-xs"
+                      : "text-muted-foreground hover:text-foreground",
+                  )}
+                >
+                  <Globe className="size-3" />
+                  Global
+                </button>
+                {places.map((place) => {
+                  const active = place.path === context.path && place.remote === context.remote;
+                  return (
+                    <button
+                      key={place.ctx.id}
+                      type="button"
+                      onClick={() => applyContext({ ...context, path: place.path, remote: place.remote })}
+                      className={cn(
+                        "inline-flex h-6 items-center gap-1 rounded-md px-2 text-xs transition-colors",
+                        active
+                          ? "bg-primary font-medium text-primary-foreground shadow-xs"
+                          : "text-muted-foreground hover:text-foreground",
+                      )}
+                    >
+                      <MapPin className="size-3" />
+                      {place.ctx.name}
+                    </button>
+                  );
+                })}
+              </div>
+              {signalContexts.map((sc) => {
+                const active = sc.signals.every((s) => activeSignals.includes(s));
+                return (
+                  <button
+                    key={sc.ctx.id}
+                    type="button"
+                    onClick={() => toggleSignalGroup(sc.signals)}
+                    className={cn(
+                      "inline-flex h-6 items-center gap-1 rounded-md border px-2 text-xs transition-colors",
+                      active
+                        ? "border-primary bg-primary/15 font-medium text-primary"
+                        : "border-dashed border-border text-muted-foreground hover:border-foreground/40 hover:text-foreground",
+                    )}
+                  >
+                    {active ? <Check className="size-3" /> : <Plus className="size-3" />}
+                    {sc.ctx.name}
+                  </button>
+                );
+              })}
+            </div>
+          ) : null}
+          <ContextPicker key={contextKey(context)} search={context} submitLabel="Preview" onApply={applyContext} />
         </CardContent>
       </Card>
       <LoadAlert query={clients} what="your clients" />
       <LoadAlert query={selection} what="the preview" />
       {selection.isPending ? <Loading /> : null}
       {selection.data === undefined ? null : (
-        <SelectionView
-          selection={selection.data}
-          names={names}
-          whose="Your"
-          sources={sources.data ?? []}
-          connections={connections.data}
-        />
+        <div className="grid gap-4">
+          <div className="flex flex-wrap items-center justify-between gap-2 rounded-lg border bg-muted/25 px-4 py-2.5">
+            <span className="text-xs text-muted-foreground">
+              <strong className="font-medium text-foreground">{selection.data.selected.length}</strong> selected
+              {selection.data.requestable.length > 0 ? ` · ${selection.data.requestable.length} on request` : ""}
+              {selection.data.excluded.length > 0 ? ` · ${selection.data.excluded.length} excluded` : ""}
+            </span>
+            <Button type="button" size="sm" variant="outline" onClick={() => setFlowOpen(true)}>
+              <Network />
+              Open Flow diagram
+            </Button>
+          </div>
+          <SelectionView
+            selection={selection.data}
+            names={names}
+            whose="Your"
+            sources={sources.data ?? []}
+            connections={connections.data}
+          />
+          <ExplainFlowModal
+            open={flowOpen}
+            onOpenChange={setFlowOpen}
+            selection={selection.data}
+            fetching={selection.isFetching}
+            rules={rules}
+            contexts={contexts}
+            context={context}
+            onApplyContext={applyContext}
+            names={names}
+            onEditRule={onEditRule}
+            onEditContext={onEditContext}
+          />
+        </div>
       )}
     </div>
   );
