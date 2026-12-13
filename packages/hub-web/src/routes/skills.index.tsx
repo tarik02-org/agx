@@ -13,7 +13,7 @@ import { useManages } from "#/components/config.tsx";
 import { requestOf } from "#/components/context-picker.tsx";
 import { LoadAlert } from "#/components/errors.tsx";
 import { filled, formSchema, showOnField, useAppForm, submitHandler } from "#/components/form.tsx";
-import { EmptyState, ListSkeleton, SearchBox, TruncatedText } from "#/components/list.tsx";
+import { EmptyState, ListSkeleton, rowClass, rowLink, SearchBox, TruncatedText } from "#/components/list.tsx";
 import { formatDate, PageHeader, pageTitle } from "#/components/page.tsx";
 import { RouteDialog, useSearchDialogs } from "#/components/route-dialog.tsx";
 import { SkillName, skillLabel } from "#/components/skill-name.tsx";
@@ -230,7 +230,7 @@ function SourceHeader({
 }) {
   const on = rows.filter((row) => row.on).length;
   return (
-    <div className="flex flex-wrap items-center gap-x-3 gap-y-1 px-3 py-2.5">
+    <div className={cn(rowClass, "flex flex-wrap items-center gap-x-3 gap-y-1 px-3 py-2.5")}>
       <CollapsibleTrigger
         aria-label={`Show the skills of ${source.name}`}
         className="group/trigger flex cursor-pointer items-center rounded-sm p-0.5 text-muted-foreground hover:text-foreground data-disabled:cursor-default"
@@ -242,7 +242,8 @@ function SourceHeader({
           <Link
             to="/skills/$sourceId"
             params={{ sourceId: source.id }}
-            className="max-w-full shrink-0 truncate font-medium hover:underline"
+            data-row-link={rowLink["data-row-link"]}
+            className={cn("max-w-full shrink-0 truncate font-medium", rowLink.className)}
           >
             {source.name}
           </Link>
@@ -277,11 +278,17 @@ function SkillLine({ sourceId, row }: { readonly sourceId: Skill.SkillSourceId; 
   return (
     // A subgrid of the source's grid: the name column is as wide as the source's longest name (up to a cap), and the
     // description takes the rest.
-    <div className="grid gap-x-3 gap-y-0.5 py-1.5 pr-3 pl-10 text-sm sm:col-span-3 sm:grid-cols-subgrid sm:items-center">
+    <div
+      className={cn(
+        rowClass,
+        "grid gap-x-3 gap-y-0.5 py-1.5 pr-3 pl-10 text-sm sm:col-span-3 sm:grid-cols-subgrid sm:items-center",
+      )}
+    >
       <Link
         to="/skills/$sourceId/$skillName"
         params={{ sourceId, skillName: row.skill.name }}
-        className="min-w-0 truncate text-[0.8125rem] hover:underline sm:max-w-72"
+        data-row-link={rowLink["data-row-link"]}
+        className={cn("min-w-0 truncate text-[0.8125rem] sm:max-w-72", rowLink.className)}
         title={skillLabel(row.skill.name)}
       >
         <SkillName name={row.skill.name} />

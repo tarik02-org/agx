@@ -13,7 +13,7 @@ import { targetKindOf } from "#/components/items-field.tsx";
 import type { TargetKind } from "#/components/items-field.tsx";
 import { ConfirmDialog } from "#/components/confirm.tsx";
 import { LoadAlert } from "#/components/errors.tsx";
-import { EmptyState, ListSkeleton, ListToolbar } from "#/components/list.tsx";
+import { EmptyState, ListSkeleton, ListToolbar, rowClass, rowLink } from "#/components/list.tsx";
 import { PageHeader, pageTitle } from "#/components/page.tsx";
 import { RouteDialog, useSearchDialogs } from "#/components/route-dialog.tsx";
 import { Button, buttonVariants } from "#/components/ui/button.tsx";
@@ -185,13 +185,14 @@ function BundleRow({
     return items.length === 0 ? [] : [{ ...group, items }];
   });
   return (
-    <div className="flex items-start gap-3 px-4 py-3">
+    <div className={cn(rowClass, "flex items-start gap-3 px-4 py-3")}>
       <div className="grid min-w-0 flex-1 gap-3 md:grid-cols-[minmax(0,16rem)_minmax(0,1fr)]">
         <div className="min-w-0">
           <Link
             to="/bundles/$bundleId"
             params={{ bundleId: bundle.id }}
-            className="block max-w-full truncate font-medium hover:underline"
+            data-row-link={rowLink["data-row-link"]}
+            className={cn("block max-w-full truncate font-medium", rowLink.className)}
           >
             {bundle.name}
           </Link>
