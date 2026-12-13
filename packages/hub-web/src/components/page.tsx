@@ -11,6 +11,8 @@ import {
   BreadcrumbSeparator,
 } from "#/components/ui/breadcrumb.tsx";
 import { Skeleton } from "#/components/ui/skeleton.tsx";
+import { Tooltip, TooltipContent, TooltipTrigger } from "#/components/ui/tooltip.tsx";
+import { Info } from "lucide-react";
 
 /** A page above the current one: what it is called, and where it is. */
 interface Crumb {
@@ -31,7 +33,7 @@ export function PageHeader({
   readonly children?: ReactNode;
 }) {
   return (
-    <div className="mb-4 flex flex-col gap-2 sm:flex-row sm:items-end sm:justify-between sm:gap-4">
+    <div className="mb-3 flex flex-col gap-2 sm:flex-row sm:items-center sm:justify-between sm:gap-4">
       <div className="min-w-0">
         {crumbs.length === 0 ? null : (
           <Breadcrumb className="mb-0.5 [&_ol]:text-xs">
@@ -47,8 +49,21 @@ export function PageHeader({
             </BreadcrumbList>
           </Breadcrumb>
         )}
-        <h1 className="text-lg leading-tight font-semibold tracking-tight break-words">{title}</h1>
-        {description === undefined ? null : <p className="mt-1 text-sm text-muted-foreground">{description}</p>}
+        <div className="flex items-center gap-1.5">
+          <h1 className="text-base leading-tight font-semibold tracking-tight break-words">{title}</h1>
+          {/* What the page is for stays a hover away, so the header takes one line on every page. */}
+          {description === undefined ? null : (
+            <Tooltip>
+              <TooltipTrigger
+                render={<button type="button" aria-label={`About ${title}`} />}
+                className="text-muted-foreground transition-colors hover:text-foreground"
+              >
+                <Info className="size-3.5" />
+              </TooltipTrigger>
+              <TooltipContent className="max-w-sm">{description}</TooltipContent>
+            </Tooltip>
+          )}
+        </div>
       </div>
       {children === undefined ? null : <div className="flex shrink-0 flex-wrap gap-2">{children}</div>}
     </div>

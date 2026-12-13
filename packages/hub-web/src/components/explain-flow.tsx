@@ -1068,56 +1068,64 @@ function ExplainFlowWorkspace({
 
   return (
     <div className="flex min-h-0 flex-1 flex-col">
-      {/* Slim single-row top toolbar */}
-      <div className="flex shrink-0 items-center justify-between gap-2 border-b bg-muted/20 px-3 py-1.5">
-        <div className="flex min-w-0 flex-1 items-center gap-2 overflow-x-auto text-xs whitespace-nowrap text-muted-foreground *:shrink-0 [&_[role=group]]:flex-nowrap">
-          {toolbarStart}
-          {toolbarStart === undefined ? null : <span className="h-4 w-px shrink-0 bg-border" />}
-          <button
-            type="button"
-            onClick={() => setShowSummary((prev) => !prev)}
-            className="font-medium text-foreground hover:underline"
+      {/* Full-bleed React Flow canvas with floating inspector overlay */}
+      <div ref={canvasRef} className="relative min-h-0 flex-1">
+        <FlowCardActionsContext value={cardActions}>
+          <ReactFlow
+            defaultNodes={initialNodes}
+            edges={rfEdges}
+            nodeTypes={nodeTypes}
+            className={resolvedTheme === "dark" ? "dark" : undefined}
+            onInit={fitToWidth}
+            minZoom={MIN_ZOOM}
+            maxZoom={MAX_ZOOM}
+            panOnScroll
+            zoomOnScroll={false}
+            zoomOnPinch
+            panOnDrag
+            nodesDraggable={false}
+            nodesConnectable={false}
+            elementsSelectable={false}
+            proOptions={{ hideAttribution: true }}
+            onPaneClick={() => {
+              clearHoverNow();
+              setFocus({ kind: "none" });
+            }}
           >
-            {selection.selected.length} selected
-          </button>
-          <span>·</span>
-          <span>{graph.columnCounts.context} contexts</span>
-          {tightenedCount > 0 ? (
-            <>
-              <span>·</span>
-              <button
-                type="button"
-                onClick={() => setShowSummary(true)}
-                className="inline-flex items-center gap-1 font-medium text-amber-600 hover:underline dark:text-amber-400"
-              >
-                <ShieldAlert className="size-3" />
-                {tightenedCount} tightened
-              </button>
-            </>
-          ) : null}
-          <span className="hidden text-border sm:inline">|</span>
-          <span className="hidden items-center gap-1 sm:inline-flex">
-            <span className="h-0.5 w-3 rounded-full bg-primary" />
-            On
-          </span>
-          <span className="hidden items-center gap-1 sm:inline-flex">
-            <span className="h-0.5 w-3 border-t-2 border-dashed border-amber-500" />
-            Policy
-          </span>
-          <span className="hidden items-center gap-1 sm:inline-flex">
-            <span className="h-0.5 w-3 rounded-full bg-destructive" />
-            Off
-          </span>
-          <Loader2
-            aria-hidden={!fetching}
-            className={cn(
-              "size-3.5 shrink-0 text-muted-foreground transition-opacity",
-              fetching ? "animate-spin opacity-100" : "opacity-0",
-            )}
-          />
-        </div>
+            <Background variant={BackgroundVariant.Dots} gap={20} size={1} />
+            <Controls showInteractive={false} />
+            <MiniMap
+              pannable
+              zoomable
+              className="!rounded-lg !border !border-border !bg-popover/90"
+              nodeColor={(n) => {
+                const flowNode = graph.nodesById.get(n.id);
+                if (flowNode === undefined) {
+                  return "transparent";
+                }
+                if (flowNode.tone === "policy") {
+                  return "#f59e0b";
+                }
+                if (flowNode.tone === "remove") {
+                  return "#ef4444";
+                }
+                if (flowNode.tone === "skipped") {
+                  return "#52525b";
+                }
+                const highlighted = activeHighlight === null || activeHighlight.nodeIds.has(flowNode.id);
+                return highlighted ? "#a1a1aa" : "#27272a";
+              }}
+            />
+          </ReactFlow>
+        </FlowCardActionsContext>
 
-        <div className="flex shrink-0 items-center gap-1">
+        {/* Overlays: context switches top-left, canvas controls top-right, status and legend bottom-left. */}
+        {toolbarStart === undefined ? null : (
+          <div className="absolute top-3 left-3 z-10 flex max-h-[calc(100%-6rem)] w-52 flex-col gap-1 overflow-y-auto rounded-xl border bg-popover/90 p-1.5 text-xs shadow-sm backdrop-blur-md">
+            {toolbarStart}
+          </div>
+        )}
+        <div className="absolute top-3 right-3 z-10 flex items-center gap-1 rounded-xl border bg-popover/90 p-1 shadow-sm backdrop-blur-md">
           <div className="w-44 sm:w-52">
             <ComboboxControl
               aria-label="Trace a resource"
@@ -1177,62 +1185,54 @@ function ExplainFlowWorkspace({
             <PanelRight className="size-3.5" />
           </Button>
         </div>
-      </div>
-
-      {/* Full-bleed React Flow canvas with floating inspector overlay */}
-      <div ref={canvasRef} className="relative min-h-0 flex-1">
-        <FlowCardActionsContext value={cardActions}>
-          <ReactFlow
-            defaultNodes={initialNodes}
-            edges={rfEdges}
-            nodeTypes={nodeTypes}
-            className={resolvedTheme === "dark" ? "dark" : undefined}
-            onInit={fitToWidth}
-            minZoom={MIN_ZOOM}
-            maxZoom={MAX_ZOOM}
-            panOnScroll
-            zoomOnScroll={false}
-            zoomOnPinch
-            panOnDrag
-            nodesDraggable={false}
-            nodesConnectable={false}
-            elementsSelectable={false}
-            proOptions={{ hideAttribution: true }}
-            onPaneClick={() => {
-              clearHoverNow();
-              setFocus({ kind: "none" });
-            }}
+        <div className="absolute bottom-3 left-14 z-10 flex flex-wrap items-center gap-2 rounded-lg border bg-popover/90 px-2.5 py-1 text-[11px] text-muted-foreground shadow-xs backdrop-blur-xs">
+          <button
+            type="button"
+            onClick={() => setShowSummary((prev) => !prev)}
+            className="font-medium text-foreground hover:underline"
           >
-            <Background variant={BackgroundVariant.Dots} gap={20} size={1} />
-            <Controls showInteractive={false} />
-            <MiniMap
-              pannable
-              zoomable
-              className="!rounded-lg !border !border-border !bg-popover/90"
-              nodeColor={(n) => {
-                const flowNode = graph.nodesById.get(n.id);
-                if (flowNode === undefined) {
-                  return "transparent";
-                }
-                if (flowNode.tone === "policy") {
-                  return "#f59e0b";
-                }
-                if (flowNode.tone === "remove") {
-                  return "#ef4444";
-                }
-                if (flowNode.tone === "skipped") {
-                  return "#52525b";
-                }
-                const highlighted = activeHighlight === null || activeHighlight.nodeIds.has(flowNode.id);
-                return highlighted ? "#a1a1aa" : "#27272a";
-              }}
-            />
-          </ReactFlow>
-        </FlowCardActionsContext>
+            {selection.selected.length} selected
+          </button>
+          <span>·</span>
+          <span>{graph.columnCounts.context} contexts</span>
+          {tightenedCount > 0 ? (
+            <>
+              <span>·</span>
+              <button
+                type="button"
+                onClick={() => setShowSummary(true)}
+                className="inline-flex items-center gap-1 font-medium text-amber-600 hover:underline dark:text-amber-400"
+              >
+                <ShieldAlert className="size-3" />
+                {tightenedCount} tightened
+              </button>
+            </>
+          ) : null}
+          <span className="hidden text-border sm:inline">|</span>
+          <span className="hidden items-center gap-1 sm:inline-flex">
+            <span className="h-0.5 w-3 rounded-full bg-primary" />
+            On
+          </span>
+          <span className="hidden items-center gap-1 sm:inline-flex">
+            <span className="h-0.5 w-3 border-t-2 border-dashed border-amber-500" />
+            Policy
+          </span>
+          <span className="hidden items-center gap-1 sm:inline-flex">
+            <span className="h-0.5 w-3 rounded-full bg-destructive" />
+            Off
+          </span>
+          <Loader2
+            aria-hidden={!fetching}
+            className={cn(
+              "size-3.5 shrink-0 text-muted-foreground transition-opacity",
+              fetching ? "animate-spin opacity-100" : "opacity-0",
+            )}
+          />
+        </div>
 
         {/* Floating compact right inspector — only shown when a node/resource is focused or summary toggled */}
         {inspectorOpen ? (
-          <aside className="absolute top-3 right-3 bottom-3 z-10 flex w-72 max-w-[calc(100%-1.5rem)] flex-col overflow-hidden rounded-xl border bg-popover/95 shadow-lg backdrop-blur-md">
+          <aside className="absolute top-14 right-3 bottom-3 z-10 flex w-72 max-w-[calc(100%-1.5rem)] flex-col overflow-hidden rounded-xl border bg-popover/95 shadow-lg backdrop-blur-md">
             <RightInspector
               focus={activeFocus}
               graph={graph}

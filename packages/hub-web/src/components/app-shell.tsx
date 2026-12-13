@@ -3,6 +3,8 @@ import { Link, useNavigate, useRouterState } from "@tanstack/react-router";
 import * as Predicate from "effect/Predicate";
 import {
   Building2,
+  ChevronLeft,
+  ChevronRight,
   CircleUserRound,
   History,
   House,
@@ -10,15 +12,15 @@ import {
   LogOut,
   Menu,
   MessageSquareText,
+  Moon,
   Monitor,
   Package,
-  PanelLeftClose,
-  PanelLeftOpen,
   Plug,
   ScrollText,
   Settings,
   ShieldCheck,
   SlidersHorizontal,
+  Sun,
   Sparkles,
   Users,
   UsersRound,
@@ -26,6 +28,7 @@ import {
 import type { LucideIcon } from "lucide-react";
 import { createContext, use, useEffect, useLayoutEffect, useMemo, useState } from "react";
 import type { ReactNode } from "react";
+import { useTheme } from "next-themes";
 import * as Api from "#/api/Api.ts";
 import * as Auth from "#/api/Auth.ts";
 import { runtime } from "#/api/runtime.ts";
@@ -34,6 +37,12 @@ import { LoadAlert } from "#/components/errors.tsx";
 import { LogoMark, Wordmark } from "#/components/logo.tsx";
 import { ThemeToggle } from "#/components/theme-toggle.tsx";
 import { Button } from "#/components/ui/button.tsx";
+import {
+  DropdownMenu,
+  DropdownMenuContent,
+  DropdownMenuItem,
+  DropdownMenuTrigger,
+} from "#/components/ui/dropdown-menu.tsx";
 import { Sheet, SheetContent, SheetTitle, SheetTrigger } from "#/components/ui/sheet.tsx";
 import { sidebarSetting, useStored } from "#/lib/local-storage.ts";
 import { cn } from "cn";
@@ -148,51 +157,44 @@ export function usePageCanvas(): HTMLElement | null {
   return slot;
 }
 
-/** The sidebar's content: the organization, the pages, and the signed-in user. */
+/**
+ * The sidebar's content: the organization, the pages, and the signed-in user. Laid out at full width even when
+ * collapsed: the sidebar clips it to its icon column, and the text fades, so collapsing slides rather than reflows.
+ */
 function SidebarContent({
   onSignOut,
   onNavigate,
   collapsed = false,
-  onToggleCollapsed,
 }: {
   readonly onSignOut: () => void;
   readonly onNavigate?: () => void;
   readonly collapsed?: boolean;
-  readonly onToggleCollapsed?: () => void;
 }) {
   const me = useQuery(Api.me);
   const bundles = useQuery(Api.bundles);
   const teamMode = useTeamMode();
   const counts = useCounts();
+  const { resolvedTheme, setTheme } = useTheme();
   const nav = navFor(teamMode, (bundles.data?.length ?? 0) > 0);
+  const fade = cn("transition-opacity duration-200", collapsed && "pointer-events-none opacity-0");
   return (
-    <div className="flex h-full min-h-0 flex-col">
-      <div className={cn("flex h-14 shrink-0 items-center gap-1", collapsed ? "justify-center px-2" : "pr-2 pl-5")}>
-        {collapsed ? null : (
-          <Link to="/" className="flex min-w-0 flex-1 items-center gap-2" onClick={onNavigate}>
-            <Wordmark />
-            {me.data === undefined || me.data.organization === null ? null : (
-              <span className="min-w-0 truncate text-sm text-muted-foreground">· {me.data.organization.name}</span>
-            )}
-          </Link>
-        )}
-        {onToggleCollapsed === undefined ? null : (
-          <Button
-            variant="ghost"
-            size="icon-sm"
-            aria-label={collapsed ? "Expand the sidebar" : "Collapse the sidebar"}
-            title={collapsed ? "Expand the sidebar" : "Collapse the sidebar"}
-            onClick={onToggleCollapsed}
-          >
-            {collapsed ? <PanelLeftOpen /> : <PanelLeftClose />}
-          </Button>
-        )}
-      </div>
-      <nav className={cn("min-h-0 flex-1 overflow-y-auto py-2", collapsed ? "px-2" : "px-3")} aria-label="Pages">
+    <div className="flex h-full min-h-0 w-60 flex-col">
+      <Link to="/" className="flex h-14 shrink-0 items-center gap-2 px-4" onClick={onNavigate}>
+        <LogoMark />
+        <span className={cn("flex min-w-0 items-center gap-2", fade)}>
+          <span className="font-semibold tracking-tight whitespace-nowrap">agx hub</span>
+          {me.data === undefined || me.data.organization === null ? null : (
+            <span className="min-w-0 truncate text-sm text-muted-foreground">· {me.data.organization.name}</span>
+          )}
+        </span>
+      </Link>
+      <nav className="min-h-0 flex-1 overflow-x-hidden overflow-y-auto px-2 py-2" aria-label="Pages">
         {nav.map((group) => (
-          <div key={group.label ?? "top"} className="mb-4">
-            {group.label === null || collapsed ? null : (
-              <div className="px-2 pb-1 text-xs font-medium text-muted-foreground">{group.label}</div>
+          <div key={group.label ?? "top"} className="mb-3">
+            {group.label === null ? null : (
+              <div className={cn("px-3 pb-1 text-xs font-medium whitespace-nowrap text-muted-foreground", fade)}>
+                {group.label}
+              </div>
             )}
             <ul className="grid gap-0.5">
               {group.items.map((item) => (
@@ -202,22 +204,29 @@ function SidebarContent({
                     search={{}}
                     onClick={onNavigate}
                     title={collapsed ? item.label : undefined}
-                    aria-label={collapsed ? item.label : undefined}
-                    className={cn(
-                      "relative flex h-9 items-center gap-2.5 rounded-md px-2 text-sm text-muted-foreground transition-colors hover:bg-accent hover:text-foreground lg:h-8 [&_svg]:size-4",
-                      collapsed && "justify-center",
-                    )}
+                    className="relative flex h-9 items-center gap-2.5 rounded-md px-3 text-sm text-muted-foreground transition-colors hover:bg-accent hover:text-foreground lg:h-8 [&_svg]:size-4 [&_svg]:shrink-0"
                     activeProps={{ className: "bg-accent font-medium text-foreground!" }}
                     activeOptions={{ exact: item.to === "/", includeSearch: false }}
                   >
                     <item.icon />
-                    {collapsed ? null : <span className="flex-1">{item.label}</span>}
-                    {counts[item.to] === undefined ? null : collapsed ? (
-                      <span className="absolute top-1 right-1 size-2 rounded-full bg-primary" />
-                    ) : (
-                      <span className="rounded-full bg-primary px-1.5 text-xs leading-5 font-medium text-primary-foreground">
-                        {counts[item.to]}
-                      </span>
+                    <span className={cn("flex-1 whitespace-nowrap", fade)}>{item.label}</span>
+                    {counts[item.to] === undefined ? null : (
+                      <>
+                        <span
+                          className={cn(
+                            "rounded-full bg-primary px-1.5 text-xs leading-5 font-medium text-primary-foreground",
+                            fade,
+                          )}
+                        >
+                          {counts[item.to]}
+                        </span>
+                        <span
+                          className={cn(
+                            "absolute top-1.5 left-7 size-2 rounded-full bg-primary transition-opacity duration-200",
+                            !collapsed && "opacity-0",
+                          )}
+                        />
+                      </>
                     )}
                   </Link>
                 </li>
@@ -226,19 +235,35 @@ function SidebarContent({
           </div>
         ))}
       </nav>
-      <div className={cn("flex shrink-0 items-center gap-2 border-t p-3", collapsed && "flex-col p-2")}>
-        {collapsed ? null : me.data === undefined ? (
-          <div className="flex-1" />
-        ) : (
-          <div className="min-w-0 flex-1 text-sm leading-tight">
-            <div className="truncate font-medium">{me.data.user.name}</div>
-            <div className="truncate text-xs text-muted-foreground">{me.data.user.email}</div>
-          </div>
-        )}
-        <ThemeToggle />
-        <Button variant="ghost" size="icon" aria-label="Sign out" title="Sign out" onClick={onSignOut}>
-          <LogOut />
-        </Button>
+      <div className="shrink-0 border-t p-2">
+        <DropdownMenu>
+          <DropdownMenuTrigger
+            render={<button type="button" />}
+            className="flex w-full items-center gap-2.5 rounded-md px-1.5 py-1.5 text-left transition-colors hover:bg-accent"
+            aria-label="Account menu"
+          >
+            <span className="flex size-7 shrink-0 items-center justify-center rounded-full bg-primary text-xs font-medium text-primary-foreground">
+              {(me.data?.user.name ?? "?").slice(0, 1).toUpperCase()}
+            </span>
+            {me.data === undefined ? null : (
+              <span className={cn("min-w-0 flex-1 text-sm leading-tight", fade)}>
+                <span className="block truncate font-medium">{me.data.user.name}</span>
+                <span className="block truncate text-xs text-muted-foreground">{me.data.user.email}</span>
+              </span>
+            )}
+          </DropdownMenuTrigger>
+          <DropdownMenuContent side="top" align="start" className="w-52">
+            <DropdownMenuItem onClick={() => setTheme(resolvedTheme === "dark" ? "light" : "dark")}>
+              <Moon className="dark:hidden" />
+              <Sun className="hidden dark:block" />
+              {resolvedTheme === "dark" ? "Light theme" : "Dark theme"}
+            </DropdownMenuItem>
+            <DropdownMenuItem onClick={onSignOut}>
+              <LogOut />
+              Sign out
+            </DropdownMenuItem>
+          </DropdownMenuContent>
+        </DropdownMenu>
       </div>
     </div>
   );
@@ -255,6 +280,17 @@ export function AppShell({ children }: { readonly children: ReactNode }) {
   const [menu, setMenu] = useState(false);
   const [sidebar, setSidebar] = useStored(sidebarSetting, "expanded");
   const collapsed = sidebar === "collapsed";
+  const toggleSidebar = () => setSidebar(collapsed ? "expanded" : "collapsed");
+  useEffect(() => {
+    const onKey = (event: KeyboardEvent) => {
+      if ((event.ctrlKey || event.metaKey) && !event.altKey && !event.shiftKey && event.key.toLowerCase() === "b") {
+        event.preventDefault();
+        setSidebar(collapsed ? "expanded" : "collapsed");
+      }
+    };
+    window.addEventListener("keydown", onKey);
+    return () => window.removeEventListener("keydown", onKey);
+  }, [collapsed, setSidebar]);
   const [canvasSlot, setCanvasSlot] = useState<HTMLElement | null>(null);
   const [canvas, setCanvas] = useState(false);
   const pageCanvas = useMemo(() => ({ slot: canvasSlot, setActive: setCanvas }), [canvasSlot]);
@@ -283,17 +319,22 @@ export function AppShell({ children }: { readonly children: ReactNode }) {
     <div className="flex min-h-svh flex-col lg:flex-row">
       <aside
         className={cn(
-          "hidden shrink-0 border-r bg-sidebar transition-[width] duration-200 ease-out lg:block",
+          "group/sidebar relative hidden shrink-0 border-r bg-sidebar transition-[width] duration-200 ease-out lg:block",
           collapsed ? "w-14" : "w-60",
         )}
       >
-        <div className="sticky top-0 h-svh">
-          <SidebarContent
-            onSignOut={signOut}
-            collapsed={collapsed}
-            onToggleCollapsed={() => setSidebar(collapsed ? "expanded" : "collapsed")}
-          />
+        <div className="sticky top-0 h-svh overflow-hidden">
+          <SidebarContent onSignOut={signOut} collapsed={collapsed} />
         </div>
+        <button
+          type="button"
+          onClick={toggleSidebar}
+          aria-label={collapsed ? "Expand the sidebar" : "Collapse the sidebar"}
+          title={`${collapsed ? "Expand" : "Collapse"} the sidebar (Ctrl+B)`}
+          className="absolute top-4 -right-3 z-20 flex size-6 items-center justify-center rounded-full border bg-background text-muted-foreground opacity-0 shadow-xs transition-opacity group-hover/sidebar:opacity-100 hover:text-foreground focus-visible:opacity-100 [&_svg]:size-3.5"
+        >
+          {collapsed ? <ChevronRight /> : <ChevronLeft />}
+        </button>
       </aside>
       <header className="sticky top-0 z-40 flex h-14 items-center gap-2 border-b bg-sidebar/95 px-3 backdrop-blur supports-backdrop-filter:bg-sidebar/80 lg:hidden">
         <Sheet open={menu} onOpenChange={setMenu}>
@@ -317,7 +358,7 @@ export function AppShell({ children }: { readonly children: ReactNode }) {
       >
         <div
           className={cn(
-            "mx-auto w-full max-w-5xl px-4 py-4 sm:px-6 lg:px-8 lg:py-5",
+            "mx-auto w-full max-w-5xl px-4 py-3 sm:px-6 lg:px-8 lg:py-4",
             canvas && "shrink-0 pb-0 lg:pb-0",
           )}
         >

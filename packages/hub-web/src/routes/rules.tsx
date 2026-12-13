@@ -392,19 +392,24 @@ function TryContextTab({
     applyContext({ ...context, signals: next.length === 0 ? undefined : next });
   };
   // Quick switches between named contexts: one location at a time, signal contexts toggled on top.
-  const quickContexts =
+  // In a column on the flow canvas, in a row above the preview.
+  const quickContexts = (column: boolean) =>
     contexts.length === 0 ? null : (
       <>
         <div
           role="group"
           aria-label="Location context"
-          className="inline-flex flex-wrap items-center gap-0.5 rounded-lg border bg-muted/50 p-0.5"
+          className={cn(
+            "items-center gap-0.5 rounded-lg border bg-muted/50 p-0.5",
+            column ? "flex flex-col items-stretch" : "inline-flex flex-wrap",
+          )}
         >
           <button
             type="button"
             onClick={() => applyContext({ ...context, path: undefined, remote: undefined })}
             className={cn(
               "inline-flex h-6 items-center gap-1 rounded-md px-2 text-xs transition-colors",
+              column && "h-7 w-full",
               context.path === undefined && context.remote === undefined
                 ? "bg-primary font-medium text-primary-foreground shadow-xs"
                 : "text-muted-foreground hover:text-foreground",
@@ -422,6 +427,7 @@ function TryContextTab({
                 onClick={() => applyContext({ ...context, path: place.path, remote: place.remote })}
                 className={cn(
                   "inline-flex h-6 items-center gap-1 rounded-md px-2 text-xs transition-colors",
+                  column && "h-7 w-full",
                   active
                     ? "bg-primary font-medium text-primary-foreground shadow-xs"
                     : "text-muted-foreground hover:text-foreground",
@@ -442,6 +448,7 @@ function TryContextTab({
               onClick={() => toggleSignalGroup(sc.signals)}
               className={cn(
                 "inline-flex h-6 items-center gap-1 rounded-md border px-2 text-xs transition-colors",
+                column && "h-7 w-full",
                 active
                   ? "border-primary bg-primary/15 font-medium text-primary"
                   : "border-dashed border-border text-muted-foreground hover:border-foreground/40 hover:text-foreground",
@@ -472,13 +479,14 @@ function TryContextTab({
         fetching={selection.isFetching}
         toolbarStart={
           <>
-            {quickContexts}
+            <span className="px-1 pt-0.5 text-[11px] font-medium text-muted-foreground">Context</span>
+            {quickContexts(true)}
             <Popover>
-              <PopoverTrigger render={<Button type="button" size="xs" variant="ghost" />}>
+              <PopoverTrigger render={<Button type="button" size="xs" variant="ghost" className="justify-start" />}>
                 <SlidersHorizontal className="size-3" />
                 Custom
               </PopoverTrigger>
-              <PopoverContent align="start" className="w-[40rem] max-w-[calc(100vw-2rem)]">
+              <PopoverContent side="right" align="start" className="w-[40rem] max-w-[calc(100vw-2rem)]">
                 {picker}
               </PopoverContent>
             </Popover>
@@ -496,10 +504,10 @@ function TryContextTab({
     <div className="grid gap-4">
       <Card className="gap-3 py-4">
         <CardContent className="grid gap-3">
-          {quickContexts === null ? null : (
+          {contexts.length === 0 ? null : (
             <div className="flex flex-wrap items-center gap-2 text-xs">
               <span className="text-muted-foreground">Try context:</span>
-              {quickContexts}
+              {quickContexts(false)}
             </div>
           )}
           {picker}
