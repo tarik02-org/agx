@@ -19,7 +19,8 @@ import { OAuthFields, oauthSettingsOf } from "#/components/oauth-fields.tsx";
 import { changeSpec } from "#/components/server-tools.tsx";
 import { Badge } from "#/components/ui/badge.tsx";
 import { Button } from "#/components/ui/button.tsx";
-import { Field, FieldDescription, FieldLabel } from "#/components/ui/field.tsx";
+import { FieldTip } from "#/components/form.tsx";
+import { Field, FieldLabel } from "#/components/ui/field.tsx";
 import { Input } from "#/components/ui/input.tsx";
 import { Switch } from "#/components/ui/switch.tsx";
 
@@ -170,12 +171,12 @@ function SwitchRow({
   return (
     <Field orientation="horizontal" className="items-start gap-3">
       <Switch id={id} checked={checked} onCheckedChange={onChange} />
-      <div className="grid gap-0.5">
+      <span className="flex items-center gap-1.5">
         <FieldLabel htmlFor={id} className="font-normal">
           {label}
         </FieldLabel>
-        <FieldDescription className="text-xs">{description}</FieldDescription>
-      </div>
+        <FieldTip>{description}</FieldTip>
+      </span>
     </Field>
   );
 }

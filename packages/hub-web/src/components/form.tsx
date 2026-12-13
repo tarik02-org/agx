@@ -14,7 +14,7 @@ import { createFormHook, createFormHookContexts, useStore } from "@tanstack/reac
 import type { AnyFieldApi, AnyFormApi } from "@tanstack/react-form";
 import * as Option from "effect/Option";
 import * as Schema from "effect/Schema";
-import { Lock, LockOpen, Plus, Trash2, WandSparkles } from "lucide-react";
+import { Info, Lock, LockOpen, Plus, Trash2, WandSparkles } from "lucide-react";
 import { useEffect, useId, useState } from "react";
 import type { ComponentProps, CSSProperties, FormEvent, ReactNode } from "react";
 import { ComboboxControl, SelectControl } from "#/components/choice.tsx";
@@ -26,6 +26,7 @@ import { CodeEditor } from "#/components/lazy-code.tsx";
 import { Button } from "#/components/ui/button.tsx";
 import { Input } from "#/components/ui/input.tsx";
 import { Field, FieldDescription, FieldError, FieldLabel } from "#/components/ui/field.tsx";
+import { Tooltip, TooltipContent, TooltipTrigger } from "#/components/ui/tooltip.tsx";
 import { InputGroup, InputGroupAddon, InputGroupButton, InputGroupInput } from "#/components/ui/input-group.tsx";
 import { Switch } from "#/components/ui/switch.tsx";
 import { TagInput } from "#/components/tag-input.tsx";
@@ -97,6 +98,27 @@ export function useFieldError(field: AnyFieldApi): string | undefined {
 }
 
 /**
+ * A field's description as an info icon beside its label, shown on hover or focus, so forms stay compact. The text
+ * also stays in the field as a screen-reader-only description.
+ */
+export function FieldTip({ children }: { readonly children: ReactNode }) {
+  return (
+    <>
+      <Tooltip>
+        <TooltipTrigger
+          render={<button type="button" aria-hidden tabIndex={-1} />}
+          className="inline-flex text-muted-foreground transition-colors hover:text-foreground"
+        >
+          <Info className="size-3.5" />
+        </TooltipTrigger>
+        <TooltipContent className="max-w-sm">{children}</TooltipContent>
+      </Tooltip>
+      <FieldDescription className="sr-only">{children}</FieldDescription>
+    </>
+  );
+}
+
+/**
  * The frame of one field, on shadcn's `Field`: label, control, error, description. Field components use it; a custom
  * control (a picker, a list editor) uses it directly with `useFieldError`.
  */
@@ -118,9 +140,12 @@ export function FieldFrame({
   return (
     <Field className={cn("grid content-start gap-1.5", className)}>
       {label === undefined ? null : (
-        <FieldLabel htmlFor={id} id={id === undefined ? undefined : `${id}-label`}>
-          {label}
-        </FieldLabel>
+        <span className="flex items-center gap-1.5">
+          <FieldLabel htmlFor={id} id={id === undefined ? undefined : `${id}-label`}>
+            {label}
+          </FieldLabel>
+          {description === undefined ? null : <FieldTip>{description}</FieldTip>}
+        </span>
       )}
       {children}
       {error === undefined ? null : (
@@ -128,7 +153,10 @@ export function FieldFrame({
           {error}
         </FieldError>
       )}
-      {description === undefined ? null : <FieldDescription className="text-xs">{description}</FieldDescription>}
+      {/* Without a label there is nothing to hang the tip on, so it stays under the control. */}
+      {description === undefined || label !== undefined ? null : (
+        <FieldDescription className="text-xs">{description}</FieldDescription>
+      )}
     </Field>
   );
 }
@@ -468,12 +496,12 @@ function SwitchField({
         checked={field.state.value}
         onCheckedChange={(checked) => field.handleChange(checked)}
       />
-      <div className="grid gap-1">
+      <span className="flex items-center gap-1.5">
         <FieldLabel htmlFor={id} className="font-normal">
           {label}
         </FieldLabel>
-        {description === undefined ? null : <FieldDescription className="text-xs">{description}</FieldDescription>}
-      </div>
+        {description === undefined ? null : <FieldTip>{description}</FieldTip>}
+      </span>
     </Field>
   );
 }
