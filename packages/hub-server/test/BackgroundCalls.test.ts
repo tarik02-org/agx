@@ -387,8 +387,8 @@ const computeStandardWebhookSignature = (
   }).pipe(Effect.provide(Mac.layerWebCrypto.pipe(Layer.provide(SecureRandom.layerWebCrypto))));
 
 // Delivery crosses real I/O (PGlite, the fake receiver), which `yieldNow` alone can outrun on a
-// slow runner; a real timer lets it progress and isn't affected by the TestClock.
-const pollPause = Effect.promise(() => new Promise<void>((resolve) => setTimeout(resolve, 10)));
+// slow runner; a live-clock sleep lets it progress and isn't affected by the TestClock.
+const pollPause = TestClock.withLive(Effect.sleep("10 millis"));
 
 const waitForWebhooks = (boundary: FakeWebhookReceiver, count: number) =>
   Effect.gen(function* () {
