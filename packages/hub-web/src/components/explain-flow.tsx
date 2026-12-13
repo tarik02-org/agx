@@ -1121,7 +1121,7 @@ function ExplainFlowWorkspace({
 
         {/* Overlays: context switches top-left, canvas controls top-right, status and legend bottom-left. */}
         {toolbarStart === undefined ? null : (
-          <div className="absolute top-3 left-3 z-10 flex max-h-[calc(100%-6rem)] w-max max-w-[calc(100%-1.5rem)] min-w-52 flex-col gap-0.5 overflow-y-auto rounded-xl border bg-popover/90 p-1.5 text-xs shadow-sm backdrop-blur-md">
+          <div className="absolute top-3 left-3 z-10 flex max-h-[calc(100%-6rem)] w-64 max-w-[calc(100%-1.5rem)] flex-col gap-0.5 overflow-y-auto rounded-xl border bg-popover/90 p-1.5 text-xs shadow-sm backdrop-blur-md">
             {toolbarStart}
           </div>
         )}

@@ -24,12 +24,15 @@ export function PageHeader({
   title,
   description,
   crumbs = [],
+  beside,
   children,
 }: {
   readonly title: string;
   readonly description?: ReactNode;
   /** The pages above this one, outermost first, shown over the title. */
   readonly crumbs?: ReadonlyArray<Crumb>;
+  /** Shown on the title's line, after it: a page's tabs, say. */
+  readonly beside?: ReactNode;
   readonly children?: ReactNode;
 }) {
   return (
@@ -49,7 +52,7 @@ export function PageHeader({
             </BreadcrumbList>
           </Breadcrumb>
         )}
-        <div className="flex items-center gap-1.5">
+        <div className="flex flex-wrap items-center gap-x-1.5 gap-y-2">
           <h1 className="text-base leading-tight font-semibold tracking-tight break-words">{title}</h1>
           {/* What the page is for stays a hover away, so the header takes one line on every page. */}
           {description === undefined ? null : (
@@ -63,6 +66,7 @@ export function PageHeader({
               <TooltipContent className="max-w-sm">{description}</TooltipContent>
             </Tooltip>
           )}
+          {beside === undefined ? null : <div className="ml-3">{beside}</div>}
         </div>
       </div>
       {children === undefined ? null : <div className="flex shrink-0 flex-wrap gap-2">{children}</div>}

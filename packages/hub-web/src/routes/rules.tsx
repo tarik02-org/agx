@@ -106,39 +106,41 @@ function RulesPage() {
 
   return (
     <>
-      <PageHeader
-        title="Rules & Contexts"
-        description="Define named places (contexts) and named rules that turn resources on, offer them on request, turn them off, or tighten tool policies."
-      >
-        <div className="flex flex-wrap gap-2">
-          <Button variant="outline" onClick={() => contextDialogs.open({ context: "new" })}>
-            <MapPin />
-            New context
-          </Button>
-          <Button onClick={() => ruleDialogs.open({ rule: "new" })}>
-            <Plus />
-            Add rule
-          </Button>
-        </div>
-      </PageHeader>
       <Tabs
         value={tab}
         onValueChange={(value) => setTab(RulesTab.literals.find((candidate) => candidate === value) ?? "rules")}
       >
-        <TabsList className="mb-4">
-          <TabsTrigger value="rules" className="px-3">
-            Rules ({allRules.length})
-          </TabsTrigger>
-          <TabsTrigger value="contexts" className="px-3">
-            Contexts ({allContexts.length})
-          </TabsTrigger>
-          <TabsTrigger value="preview" className="px-3">
-            Preview & Explain
-          </TabsTrigger>
-          <TabsTrigger value="flow" className="px-3">
-            Flow
-          </TabsTrigger>
-        </TabsList>
+        <PageHeader
+          title="Rules & Contexts"
+          beside={
+            <TabsList>
+              <TabsTrigger value="rules" className="px-3">
+                Rules ({allRules.length})
+              </TabsTrigger>
+              <TabsTrigger value="contexts" className="px-3">
+                Contexts ({allContexts.length})
+              </TabsTrigger>
+              <TabsTrigger value="preview" className="px-3">
+                Preview & Explain
+              </TabsTrigger>
+              <TabsTrigger value="flow" className="px-3">
+                Flow
+              </TabsTrigger>
+            </TabsList>
+          }
+          description="Define named places (contexts) and named rules that turn resources on, offer them on request, turn them off, or tighten tool policies."
+        >
+          <div className="flex flex-wrap gap-2">
+            <Button variant="outline" onClick={() => contextDialogs.open({ context: "new" })}>
+              <MapPin />
+              New context
+            </Button>
+            <Button onClick={() => ruleDialogs.open({ rule: "new" })}>
+              <Plus />
+              Add rule
+            </Button>
+          </div>
+        </PageHeader>
 
         <TabsContent value="rules" className="grid gap-4">
           <LoadAlert query={rulesQuery} what="the rules" />
@@ -498,16 +500,25 @@ function TryContextTab({
               <span className="flex-1 text-left">Custom</span>
               <ChevronDown className={cn("size-3 transition-transform", customOpen && "rotate-180")} />
             </button>
-            {customOpen ? (
-              <ContextPicker
-                key={contextKey(context)}
-                className="w-72 px-1 pt-1 pb-1.5"
-                layout="column"
-                search={context}
-                submitLabel="Apply"
-                onApply={applyContext}
-              />
-            ) : null}
+            {/* Rows animate from 0fr to 1fr, so the form slides open at the panel's own width. */}
+            <div
+              className={cn(
+                "grid transition-[grid-template-rows,opacity] duration-200 ease-out",
+                customOpen ? "grid-rows-[1fr] opacity-100" : "grid-rows-[0fr] opacity-0",
+              )}
+              inert={!customOpen}
+            >
+              <div className="min-h-0 overflow-hidden">
+                <ContextPicker
+                  key={contextKey(context)}
+                  className="px-1 pt-1.5 pb-1 [&_[data-action]]:pt-1 [&_[data-action]_button]:w-full"
+                  layout="column"
+                  search={context}
+                  submitLabel="Apply"
+                  onApply={applyContext}
+                />
+              </div>
+            </div>
           </>
         }
         rules={rules}
