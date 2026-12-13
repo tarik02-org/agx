@@ -145,6 +145,19 @@ const emptySelection = (parts: {
   issues: [],
 });
 
+const makeBundle = (id: string, name: string, items: ReadonlyArray<Bundle.Item>): Bundle.Bundle => ({
+  id: Bundle.BundleId.make(id),
+  name,
+  description: "",
+  ownerId: null,
+  items: [...items],
+  createdAt: now,
+  updatedAt: now,
+});
+
+const resourceItem = (id: string): Bundle.Item =>
+  Bundle.Item.cases.Resource.make({ resourceId: Resource.ResourceId.make(id) });
+
 describe("buildExplainFlow", () => {
   it("groups mixed-kind bundles by purpose, auto-expands small bundles, and keeps tightened resources visible", () => {
     const vcsStep = makeStep("r-global", "Global defaults", { bundleId: "vcs" });
@@ -321,5 +334,117 @@ describe("buildExplainFlow", () => {
     const mcp = graph.nodesById.get("res:warpgate");
     expect(mcp?.preview).toBe("mcp.example.com/warpgate");
     expect(mcp?.previewMono).toBe(true);
+  });
+
+  describe("dormant targets of unmatched rules", () => {
+    const github = makeResource("github", "GitHub", "mcp_server");
+    const gitlab = makeResource("gitlab", "GitLab", "mcp_server");
+    const slack = makeResource("slack", "Slack", "mcp_server");
+    const comms = makeBundle("comms", "Comms", [resourceItem("gitlab"), resourceItem("slack"), resourceItem("github")]);
+    const selection = emptySelection({
+      selected: [makeEntry(github, [makeStep("r-global", "Global defaults")])],
+    });
+    const bbRule: Rule.Rule = {
+      ...makeRule("r-bb", "Client BB"),
+      when: { path: ["/work/acme/bb"] },
+      on: [Bundle.Item.cases.Bundle.make({ bundleId: Bundle.BundleId.make("comms") })],
+    };
+    const rules = [makeRule("r-global", "Global defaults"), bbRule];
+    const catalog = { resources: [github, gitlab, slack], bundles: [comms] };
+
+    it("draws what an unmatched rule would turn on as a dormant chain, reusing resources already shown", () => {
+      const graph = buildExplainFlow(selection, rules, names, {
+        expandedGroups: new Set(),
+        showSkipped: true,
+        catalog,
+      });
+
+      expect(graph.nodesById.get("ctx:inline:r-bb")?.tone).toBe("dormant");
+      expect(graph.nodesById.get("ctx:inline:r-bb")?.matched).toEqual({ path: ["/work/acme/bb"] });
+      expect(graph.nodesById.get("rule:r-bb")?.tone).toBe("skipped");
+      expect(graph.nodesById.get("via:bundle:comms")?.tone).toBe("dormant");
+      expect(graph.nodesById.get("res:gitlab")?.tone).toBe("dormant");
+      expect(graph.nodesById.get("res:slack")?.tone).toBe("dormant");
+
+      const dormantEdge = (from: string, to: string) =>
+        graph.edges.some((edge) => edge.from === from && edge.to === to && edge.kind === "dormant");
+      expect(dormantEdge("ctx:inline:r-bb", "rule:r-bb")).toBe(true);
+      expect(dormantEdge("rule:r-bb", "via:bundle:comms")).toBe(true);
+      expect(dormantEdge("via:bundle:comms", "res:gitlab")).toBe(true);
+      expect(dormantEdge("via:bundle:comms", "res:slack")).toBe(true);
+
+      // GitHub is already selected: one card, still active, with a dormant edge from the bundle
+      expect(graph.nodes.filter((node) => node.id === "res:github")).toHaveLength(1);
+      expect(graph.nodesById.get("res:github")?.tone).toBe("default");
+      expect(dormantEdge("via:bundle:comms", "res:github")).toBe(true);
+
+      // Dormant resources are not part of the selection
+      expect(graph.entriesById.has("gitlab")).toBe(false);
+      expect(graph.traceByResourceId.has("gitlab")).toBe(false);
+
+      // Hovering a dormant resource traces back to the rule and its conditions
+      const sub = connectedSubgraph("res:gitlab", graph.edges);
+      expect(sub.nodeIds.has("ctx:inline:r-bb")).toBe(true);
+      expect(sub.nodeIds.has("rule:r-bb")).toBe(true);
+
+      // Dormant cards are laid out without colliding with live ones
+      const rects = graph.nodes.map((node) => {
+        const pos = graph.positions.get(node.id) ?? { x: 0, y: 0 };
+        return { id: node.id, x: pos.x, y: pos.y, w: node.width, h: node.height };
+      });
+      for (const a of rects) {
+        for (const b of rects) {
+          const overlaps = a.x < b.x + b.w && b.x < a.x + a.w && a.y < b.y + b.h && b.y < a.y + a.h;
+          expect(a.id === b.id || !overlaps, `${a.id} overlaps ${b.id}`).toBe(true);
+        }
+      }
+    });
+
+    it("hides the dormant chain with the skipped rules", () => {
+      const graph = buildExplainFlow(selection, rules, names, {
+        expandedGroups: new Set(),
+        showSkipped: false,
+        catalog,
+      });
+      expect(graph.nodesById.has("res:gitlab")).toBe(false);
+      expect(graph.nodesById.has("via:bundle:comms")).toBe(false);
+      expect(graph.edges.some((edge) => edge.kind === "dormant")).toBe(false);
+    });
+
+    it("collapses large dormant labels and resolves named contexts", () => {
+      const labeled = Array.from({ length: 5 }, (_, i) => ({
+        ...makeResource(`tool-${i}`, `Tool ${i}`, "skill"),
+        labels: ["work"],
+      }));
+      const workRule: Rule.Rule = {
+        ...makeRule("r-work", "Work tools"),
+        contextId: NamedContext.ContextId.make("work"),
+        on: [Bundle.Item.cases.Label.make({ label: "work" })],
+      };
+      const options = {
+        showSkipped: true,
+        catalog: { resources: [github, ...labeled], bundles: [] },
+      };
+      const allRules = [makeRule("r-global", "Global defaults"), workRule];
+
+      const collapsed = buildExplainFlow(selection, allRules, names, { ...options, expandedGroups: new Set() });
+      expect(collapsed.nodesById.get("ctx:work")?.title).toBe("Work workspace");
+      expect(collapsed.nodesById.get("ctx:work")?.tone).toBe("dormant");
+      const label = collapsed.nodesById.get("via:label:work");
+      expect(label?.tone).toBe("dormant");
+      expect(label?.expandable).toBe(true);
+      expect(label?.expanded).toBe(false);
+      expect(label?.expandableCount).toBe(5);
+      expect(collapsed.collapsibleGroupKeys).toContain("via:label:work");
+      expect(collapsed.nodes.some((node) => node.id.startsWith("res:tool-"))).toBe(false);
+
+      const expanded = buildExplainFlow(selection, allRules, names, {
+        ...options,
+        expandedGroups: new Set(["via:label:work"]),
+      });
+      const children = expanded.nodes.filter((node) => node.fromGroupId === "via:label:work");
+      expect(children).toHaveLength(5);
+      expect(children.every((node) => node.tone === "dormant")).toBe(true);
+    });
   });
 });
