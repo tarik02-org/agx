@@ -386,6 +386,10 @@ const computeStandardWebhookSignature = (
     return `v1,${Base64.encode(yield* mac.sign(key, signedBytes))}`;
   }).pipe(Effect.provide(Mac.layerWebCrypto.pipe(Layer.provide(SecureRandom.layerWebCrypto))));
 
+// Delivery crosses real I/O (PGlite, the fake receiver), which `yieldNow` alone can outrun on a
+// slow runner; a live-clock sleep lets it progress and isn't affected by the TestClock.
+const pollPause = TestClock.withLive(Effect.sleep("10 millis"));
+
 const waitForWebhooks = (boundary: FakeWebhookReceiver, count: number) =>
   Effect.gen(function* () {
     for (let attempt = 0; attempt < 500; attempt++) {
@@ -393,7 +397,7 @@ const waitForWebhooks = (boundary: FakeWebhookReceiver, count: number) =>
       if (items.length >= count) {
         return items;
       }
-      yield* Effect.yieldNow;
+      yield* pollPause;
     }
     return yield* Effect.die(`Expected ${count} webhooks, got ${(yield* Ref.get(boundary.received)).length}`);
   });
@@ -429,7 +433,7 @@ const waitForCallStatus = (
       if (data.status === expected) {
         return data;
       }
-      yield* Effect.yieldNow;
+      yield* pollPause;
     }
     return yield* Effect.die(`Call ${callId} did not reach status ${expected}`);
   });
@@ -448,7 +452,7 @@ const waitForWatchAttempts = (
       if (found !== undefined && found.attempts >= attempts) {
         return found;
       }
-      yield* Effect.yieldNow;
+      yield* pollPause;
     }
     return yield* Effect.die(`Watch ${callbackUrl} did not reach ${attempts} attempts`);
   });
