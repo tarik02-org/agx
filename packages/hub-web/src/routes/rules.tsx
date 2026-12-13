@@ -412,8 +412,10 @@ function TryContextTab({
               "inline-flex h-6 items-center gap-1 rounded-md px-2 text-xs transition-colors",
               column && "h-7 w-full",
               context.path === undefined && context.remote === undefined
-                ? "bg-primary font-medium text-primary-foreground shadow-xs"
-                : "text-muted-foreground hover:text-foreground",
+                ? column
+                  ? "bg-accent font-medium text-foreground"
+                  : "bg-primary font-medium text-primary-foreground shadow-xs"
+                : cn("text-muted-foreground hover:text-foreground", column && "hover:bg-accent/60"),
             )}
           >
             <Globe className="size-3" />
@@ -430,8 +432,10 @@ function TryContextTab({
                   "inline-flex h-6 items-center gap-1 rounded-md px-2 text-xs transition-colors",
                   column && "h-7 w-full",
                   active
-                    ? "bg-primary font-medium text-primary-foreground shadow-xs"
-                    : "text-muted-foreground hover:text-foreground",
+                    ? column
+                      ? "bg-accent font-medium text-foreground"
+                      : "bg-primary font-medium text-primary-foreground shadow-xs"
+                    : cn("text-muted-foreground hover:text-foreground", column && "hover:bg-accent/60"),
                 )}
               >
                 <MapPin className="size-3" />
@@ -511,7 +515,7 @@ function TryContextTab({
               <div className="min-h-0 overflow-hidden">
                 <ContextPicker
                   key={contextKey(context)}
-                  className="px-1 pt-1.5 pb-1 [&_[data-action]]:pt-1 [&_[data-action]_button]:w-full"
+                  className="px-1 pt-1.5 pb-1 text-xs [&_label]:text-xs [&_label]:font-normal [&_label]:text-muted-foreground"
                   layout="column"
                   search={context}
                   submitLabel="Apply"

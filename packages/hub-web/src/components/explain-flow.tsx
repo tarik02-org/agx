@@ -1125,13 +1125,14 @@ function ExplainFlowWorkspace({
             {toolbarStart}
           </div>
         )}
-        <div className="absolute top-3 right-3 z-10 flex items-center gap-1 rounded-xl border bg-popover/90 p-1 shadow-sm backdrop-blur-md">
+        <div className="absolute top-3 right-3 z-10 flex items-center gap-0.5 rounded-xl border bg-popover/90 p-1 shadow-sm backdrop-blur-md">
           <div className="w-44 sm:w-52">
             <ComboboxControl
               aria-label="Trace a resource"
               placeholder="Trace resource…"
               searchPlaceholder="Search resolved resources…"
               size="sm"
+              className="border-transparent bg-transparent text-xs hover:bg-accent dark:bg-transparent dark:hover:bg-accent"
               value={activeFocus.kind === "resource" ? activeFocus.resourceId : ""}
               options={resourceChoices}
               onValueChange={(value) => {
@@ -1144,7 +1145,7 @@ function ExplainFlowWorkspace({
             <Button
               type="button"
               size="xs"
-              variant="outline"
+              variant="ghost"
               title={allExpanded ? "Collapse expanded groups" : "Expand all groups"}
               onClick={() => {
                 clearHoverNow();

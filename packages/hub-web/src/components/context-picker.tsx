@@ -225,13 +225,19 @@ export function ContextPicker({
               )}
               <div data-action>
                 <form.AppForm>
-                  <form.SubmitButton>{submitLabel}</form.SubmitButton>
+                  {layout === "column" ? (
+                    <form.SubmitButton size="sm" variant="secondary" className="w-full">
+                      {submitLabel}
+                    </form.SubmitButton>
+                  ) : (
+                    <form.SubmitButton>{submitLabel}</form.SubmitButton>
+                  )}
                 </form.AppForm>
               </div>
             </>
           );
           return layout === "column" ? (
-            <div className="grid gap-2.5">{fields}</div>
+            <div className="grid gap-2">{fields}</div>
           ) : (
             <FieldRow
               columns={[
