@@ -69,7 +69,6 @@ import type {
 import { ResourceName, resourceLabel } from "#/components/skill-name.tsx";
 import { Badge } from "#/components/ui/badge.tsx";
 import { Button, buttonVariants } from "#/components/ui/button.tsx";
-import { Dialog, DialogContent, DialogTitle } from "#/components/ui/dialog.tsx";
 import { cn } from "cn";
 
 type FocusState =
@@ -476,9 +475,7 @@ const partitionContexts = (contexts: ReadonlyArray<NamedContext.NamedContext>) =
   return { places, signalContexts };
 };
 
-export function ExplainFlowModal({
-  open,
-  onOpenChange,
+export function ExplainFlow({
   selection,
   fetching = false,
   rules,
@@ -488,9 +485,8 @@ export function ExplainFlowModal({
   names,
   onEditRule,
   onEditContext,
+  className,
 }: {
-  readonly open: boolean;
-  readonly onOpenChange: (open: boolean) => void;
   readonly selection: Selection.Selection;
   readonly fetching?: boolean | undefined;
   readonly rules: ReadonlyArray<Rule.Rule>;
@@ -500,29 +496,24 @@ export function ExplainFlowModal({
   readonly names: Names;
   readonly onEditRule?: ((ruleId: string) => void) | undefined;
   readonly onEditContext?: ((contextId: string) => void) | undefined;
+  readonly className?: string | undefined;
 }) {
   return (
-    <Dialog open={open} onOpenChange={onOpenChange}>
-      <DialogContent
-        showCloseButton={false}
-        className="flex h-[calc(100svh-1rem)] max-h-[calc(100svh-1rem)] w-[calc(100vw-1rem)] max-w-none flex-col gap-0 overflow-hidden p-0 sm:max-w-none"
-      >
-        <ReactFlowProvider>
-          <ExplainFlowWorkspace
-            selection={selection}
-            fetching={fetching}
-            rules={rules}
-            contexts={contexts}
-            context={context}
-            onApplyContext={onApplyContext}
-            names={names}
-            onClose={() => onOpenChange(false)}
-            onEditRule={onEditRule}
-            onEditContext={onEditContext}
-          />
-        </ReactFlowProvider>
-      </DialogContent>
-    </Dialog>
+    <div className={cn("flex min-h-0 flex-col overflow-hidden rounded-xl border bg-card", className)}>
+      <ReactFlowProvider>
+        <ExplainFlowWorkspace
+          selection={selection}
+          fetching={fetching}
+          rules={rules}
+          contexts={contexts}
+          context={context}
+          onApplyContext={onApplyContext}
+          names={names}
+          onEditRule={onEditRule}
+          onEditContext={onEditContext}
+        />
+      </ReactFlowProvider>
+    </div>
   );
 }
 
@@ -624,7 +615,6 @@ function ExplainFlowWorkspace({
   context,
   onApplyContext,
   names,
-  onClose,
   onEditRule,
   onEditContext,
 }: {
@@ -635,7 +625,6 @@ function ExplainFlowWorkspace({
   readonly context: ContextSearch;
   readonly onApplyContext: (next: ContextSearch) => void;
   readonly names: Names;
-  readonly onClose: () => void;
   readonly onEditRule?: ((ruleId: string) => void) | undefined;
   readonly onEditContext?: ((contextId: string) => void) | undefined;
 }) {
@@ -1122,7 +1111,7 @@ function ExplainFlowWorkspace({
       {/* Slim single-row top toolbar */}
       <div className="flex shrink-0 items-center justify-between gap-2 border-b bg-muted/20 px-3 py-1.5">
         <div className="flex min-w-0 flex-1 items-center gap-2 overflow-x-auto">
-          <DialogTitle className="shrink-0 text-xs font-semibold tracking-tight">Flow</DialogTitle>
+          <span className="shrink-0 text-xs font-semibold tracking-tight">Flow</span>
           <div
             role="group"
             aria-label="Location context"
@@ -1248,9 +1237,6 @@ function ExplainFlowWorkspace({
             }}
           >
             <PanelRight className="size-3.5" />
-          </Button>
-          <Button type="button" size="icon-xs" variant="ghost" aria-label="Close Flow modal" onClick={onClose}>
-            <X className="size-3.5" />
           </Button>
         </div>
       </div>

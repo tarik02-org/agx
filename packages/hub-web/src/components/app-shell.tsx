@@ -12,6 +12,8 @@ import {
   MessageSquareText,
   Monitor,
   Package,
+  PanelLeftClose,
+  PanelLeftOpen,
   Plug,
   ScrollText,
   Settings,
@@ -22,7 +24,7 @@ import {
   UsersRound,
 } from "lucide-react";
 import type { LucideIcon } from "lucide-react";
-import { useEffect, useState } from "react";
+import { createContext, use, useEffect, useState } from "react";
 import type { ReactNode } from "react";
 import * as Api from "#/api/Api.ts";
 import * as Auth from "#/api/Auth.ts";
@@ -33,6 +35,8 @@ import { LogoMark, Wordmark } from "#/components/logo.tsx";
 import { ThemeToggle } from "#/components/theme-toggle.tsx";
 import { Button } from "#/components/ui/button.tsx";
 import { Sheet, SheetContent, SheetTitle, SheetTrigger } from "#/components/ui/sheet.tsx";
+import { sidebarSetting, useStored } from "#/lib/local-storage.ts";
+import { cn } from "cn";
 
 /** Pages a signed-out visitor may see; the shell does not wrap them. */
 const publicPaths = ["/sign-in", "/invite/", "/consent", "/bootstrap"];
@@ -123,13 +127,29 @@ function useCounts(): Partial<Record<NavPath, number>> {
   return pending === 0 ? {} : { "/approvals": pending };
 }
 
+/** Lets a page drop the content column's width cap while it is shown, e.g. for a canvas. */
+const WidePageContext = createContext<(wide: boolean) => void>(() => {});
+
+/** Shows the page full width while the calling component is mounted. */
+export function useWidePage(): void {
+  const setWide = use(WidePageContext);
+  useEffect(() => {
+    setWide(true);
+    return () => setWide(false);
+  }, [setWide]);
+}
+
 /** The sidebar's content: the organization, the pages, and the signed-in user. */
 function SidebarContent({
   onSignOut,
   onNavigate,
+  collapsed = false,
+  onToggleCollapsed,
 }: {
   readonly onSignOut: () => void;
   readonly onNavigate?: () => void;
+  readonly collapsed?: boolean;
+  readonly onToggleCollapsed?: () => void;
 }) {
   const me = useQuery(Api.me);
   const bundles = useQuery(Api.bundles);
@@ -138,16 +158,31 @@ function SidebarContent({
   const nav = navFor(teamMode, (bundles.data?.length ?? 0) > 0);
   return (
     <div className="flex h-full min-h-0 flex-col">
-      <Link to="/" className="flex h-14 shrink-0 items-center gap-2 px-5" onClick={onNavigate}>
-        <Wordmark />
-        {me.data === undefined || me.data.organization === null ? null : (
-          <span className="min-w-0 truncate text-sm text-muted-foreground">· {me.data.organization.name}</span>
+      <div className={cn("flex h-14 shrink-0 items-center gap-1", collapsed ? "justify-center px-2" : "pr-2 pl-5")}>
+        {collapsed ? null : (
+          <Link to="/" className="flex min-w-0 flex-1 items-center gap-2" onClick={onNavigate}>
+            <Wordmark />
+            {me.data === undefined || me.data.organization === null ? null : (
+              <span className="min-w-0 truncate text-sm text-muted-foreground">· {me.data.organization.name}</span>
+            )}
+          </Link>
         )}
-      </Link>
-      <nav className="min-h-0 flex-1 overflow-y-auto px-3 py-2" aria-label="Pages">
+        {onToggleCollapsed === undefined ? null : (
+          <Button
+            variant="ghost"
+            size="icon-sm"
+            aria-label={collapsed ? "Expand the sidebar" : "Collapse the sidebar"}
+            title={collapsed ? "Expand the sidebar" : "Collapse the sidebar"}
+            onClick={onToggleCollapsed}
+          >
+            {collapsed ? <PanelLeftOpen /> : <PanelLeftClose />}
+          </Button>
+        )}
+      </div>
+      <nav className={cn("min-h-0 flex-1 overflow-y-auto py-2", collapsed ? "px-2" : "px-3")} aria-label="Pages">
         {nav.map((group) => (
           <div key={group.label ?? "top"} className="mb-4">
-            {group.label === null ? null : (
+            {group.label === null || collapsed ? null : (
               <div className="px-2 pb-1 text-xs font-medium text-muted-foreground">{group.label}</div>
             )}
             <ul className="grid gap-0.5">
@@ -157,13 +192,20 @@ function SidebarContent({
                     to={item.to}
                     search={{}}
                     onClick={onNavigate}
-                    className="flex h-9 items-center gap-2.5 rounded-md px-2 text-sm text-muted-foreground transition-colors hover:bg-accent hover:text-foreground lg:h-8 [&_svg]:size-4"
+                    title={collapsed ? item.label : undefined}
+                    aria-label={collapsed ? item.label : undefined}
+                    className={cn(
+                      "relative flex h-9 items-center gap-2.5 rounded-md px-2 text-sm text-muted-foreground transition-colors hover:bg-accent hover:text-foreground lg:h-8 [&_svg]:size-4",
+                      collapsed && "justify-center",
+                    )}
                     activeProps={{ className: "bg-accent font-medium text-foreground!" }}
                     activeOptions={{ exact: item.to === "/", includeSearch: false }}
                   >
                     <item.icon />
-                    <span className="flex-1">{item.label}</span>
-                    {counts[item.to] === undefined ? null : (
+                    {collapsed ? null : <span className="flex-1">{item.label}</span>}
+                    {counts[item.to] === undefined ? null : collapsed ? (
+                      <span className="absolute top-1 right-1 size-2 rounded-full bg-primary" />
+                    ) : (
                       <span className="rounded-full bg-primary px-1.5 text-xs leading-5 font-medium text-primary-foreground">
                         {counts[item.to]}
                       </span>
@@ -175,8 +217,8 @@ function SidebarContent({
           </div>
         ))}
       </nav>
-      <div className="flex shrink-0 items-center gap-2 border-t p-3">
-        {me.data === undefined ? (
+      <div className={cn("flex shrink-0 items-center gap-2 border-t p-3", collapsed && "flex-col p-2")}>
+        {collapsed ? null : me.data === undefined ? (
           <div className="flex-1" />
         ) : (
           <div className="min-w-0 flex-1 text-sm leading-tight">
@@ -202,6 +244,9 @@ export function AppShell({ children }: { readonly children: ReactNode }) {
   const unauthorized = me.isError && Predicate.isTagged(me.error, "Unauthorized");
   // Below `lg` the sidebar is a sheet; whether it is open is not worth a history entry.
   const [menu, setMenu] = useState(false);
+  const [sidebar, setSidebar] = useStored(sidebarSetting, "expanded");
+  const collapsed = sidebar === "collapsed";
+  const [wide, setWide] = useState(false);
 
   useEffect(() => {
     if (unauthorized) {
@@ -225,9 +270,18 @@ export function AppShell({ children }: { readonly children: ReactNode }) {
   }
   return (
     <div className="flex min-h-svh flex-col lg:flex-row">
-      <aside className="hidden w-60 shrink-0 border-r bg-sidebar lg:block">
+      <aside
+        className={cn(
+          "hidden shrink-0 border-r bg-sidebar transition-[width] duration-200 ease-out lg:block",
+          collapsed ? "w-14" : "w-60",
+        )}
+      >
         <div className="sticky top-0 h-svh">
-          <SidebarContent onSignOut={signOut} />
+          <SidebarContent
+            onSignOut={signOut}
+            collapsed={collapsed}
+            onToggleCollapsed={() => setSidebar(collapsed ? "expanded" : "collapsed")}
+          />
         </div>
       </aside>
       <header className="sticky top-0 z-40 flex h-14 items-center gap-2 border-b bg-sidebar/95 px-3 backdrop-blur supports-backdrop-filter:bg-sidebar/80 lg:hidden">
@@ -248,9 +302,9 @@ export function AppShell({ children }: { readonly children: ReactNode }) {
         </Link>
       </header>
       <main className="min-w-0 flex-1">
-        <div className="mx-auto w-full max-w-5xl px-4 py-4 sm:px-6 lg:px-8 lg:py-5">
+        <div className={cn("mx-auto w-full px-4 py-4 sm:px-6 lg:px-8 lg:py-5", wide ? "max-w-none" : "max-w-5xl")}>
           <LoadAlert query={me} what="your session" className="mb-6" />
-          {children}
+          <WidePageContext value={setWide}>{children}</WidePageContext>
         </div>
       </main>
     </div>

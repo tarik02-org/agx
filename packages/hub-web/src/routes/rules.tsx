@@ -11,7 +11,8 @@ import { ConditionChips, useManages, useNames, useTeamMode } from "#/components/
 import { ContextDialog, ContextDialogSearch, useContextDialogs } from "#/components/context-editor.tsx";
 import { ContextPicker, contextKey, ContextSearch, requestOf } from "#/components/context-picker.tsx";
 import { LoadAlert } from "#/components/errors.tsx";
-import { ExplainFlowModal } from "#/components/explain-flow.tsx";
+import { useWidePage } from "#/components/app-shell.tsx";
+import { ExplainFlow } from "#/components/explain-flow.tsx";
 import { EmptyState, ListSkeleton } from "#/components/list.tsx";
 import { Loading, PageHeader, pageTitle } from "#/components/page.tsx";
 import { RuleDialog, RuleRow, RuleSearch, useRuleDialogs } from "#/components/rules.tsx";
@@ -22,12 +23,11 @@ import { Card, CardAction, CardContent, CardDescription, CardHeader, CardTitle }
 import { Tabs, TabsContent, TabsList, TabsTrigger } from "#/components/ui/tabs.tsx";
 import { cn } from "cn";
 
-const RulesTab = Schema.Literals(["rules", "contexts", "preview"]);
+const RulesTab = Schema.Literals(["rules", "contexts", "preview", "flow"]);
 type RulesTab = typeof RulesTab.Type;
 
 const RulesPageSearch = Schema.Struct({
   tab: Schema.optional(RulesTab),
-  flow: Schema.optional(Schema.Literal("open")),
   ...RuleSearch.fields,
   ...ContextDialogSearch.fields,
   ...ContextSearch.fields,
@@ -130,6 +130,9 @@ function RulesPage() {
           </TabsTrigger>
           <TabsTrigger value="preview" className="px-3">
             Preview & Explain
+          </TabsTrigger>
+          <TabsTrigger value="flow" className="px-3">
+            Flow
           </TabsTrigger>
         </TabsList>
 
@@ -266,7 +269,11 @@ function RulesPage() {
         </TabsContent>
 
         <TabsContent value="preview">
-          <PreviewTab
+          <PreviewTab contexts={allContexts} onOpenFlow={() => setTab("flow")} />
+        </TabsContent>
+
+        <TabsContent value="flow">
+          <FlowTab
             rules={allRules}
             contexts={allContexts}
             onEditRule={(ruleId) => ruleDialogs.open({ rule: ruleId })}
@@ -314,24 +321,14 @@ const partitionQuickContexts = (contexts: ReadonlyArray<NamedContext.NamedContex
   return { places, signalContexts };
 };
 
-function PreviewTab({
-  rules,
-  contexts,
-  onEditRule,
-  onEditContext,
-}: {
-  readonly rules: ReadonlyArray<Rule.Rule>;
-  readonly contexts: ReadonlyArray<NamedContext.NamedContext>;
-  readonly onEditRule: (ruleId: string) => void;
-  readonly onEditContext: (contextId: string) => void;
-}) {
+/**
+ * The context the Preview and Flow tabs try, kept in the URL so both tabs (and a reload) share it, and the selection
+ * the hub resolves for it.
+ */
+function useTriedContext(tab: "preview" | "flow") {
   const search = Route.useSearch();
   const navigate = Route.useNavigate();
-  const names = useNames();
   const clients = useQuery(Api.clients);
-  const sources = useQuery(Api.skillSources);
-  const connections = useQuery(Api.connections);
-  const flowOpen = search.flow === "open";
   const [context, setContext] = useState<ContextSearch>(() => ({
     client: search.client,
     path: search.path,
@@ -343,7 +340,7 @@ function PreviewTab({
     void navigate({
       search: (prev) => ({
         ...prev,
-        tab: "preview",
+        tab,
         client: next.client,
         path: next.path,
         remote: next.remote,
@@ -352,13 +349,25 @@ function PreviewTab({
       replace: true,
     });
   };
-  const setFlowOpen = (open: boolean) =>
-    void navigate({ search: (prev) => ({ ...prev, tab: "preview", flow: open ? "open" : undefined }), replace: true });
   const selection = useQuery({
     ...Api.selection(requestOf(context, clients.data ?? [])),
     enabled: clients.isSuccess || clients.isError,
     placeholderData: keepPreviousData,
   });
+  return { context, applyContext, clients, selection };
+}
+
+function PreviewTab({
+  contexts,
+  onOpenFlow,
+}: {
+  readonly contexts: ReadonlyArray<NamedContext.NamedContext>;
+  readonly onOpenFlow: () => void;
+}) {
+  const names = useNames();
+  const sources = useQuery(Api.skillSources);
+  const connections = useQuery(Api.connections);
+  const { context, applyContext, clients, selection } = useTriedContext("preview");
 
   const { places, signalContexts } = partitionQuickContexts(contexts);
   const activeSignals = context.signals ?? [];
@@ -450,9 +459,9 @@ function PreviewTab({
               {selection.data.requestable.length > 0 ? ` · ${selection.data.requestable.length} on request` : ""}
               {selection.data.excluded.length > 0 ? ` · ${selection.data.excluded.length} excluded` : ""}
             </span>
-            <Button type="button" size="sm" variant="outline" onClick={() => setFlowOpen(true)}>
+            <Button type="button" size="sm" variant="outline" onClick={onOpenFlow}>
               <Network />
-              Open Flow diagram
+              Show as flow
             </Button>
           </div>
           <SelectionView
@@ -462,20 +471,45 @@ function PreviewTab({
             sources={sources.data ?? []}
             connections={connections.data}
           />
-          <ExplainFlowModal
-            open={flowOpen}
-            onOpenChange={setFlowOpen}
-            selection={selection.data}
-            fetching={selection.isFetching}
-            rules={rules}
-            contexts={contexts}
-            context={context}
-            onApplyContext={applyContext}
-            names={names}
-            onEditRule={onEditRule}
-            onEditContext={onEditContext}
-          />
         </div>
+      )}
+    </div>
+  );
+}
+
+function FlowTab({
+  rules,
+  contexts,
+  onEditRule,
+  onEditContext,
+}: {
+  readonly rules: ReadonlyArray<Rule.Rule>;
+  readonly contexts: ReadonlyArray<NamedContext.NamedContext>;
+  readonly onEditRule: (ruleId: string) => void;
+  readonly onEditContext: (contextId: string) => void;
+}) {
+  useWidePage();
+  const names = useNames();
+  const { context, applyContext, clients, selection } = useTriedContext("flow");
+  return (
+    <div className="grid gap-4">
+      <LoadAlert query={clients} what="your clients" />
+      <LoadAlert query={selection} what="the preview" />
+      {selection.isPending ? <Loading /> : null}
+      {selection.data === undefined ? null : (
+        <ExplainFlow
+          // Fills the viewport below the page header and tabs; a floor keeps it usable on short windows.
+          className="h-[calc(100svh-11rem)] min-h-[32rem]"
+          selection={selection.data}
+          fetching={selection.isFetching}
+          rules={rules}
+          contexts={contexts}
+          context={context}
+          onApplyContext={applyContext}
+          names={names}
+          onEditRule={onEditRule}
+          onEditContext={onEditContext}
+        />
       )}
     </div>
   );
