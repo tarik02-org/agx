@@ -46,7 +46,7 @@ const EditorValues = Schema.Struct({
   id: Schema.String,
   name: Schema.String,
   description: Schema.String,
-  tags: Schema.Array(Schema.String),
+  labels: Schema.Array(Schema.String),
   content: Schema.String,
   order: Schema.String,
   message: Schema.String,
@@ -89,7 +89,7 @@ const blank: EditorValues = {
   id: "",
   name: "",
   description: "",
-  tags: [],
+  labels: [],
   content: "",
   order: String(Resource.defaultInstructionsOrder),
   message: "",
@@ -106,7 +106,7 @@ const valuesOf = (resource: Resource.Resource): EditorValues => {
     id: resource.id,
     name: resource.name,
     description: resource.description,
-    tags: resource.tags,
+    labels: resource.labels,
   };
   return Resource.ResourceSpec.match(resource.spec, {
     McpServer: (): EditorValues => base,
@@ -199,7 +199,7 @@ export function ResourceEditor({
         name: values.name.trim(),
         description: values.description.trim(),
         spec: specOf(kind, values),
-        tags: values.tags,
+        labels: values.labels,
       };
       const fields = kind === "Instructions" && note !== "" ? { ...baseFields, message: note } : baseFields;
       return resource !== undefined
@@ -430,9 +430,9 @@ export function ResourceEditor({
           </form.Subscribe>
         ) : null}
 
-        <form.AppField name="tags">
+        <form.AppField name="labels">
           {(field) => (
-            <field.TagsField suggestions={tagSuggestions(resources.data ?? [])} fixed={resource?.autoTags ?? []} />
+            <field.TagsField suggestions={tagSuggestions(resources.data ?? [])} fixed={resource?.autoLabels ?? []} />
           )}
         </form.AppField>
 

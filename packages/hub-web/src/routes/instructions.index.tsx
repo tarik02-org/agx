@@ -42,7 +42,7 @@ const reaches = (
 ): boolean =>
   Bundle.Item.match(item, {
     Resource: (ref) => ref.resourceId === resource.id,
-    Tag: (ref) => Resource.allTags(resource).includes(ref.tag),
+    Label: (ref) => Resource.allLabels(resource).includes(ref.label),
     Bundle: (ref) => {
       const bundle = bundles.find((candidate) => candidate.id === ref.bundleId);
       return (

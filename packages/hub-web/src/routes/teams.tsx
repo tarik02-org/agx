@@ -18,7 +18,7 @@ import { PageHeader, pageTitle } from "#/components/page.tsx";
 import { RouteDialog, useSearchDialogs } from "#/components/route-dialog.tsx";
 import { Button } from "#/components/ui/button.tsx";
 import { Card, CardAction, CardContent, CardHeader, CardTitle } from "#/components/ui/card.tsx";
-import { DialogBody, DialogDescription, DialogFooter, DialogHeader, DialogTitle } from "#/components/ui/dialog.tsx";
+import { DialogBody, DialogDescription, DialogHeader, DialogTitle } from "#/components/ui/dialog.tsx";
 
 const TeamsSearch = Schema.Struct({
   /** The new-team dialog is open. */
@@ -132,7 +132,13 @@ function NewTeam({ onCreated }: { readonly onCreated: () => void }) {
   });
   return (
     <form className="contents" noValidate onSubmit={submitHandler(form)}>
-      <DialogHeader>
+      <DialogHeader
+        actions={
+          <form.AppForm>
+            <form.SubmitButton pendingLabel="Creating…">Create team</form.SubmitButton>
+          </form.AppForm>
+        }
+      >
         <DialogTitle>New team</DialogTitle>
         <DialogDescription>Add members on its card once it exists.</DialogDescription>
       </DialogHeader>
@@ -141,11 +147,6 @@ function NewTeam({ onCreated }: { readonly onCreated: () => void }) {
           {(field) => <field.TextField label="Name" placeholder="e.g. Platform" maxLength={100} autoFocus />}
         </form.AppField>
       </DialogBody>
-      <DialogFooter>
-        <form.AppForm>
-          <form.SubmitButton pendingLabel="Creating…">Create team</form.SubmitButton>
-        </form.AppForm>
-      </DialogFooter>
     </form>
   );
 }
@@ -163,7 +164,13 @@ function RenameTeam({ team, onRenamed }: { readonly team: Team.Team; readonly on
   });
   return (
     <form className="contents" noValidate onSubmit={submitHandler(form)}>
-      <DialogHeader>
+      <DialogHeader
+        actions={
+          <form.AppForm>
+            <form.SubmitButton pendingLabel="Saving…">Rename</form.SubmitButton>
+          </form.AppForm>
+        }
+      >
         <DialogTitle>Rename {team.name}</DialogTitle>
         <DialogDescription>Its members, assignments and credentials stay with it.</DialogDescription>
       </DialogHeader>
@@ -172,11 +179,6 @@ function RenameTeam({ team, onRenamed }: { readonly team: Team.Team; readonly on
           {(field) => <field.TextField label="Name" maxLength={100} autoFocus />}
         </form.AppField>
       </DialogBody>
-      <DialogFooter>
-        <form.AppForm>
-          <form.SubmitButton pendingLabel="Saving…">Rename</form.SubmitButton>
-        </form.AppForm>
-      </DialogFooter>
     </form>
   );
 }

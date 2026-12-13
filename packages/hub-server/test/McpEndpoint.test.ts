@@ -227,6 +227,7 @@ describe("/mcp", () => {
         );
         const add = (owner: Rule.Owner, when: Rule.Conditions, resourceId: string) =>
           configuration.createRule(membership, dana, {
+            name: `Enable ${resourceId}`,
             owner,
             when,
             on: [Bundle.Item.cases.Resource.make({ resourceId: rid(resourceId) })],
@@ -268,7 +269,7 @@ describe("/mcp", () => {
           description: "",
           url: "https://jira.example/mcp",
           connections: ["default"],
-          provenance: ["me when path /work/acme: add -> included"],
+          provenance: ['"Enable jira" (me when path /work/acme): add -> included'],
         });
         // dana has not signed in to Jira: none of its tools, and a link to connect it
         expect(set.structuredContent).toMatchObject({
@@ -311,7 +312,7 @@ describe("/mcp", () => {
           context: { kind: "path", path: "/work/acme/api", git_remote: "git@github.com:acme/api.git" },
         });
         const invalid = yield* before.callTool("hub_set_context", {}).pipe(Effect.flip);
-        expect(invalid.message).toContain("Pass path, git_remote or tags");
+        expect(invalid.message).toContain("Pass path, git_remote or signals");
       }).pipe(Effect.scoped),
     );
 
@@ -354,6 +355,7 @@ describe("/mcp", () => {
             { id: membership.id, name: membership.name, slug: membership.slug, role: "owner" },
             yuri,
             {
+              name: `Enable ${id}`,
               owner: Rule.Owner.cases.Org.make({}),
               on: [Bundle.Item.cases.Resource.make({ resourceId: id })],
               mode: "default",
@@ -433,8 +435,9 @@ describe("/mcp", () => {
           null,
         );
         yield* configuration.createRule(membership, hana, {
+          name: "Codex notes rule",
           owner: Rule.Owner.cases.User.make({}),
-          when: { tags: ["harness:codex"] },
+          when: { signals: ["harness:codex"] },
           on: [Bundle.Item.cases.Resource.make({ resourceId: rid("codex-notes") })],
           mode: "default",
         });
@@ -489,6 +492,7 @@ describe("/mcp", () => {
         yield* notes("tag-notes", "Tagged project:api.", 300);
         const add = (when: Rule.Conditions, resourceId: string) =>
           configuration.createRule(membership, jo, {
+            name: `Enable ${resourceId}`,
             owner: Rule.Owner.cases.User.make({}),
             when,
             on: [Bundle.Item.cases.Resource.make({ resourceId: rid(resourceId) })],
@@ -496,7 +500,7 @@ describe("/mcp", () => {
           });
         yield* add({ path: ["/work/acme/api"] }, "path-notes");
         yield* add({ gitRemote: ["github.com/acme/*"] }, "remote-notes");
-        yield* add({ tags: ["project:api"] }, "tag-notes");
+        yield* add({ signals: ["project:api"] }, "tag-notes");
         const created = yield* TestServer.createToken(
           jo,
           { name: "agent", client: Client.ClientChoice.cases.New.make({ name: "jo-laptop" }) },
@@ -523,22 +527,22 @@ describe("/mcp", () => {
         const initial = yield* client.callTool("hub_get_context");
         expect(initial.structuredContent).toMatchObject({
           context: { kind: "path", path: "/work/acme/api", git_remote: "git@github.com:acme/api.git" },
-          request_tags: [],
-          headers: { tags: ["project:api"] },
+          request_signals: [],
+          headers: { signals: ["project:api"] },
         });
         // SAFETY: `hub_get_context` answers a `ContextSummary`.
-        const tags = (initial.structuredContent as { tags: ReadonlyArray<string> }).tags;
-        expect(tags).toContain("project:api");
-        expect(tags).not.toContain("client:build-server");
+        const signals = (initial.structuredContent as { signals: ReadonlyArray<string> }).signals;
+        expect(signals).toContain("project:api");
+        expect(signals).not.toContain("client:build-server");
         // headers are read per request, not kept
         const [kept] = yield* sql<{ context: unknown }>`SELECT context FROM mcp_contexts WHERE user_id = ${jo}`;
         expect(kept?.context ?? Selection.Context.cases.None.make({})).toEqual(Selection.Context.cases.None.make({}));
 
-        // hub_set_context wins over the headers' context; their tags still join the client's
-        const moved = yield* client.callTool("hub_set_context", { path: "/work/other", tags: ["extra"] });
+        // hub_set_context wins over the headers' context; their signals still join the client's
+        const moved = yield* client.callTool("hub_set_context", { path: "/work/other", signals: ["extra"] });
         expect(moved.structuredContent).toMatchObject({
           context: { kind: "path", path: "/work/other" },
-          request_tags: ["extra"],
+          request_signals: ["extra"],
         });
         expect(selectedIds(moved)).toEqual(["tag-notes"]);
         expect(selectedIds(yield* client.callTool("hub_get_context"))).toEqual(["tag-notes"]);
@@ -563,8 +567,9 @@ describe("/mcp", () => {
           null,
         );
         yield* configuration.createRule(membership, lev, {
+          name: "LB notes rule",
           owner: Rule.Owner.cases.User.make({}),
-          when: { tags: ["harness:codex", "harness-def:codex-lb"] },
+          when: { signals: ["harness:codex", "harness-def:codex-lb"] },
           on: [Bundle.Item.cases.Resource.make({ resourceId: rid("lb-notes") })],
           mode: "default",
         });
@@ -588,15 +593,18 @@ describe("/mcp", () => {
           "x-agx-tags": encodeURIComponent("harness-def:other"),
         });
         expect(client.instructions).toBe("## LB notes\n\nThrough the load balancer.");
-        const context = yield* client.callTool("hub_set_context", { tags: ["harness-def:claimed", "project:foo"] });
+        const context = yield* client.callTool("hub_set_context", { signals: ["harness-def:claimed", "project:foo"] });
         expect(context.structuredContent).toMatchObject({
           harness: "codex",
-          headers: { harness: "codex", harness_definition: "codex-lb", tags: [] },
+          headers: { harness: "codex", harness_definition: "codex-lb", signals: [] },
         });
         // SAFETY: `hub_set_context` answers a `ContextSummary`.
-        const tags = (context.structuredContent as { tags: ReadonlyArray<string> }).tags;
-        expect(tags).toEqual(expect.arrayContaining(["harness:codex", "harness-def:codex-lb", "project:foo"]));
-        expect(tags.filter((tag) => tag.startsWith("harness"))).toEqual(["harness-def:codex-lb", "harness:codex"]);
+        const signals = (context.structuredContent as { signals: ReadonlyArray<string> }).signals;
+        expect(signals).toEqual(expect.arrayContaining(["harness:codex", "harness-def:codex-lb", "project:foo"]));
+        expect(signals.filter((signal) => signal.startsWith("harness"))).toEqual([
+          "harness-def:codex-lb",
+          "harness:codex",
+        ]);
         expect(selectedIds(context)).toEqual(["lb-notes"]);
         const [kept] = yield* sql<{ harness: string | null }>`SELECT harness FROM mcp_contexts WHERE user_id = ${lev}`;
         expect(kept?.harness).toBe("codex");
@@ -628,8 +636,9 @@ describe("/mcp", () => {
           null,
         );
         yield* configuration.createRule(membership, ivo, {
+          name: "Build secrets rule",
           owner: Rule.Owner.cases.User.make({}),
-          when: { tags: ["client:build-server"] },
+          when: { signals: ["client:build-server"] },
           on: [Bundle.Item.cases.Resource.make({ resourceId: rid("build-secrets") })],
           mode: "default",
         });
@@ -638,22 +647,22 @@ describe("/mcp", () => {
           {
             name: "agent",
             client: Client.ClientChoice.cases.New.make({ name: "ivo-laptop" }),
-            tags: ["client:build-server", "ci"],
+            signals: ["client:build-server", "ci"],
           },
           membership.id,
         );
         const client = yield* TestServer.connect(created.secret);
         const claimed = yield* client.callTool("hub_set_context", {
-          tags: ["client:build-server", "harness:codex", "project:foo"],
+          signals: ["client:build-server", "harness:codex", "project:foo"],
         });
         expect(selectedIds(claimed)).toEqual([]);
         // SAFETY: `hub_set_context` answers a `ContextSummary`.
-        const tags = (claimed.structuredContent as { tags: ReadonlyArray<string> }).tags;
-        expect(tags).toContain("ci");
-        expect(tags).toContain("project:foo");
-        expect(tags).toContain("client:ivo-laptop");
-        expect(tags).not.toContain("client:build-server");
-        expect(tags).not.toContain("harness:codex");
+        const signals = (claimed.structuredContent as { signals: ReadonlyArray<string> }).signals;
+        expect(signals).toContain("ci");
+        expect(signals).toContain("project:foo");
+        expect(signals).toContain("client:ivo-laptop");
+        expect(signals).not.toContain("client:build-server");
+        expect(signals).not.toContain("harness:codex");
       }).pipe(Effect.scoped),
     );
 
@@ -688,6 +697,7 @@ describe("/mcp server instructions within the budget", () => {
               null,
             );
             yield* configuration.createRule(una.membership, una.userId, {
+              name: `Enable ${id}`,
               owner: Rule.Owner.cases.Org.make({}),
               when: {},
               on: [Bundle.Item.cases.Resource.make({ resourceId: rid(id) })],

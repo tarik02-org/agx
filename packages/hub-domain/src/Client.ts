@@ -1,5 +1,5 @@
 import * as Schema from "effect/Schema";
-import * as ContextTag from "./ContextTag.ts";
+import * as ContextSignal from "./ContextSignal.ts";
 import * as Resource from "./Resource.ts";
 import * as Session from "./Session.ts";
 
@@ -8,7 +8,7 @@ export type ClientId = typeof ClientId.Type;
 
 /**
  * A client's stable identifier, unique among its user's clients and made from its name when it is created: the
- * context tag `client:<slug>` names it, so renaming the client leaves every rule matching it as it was.
+ * context signal `client:<slug>` names it, so renaming the client leaves every rule matching it as it was.
  */
 export const ClientSlug = Resource.Slug.pipe(Schema.brand("ClientSlug"));
 export type ClientSlug = typeof ClientSlug.Type;
@@ -52,15 +52,15 @@ export type OAuthGrant = typeof OAuthGrant.Type;
 /**
  * Where a user runs harnesses: a machine, a CI job, an agent host. Every client credential (an API token or an OAuth
  * grant) belongs to one, and acts in the organization the client was created in. The client decides what its
- * harnesses get: its context tags (`client:<slug>` and `tags`, which rules match), how they load upstream tools and
- * whether they may manage agx hub.
+ * harnesses get: its context signals (`client:<slug>` and `signals`, which rules match), how they load upstream tools
+ * and whether they may manage agx hub.
  */
 export const Client = Schema.Struct({
   id: ClientId,
   slug: ClientSlug,
   name: Schema.String,
-  /** Context tags every session through it carries, besides `client:<slug>`: `work`, `ci`. */
-  tags: Schema.Array(ContextTag.ContextTag),
+  /** Context signals every session through it carries, besides `client:<slug>`: `work`, `ci`. */
+  signals: Schema.Array(ContextSignal.ContextSignal),
   toolLoading: ToolLoading,
   /** Its harnesses get agx hub's management tools, which change configuration as the user. */
   manage: Schema.Boolean,
@@ -88,7 +88,7 @@ export type ClientsQuery = typeof ClientsQuery.Type;
 export const CreateClient = Schema.Struct({
   name: ClientName,
   /** Absent means none. */
-  tags: Schema.optionalKey(ContextTag.ContextTags),
+  signals: Schema.optionalKey(ContextSignal.ContextSignals),
   /** Absent means `native`. */
   toolLoading: Schema.optionalKey(ToolLoading),
   /** Absent means `false`. */
@@ -99,7 +99,7 @@ export type CreateClient = typeof CreateClient.Type;
 /** A client as changed: what is given is replaced. Its slug stays. */
 export const UpdateClient = Schema.Struct({
   name: Schema.optionalKey(ClientName),
-  tags: Schema.optionalKey(ContextTag.ContextTags),
+  signals: Schema.optionalKey(ContextSignal.ContextSignals),
   toolLoading: Schema.optionalKey(ToolLoading),
   manage: Schema.optionalKey(Schema.Boolean),
 });

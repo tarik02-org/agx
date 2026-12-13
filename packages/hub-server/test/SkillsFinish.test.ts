@@ -374,6 +374,7 @@ describe("/mcp served skill names", () => {
             null,
           );
           yield* configuration.createRule(membership, userId, {
+            name: `Enable ${id}`,
             owner: Rule.Owner.cases.Org.make({}),
             on: [Bundle.Item.cases.Resource.make({ resourceId: rid(id) })],
             mode: "default",
@@ -417,6 +418,7 @@ describe("/mcp served skill names", () => {
 
         // A rule of the user's own is more specific than the org's.
         yield* configuration.createRule(membership, userId, {
+          name: "Prefer vendor alpha",
           owner: Rule.Owner.cases.User.make({}),
           on: [Bundle.Item.cases.Resource.make({ resourceId: rid("alpha-d") })],
           mode: "default",

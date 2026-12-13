@@ -132,6 +132,7 @@ const setup = Effect.fn("setup")(function* (name: string, mode: Flaky["mode"] = 
     null,
   );
   yield* configuration.createRule(membership, userId, {
+    name: "Enable flaky",
     owner: Rule.Owner.cases.Org.make({}),
     on: [Bundle.Item.cases.Resource.make({ resourceId: rid("flaky") })],
     mode: "default",

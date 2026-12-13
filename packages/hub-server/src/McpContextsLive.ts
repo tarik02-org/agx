@@ -1,4 +1,4 @@
-import * as ContextTag from "@agx-hub/domain/ContextTag";
+import * as ContextSignal from "@agx-hub/domain/ContextSignal";
 import type * as Harness from "@agx-hub/domain/Harness";
 import * as Selection from "@agx-hub/domain/Selection";
 import * as SecureRandom from "effect/crypto/SecureRandom";
@@ -26,7 +26,7 @@ export const makeMcpContexts = Effect.fn("makeMcpContexts")(function* () {
   const get = Effect.fn("McpContexts.get")(function* (key: Key) {
     return Option.getOrElse(yield* store.find(key), (): Kept => ({
       context: Selection.Context.cases.None.make({}),
-      tags: [],
+      signals: [],
       harness: null,
       agent: null,
       grants: noGrants,
@@ -44,9 +44,9 @@ export const makeMcpContexts = Effect.fn("makeMcpContexts")(function* () {
   const set = Effect.fn("McpContexts.set")(function* (key: Key, change: Change) {
     const current = yield* get(key);
     const context = change.context ?? current.context;
-    const tags = change.tags === undefined ? current.tags : ContextTag.union(change.tags);
-    yield* upsert(key, { context, tags });
-    return { ...current, context, tags };
+    const signals = change.signals === undefined ? current.signals : ContextSignal.union(change.signals);
+    yield* upsert(key, { context, signals });
+    return { ...current, context, signals };
   });
 
   const findId = (key: Key) => store.findId(key);

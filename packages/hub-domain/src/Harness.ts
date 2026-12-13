@@ -2,7 +2,7 @@ import * as Schema from "effect/Schema";
 
 /**
  * A harness as agx hub names it: `claude-code`, `codex`, `opencode`, `cursor`, or, for any other client, its own name
- * as a slug. A connection's context carries it as the tag `harness:<name>` (`ContextTag.harness`).
+ * as a slug. A connection's context carries it as the signal `harness:<name>` (`ContextSignal.harness`).
  */
 export const HarnessName = Schema.Trimmed.check(
   Schema.isPattern(/^[a-z0-9][a-z0-9._-]{0,63}$/, {

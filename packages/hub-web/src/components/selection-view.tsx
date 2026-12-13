@@ -159,12 +159,12 @@ export function SelectionView({
             {team.name}
           </Badge>
         ))}
-        {selection.tags.length === 0 ? null : (
+        {selection.signals.length === 0 ? null : (
           <>
-            <span className="text-muted-foreground">· context tags:</span>
-            {selection.tags.map((tag) => (
-              <Badge key={tag} variant="outline" className="font-mono font-normal">
-                {tag}
+            <span className="text-muted-foreground">· signals:</span>
+            {selection.signals.map((signal) => (
+              <Badge key={signal} variant="outline" className="font-mono font-normal">
+                {signal}
               </Badge>
             ))}
           </>

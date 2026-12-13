@@ -1,4 +1,4 @@
-import * as ContextTag from "@agx-hub/domain/ContextTag";
+import * as ContextSignal from "@agx-hub/domain/ContextSignal";
 import * as Selection from "@agx-hub/domain/Selection";
 import * as Session from "@agx-hub/domain/Session";
 import type * as Client from "@agx-hub/domain/Client";
@@ -7,7 +7,7 @@ import { useQuery } from "@tanstack/react-query";
 import * as Schema from "effect/Schema";
 import { useId } from "react";
 import * as Api from "#/api/Api.ts";
-import { useContextTags } from "#/components/config.tsx";
+import { useContextSignals } from "#/components/config.tsx";
 import {
   FieldFrame,
   FieldRow,
@@ -20,12 +20,11 @@ import {
 import { ComboboxControl } from "#/components/choice.tsx";
 import { TagInput } from "#/components/tag-input.tsx";
 
-const isContextTag = Schema.is(ContextTag.ContextTag);
+const isContextSignal = Schema.is(ContextSignal.ContextSignal);
 
 /**
  * Where a selection is resolved for, as search parameters: one of the user's clients, what the session works on (a
- * path or a Git remote), and context tags beyond the client's (the harness as `harness:<name>`, a request's). My setup
- * and Who gets what share them.
+ * path or a Git remote), and context signals beyond the client's (the harness as `harness:<name>`, a request's).
  */
 export const ContextSearch = Schema.Struct({
   /** Whose selection it is, for owners and admins explaining another member's; the signed-in user's when absent. */
@@ -33,7 +32,7 @@ export const ContextSearch = Schema.Struct({
   client: Schema.optional(Schema.String),
   path: Schema.optional(Schema.String),
   remote: Schema.optional(Schema.String),
-  tags: Schema.optional(Schema.Array(Schema.String)),
+  signals: Schema.optional(Schema.Array(Schema.String)),
 });
 export type ContextSearch = typeof ContextSearch.Type;
 
@@ -47,12 +46,12 @@ export const requestOf = (search: ContextSearch, clients: ReadonlyArray<Client.C
       : search.remote !== undefined && search.remote.trim() !== ""
         ? Selection.Context.cases.GitRemote.make({ gitRemote: search.remote.trim() })
         : Selection.Context.cases.None.make({}),
-  tags: contextTagsOf(search),
+  signals: contextSignalsOf(search),
 });
 
-/** The search's extra context tags that are tags; a hand-edited URL may hold others. */
-export const contextTagsOf = (search: ContextSearch): ReadonlyArray<ContextTag.ContextTag> =>
-  ContextTag.union(search.tags ?? []).filter(isContextTag);
+/** The search's extra context signals that are valid; a hand-edited URL may hold others. */
+export const contextSignalsOf = (search: ContextSearch): ReadonlyArray<ContextSignal.ContextSignal> =>
+  ContextSignal.union(search.signals ?? []).filter(isContextSignal);
 
 /** The clients of the person a selection is for: the signed-in user's own, or another member's. */
 export const clientsOf = (user: string | undefined) =>
@@ -64,7 +63,7 @@ const ContextForm = formSchema(
     client: Schema.String,
     kind: Schema.Literals(["None", "Path", "GitRemote"]),
     value: Schema.String,
-    tags: Schema.Array(Schema.String),
+    signals: Schema.Array(Schema.String),
   },
   (value) => [
     [
@@ -81,7 +80,7 @@ const valuesOf = (search: ContextSearch): ContextValues => ({
   client: search.client ?? "",
   kind: search.path !== undefined ? "Path" : search.remote !== undefined ? "GitRemote" : "None",
   value: search.path ?? search.remote ?? "",
-  tags: contextTagsOf(search),
+  signals: contextSignalsOf(search),
 });
 
 const searchOf = (values: ContextValues): ContextSearch => ({
@@ -89,7 +88,7 @@ const searchOf = (values: ContextValues): ContextSearch => ({
   client: values.client === "" ? undefined : values.client,
   path: values.kind === "Path" ? values.value.trim() : undefined,
   remote: values.kind === "GitRemote" ? values.value.trim() : undefined,
-  tags: values.tags.length === 0 ? undefined : values.tags,
+  signals: values.signals.length === 0 ? undefined : values.signals,
 });
 
 /** The client field, over the clients of the person picked. */
@@ -113,24 +112,25 @@ function ClientField({ user }: { readonly user: string }) {
 }
 
 /**
- * The context's extra tags: a harness (`harness:codex`) or any other. The client's own show first, locked: agx hub
+ * The context's extra signals: a harness (`harness:codex`) or any other. The client's own show first, locked: agx hub
  * adds them.
  */
-function ContextTagsField({ user, client }: { readonly user: string; readonly client: string }) {
+function ContextSignalsField({ user, client }: { readonly user: string; readonly client: string }) {
   const clients = useQuery(clientsOf(user === "" ? undefined : user));
-  const suggestions = useContextTags();
+  const suggestions = useContextSignals();
   const field = useFieldContext<ReadonlyArray<string>>();
   const id = useId();
   const chosen = clients.data?.find((candidate) => candidate.id === client);
   return (
-    <FieldFrame id={id} label="Context tags">
+    <FieldFrame id={id} label="Signals">
       <TagInput
         id={id}
         value={field.state.value}
         suggestions={suggestions}
-        fixed={chosen === undefined ? [] : ContextTag.ofClient(chosen)}
+        fixed={chosen === undefined ? [] : ContextSignal.ofClient(chosen)}
+        noun="signal"
         onBlur={field.handleBlur}
-        onChange={(tags) => field.handleChange(tags)}
+        onChange={(signals) => field.handleChange(signals)}
       />
     </FieldFrame>
   );
@@ -201,7 +201,9 @@ export function ContextPicker({
             </form.Subscribe>
             <form.Subscribe selector={(state) => [state.values.user, state.values.client] as const}>
               {([user, client]) => (
-                <form.AppField name="tags">{() => <ContextTagsField user={user} client={client} />}</form.AppField>
+                <form.AppField name="signals">
+                  {() => <ContextSignalsField user={user} client={client} />}
+                </form.AppField>
               )}
             </form.Subscribe>
             <form.AppField name="kind">
@@ -242,6 +244,6 @@ export function ContextPicker({
 
 /** A key that changes with the search, for remounting the picker when the URL moves. */
 export const contextKey = (search: ContextSearch): string =>
-  [search.user ?? "", search.client ?? "", search.path ?? "", search.remote ?? "", ...(search.tags ?? [])].join(
+  [search.user ?? "", search.client ?? "", search.path ?? "", search.remote ?? "", ...(search.signals ?? [])].join(
     "\u0000",
   );

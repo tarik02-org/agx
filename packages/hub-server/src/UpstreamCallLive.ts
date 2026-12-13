@@ -146,7 +146,14 @@ export const makeUpstreamCall = Effect.fn("makeUpstreamCall")(function* () {
     };
     const finish = recordOutcome(audit, started);
     const refuse = (text: string) => Effect.fail(McpError.toolError(tool, text));
-    const policy = Resource.toolPolicy(server.policies, tool);
+    const needsAnnotations = server.policies.some((policy) => policy.annotations !== undefined);
+    const toolAnnotations = needsAnnotations
+      ? yield* pool.tools.get(server.key).pipe(
+          Effect.map((list) => list.find((candidate) => candidate.name === tool)?.annotations),
+          Effect.catchTag("UpstreamFailed", () => Effect.undefined),
+        )
+      : undefined;
+    const policy = Resource.toolPolicy(server.policies, tool, toolAnnotations);
 
     if (policy === "block") {
       yield* finish("blocked");

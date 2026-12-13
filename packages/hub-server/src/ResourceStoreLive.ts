@@ -19,8 +19,8 @@ const ResourceRow = Schema.Struct({
   spec: Resource.ResourceSpec,
   owner_user_id: Schema.NullOr(Session.UserId),
   draft: Schema.Boolean,
-  tags: Schema.Array(Resource.Tag),
-  /** A skill resource's source, for its automatic tag: its ID, and its repository unless it is local. */
+  labels: Schema.Array(Resource.Label),
+  /** A skill resource's source, for its automatic label: its ID, and its repository unless it is local. */
   source_id: Schema.NullOr(Schema.String),
   source_repository: Schema.NullOr(Schema.String),
   created_at: Schema.DateTimeUtcFromDate,
@@ -28,7 +28,7 @@ const ResourceRow = Schema.Struct({
 });
 type ResourceRow = typeof ResourceRow.Type;
 
-const resourceColumns = `r.id, r.name, r.description, r.spec, r.owner_user_id, r.draft, r.tags,
+const resourceColumns = `r.id, r.name, r.description, r.spec, r.owner_user_id, r.draft, r.labels,
   s.id AS source_id, s.repository_url AS source_repository, r.created_at, r.updated_at`;
 
 /** Resources with the skill source a skill resource names, if it exists. */
@@ -42,8 +42,8 @@ const toResource = (row: ResourceRow): Resource.Resource => ({
   spec: row.spec,
   ownerId: row.owner_user_id,
   draft: row.draft,
-  tags: row.tags,
-  autoTags: Resource.autoTags(
+  labels: row.labels,
+  autoLabels: Resource.autoLabels(
     row.spec,
     row.source_id === null ? null : { id: row.source_id, repositoryUrl: row.source_repository },
   ),
@@ -51,7 +51,7 @@ const toResource = (row: ResourceRow): Resource.Resource => ({
   updatedAt: row.updated_at,
 });
 
-const encodeTagsJson = Schema.encodeEffect(Schema.fromJsonString(Resource.Tags));
+const encodeLabelsJson = Schema.encodeEffect(Schema.fromJsonString(Resource.Labels));
 const encodeSpecJson = Schema.encodeEffect(Schema.fromJsonString(Resource.ResourceSpec));
 
 const InstructionVersionRow = Schema.Struct({
@@ -168,13 +168,13 @@ export const makeResourceStore = Effect.fn("makeResourceStore")(function* () {
 
   const insert = Effect.fn("ResourceStore.insert")(function* (resource: NewResource) {
     const spec = yield* encodeSpecJson(resource.spec);
-    const tags = yield* encodeTagsJson(resource.tags);
+    const labels = yield* encodeLabelsJson(resource.labels);
     const inserted = yield* decodeIds(
       yield* sql`
         INSERT INTO resources
-          (organization_id, id, kind, name, description, spec, owner_user_id, draft, tags)
+          (organization_id, id, kind, name, description, spec, owner_user_id, draft, labels)
         VALUES (${resource.organizationId}, ${resource.id}, ${Resource.kindOf(resource.spec)}, ${resource.name},
-                ${resource.description}, ${spec}::jsonb, ${resource.ownerId}, ${resource.draft}, ${tags}::jsonb)
+                ${resource.description}, ${spec}::jsonb, ${resource.ownerId}, ${resource.draft}, ${labels}::jsonb)
         ON CONFLICT DO NOTHING
         RETURNING id
       `,
@@ -184,9 +184,9 @@ export const makeResourceStore = Effect.fn("makeResourceStore")(function* () {
 
   const update = Effect.fn("ResourceStore.update")(function* (change: ResourceChange) {
     const spec = yield* encodeSpecJson(change.spec);
-    const tags = change.tags === undefined ? undefined : yield* encodeTagsJson(change.tags);
+    const labels = change.labels === undefined ? undefined : yield* encodeLabelsJson(change.labels);
     const updated = yield* decodeIds(
-      tags === undefined
+      labels === undefined
         ? yield* sql`
             UPDATE resources
             SET name = ${change.name}, description = ${change.description}, spec = ${spec}::jsonb
@@ -196,7 +196,7 @@ export const makeResourceStore = Effect.fn("makeResourceStore")(function* () {
         : yield* sql`
             UPDATE resources
             SET name = ${change.name}, description = ${change.description}, spec = ${spec}::jsonb,
-                tags = ${tags}::jsonb
+                labels = ${labels}::jsonb
             WHERE ${matches(change)}
             RETURNING id
           `,

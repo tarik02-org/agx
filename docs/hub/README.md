@@ -10,8 +10,8 @@ It lives in the agx repository and is released with it: every release has the ag
 - Upstream MCP servers proxied under namespaced names: tools, prompts, resources, progress, logs and cancellation.
 - Connections and shared credentials kept on the hub, encrypted; secrets never pass through the agent.
 - Skills imported from Git (pinned, branch or semver) or written in the browser, served over the MCP Skills extension.
-- Rules that add or remove resources by owner, context tags, path and Git remote, with Explain showing why.
-- Tool policies (`allow`, `ask`, `block`) with inline elicitation or approvals in the web app, and an audit log.
+- Named contexts and named rules that turn resources on, offer them on request, turn them off, or tighten tool policies by owner, context, signals, path and Git remote, with Explain showing why.
+- Tool policies (`allow`, `ask`, `block`) with one-click presets, MCP annotation awareness, wildcard patterns, inline elicitation or approvals in the web app, and an audit log.
 - Management tools so an agent can add servers, import skills and change rules as its user.
 
 ## Quick start
@@ -36,7 +36,7 @@ Open http://localhost:4380, choose **Continue with Mock OIDC** and sign in with 
 - [deploying.md](deploying.md): run the image in production, TLS, the first owner, keeping the secret safe.
 - [configuration.md](configuration.md): every environment variable, blob storage, the cleanup worker.
 - [users.md](users.md): sign-in, invitations, passwords, two-factor authentication, rate limits.
-- [harnesses.md](harnesses.md): connecting a harness, clients, tool loading, context and context tags.
+- [harnesses.md](harnesses.md): connecting a harness, clients, tool loading, context and context signals.
 - [upstream-servers.md](upstream-servers.md): auth methods, connections, OAuth, approvals, proxying, change notifications.
 - [skills.md](skills.md): skill sources, private repositories, local skills and forks, serving.
 - [management.md](management.md): managing agx hub from an agent with the management tools.

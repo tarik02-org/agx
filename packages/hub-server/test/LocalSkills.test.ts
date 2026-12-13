@@ -374,6 +374,7 @@ describe("/mcp local skills", () => {
           });
           expect(forked.resourceId).toBe("our-alpha");
           yield* configuration.createRule(membership, userId, {
+            name: "Enable our-alpha",
             owner: Rule.Owner.cases.Org.make({}),
             // SAFETY: the fork created this resource.
             on: [Bundle.Item.cases.Resource.make({ resourceId: "our-alpha" as Resource.ResourceId })],
@@ -453,6 +454,7 @@ describe("/mcp local skills", () => {
           const add = (resourceId: string) =>
             configuration
               .createRule(membership, userId, {
+                name: `Enable ${resourceId}`,
                 owner: Rule.Owner.cases.Org.make({}),
                 // SAFETY: the import created a resource per skill, named after it.
                 on: [Bundle.Item.cases.Resource.make({ resourceId: resourceId as Resource.ResourceId })],

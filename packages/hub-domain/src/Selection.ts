@@ -1,7 +1,8 @@
 import * as Schema from "effect/Schema";
 import * as Bundle from "./Bundle.ts";
-import * as ContextTag from "./ContextTag.ts";
 import * as Client from "./Client.ts";
+import * as ContextSignal from "./ContextSignal.ts";
+import * as NamedContext from "./NamedContext.ts";
 import * as Resource from "./Resource.ts";
 import * as Rule from "./Rule.ts";
 import * as Session from "./Session.ts";
@@ -38,32 +39,41 @@ export const gitRemoteOf = (context: Context): string | undefined =>
 
 /**
  * Who the selection is resolved for: the signed-in user, or for owners and admins another member (`userId`), through
- * a client of that person's, in a context, with context tags beyond the client's (`tags`: a harness as
- * `harness:<name>`, a request's tags).
+ * a client of that person's, in a context, with context signals beyond the client's (`signals`: a harness as
+ * `harness:<name>`, a request's signals).
  */
 export const ExplainRequest = Schema.Struct({
   userId: Schema.optional(Session.UserId),
   clientId: Schema.NullOr(Client.ClientId),
   context: Context,
-  tags: Schema.optionalKey(ContextTag.ContextTags),
+  signals: Schema.optionalKey(ContextSignal.ContextSignals),
 });
 export type ExplainRequest = typeof ExplainRequest.Type;
 
 /**
- * Turns targets on (`add`), on request (`request`) or off (`remove`) for an owner under conditions: the one way the
- * web app's switches, the management tools and access grants change what someone gets (`Configuration.setState`).
- * The targets leave the owner's lasting rules with these conditions that do otherwise, a rule left empty going, then
- * join the rule for the action, made if there is none. A rule with an expiry is one of its own: it leaves the lasting
- * ones as they are, so they hold again once it expires.
+ * Turns targets on (`add`), on request (`request`) or off (`remove`) for an owner under a named context and/or inline
+ * conditions: the command used by quick switches, management tools and access grants (`Configuration.setState`).
+ * Targets are updated in the owner's quick rule for that scope (never overwriting a curated manual rule's name or
+ * description), or in a specific `ruleId` when given. An expiring request creates a dedicated `grant` rule.
  */
 export const SetState = Schema.Struct({
   owner: Rule.Owner,
-  /** Absent means always. */
+  /** Optional named context the rule binds to; absent or null means no named context. */
+  contextId: Schema.optionalKey(Schema.NullOr(NamedContext.ContextId)),
+  /** Absent means no inline conditions. */
   when: Schema.optionalKey(Rule.Conditions),
   action: Rule.Action,
   targets: Rule.Targets,
   /** How an org or team addition reaches members; absent, `default`. Other rules are always `default`. */
   mode: Schema.optional(Rule.CascadeMode),
+  /** Optional explicit rule ID to update directly instead of the quick rule for this scope. */
+  ruleId: Schema.optionalKey(Rule.RuleId),
+  /** Optional name when creating a new rule (e.g. a temporary access grant). */
+  name: Schema.optionalKey(Resource.DisplayName),
+  /** Optional description when creating a new rule (e.g. the reason for an access grant). */
+  description: Schema.optionalKey(Resource.Description),
+  /** Optional rule kind when creating a new rule; defaults to `grant` when expiring else `quick`. */
+  kind: Schema.optionalKey(Rule.RuleKind),
   /** Absent means for good. */
   expiresAt: Schema.optionalKey(Schema.NullOr(Schema.DateTimeUtcFromString)),
   /**
@@ -97,18 +107,22 @@ export type Outcome = typeof Outcome.Type;
 
 export const Step = Schema.Struct({
   ruleId: Rule.RuleId,
+  ruleName: Schema.String,
+  ruleDescription: Schema.String,
+  contextId: Schema.NullOr(NamedContext.ContextId),
+  contextName: Schema.NullOr(Schema.String),
   owner: Rule.Owner,
   /**
-   * For each condition of the rule, the values that matched: the context tags that held each tag group, the path and
-   * remote patterns that matched.
+   * For each condition of the rule/context clause that matched: the context signals that held each group, the path
+   * and remote patterns that matched.
    */
   matched: Rule.Conditions,
   action: Rule.Action,
   mode: Rule.CascadeMode,
   /** The bundles the rule reached the resource through, outermost first; empty when it names the resource. */
   via: Schema.Array(Bundle.BundleId),
-  /** The tag the rule (or a bundle on the way) reached the resource by, if it named one. */
-  tag: Schema.NullOr(Resource.Tag),
+  /** The resource label the rule (or a bundle on the way) reached the resource by, if it named one. */
+  label: Schema.NullOr(Resource.Label),
   /**
    * The connection of an MCP server the step applied to: the one the rule named, else `default` for an addition and
    * each one turned on so far for a removal (one step each). `null` for other kinds.
@@ -121,6 +135,10 @@ export type Step = typeof Step.Type;
 /** A rule that tightened an MCP server's tool policy where it applied. */
 export const Tightening = Schema.Struct({
   ruleId: Rule.RuleId,
+  ruleName: Schema.String,
+  ruleDescription: Schema.String,
+  contextId: Schema.NullOr(NamedContext.ContextId),
+  contextName: Schema.NullOr(Schema.String),
   owner: Rule.Owner,
   matched: Rule.Conditions,
   policy: Rule.Tightening,
@@ -160,15 +178,16 @@ export const policiesOf = (entry: Entry): ReadonlyArray<Resource.McpServerPolicy
 /**
  * Something the selection cannot serve as it stands:
  *
- * - `MissingResource`, `MissingBundle`, `BundleCycle`: a rule refers to something that cannot be resolved; the rest of
- *   the rule still applies;
+ * - `MissingResource`, `MissingBundle`, `BundleCycle`, `MissingContext`: a rule refers to something that cannot be
+ *   resolved;
  * - `SkillNameConflict`: two selected skill resources serve different skills under the same served name. Only one
- *   is served, `keptBy`: the one a more specific rule turned on, else the older one; this one is not served.
+ *   is served, `keptBy`.
  */
 export const Issue = Schema.TaggedUnion({
   MissingResource: { ruleId: Rule.RuleId, resourceId: Schema.String, via: Schema.Array(Bundle.BundleId) },
   MissingBundle: { ruleId: Rule.RuleId, bundleId: Schema.String, via: Schema.Array(Bundle.BundleId) },
   BundleCycle: { ruleId: Rule.RuleId, path: Schema.Array(Bundle.BundleId) },
+  MissingContext: { ruleId: Rule.RuleId, contextId: Schema.String },
   SkillNameConflict: {
     servedName: Schema.String,
     resourceId: Resource.ResourceId,
@@ -184,8 +203,8 @@ export type TeamRef = typeof TeamRef.Type;
 export const Selection = Schema.Struct({
   client: Schema.NullOr(Client.ClientRef),
   context: Context,
-  /** The context's tags (`ContextTag`): the client's, the harness's and the request's. */
-  tags: Schema.Array(ContextTag.ContextTag),
+  /** The context's signals (`ContextSignal`): the client's, the harness's and the request's. */
+  signals: Schema.Array(ContextSignal.ContextSignal),
   /** The user's teams, in the order their rules apply. */
   teams: Schema.Array(TeamRef),
   /** What is on, ordered by kind, then ID. */

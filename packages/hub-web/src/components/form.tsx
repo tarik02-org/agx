@@ -296,12 +296,17 @@ function ComboboxField({
  * searches `suggestions` and creates new tags; `fixed` (agx hub's own tags) show first and stay.
  */
 function TagsField({
-  label = "Tags",
-  description = "Group and filter what you add; rules and bundles can pick everything with a tag.",
+  label = "Labels",
+  description = "Group and filter what you add; rules and bundles can pick everything with a label.",
   className,
   suggestions,
   fixed,
-}: FieldProps & { readonly suggestions: ReadonlyArray<string>; readonly fixed?: ReadonlyArray<string> | undefined }) {
+  noun = "label",
+}: FieldProps & {
+  readonly suggestions: ReadonlyArray<string>;
+  readonly fixed?: ReadonlyArray<string> | undefined;
+  readonly noun?: "label" | "signal" | undefined;
+}) {
   const field = useFieldContext<ReadonlyArray<string>>();
   const id = useId();
   const error = useFieldError(field);
@@ -312,10 +317,11 @@ function TagsField({
         value={field.state.value}
         suggestions={suggestions}
         fixed={fixed}
+        noun={noun}
         invalid={error !== undefined}
         aria-describedby={error === undefined ? undefined : `${id}-error`}
         onBlur={field.handleBlur}
-        onChange={(tags) => field.handleChange(tags)}
+        onChange={(values) => field.handleChange(values)}
       />
     </FieldFrame>
   );
@@ -356,7 +362,7 @@ function ListField({
               id={index === 0 ? id : undefined}
               aria-label={`${itemLabel} ${index + 1}`}
               rows={1}
-              className="min-h-9 flex-1 resize-none font-mono break-all"
+              className="min-h-8 flex-1 resize-none py-[5px] font-mono leading-5 break-all"
               aria-invalid={error !== undefined}
               placeholder={placeholder}
               maxLength={maxLength}

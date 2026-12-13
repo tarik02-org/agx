@@ -151,6 +151,7 @@ const approvals = HttpApiBuilder.group(HubApi.HubApi, "approvals", (handlers) =>
             MemberNotFound: ruleRefused,
             ResourceNotFound: ruleRefused,
             BundleNotFound: ruleRefused,
+            NamedContextNotFound: ruleRefused,
             TeamNotFound: ruleRefused,
           }),
           Unexpected.orDie,

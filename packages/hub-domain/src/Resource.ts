@@ -157,14 +157,104 @@ export type McpAuth = typeof McpAuth.Type;
 export const ToolPolicy = Schema.Literals(["allow", "ask", "block"]);
 export type ToolPolicy = typeof ToolPolicy.Type;
 
-/** A server's policy: one for its tools, and overrides by upstream tool name or pattern (`ToolPattern`). */
+/**
+ * Standard MCP tool annotations (`Tool.annotations`) that agx hub inspects when evaluating annotation-aware tool
+ * policies and displaying capability badges.
+ */
+export const ToolAnnotations = Schema.Struct({
+  readOnlyHint: Schema.optionalKey(Schema.Boolean),
+  destructiveHint: Schema.optionalKey(Schema.Boolean),
+  idempotentHint: Schema.optionalKey(Schema.Boolean),
+  openWorldHint: Schema.optionalKey(Schema.Boolean),
+});
+export type ToolAnnotations = typeof ToolAnnotations.Type;
+
+/**
+ * Policy overrides by MCP tool annotation class: `destructive` (`destructiveHint === true`) takes precedence over
+ * `readOnly` (`readOnlyHint === true`), which takes precedence over `write` (`readOnlyHint === false`). Tools without
+ * matching annotations fall through to `McpServerPolicy.default`.
+ */
+export const AnnotationPolicies = Schema.Struct({
+  readOnly: Schema.optionalKey(ToolPolicy),
+  write: Schema.optionalKey(ToolPolicy),
+  destructive: Schema.optionalKey(ToolPolicy),
+});
+export type AnnotationPolicies = typeof AnnotationPolicies.Type;
+
+/**
+ * A server's policy: a default for its tools, optional overrides by MCP tool annotation class, and overrides by
+ * upstream tool name or pattern (`ToolPattern`).
+ */
 export const McpServerPolicy = Schema.Struct({
   default: ToolPolicy,
+  annotations: Schema.optionalKey(AnnotationPolicies),
   tools: Schema.Record(Schema.String, ToolPolicy),
 });
 export type McpServerPolicy = typeof McpServerPolicy.Type;
 
 export const defaultPolicy: McpServerPolicy = { default: "allow", tools: {} };
+
+/** Built-in one-click policy presets offered when configuring an MCP server. */
+export const PolicyPreset = Schema.Literals(["allow_all", "safe", "read_only", "ask_all", "custom"]);
+export type PolicyPreset = typeof PolicyPreset.Type;
+
+/** The dynamic `McpServerPolicy` written by a built-in preset (keeping existing per-tool overrides if passed). */
+export const policyForPreset = (
+  preset: Exclude<PolicyPreset, "custom">,
+  tools: Readonly<Record<string, ToolPolicy>> = {},
+): McpServerPolicy => {
+  switch (preset) {
+    case "allow_all":
+      return { default: "allow", tools: { ...tools } };
+    case "safe":
+      return {
+        default: "ask",
+        annotations: { readOnly: "allow", write: "ask", destructive: "ask" },
+        tools: { ...tools },
+      };
+    case "read_only":
+      return {
+        default: "block",
+        annotations: { readOnly: "allow" },
+        tools: { ...tools },
+      };
+    case "ask_all":
+      return { default: "ask", tools: { ...tools } };
+  }
+};
+
+/** Whether a policy's default + annotation rules match one of the built-in presets (ignoring per-tool overrides). */
+export const detectPolicyPreset = (policy: McpServerPolicy): PolicyPreset => {
+  const ann = policy.annotations;
+  const noAnn =
+    ann === undefined || (ann.readOnly === undefined && ann.write === undefined && ann.destructive === undefined);
+  if (noAnn) {
+    if (policy.default === "allow") {
+      return "allow_all";
+    }
+    if (policy.default === "ask") {
+      return "ask_all";
+    }
+    return "custom";
+  }
+  if (
+    policy.default === "ask" &&
+    ann.readOnly === "allow" &&
+    (ann.write === undefined || ann.write === "ask") &&
+    (ann.destructive === undefined || ann.destructive === "ask")
+  ) {
+    return "safe";
+  }
+  if (
+    policy.default === "block" &&
+    ann.readOnly === "allow" &&
+    (ann.write === undefined || ann.write === "block") &&
+    (ann.destructive === undefined || ann.destructive === "block")
+  ) {
+    return "read_only";
+  }
+  return "custom";
+};
 
 /**
  * A tool name, or a pattern over a server's tool names in which `*` matches any run of characters: `delete_*`,
@@ -214,11 +304,32 @@ const strictness: Record<ToolPolicy, number> = { allow: 0, ask: 1, block: 2 };
 /** The stricter of two policies: `block` over `ask` over `allow`. */
 export const stricter = (a: ToolPolicy, b: ToolPolicy): ToolPolicy => (strictness[b] > strictness[a] ? b : a);
 
+/** The policy an annotation rule gives a tool, if its annotations match one configured on `policy`. */
+export const annotationPolicyOf = (
+  annotations: AnnotationPolicies | undefined,
+  toolAnnotations: ToolAnnotations | undefined,
+): ToolPolicy | undefined => {
+  if (annotations === undefined || toolAnnotations === undefined) {
+    return undefined;
+  }
+  if (toolAnnotations.destructiveHint === true && annotations.destructive !== undefined) {
+    return annotations.destructive;
+  }
+  if (toolAnnotations.readOnlyHint === true && annotations.readOnly !== undefined) {
+    return annotations.readOnly;
+  }
+  if (toolAnnotations.readOnlyHint === false && annotations.write !== undefined) {
+    return annotations.write;
+  }
+  return undefined;
+};
+
 /**
  * The policy one policy gives an upstream tool: the entry of its name; else of the matching pattern with the most
- * literal characters (`delete_repo_*` over `delete_*` over `*`), the stricter of patterns as long; else the default.
+ * literal characters (`delete_repo_*` over `delete_*` over `*`), the stricter of patterns as long; else the matching
+ * annotation rule (`destructive` > `readOnly` > `write`); else the default.
  */
-export const policyOf = (policy: McpServerPolicy, tool: string): ToolPolicy => {
+export const policyOf = (policy: McpServerPolicy, tool: string, toolAnnotations?: ToolAnnotations): ToolPolicy => {
   const own = Object.hasOwn(policy.tools, tool) ? policy.tools[tool] : undefined;
   if (own !== undefined) {
     return own;
@@ -237,15 +348,19 @@ export const policyOf = (policy: McpServerPolicy, tool: string): ToolPolicy => {
       best = { literal, value };
     }
   }
-  return best?.value ?? policy.default;
+  return best?.value ?? annotationPolicyOf(policy.annotations, toolAnnotations) ?? policy.default;
 };
 
 /**
  * The policy a call to an upstream tool gets under several policies at once, a server's own and the tightenings of
  * the rules that apply: the strictest any of them gives the tool (`policyOf`).
  */
-export const toolPolicy = (policies: ReadonlyArray<McpServerPolicy>, tool: string): ToolPolicy =>
-  policies.reduce<ToolPolicy>((current, policy) => stricter(current, policyOf(policy, tool)), "allow");
+export const toolPolicy = (
+  policies: ReadonlyArray<McpServerPolicy>,
+  tool: string,
+  toolAnnotations?: ToolAnnotations,
+): ToolPolicy =>
+  policies.reduce<ToolPolicy>((current, policy) => stricter(current, policyOf(policy, tool, toolAnnotations)), "allow");
 
 export const PromptArgument = Schema.Struct({
   name: Schema.Trimmed.check(Schema.isMinLength(1), Schema.isMaxLength(100)),
@@ -409,20 +524,20 @@ export const instructionsContentOf = (spec: ResourceSpec): string =>
 
 /**
  * A label on resources that lists filter by and rules select by: lowercase letters, digits and `:/._-`, e.g. `work`
- * or `repo:mattpocock/skills`. A rule naming a tag reaches every resource with it, including ones tagged later.
+ * or `repo:acme/skills`. A rule naming a label reaches every resource with it, including ones labeled later.
  */
-export const Tag = Schema.Trimmed.check(
+export const Label = Schema.Trimmed.check(
   Schema.isPattern(/^[a-z0-9][a-z0-9:/._-]{0,99}$/, {
     message: "Use up to 100 lowercase letters, digits and : / . _ -, starting with a letter or digit",
   }),
 );
-export type Tag = typeof Tag.Type;
-export const isTag = Schema.is(Tag);
+export type Label = typeof Label.Type;
+export const isLabel = Schema.is(Label);
 
-export const Tags = Schema.Array(Tag).check(Schema.isMaxLength(50, { message: "Use at most 50 tags" }));
+export const Labels = Schema.Array(Label).check(Schema.isMaxLength(50, { message: "Use at most 50 labels" }));
 
-/** A tag from typed text: lowercased, spaces as dashes, other characters dropped. */
-export const tagOf = (typed: string): string =>
+/** A label from typed text: lowercased, spaces as dashes, other characters dropped. */
+export const labelOf = (typed: string): string =>
   typed
     .trim()
     .toLowerCase()
@@ -431,7 +546,7 @@ export const tagOf = (typed: string): string =>
     .replace(/^[^a-z0-9]+/, "")
     .slice(0, 100);
 
-/** What agx hub knows of a skill resource's source, for its automatic tag. */
+/** What agx hub knows of a skill resource's source, for its automatic label. */
 export interface SourceRef {
   readonly id: string;
   readonly repositoryUrl: string | null;
@@ -448,10 +563,10 @@ const repositoryPath = (url: string): string =>
     .toLowerCase();
 
 /**
- * The tags agx hub gives a resource itself, which nobody removes by hand: an MCP server's `host:<domain>`, an
+ * The labels agx hub gives a resource itself, which nobody removes by hand: an MCP server's `host:<domain>`, an
  * imported skill's `repo:<owner>/<repo>`, and a local skill's `source:<id>`.
  */
-export const autoTags = (spec: ResourceSpec, source: SourceRef | null): ReadonlyArray<Tag> => {
+export const autoLabels = (spec: ResourceSpec, source: SourceRef | null): ReadonlyArray<Label> => {
   const own = ResourceSpec.match(spec, {
     McpServer: ({ url }) => {
       const host = /^https?:\/\/(?:[^@/]*@)?([^/:?#]+)/i.exec(url)?.[1];
@@ -462,11 +577,11 @@ export const autoTags = (spec: ResourceSpec, source: SourceRef | null): Readonly
         ? []
         : source.repositoryUrl === null
           ? [`source:${source.id}`]
-          : [tagOf(`repo:${repositoryPath(source.repositoryUrl)}`)],
+          : [labelOf(`repo:${repositoryPath(source.repositoryUrl)}`)],
     Instructions: () => [],
     Prompt: () => [],
   });
-  return own.filter(isTag);
+  return own.filter(isLabel);
 };
 
 /**
@@ -498,10 +613,10 @@ export const Resource = Schema.Struct({
   spec: ResourceSpec,
   ownerId: Schema.NullOr(Session.UserId),
   draft: Schema.Boolean,
-  /** The tags people gave it. */
-  tags: Schema.Array(Tag),
-  /** The tags agx hub gives it (`autoTags`). */
-  autoTags: Schema.Array(Tag),
+  /** The labels people gave it. */
+  labels: Schema.Array(Label),
+  /** The labels agx hub gives it (`autoLabels`). */
+  autoLabels: Schema.Array(Label),
   createdAt: Schema.DateTimeUtcFromString,
   updatedAt: Schema.DateTimeUtcFromString,
 });
@@ -558,7 +673,7 @@ export const CreateResource = Schema.Struct({
   name: DisplayName,
   description: Description,
   spec: ResourceSpec,
-  tags: Schema.optionalKey(Tags),
+  labels: Schema.optionalKey(Labels),
   /** Optional change note recorded for instructions resources. */
   message: Schema.optionalKey(VersionMessage),
   /** A resource for the creator only; members only create these. Absent means the organization's. */
@@ -573,8 +688,8 @@ export const UpdateResource = Schema.Struct({
   name: DisplayName,
   description: Description,
   spec: ResourceSpec,
-  /** Absent keeps the tags it has. */
-  tags: Schema.optionalKey(Tags),
+  /** Absent keeps the labels it has. */
+  labels: Schema.optionalKey(Labels),
   /** Optional change note recorded when updating an instructions resource. */
   message: Schema.optionalKey(VersionMessage),
 });
@@ -615,13 +730,15 @@ const ShareMode = Schema.Literals(["enforce", "default", "optional"]);
  */
 export const ShareResource = Schema.TaggedUnion({
   Me: {
+    /** Optional named context ID where the resource is turned on for its owner. */
+    contextId: Schema.optionalKey(Schema.NullOr(Slug)),
     /**
-     * Where it is on for its owner: the conditions (`Rule.Conditions`, which imports this module, so the server
-     * checks them) of the owner's rule it joins; left out, everywhere.
+     * Where it is on for its owner: inline conditions (`Rule.Conditions`, which imports this module, so the server
+     * checks them); left out with no `contextId`, everywhere.
      */
     when: Schema.optionalKey(
       Schema.Struct({
-        tags: Schema.optionalKey(Schema.Array(Schema.String)),
+        signals: Schema.optionalKey(Schema.Array(Schema.String)),
         path: Schema.optionalKey(Schema.Array(Schema.String)),
         gitRemote: Schema.optionalKey(Schema.Array(Schema.String)),
       }),
@@ -632,7 +749,7 @@ export const ShareResource = Schema.TaggedUnion({
 });
 export type ShareResource = typeof ShareResource.Type;
 
-/** Every tag of a resource: the ones people gave it and agx hub's own. */
-export const allTags = (resource: Resource): ReadonlyArray<Tag> => [
-  ...new Set([...resource.autoTags, ...resource.tags]),
+/** Every label of a resource: the ones people gave it and agx hub's own. */
+export const allLabels = (resource: Resource): ReadonlyArray<Label> => [
+  ...new Set([...resource.autoLabels, ...resource.labels]),
 ];

@@ -28,15 +28,15 @@ export interface NewResource {
   /** Whose personal resource it is; `null` for the organization's. */
   readonly ownerId: Session.UserId | null;
   readonly draft: boolean;
-  readonly tags: ReadonlyArray<Resource.Tag>;
+  readonly labels: ReadonlyArray<Resource.Label>;
 }
 
-/** What an update writes; without `tags`, the stored ones stay. */
+/** What an update writes; without `labels`, the stored ones stay. */
 export interface ResourceChange extends ResourceKey {
   readonly name: string;
   readonly description: string;
   readonly spec: Resource.ResourceSpec;
-  readonly tags?: ReadonlyArray<Resource.Tag> | undefined;
+  readonly labels?: ReadonlyArray<Resource.Label> | undefined;
 }
 
 /** What an instructions resource serves, as one of its versions saves it. */

@@ -1,5 +1,5 @@
 import * as Client from "@agx-hub/domain/Client";
-import * as ContextTag from "@agx-hub/domain/ContextTag";
+import * as ContextSignal from "@agx-hub/domain/ContextSignal";
 import { useMutation, useQuery } from "@tanstack/react-query";
 import type { UseQueryResult } from "@tanstack/react-query";
 import { createFileRoute } from "@tanstack/react-router";
@@ -8,7 +8,7 @@ import { Bot, KeyRound, Monitor, Pencil, Plus, Trash2 } from "lucide-react";
 import * as Api from "#/api/Api.ts";
 import * as Clients from "#/api/Clients.ts";
 import { runtime } from "#/api/runtime.ts";
-import { tagGroupsHint, useContextTags } from "#/components/config.tsx";
+import { signalGroupsHint, useContextSignals } from "#/components/config.tsx";
 import { ConfirmDialog } from "#/components/confirm.tsx";
 import { CopyButton } from "#/components/copy-button.tsx";
 import { ErrorAlert, LoadAlert } from "#/components/errors.tsx";
@@ -20,7 +20,7 @@ import { RouteDialog, useSearchDialogs } from "#/components/route-dialog.tsx";
 import { Badge } from "#/components/ui/badge.tsx";
 import { Button } from "#/components/ui/button.tsx";
 import { Card, CardContent, CardHeader, CardTitle } from "#/components/ui/card.tsx";
-import { DialogBody, DialogDescription, DialogFooter, DialogHeader, DialogTitle } from "#/components/ui/dialog.tsx";
+import { DialogBody, DialogDescription, DialogHeader, DialogTitle } from "#/components/ui/dialog.tsx";
 
 const ClientsSearch = Schema.Struct({
   /** The new-client dialog is open. */
@@ -67,7 +67,7 @@ const isClientName = Schema.is(Client.ClientName);
 const isToolLoading = Schema.is(Client.ToolLoading);
 
 const ClientForm = formSchema(
-  { name: Schema.String, tags: Schema.Array(Schema.String), toolLoading: Schema.String, manage: Schema.Boolean },
+  { name: Schema.String, signals: Schema.Array(Schema.String), toolLoading: Schema.String, manage: Schema.Boolean },
   (value) => [[["name"], isClientName(value.name.trim()), "Name it with a letter or digit, in up to 100 characters"]],
 );
 
@@ -94,7 +94,7 @@ function ClientsPage() {
           <>
             Where you run harnesses: a laptop, a CI job, an agent host. A harness signs in for a client with MCP OAuth,
             or sends one of its API tokens as <code className="font-mono text-xs">Authorization: Bearer agxh_…</code>.
-            The client decides what its sessions get: the context tags{" "}
+            The client decides what its sessions get: the context signals{" "}
             <code className="font-mono text-xs">client:&lt;slug&gt;</code> and its own, how they load MCP server tools,
             and whether they may manage agx hub.
           </>
@@ -169,7 +169,7 @@ function ClientsPage() {
         pendingLabel="Deleting…"
         errorTitle={(client) => `Could not delete ${client.name}`}
         onConfirm={(client) => runtime.runPromise(Clients.remove(client.id))}
-        invalidates={[Api.keys.clients, Api.keys.contextTags, Api.keys.selection, Api.keys.rules]}
+        invalidates={[Api.keys.clients, Api.keys.contextSignals, Api.keys.selection, Api.keys.rules]}
       />
       <ConfirmDialog
         value={tokens.find(({ token }) => token.id === search.revoke)}
@@ -250,9 +250,9 @@ function ClientCard({
             {client.manage ? <Badge variant="outline">manages agx hub</Badge> : null}
           </CardTitle>
           <div className="mt-1.5 flex flex-wrap items-center gap-1.5">
-            {ContextTag.ofClient(client).map((tag) => (
-              <Badge key={tag} variant="secondary" className="font-mono">
-                {tag}
+            {ContextSignal.ofClient(client).map((signal) => (
+              <Badge key={signal} variant="secondary" className="font-mono">
+                {signal}
               </Badge>
             ))}
             <span className="text-xs text-muted-foreground">
@@ -325,14 +325,14 @@ function ClientCard({
 
 /** A new client (`client` null), or an existing one's settings. */
 function ClientSettings({ client, onSaved }: { readonly client: Client.Client | null; readonly onSaved: () => void }) {
-  const suggestions = useContextTags();
+  const suggestions = useContextSignals();
   const save = useMutation({
     meta: {
       error: {
         title: client === null ? "Could not add the client" : "Could not save the client",
         fields: serverFields,
       },
-      invalidates: [Api.keys.clients, Api.keys.contextTags, Api.keys.selection],
+      invalidates: [Api.keys.clients, Api.keys.contextSignals, Api.keys.selection],
     },
     mutationFn: (payload: Client.CreateClient) =>
       client === null
@@ -341,7 +341,7 @@ function ClientSettings({ client, onSaved }: { readonly client: Client.Client | 
   });
   const defaults: typeof ClientForm.Type = {
     name: client?.name ?? "",
-    tags: client?.tags ?? [],
+    signals: client?.signals ?? [],
     toolLoading: client?.toolLoading ?? "native",
     manage: client?.manage ?? false,
   };
@@ -352,7 +352,7 @@ function ClientSettings({ client, onSaved }: { readonly client: Client.Client | 
       save
         .mutateAsync({
           name: value.name.trim(),
-          tags: value.tags,
+          signals: value.signals,
           toolLoading: isToolLoading(value.toolLoading) ? value.toolLoading : "native",
           manage: value.manage,
         })
@@ -360,7 +360,15 @@ function ClientSettings({ client, onSaved }: { readonly client: Client.Client | 
   });
   return (
     <form className="contents" noValidate onSubmit={submitHandler(form)}>
-      <DialogHeader>
+      <DialogHeader
+        actions={
+          <form.AppForm>
+            <form.SubmitButton pendingLabel={client === null ? "Adding…" : "Saving…"}>
+              {client === null ? "Add client" : "Save"}
+            </form.SubmitButton>
+          </form.AppForm>
+        }
+      >
         <DialogTitle>{client === null ? "New client" : `Edit ${client.name}`}</DialogTitle>
         <DialogDescription>
           {client === null
@@ -372,13 +380,14 @@ function ClientSettings({ client, onSaved }: { readonly client: Client.Client | 
         <form.AppField name="name">
           {(field) => <field.TextField label="Name" placeholder="e.g. Work laptop" maxLength={100} autoFocus />}
         </form.AppField>
-        <form.AppField name="tags">
+        <form.AppField name="signals">
           {(field) => (
             <field.TagsField
-              label="Context tags"
+              label="Signals"
+              noun="signal"
               suggestions={suggestions}
-              fixed={client === null ? [] : [ContextTag.client(client.slug)]}
-              description={`Every session through it carries them, besides client:<slug>; rules match them. agx hub sets harness: and client: tags itself and ignores them here. ${tagGroupsHint}`}
+              fixed={client === null ? [] : [ContextSignal.client(client.slug)]}
+              description={`Every session through it carries them, besides client:<slug>; rules match them. agx hub sets harness: and client: signals itself and ignores them here. ${signalGroupsHint}`}
             />
           )}
         </form.AppField>
@@ -391,13 +400,6 @@ function ClientSettings({ client, onSaved }: { readonly client: Client.Client | 
           {(field) => <field.SwitchField label="Let its harnesses manage agx hub" description={manageHint} />}
         </form.AppField>
       </DialogBody>
-      <DialogFooter>
-        <form.AppForm>
-          <form.SubmitButton pendingLabel={client === null ? "Adding…" : "Saving…"}>
-            {client === null ? "Add client" : "Save"}
-          </form.SubmitButton>
-        </form.AppForm>
-      </DialogFooter>
     </form>
   );
 }
@@ -423,7 +425,7 @@ function NewToken({ client, onDone }: { readonly client: Client.Client; readonly
   if (create.data !== undefined) {
     return (
       <>
-        <DialogHeader>
+        <DialogHeader actions={<Button onClick={onDone}>Done</Button>}>
           <DialogTitle>{create.data.token.name}</DialogTitle>
           <DialogDescription>
             Copy the token now: it is shown only once. It acts as you, through {client.name}.
@@ -433,15 +435,18 @@ function NewToken({ client, onDone }: { readonly client: Client.Client; readonly
           <code className="rounded-lg bg-muted p-3 font-mono text-xs break-all select-all">{create.data.secret}</code>
           <CopyButton text={create.data.secret} />
         </DialogBody>
-        <DialogFooter>
-          <Button onClick={onDone}>Done</Button>
-        </DialogFooter>
       </>
     );
   }
   return (
     <form className="contents" noValidate onSubmit={submitHandler(form)}>
-      <DialogHeader>
+      <DialogHeader
+        actions={
+          <form.AppForm>
+            <form.SubmitButton pendingLabel="Creating…">Create token</form.SubmitButton>
+          </form.AppForm>
+        }
+      >
         <DialogTitle>New API token</DialogTitle>
         <DialogDescription>
           For a harness on {client.name} that cannot sign in with OAuth; it gets what {client.name} is set up for.
@@ -452,11 +457,6 @@ function NewToken({ client, onDone }: { readonly client: Client.Client; readonly
           {(field) => <field.TextField label="Name" placeholder="e.g. codex" maxLength={100} autoFocus />}
         </form.AppField>
       </DialogBody>
-      <DialogFooter>
-        <form.AppForm>
-          <form.SubmitButton pendingLabel="Creating…">Create token</form.SubmitButton>
-        </form.AppForm>
-      </DialogFooter>
     </form>
   );
 }

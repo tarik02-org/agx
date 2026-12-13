@@ -1,13 +1,14 @@
 /** The management tools' parameters, as agents send them, and the pure parsing and describing of them. */
 import * as Bundle from "@agx-hub/domain/Bundle";
-import * as ContextTag from "@agx-hub/domain/ContextTag";
+import * as ContextSignal from "@agx-hub/domain/ContextSignal";
+import type * as Credential from "@agx-hub/domain/Credential";
+import * as NamedContext from "@agx-hub/domain/NamedContext";
 import * as Resource from "@agx-hub/domain/Resource";
 import * as Rule from "@agx-hub/domain/Rule";
 import * as Selection from "@agx-hub/domain/Selection";
+import type * as Session from "@agx-hub/domain/Session";
 import * as Skill from "@agx-hub/domain/Skill";
 import * as Team from "@agx-hub/domain/Team";
-import type * as Credential from "@agx-hub/domain/Credential";
-import type * as Session from "@agx-hub/domain/Session";
 import * as McpError from "@agx-hub/mcp/McpError";
 import * as Effect from "effect/Effect";
 import * as Glob from "effect/Glob";
@@ -25,17 +26,11 @@ export const toJson = <S extends Schema.Codec<unknown, unknown>>(schema: S) => {
     encode(value).pipe(Effect.flatMap(decodeJson));
 };
 
-/** A key in snake_case: `servedName` is `served_name`. */
 const snakeKey = (key: string): string => key.replaceAll(/[A-Z]/g, (letter) => `_${letter.toLowerCase()}`);
 
-/** A key in camelCase: `served_name` is `servedName`; `_tag` and other keys starting with `_` stay. */
 const camelKey = (key: string): string =>
   key.startsWith("_") ? key : key.replaceAll(/_([a-z0-9])/g, (_match, letter: string) => letter.toUpperCase());
 
-/**
- * JSON with every object key renamed, except below `tools`, whose keys are tool names (a policy's or a
- * tightening's), not fields.
- */
 const renameKeys =
   (rename: (key: string) => string) =>
   (json: Schema.Json): Schema.Json => {
@@ -50,10 +45,8 @@ const renameKeys =
     );
   };
 
-/** JSON as agx hub's tools answer it: keys in snake_case, like every argument they take. */
 export const snakeCase = renameKeys(snakeKey);
 
-/** A domain value as the management tools answer it: `toJson`, keys in snake_case. */
 export const toSnakeJson = <S extends Schema.Codec<unknown, unknown>>(schema: S) => {
   const json = toJson(schema);
   return (value: S["Type"]) => Effect.map(json(value), snakeCase);
@@ -69,6 +62,7 @@ export const ListKind = Schema.Literals([
   "instructions",
   "prompt",
   "bundle",
+  "context",
   "rule",
   "skill_source",
   "connection",
@@ -87,7 +81,7 @@ export const resourceKinds: Partial<Record<ListKind, Resource.ResourceKind>> = {
 
 export const ListParameters = Schema.Struct({
   kind: Schema.optionalKey(ListKind.annotate({ description: "What to list; resource (every kind) when left out" })),
-  tag: Schema.optionalKey(Resource.Tag.annotate({ description: "Only resources with this tag" })),
+  label: Schema.optionalKey(Resource.Label.annotate({ description: "Only resources with this label" })),
   query: Schema.optionalKey(
     Schema.String.annotate({ description: "Words to look for in IDs, names and descriptions" }),
   ),
@@ -95,7 +89,15 @@ export const ListParameters = Schema.Struct({
   offset: Schema.optionalKey(Offset.annotate({ description: "Skip this many; pass next_offset to page" })),
 });
 
-export const GetKind = Schema.Literals(["resource", "bundle", "rule", "skill_source", "skill", "connection"]);
+export const GetKind = Schema.Literals([
+  "resource",
+  "bundle",
+  "context",
+  "rule",
+  "skill_source",
+  "skill",
+  "connection",
+]);
 export type GetKind = typeof GetKind.Type;
 
 export const GetParameters = Schema.Struct({
@@ -106,7 +108,7 @@ export const GetParameters = Schema.Struct({
 });
 
 /**
- * A bundle item or rule target, as a model writes one: exactly one of resource, bundle and tag, and with a resource
+ * A bundle item or rule target, as a model writes one: exactly one of resource, bundle and label, and with a resource
  * optionally the connection its server is used with.
  */
 export const TargetInput = Schema.Struct({
@@ -117,7 +119,7 @@ export const TargetInput = Schema.Struct({
     }),
   ),
   bundle: Schema.optionalKey(Bundle.BundleId),
-  tag: Schema.optionalKey(Resource.Tag),
+  label: Schema.optionalKey(Resource.Label),
 });
 export type TargetInput = typeof TargetInput.Type;
 
@@ -128,26 +130,28 @@ export type Owner = typeof Owner.Type;
 export const OneOrMore = Schema.Union([Schema.String, Schema.Array(Schema.String)]);
 export type OneOrMore = typeof OneOrMore.Type;
 
+export const ClauseInput = Schema.Struct({
+  signals: Schema.optionalKey(
+    OneOrMore.annotate({
+      description:
+        "Context signals: harness:<name> (harness:this), client:<slug> (client:this), client signals, and request " +
+        "signals (project:foo). Signals sharing a key (before :) match if any does; different keys must all match",
+    }),
+  ),
+  path: Schema.optionalKey(
+    OneOrMore.annotate({ description: 'Path globs, e.g. /home/me/work/*; "here" for this context\'s path' }),
+  ),
+  git_remote: Schema.optionalKey(
+    OneOrMore.annotate({ description: 'Remote globs, e.g. github.com/org/*; "here" for this context\'s remote' }),
+  ),
+});
+export type ClauseInput = typeof ClauseInput.Type;
+
 export const WhenInput = Schema.Union([
   Schema.Literal("here").annotate({
     description: "This connection's context: the path or Git remote set with hub_set_context",
   }),
-  Schema.Struct({
-    tags: Schema.optionalKey(
-      OneOrMore.annotate({
-        description:
-          "Context tags: harness:<name> (harness:this for this session's), client:<slug> (client:this for this " +
-          "session's client), the client's own tags, and request tags (project:foo). Tags with the same key (before :) match " +
-          "when the context has any of them; tags with different keys must all match",
-      }),
-    ),
-    path: Schema.optionalKey(
-      OneOrMore.annotate({ description: 'Path globs, e.g. /home/me/work/*; "here" for this context\'s path' }),
-    ),
-    git_remote: Schema.optionalKey(
-      OneOrMore.annotate({ description: 'Remote globs, e.g. github.com/org/*; "here" for this context\'s remote' }),
-    ),
-  }),
+  ClauseInput,
 ]);
 export type WhenInput = typeof WhenInput.Type;
 
@@ -156,7 +160,7 @@ export type EnableAt = typeof EnableAt.Type;
 
 export const JsonRecord = Schema.Record(Schema.String, Schema.Json);
 export const isJsonObject = Schema.is(JsonRecord);
-export const isContextTag = Schema.is(ContextTag.ContextTag);
+export const isContextSignal = Schema.is(ContextSignal.ContextSignal);
 
 export const Change = Schema.Union([
   Schema.Struct({
@@ -165,7 +169,7 @@ export const Change = Schema.Union([
     name: Resource.DisplayName,
     description: Schema.optionalKey(Resource.Description),
     spec: JsonRecord,
-    tags: Schema.optionalKey(Resource.Tags),
+    labels: Schema.optionalKey(Resource.Labels),
     message: Schema.optionalKey(Resource.VersionMessage),
     organization: Schema.optionalKey(Schema.Boolean),
     enable: Schema.optionalKey(EnableAt),
@@ -176,35 +180,76 @@ export const Change = Schema.Union([
     name: Schema.optionalKey(Resource.DisplayName),
     description: Schema.optionalKey(Resource.Description),
     spec: Schema.optionalKey(JsonRecord),
-    tags: Schema.optionalKey(Resource.Tags),
+    labels: Schema.optionalKey(Resource.Labels),
     message: Schema.optionalKey(Resource.VersionMessage),
   }),
   Schema.Struct({ op: Schema.Literal("delete_resource"), id: Resource.ResourceId }),
   Schema.Struct({
-    op: Schema.Literal("tag"),
+    op: Schema.Literal("label"),
     id: Resource.ResourceId,
-    add: Schema.optionalKey(Resource.Tags),
-    remove: Schema.optionalKey(Resource.Tags),
+    add: Schema.optionalKey(Resource.Labels),
+    remove: Schema.optionalKey(Resource.Labels),
   }),
+  Schema.Struct({
+    op: Schema.Literal("create_context"),
+    id: NamedContext.ContextId,
+    name: Resource.DisplayName,
+    description: Schema.optionalKey(Resource.Description),
+    clauses: Schema.Array(ClauseInput).check(Schema.isMinLength(1), Schema.isMaxLength(20)),
+    personal: Schema.optionalKey(Schema.Boolean),
+  }),
+  Schema.Struct({
+    op: Schema.Literal("update_context"),
+    id: NamedContext.ContextId,
+    name: Schema.optionalKey(Resource.DisplayName),
+    description: Schema.optionalKey(Resource.Description),
+    clauses: Schema.optionalKey(Schema.Array(ClauseInput).check(Schema.isMinLength(1), Schema.isMaxLength(20))),
+  }),
+  Schema.Struct({ op: Schema.Literal("delete_context"), id: NamedContext.ContextId }),
   Schema.Struct({
     op: Schema.Literals(["enable", "request", "disable"]),
     target: Schema.optionalKey(TargetInput),
     targets: Schema.optionalKey(Schema.Array(TargetInput).check(Schema.isMinLength(1), Schema.isMaxLength(200))),
     owner: Schema.optionalKey(Owner),
     team: Schema.optionalKey(Schema.String),
+    context: Schema.optionalKey(Schema.NullOr(NamedContext.ContextId)),
     when: Schema.optionalKey(WhenInput),
     mode: Schema.optionalKey(Rule.CascadeMode),
+    rule_id: Schema.optionalKey(Rule.RuleId),
+    name: Schema.optionalKey(Resource.DisplayName),
+    description: Schema.optionalKey(Resource.Description),
+  }),
+  Schema.Struct({
+    op: Schema.Literal("create_rule"),
+    name: Resource.DisplayName,
+    description: Schema.optionalKey(Resource.Description),
+    enabled: Schema.optionalKey(Schema.Boolean),
+    priority: Schema.optionalKey(Rule.Priority),
+    owner: Schema.optionalKey(Owner),
+    team: Schema.optionalKey(Schema.String),
+    context: Schema.optionalKey(Schema.NullOr(NamedContext.ContextId)),
+    when: Schema.optionalKey(WhenInput),
+    on: Schema.optionalKey(Schema.Array(TargetInput)),
+    offer: Schema.optionalKey(Schema.Array(TargetInput)),
+    off: Schema.optionalKey(Schema.Array(TargetInput)),
+    mode: Schema.optionalKey(Rule.CascadeMode),
+    tighten: Schema.optionalKey(Rule.Tightenings),
   }),
   Schema.Struct({
     op: Schema.Literal("update_client"),
     client: Schema.String.annotate({ description: '"this" or the name of one of your clients' }),
     name: Schema.optionalKey(Schema.String),
-    tags: Schema.optionalKey(Resource.Tags),
+    signals: Schema.optionalKey(ContextSignal.ContextSignals),
   }),
   Schema.Struct({ op: Schema.Literal("delete_rule"), id: Rule.RuleId }),
   Schema.Struct({
     op: Schema.Literal("update_rule"),
     id: Rule.RuleId,
+    name: Schema.optionalKey(Resource.DisplayName),
+    description: Schema.optionalKey(Resource.Description),
+    enabled: Schema.optionalKey(Schema.Boolean),
+    priority: Schema.optionalKey(Rule.Priority),
+    context: Schema.optionalKey(Schema.NullOr(NamedContext.ContextId)),
     when: Schema.optionalKey(WhenInput),
     on: Schema.optionalKey(Schema.Array(TargetInput)),
     offer: Schema.optionalKey(Schema.Array(TargetInput)),
@@ -225,6 +270,7 @@ export const Change = Schema.Union([
     name: Resource.DisplayName,
     description: Schema.optionalKey(Resource.Description),
     items: Schema.Array(TargetInput),
+    personal: Schema.optionalKey(Schema.Boolean),
   }),
   Schema.Struct({
     op: Schema.Literal("update_bundle"),
@@ -262,7 +308,7 @@ export const describeTarget = (target: TargetInput): string =>
     ? `resource ${target.resource}${target.connection === undefined ? "" : ` with connection ${target.connection}`}`
     : target.bundle !== undefined
       ? `bundle ${target.bundle}`
-      : `tag ${target.tag ?? "?"}`;
+      : `label ${target.label ?? "?"}`;
 
 export const describeChange = (change: Change): string => {
   switch (change.op) {
@@ -272,6 +318,8 @@ export const describeChange = (change: Change): string => {
       const targets = [...(change.target === undefined ? [] : [change.target]), ...(change.targets ?? [])];
       return `${change.op} ${targets.map(describeTarget).join(", ")} for ${change.owner ?? "me"}`;
     }
+    case "create_rule":
+      return `create rule "${change.name}"`;
     case "update_client":
       return `update client ${change.client}`;
     case "disconnect":
@@ -279,7 +327,10 @@ export const describeChange = (change: Change): string => {
     case "create_resource":
     case "update_resource":
     case "delete_resource":
-    case "tag":
+    case "label":
+    case "create_context":
+    case "update_context":
+    case "delete_context":
     case "delete_rule":
     case "update_rule":
     case "share":
@@ -297,7 +348,7 @@ export const AddServerParameters = Schema.Struct({
   ),
   name: Schema.optionalKey(Resource.DisplayName),
   description: Schema.optionalKey(Resource.Description),
-  tags: Schema.optionalKey(Resource.Tags),
+  labels: Schema.optionalKey(Resource.Labels),
   enable: Schema.optionalKey(
     EnableAt.annotate({ description: "On for you everywhere (me, default), on this client only, or not yet (none)" }),
   ),
@@ -352,9 +403,9 @@ export const EditSkillParameters = Schema.Struct({
 
 export const ExplainParameters = Schema.Struct({
   resource_id: Schema.optionalKey(Resource.ResourceId),
-  tags: Schema.optionalKey(
-    ContextTag.ContextTags.annotate({
-      description: "Context tags to explain with instead of this connection's (the client's are always there)",
+  signals: Schema.optionalKey(
+    ContextSignal.ContextSignals.annotate({
+      description: "Context signals to explain with instead of this connection's (the client's are always there)",
     }),
   ),
   path: Schema.optionalKey(Selection.Context.cases.Path.fields.path),
@@ -364,9 +415,9 @@ export const ExplainParameters = Schema.Struct({
 // Helpers
 
 export const itemOf = (target: TargetInput): Effect.Effect<Bundle.Item, McpError.McpToolError> => {
-  const given = [target.resource, target.bundle, target.tag].filter((value) => value !== undefined);
+  const given = [target.resource, target.bundle, target.label].filter((value) => value !== undefined);
   if (given.length !== 1) {
-    return Effect.fail(McpError.toolError("hub_apply", "Name exactly one of resource, bundle and tag in a target"));
+    return Effect.fail(McpError.toolError("hub_apply", "Name exactly one of resource, bundle and label in a target"));
   }
   if (target.connection !== undefined && target.resource === undefined) {
     return Effect.fail(McpError.toolError("hub_apply", "Only a resource target names a connection"));
@@ -383,10 +434,10 @@ export const itemOf = (target: TargetInput): Effect.Effect<Bundle.Item, McpError
   if (target.bundle !== undefined) {
     return Effect.succeed(Bundle.Item.cases.Bundle.make({ bundleId: target.bundle }));
   }
-  if (target.tag === undefined) {
-    return Effect.fail(McpError.toolError("hub_apply", "Name exactly one of resource, bundle and tag in a target"));
+  if (target.label === undefined) {
+    return Effect.fail(McpError.toolError("hub_apply", "Name exactly one of resource, bundle and label in a target"));
   }
-  return Effect.succeed(Bundle.Item.cases.Tag.make({ tag: target.tag }));
+  return Effect.succeed(Bundle.Item.cases.Label.make({ label: target.label }));
 };
 
 export const sameItem = Rule.sameTarget;
@@ -407,14 +458,12 @@ export const ownerFor = (owner: Owner, team: string | undefined): Effect.Effect<
   }
 };
 
-/** A remote as a condition holds it: a pattern with a glob as written, a remote URL normalized as contexts are. */
 export const remotePattern = (remote: string) =>
   /[*?[{]/.test(remote) ? remote : SelectionEngine.normalizeGitRemote(remote);
 
-/** A remote a context names, as a pattern matching it alone: `[` or `*` in it are no wildcards. */
 export const concreteRemote = (remote: string) => Glob.escape(SelectionEngine.normalizeGitRemote(remote));
 
-export const ownerLabel = (resource: Resource.Resource, userId: Session.UserId): string =>
+export const ownerLabel = (resource: { readonly ownerId: Session.UserId | null }, userId: Session.UserId): string =>
   resource.ownerId === null ? "organization" : resource.ownerId === userId ? "me" : `member ${resource.ownerId}`;
 
 export const short = (text: string, length = 200): string =>
@@ -425,7 +474,7 @@ export const targetJson = (item: Bundle.Item): Schema.JsonObject =>
     Resource: ({ resourceId, connection }): Schema.JsonObject =>
       connection === undefined ? { resource: resourceId } : { resource: resourceId, connection },
     Bundle: ({ bundleId }): Schema.JsonObject => ({ bundle: bundleId }),
-    Tag: ({ tag }): Schema.JsonObject => ({ tag }),
+    Label: ({ label }): Schema.JsonObject => ({ label }),
   });
 
 export const connectionSummary = (server: Credential.ServerConnections): Schema.JsonObject => ({
@@ -446,7 +495,6 @@ export const connectionSummary = (server: Credential.ServerConnections): Schema.
   anonymous: server.anonymous,
 });
 
-/** Where the user's connection of a name to a server stands; `not_connected` when they have none of that name. */
 export const statusOf = (
   server: Credential.ServerConnections,
   name: Resource.ConnectionName,
@@ -465,14 +513,12 @@ export const matchesQuery = (query: string | undefined, texts: ReadonlyArray<str
   return words.every((word) => haystack.includes(word));
 };
 
-/** The parameters of a call as the arguments an approval is for: the same JSON the harness sent. */
 export const argumentsOf = <S extends Schema.Codec<unknown, unknown>>(schema: S) => {
   const json = toJson(schema);
   return (params: S["Type"]) =>
     json(params).pipe(Effect.filterOrElse(isJsonObject, () => Effect.die("Tool parameters encode to a JSON object")));
 };
 
-/** A resource spec from JSON a model wrote (keys in snake_case), or why it does not fit its kind. */
 export const decodeSpec = (json: Readonly<Record<string, Schema.Json>>) =>
   decodeResourceSpec(renameKeys(camelKey)(json)).pipe(
     Effect.mapError((error) => McpError.toolError("hub_apply", `The spec does not fit its kind: ${error.message}`)),

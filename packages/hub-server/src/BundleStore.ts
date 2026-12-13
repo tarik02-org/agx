@@ -1,7 +1,6 @@
 /**
  * An organization's bundles (`bundles`) and their items in order (`bundle_items`). Deleting a bundle deletes the items
- * and rule targets naming it by cascade; the rules it leaves without targets are the caller's to drop
- * (`RuleStore.deleteEmptyIn`).
+ * and rule targets naming it by cascade; the rules it leaves empty are the caller's to drop (`RuleStore.deleteEmptyIn`).
  */
 import type * as Bundle from "@agx-hub/domain/Bundle";
 import type * as Session from "@agx-hub/domain/Session";
@@ -15,7 +14,14 @@ export interface BundleKey {
   readonly bundleId: Bundle.BundleId;
 }
 
-/** A bundle's own columns, as inserted or updated. */
+/** A bundle's own columns, as inserted. */
+export interface NewBundle extends BundleKey {
+  readonly name: string;
+  readonly description: string;
+  readonly ownerId: Session.UserId | null;
+}
+
+/** A bundle's own columns, as updated. */
 export interface BundleColumns extends BundleKey {
   readonly name: string;
   readonly description: string;
@@ -29,7 +35,7 @@ export class BundleStore extends Context.Service<
     /** The organization's bundles with their items, by ID. */
     readonly list: (organizationId: Session.OrganizationId) => Effect.Effect<ReadonlyArray<Bundle.Bundle>, Failure>;
     /** Inserts a bundle without items; `false` when its ID is taken. */
-    readonly insert: (bundle: BundleColumns) => Effect.Effect<boolean, Failure>;
+    readonly insert: (bundle: NewBundle) => Effect.Effect<boolean, Failure>;
     /** `false` when there is no such bundle. */
     readonly update: (bundle: BundleColumns) => Effect.Effect<boolean, Failure>;
     /** Stores `items` in place of the bundle's items, in order. */

@@ -2,11 +2,11 @@
 
 **Harness**: A coding-agent client (Claude Code, Codex, OpenCode, …) that connects to agx hub's MCP endpoint.
 
-**Harness name**: Which harness a session comes from: `claude-code`, `codex`, `opencode`, `pi`, `acp`, `cursor`, or another agent's own name as a slug. Taken from the `X-Agx-Harness` header a launcher sends, as sent, else the MCP `clientInfo.name` the harness sends, else its OAuth client's registered name, both normalized; all trusted as sent. Kept with the session's context, which carries it as the tag `harness:<name>`.
+**Harness name**: Which harness a session comes from: `claude-code`, `codex`, `opencode`, `pi`, `acp`, `cursor`, or another agent's own name as a slug. Taken from the `X-Agx-Harness` header a launcher sends, as sent, else the MCP `clientInfo.name` the harness sends, else its OAuth client's registered name, both normalized; all trusted as sent. Kept with the session's context, which carries it as the signal `harness:<name>`.
 
-**Harness definition**: The harness a launcher such as agx started, under the name its configuration gives it (`codex-lb`, a `codex` harness behind a load balancer). Sent in `X-Agx-Harness-Definition`; the context carries it as the tag `harness-def:<definition>`, so a rule can tell `codex-lb` from plain `codex`.
+**Harness definition**: The harness a launcher such as agx started, under the name its configuration gives it (`codex-lb`, a `codex` harness behind a load balancer). Sent in `X-Agx-Harness-Definition`; the context carries it as the signal `harness-def:<definition>`, so a rule can tell `codex-lb` from plain `codex`.
 
-**Client**: Where a user runs harnesses: a laptop, a CI job, an agent host. It has a name, a **slug** made from the name when it is created (`Work Laptop` is `work-laptop`) and kept through renames, its own context tags (`work`, `server`), a tool loading and the manage permission. Every client credential belongs to one, and acts in the organization the client was created in. It gives a context the tags `client:<slug>` and its own, so rules match one client or a group of them. Deleting it revokes its client credentials and drops its tag from its user's rules.
+**Client**: Where a user runs harnesses: a laptop, a CI job, an agent host. It has a name, a **slug** made from the name when it is created (`Work Laptop` is `work-laptop`) and kept through renames, its own context signals (`work`, `server`), a tool loading and the manage permission. Every client credential belongs to one, and acts in the organization the client was created in. It gives a context the signals `client:<slug>` and its own, so rules match one client or a group of them. Deleting it revokes its client credentials and drops its signal from its user's rules.
 
 **Client credential**: What a harness authenticates to `/mcp` with, which belongs to a client: an API token (`agxh_…`, made on the Clients page) or an OAuth grant (a harness signed in on the consent page, which picks or creates the client). It carries no settings of its own; the client's apply.
 
@@ -16,11 +16,13 @@
 
 **Tool loading**: How a client's sessions get upstream tools: `native` (listed as `<serverId>__<tool>`, the default) or `search` (only `hub_search_tools` and `hub_call_tool`). Set per client, not per server.
 
-**Context**: What a session is working on: a path on its client (with its Git remote, when known), or a Git remote, and its context tags. Trusted; a launcher such as agx sends the context of the launch in `X-Agx-*` request headers, the agent changes it with `hub_set_context`, which wins. Kept per session, with the session's grants.
+**Session context**: What a session is working on: a path on its client (with its Git remote, when known), or a Git remote, and its context signals. Trusted; a launcher such as agx sends the context of the launch in `X-Agx-*` request headers, the agent changes it with `hub_set_context`, which wins. Kept per session, with the session's grants.
 
-**Context tag**: A label on a session's context, which rules' tag conditions match. Three sources: the harness's (`harness:<name>`, `harness-def:<definition>`), the client's (`client:<slug>` and the client's own tags: `ci`, `env:work`) and the request's (**request tags**). The keys `harness:`, `harness-def:` and `client:` are agx hub's alone: such tags on a client or a request are dropped, so no session passes for another client or harness. Written like resource tags, but a separate set: resource tags say what a resource is, context tags where a session is.
+**Named context**: A reusable named place (org-wide or personal) defined as an OR of match clauses (each clause an AND of path globs, Git remote globs, and signals). Rules can reference a named context instead of repeating paths/remotes, and optionally refine it with inline conditions.
 
-**Request tags**: Context tags a session sends itself: in the `X-Agx-Tags` header, with `hub_set_context` (kept for the session) or in a request's `_meta["agx-hub/tags"]` (for that request): `project:foo`.
+**Context signal**: A token on a session's context, which rules' signal conditions match. Three sources: the harness's (`harness:<name>`, `harness-def:<definition>`), the client's (`client:<slug>` and the client's own signals: `ci`, `env:work`) and the request's (**request signals**). The keys `harness:`, `harness-def:` and `client:` are agx hub's alone: such signals on a client or a request are dropped, so no session passes for another client or harness. Distinct from resource **labels**: labels classify resources, signals describe where a session runs.
+
+**Request signals**: Context signals a session sends itself: in the `X-Agx-Signals` header (or legacy `X-Agx-Tags`), with `hub_set_context` (kept for the session) or in a request's `_meta["agx-hub/signals"]` (or legacy `_meta["agx-hub/tags"]`) for that request: `project:foo`.
 
 **Organization**: The people one agx hub serves, a person or a small team; one per hub, created with the first owner. Nobody creates, deletes or leaves it; owners and admins rename it on the Settings page. Everything agx hub stores is scoped to it.
 
@@ -43,9 +45,9 @@ _Avoid_: Backend, provider
 
 **Auth method**: One way agx hub may authenticate to an upstream server: none, an OAuth configuration, a personal token or headers, or a shared credential. A server allows several.
 
-**Tool policy**: What agx hub does with a call to an upstream tool: `allow`, `ask` (the user approves first) or `block` (the tool is hidden). Set on the server (its definition) as a default and per tool; rules may only tighten it. A call gets the strictest of what the server's own policy and every applying tightening give the tool (`block` > `ask` > `allow`), so a `block` on the server always holds, and loosening means changing the server.
+**Tool policy**: What agx hub does with a call to an upstream tool: `allow`, `ask` (the user approves first) or `block` (the tool is hidden). Set on the server (its definition) as a default, optional MCP annotation class policies (`readOnly`, `write`, `destructive`), and per-tool or wildcard pattern overrides, with one-click presets (`allow_all`, `safe`, `read_only`, `ask_all`). Rules may only tighten it (`block` > `ask` > `allow`), so a `block` on the server always holds, and loosening means changing the server.
 
-**Tightening**: A stricter tool policy a rule sets for an MCP server it turns on or offers, where the rule applies: a floor for every tool of it and `ask` or `block` per tool name or per **tool pattern** (`delete_*`, `*_write`, `*`: `*` matches any characters, the only wildcard). For a tool, its own name wins over patterns, then the pattern with the most literal characters, then, between patterns as long, the stricter policy. Any number apply at once, whatever later rules turn on or off.
+**Tightening**: A stricter tool policy a rule sets for specific MCP servers (`<serverId>`), labeled servers (`label:<label>`), or all MCP servers (`*`), even in standalone policy-only rules: a floor, optional annotation overrides, and `ask` or `block` per tool name or **tool pattern** (`delete_*`, `*_write`, `*`). Within one policy, exact tool name wins over longest pattern (stricter on tie), then annotation (`destructive` > `readOnly` > `write`), then default. Any number apply at once, whatever later rules turn on or off.
 
 **On request**: The third effect a rule has on its targets, besides on and off (its `offer` list, action `request`). The harness sees the resource exists and what it is for (in the server instructions), but none of its tools or content, until the user grants it. It follows the same precedence as on and off; an enforced resource stays on.
 
@@ -65,20 +67,19 @@ _Avoid_: Backend, provider
 
 **Secret request**: A one-time link for a user to paste a token or headers for their connection in agx hub, so the secret never passes through their agent. Bound to the user and server; expires.
 
-**Tag**: A label on resources, given by people or by agx hub (`host:`, `repo:`, `source:`). Lists filter by it; a rule or bundle naming a tag reaches every resource with it, including ones tagged later.
+**Label**: A classifier on resources, given by people or automatically by agx hub (`host:`, `repo:`, `source:`). Lists filter by it; a rule, bundle, or tightening naming a label reaches every resource with it, including ones labeled later.
 
-**Bundle**: A named selection of resources, which may include other bundles and tags.
+**Bundle**: A named selection of resources, which may include other bundles and labels. Organization bundles are shared; personal bundles (`ownerId`) are private to one user and may include their personal resources.
 _Avoid_: Preset, profile
 
-**Rule**: Turns targets (resources, bundles and tags) on, puts them on request and turns them off for its owner when its conditions hold, and may tighten the tool policy of MCP servers it turns on or offers. It holds three lists of targets: `on` (action `add`), `offer` (on request, action `request`) and `off` (action `remove`), a target in one of them at most, and applies them in that order, so turning a bundle on and one resource of it off leaves that one off. Owner, conditions, mode and expiry are what a rule is: an owner has one rule for each, holding a batch of targets, so turning something on where such a rule exists puts it in that rule's `on` list, out of another of its lists.
+**Rule**: A named, toggleable, prioritized configuration object (`name`, `description`, `enabled`, `priority`, `kind`) that turns targets (resources, bundles, labels) on, offers them on request, turns them off, and/or tightens MCP tool policies when its optional named context and inline conditions hold. Any number of named rules may coexist at the same scope. Quick toggles and access grants write to `quick`/`grant` rules so curated `manual` rules are preserved.
 _Avoid_: Scope rule, level
 
-**Owner**: Whom a rule belongs to, and so its tier: the organization, a team, or one person ("me"); stored as `org`, `team`, `user`. Org rules apply first, then team rules, then a person's own, which therefore win. Teams apply among themselves by name, then ID.
+**Owner**: Whom a rule belongs to, and so its tier: the organization, a team, or one person ("me"); stored as `org`, `team`, `user`. Org rules apply first, then team rules (by name, then ID), then a person's own.
 
-**Target**: One thing in a rule's list (`on`, `offer`, `off`): a resource (an MCP server with a connection, optionally), a bundle or a resource tag.
+**Target**: One thing in a rule's list (`on`, `offer`, `off`): a resource (an MCP server with a connection, optionally), a bundle or a resource label.
 
-**Condition**: When a rule applies: `tags` (context tags), `path` (globs over the context's path and its ancestors) or `gitRemote` (globs over `host/owner/repo`). Tags group by key, the part before the first `:`; each group, and every other condition, must hold, and any value of one may match; none means always. Among one owner's rules, more conditions (each tag group one) win, then the deeper pattern, then the newer rule.
-Grouping by key rather than writing groups out: one flat tag list is all a picker edits and all a rule shows, yet it says "codex or opencode, on a work client" (`harness:codex`, `harness:opencode`, `work`); explain steps show the tags that held each group. Tags of different meanings get different keys, so "any of" falls to tags of one kind; requiring two keyless tags at once is the one thing it cannot say, and a key (`env:work`, `role:ci`) says it.
+**Condition**: When a rule applies: an optional **named context** (OR of clauses) plus optional inline `signals` (context signals), `path` (globs over the context's path and its ancestors) or `gitRemote` (globs over `host/owner/repo`). Signals group by key, the part before the first `:`; each group, and every other condition, must hold, and any value of one may match; none means global. Within one owner tier, strict domination (higher `priority`, more conditions, or deeper path/remote on identical dimensions) decides precedence; orthogonal or equal-scope rules resolve as `off` > `offer` > `on`.
 
 **Cascade mode**: How what an organization's or team's rule turns on reaches members: `enforce`, `default` or `optional`. A person's own rules, and what a rule offers or turns off, count as `default`.
 

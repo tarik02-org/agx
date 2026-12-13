@@ -1,4 +1,4 @@
-import * as ContextTag from "@agx-hub/domain/ContextTag";
+import * as ContextSignal from "@agx-hub/domain/ContextSignal";
 import * as Harness from "@agx-hub/domain/Harness";
 import * as Selection from "@agx-hub/domain/Selection";
 import * as Effect from "effect/Effect";
@@ -15,12 +15,12 @@ import { McpContextStore } from "./McpContextStore.ts";
 import type { OAuthContexts, Upsert } from "./McpContextStore.ts";
 
 const encodeContextJson = Schema.encodeEffect(Schema.fromJsonString(Selection.Context));
-const encodeTagsJson = Schema.encodeEffect(Schema.fromJsonString(ContextTag.ContextTags));
+const encodeSignalsJson = Schema.encodeEffect(Schema.fromJsonString(ContextSignal.ContextSignals));
 const encodeGrantsJson = Schema.encodeEffect(Schema.fromJsonString(Grants));
 
 const KeptRow = Schema.Struct({
   context: Selection.Context,
-  tags: Schema.Array(ContextTag.ContextTag),
+  signals: Schema.Array(ContextSignal.ContextSignal),
   harness: Schema.NullOr(Harness.HarnessName),
   agent_name: Schema.NullOr(Schema.String),
   agent_version: Schema.NullOr(Schema.String),
@@ -48,7 +48,7 @@ export const makeMcpContextStore = Effect.fn("makeMcpContextStore")(function* ()
     Request: EventBus.ContextKey,
     Result: KeptRow,
     execute: (key) => sql`
-      SELECT context, tags, harness, agent_name, agent_version, grants FROM mcp_contexts WHERE ${matches(key)}
+      SELECT context, signals, harness, agent_name, agent_version, grants FROM mcp_contexts WHERE ${matches(key)}
     `,
   });
 
@@ -75,8 +75,8 @@ export const makeMcpContextStore = Effect.fn("makeMcpContextStore")(function* ()
     if (columns.context !== undefined) {
       set["context"] = yield* encodeContextJson(columns.context);
     }
-    if (columns.tags !== undefined) {
-      set["tags"] = yield* encodeTagsJson(columns.tags);
+    if (columns.signals !== undefined) {
+      set["signals"] = yield* encodeSignalsJson(columns.signals);
     }
     if (columns.harness !== undefined) {
       set["harness"] = columns.harness;
@@ -180,16 +180,25 @@ export const makeMcpContextStore = Effect.fn("makeMcpContextStore")(function* ()
     Effect.withSpan("McpContextStore.deleteUnauthenticated"),
   );
 
-  const findTags = SqlSchema.findAll({
+  const findSignals = SqlSchema.findAll({
     Request: Schema.Array(Schema.String),
-    Result: Schema.Struct({ tags: Schema.Array(Schema.String), harness: Schema.NullOr(Schema.String) }),
-    execute: (userIds) => sql`SELECT tags, harness FROM mcp_contexts WHERE user_id IN ${sql.in(userIds)}`,
+    Result: Schema.Struct({ signals: Schema.Array(Schema.String), harness: Schema.NullOr(Schema.String) }),
+    execute: (userIds) => sql`SELECT signals, harness FROM mcp_contexts WHERE user_id IN ${sql.in(userIds)}`,
   });
-  const tagsOf = Effect.fn("McpContextStore.tagsOf")(function* (userIds: ReadonlyArray<string>) {
-    return userIds.length === 0 ? [] : yield* findTags(userIds);
-  }, Database.failsAs("McpContextStore.tagsOf"));
+  const signalsOf = Effect.fn("McpContextStore.signalsOf")(function* (userIds: ReadonlyArray<string>) {
+    return userIds.length === 0 ? [] : yield* findSignals(userIds);
+  }, Database.failsAs("McpContextStore.signalsOf"));
 
-  return McpContextStore.of({ find, findId, upsert, findKey, addGrants, deleteOAuth, deleteUnauthenticated, tagsOf });
+  return McpContextStore.of({
+    find,
+    findId,
+    upsert,
+    findKey,
+    addGrants,
+    deleteOAuth,
+    deleteUnauthenticated,
+    signalsOf,
+  });
 });
 
 export const McpContextStoreLive = Layer.effect(McpContextStore, makeMcpContextStore());

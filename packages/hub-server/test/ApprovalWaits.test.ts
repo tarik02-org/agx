@@ -50,6 +50,7 @@ const addAskServer = Effect.fn("addAskServer")(function* (membership: Session.Me
     null,
   );
   yield* configuration.createRule(membership, userId, {
+    name: "Enable gated",
     owner: Rule.Owner.cases.Org.make({}),
     on: [Bundle.Item.cases.Resource.make({ resourceId: rid("gated") })],
     mode: "default",
@@ -250,6 +251,7 @@ describe("calls waiting for approval in the web app", () => {
           null,
         );
         yield* configuration.createRule(membership, userId, {
+          name: "Offer alpha",
           owner: Rule.Owner.cases.Org.make({}),
           offer: [Bundle.Item.cases.Resource.make({ resourceId: rid("alpha") })],
           mode: "default",

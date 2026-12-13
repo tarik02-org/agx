@@ -19,6 +19,7 @@ import { Route as ClientsRouteImport } from './routes/clients'
 import { Route as ConnectionsRouteImport } from './routes/connections'
 import { Route as ConsentRouteImport } from './routes/consent'
 import { Route as MembersRouteImport } from './routes/members'
+import { Route as RulesRouteImport } from './routes/rules'
 import { Route as SettingsRouteImport } from './routes/settings'
 import { Route as SetupRouteImport } from './routes/setup'
 import { Route as SignInRouteImport } from './routes/sign-in'
@@ -89,6 +90,11 @@ const ConsentRoute = ConsentRouteImport.update({
 const MembersRoute = MembersRouteImport.update({
   id: '/members',
   path: '/members',
+  getParentRoute: () => rootRouteImport,
+} as any)
+const RulesRoute = RulesRouteImport.update({
+  id: '/rules',
+  path: '/rules',
   getParentRoute: () => rootRouteImport,
 } as any)
 const SettingsRoute = SettingsRouteImport.update({
@@ -210,6 +216,7 @@ export interface FileRoutesByFullPath {
   '/connections': typeof ConnectionsRoute
   '/consent': typeof ConsentRoute
   '/members': typeof MembersRoute
+  '/rules': typeof RulesRoute
   '/settings': typeof SettingsRoute
   '/setup': typeof SetupRoute
   '/sign-in': typeof SignInRoute
@@ -243,6 +250,7 @@ export interface FileRoutesByTo {
   '/connections': typeof ConnectionsRoute
   '/consent': typeof ConsentRoute
   '/members': typeof MembersRoute
+  '/rules': typeof RulesRoute
   '/settings': typeof SettingsRoute
   '/setup': typeof SetupRoute
   '/sign-in': typeof SignInRoute
@@ -277,6 +285,7 @@ export interface FileRoutesById {
   '/connections': typeof ConnectionsRoute
   '/consent': typeof ConsentRoute
   '/members': typeof MembersRoute
+  '/rules': typeof RulesRoute
   '/settings': typeof SettingsRoute
   '/setup': typeof SetupRoute
   '/sign-in': typeof SignInRoute
@@ -312,6 +321,7 @@ export interface FileRouteTypes {
     | '/connections'
     | '/consent'
     | '/members'
+    | '/rules'
     | '/settings'
     | '/setup'
     | '/sign-in'
@@ -345,6 +355,7 @@ export interface FileRouteTypes {
     | '/connections'
     | '/consent'
     | '/members'
+    | '/rules'
     | '/settings'
     | '/setup'
     | '/sign-in'
@@ -378,6 +389,7 @@ export interface FileRouteTypes {
     | '/connections'
     | '/consent'
     | '/members'
+    | '/rules'
     | '/settings'
     | '/setup'
     | '/sign-in'
@@ -412,6 +424,7 @@ export interface RootRouteChildren {
   ConnectionsRoute: typeof ConnectionsRoute
   ConsentRoute: typeof ConsentRoute
   MembersRoute: typeof MembersRoute
+  RulesRoute: typeof RulesRoute
   SettingsRoute: typeof SettingsRoute
   SetupRoute: typeof SetupRoute
   SignInRoute: typeof SignInRoute
@@ -505,6 +518,13 @@ declare module '@tanstack/react-router' {
       path: '/members'
       fullPath: '/members'
       preLoaderRoute: typeof MembersRouteImport
+      parentRoute: typeof rootRouteImport
+    }
+    '/rules': {
+      id: '/rules'
+      path: '/rules'
+      fullPath: '/rules'
+      preLoaderRoute: typeof RulesRouteImport
       parentRoute: typeof rootRouteImport
     }
     '/settings': {
@@ -668,6 +688,7 @@ const rootRouteChildren: RootRouteChildren = {
   ConnectionsRoute: ConnectionsRoute,
   ConsentRoute: ConsentRoute,
   MembersRoute: MembersRoute,
+  RulesRoute: RulesRoute,
   SettingsRoute: SettingsRoute,
   SetupRoute: SetupRoute,
   SignInRoute: SignInRoute,

@@ -303,7 +303,9 @@ export const makeUpstreamServing = Effect.fn("makeUpstreamServing")(function* ()
                   tools: Option.match(cached, {
                     onNone: () => 0,
                     onSome: (tools) =>
-                      tools.filter((tool) => Resource.toolPolicy(entry.policies, tool.name) !== "block").length,
+                      tools.filter(
+                        (tool) => Resource.toolPolicy(entry.policies, tool.name, tool.annotations) !== "block",
+                      ).length,
                   }),
                 }),
                 tools: [],
@@ -541,7 +543,7 @@ export const makeUpstreamServing = Effect.fn("makeUpstreamServing")(function* ()
     const seen = new Set<string>();
     return tools.flatMap((tool): ReadonlyArray<McpServer.Tool<never>> => {
       const name = namespacedName(server.servedId, tool.name);
-      if (Resource.toolPolicy(server.policies, tool.name) === "block" || seen.has(name)) {
+      if (Resource.toolPolicy(server.policies, tool.name, tool.annotations) === "block" || seen.has(name)) {
         return [];
       }
       seen.add(name);
@@ -585,7 +587,7 @@ export const makeUpstreamServing = Effect.fn("makeUpstreamServing")(function* ()
           );
           const candidates = lists.flatMap(({ server, tools }) =>
             tools
-              .filter((tool) => Resource.toolPolicy(server.policies, tool.name) !== "block")
+              .filter((tool) => Resource.toolPolicy(server.policies, tool.name, tool.annotations) !== "block")
               .map((tool) => ({
                 server: server.servedId,
                 name: tool.name,

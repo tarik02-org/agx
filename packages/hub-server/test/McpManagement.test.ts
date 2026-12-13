@@ -193,9 +193,9 @@ describe("agx hub's management tools", () => {
         const own = yield* asMember.callTool("hub_get", { id: "notes" });
         expect(structured(own)).toMatchObject({ item: { on_here: true, resource: { owner_id: member.userId } } });
         expect(yield* callError(asOther, "hub_get", { id: "notes" })).toContain("no resource notes");
-        expect(yield* callError(asOther, "hub_apply", { changes: [{ op: "tag", id: "notes", add: ["x"] }] })).toContain(
-          "no resource notes",
-        );
+        expect(
+          yield* callError(asOther, "hub_apply", { changes: [{ op: "label", id: "notes", add: ["x"] }] }),
+        ).toContain("no resource notes");
 
         // Members do not add the organization's resources or share theirs with everyone.
         expect(
@@ -212,7 +212,7 @@ describe("agx hub's management tools", () => {
           yield* callError(asMember, "hub_apply", {
             changes: [{ op: "create_bundle", id: "base", name: "Base", items: [{ resource: "notes" }] }],
           }),
-        ).toContain("Only owners and admins change bundles");
+        ).toContain("Only owners and admins create organization bundles");
 
         // An admin shares the member's resource with everyone; then only owners and admins change it.
         const shared = yield* asAdmin.callTool("hub_apply", {
@@ -220,13 +220,13 @@ describe("agx hub's management tools", () => {
         });
         expect(structured(shared)["applied"]).toEqual([expect.objectContaining({ owner: "organization" })]);
         expect(
-          yield* callError(asMember, "hub_apply", { changes: [{ op: "tag", id: "notes", add: ["mine"] }] }),
+          yield* callError(asMember, "hub_apply", { changes: [{ op: "label", id: "notes", add: ["mine"] }] }),
         ).toContain("Only owners and admins change the organization's resources");
-        const tagged = yield* asAdmin.callTool("hub_apply", {
-          changes: [{ op: "tag", id: "notes", add: ["team"] }],
+        const labeled = yield* asAdmin.callTool("hub_apply", {
+          changes: [{ op: "label", id: "notes", add: ["team"] }],
         });
-        expect(structured(tagged)["applied"]).toEqual([expect.objectContaining({ tags: ["team"] })]);
-        const listed = yield* asOther.callTool("hub_list", { tag: "team" });
+        expect(structured(labeled)["applied"]).toEqual([expect.objectContaining({ labels: ["team"] })]);
+        const listed = yield* asOther.callTool("hub_list", { label: "team" });
         expect(structured(listed)).toMatchObject({ total: 1, items: [{ id: "notes", on_here: true }] });
       }).pipe(Effect.scoped),
     );
@@ -323,10 +323,10 @@ describe("agx hub's management tools", () => {
           expected_revision: revision,
           changes: [
             { op: "create_resource", id: "one", name: "One", spec: instructions("1") },
-            { op: "tag", id: "missing", add: ["x"] },
+            { op: "label", id: "missing", add: ["x"] },
           ],
         });
-        expect(failed).toContain("Change 2 (tag missing) failed, so nothing was applied");
+        expect(failed).toContain("Change 2 (label missing) failed, so nothing was applied");
         expect((yield* configuration.visibleResources(member)).map((resource) => resource.id)).toEqual([]);
         expect(structured(yield* client.callTool("hub_list", {}))["revision"]).toBe(revision);
 
@@ -351,7 +351,7 @@ describe("agx hub's management tools", () => {
             expected_revision: current,
             changes: [
               { op: "create_resource", id: "two", name: "Two", spec: instructions("2"), enable: "none" },
-              { op: "enable", target: { resource: "two" }, when: { tags: "client:this" } },
+              { op: "enable", target: { resource: "two" }, when: { signals: "client:this" } },
             ],
           }),
         );
@@ -573,7 +573,7 @@ describe("agx hub's management tools", () => {
       30_000,
     );
 
-    it.effect("make rules with conditions: paths on every client unless one is named, tags, harnesses, here", () =>
+    it.effect("make rules with conditions: paths on every client unless one is named, signals, harnesses, here", () =>
       Effect.gen(function* () {
         const org = { id: "org-paths", name: "Paths", role: "member" as const };
         const member = yield* TestServer.harness("paths-member", { organization: org, manage: true });
@@ -590,22 +590,26 @@ describe("agx hub's management tools", () => {
             { op: "create_resource", id: "everywhere", name: "Everywhere", spec: instructions("a"), enable: "none" },
             { op: "create_resource", id: "here", name: "Here", spec: instructions("b"), enable: "none" },
             { op: "enable", target: { resource: "everywhere" }, when: { path: "/home/u/work/acme" } },
-            { op: "enable", target: { resource: "here" }, when: { path: ["/home/u/work/acme"], tags: "client:this" } },
+            {
+              op: "enable",
+              target: { resource: "here" },
+              when: { path: ["/home/u/work/acme"], signals: "client:this" },
+            },
           ],
         });
         expect(yield* selectedAt(laptop, "/home/u/work/acme/api")).toEqual(["everywhere", "here"]);
         expect(yield* selectedAt(onDesk, "/home/u/work/acme/api")).toEqual(["everywhere"]);
 
-        // A client by name is its client: tag, a plain tag a client tag; this connection's context is here.
+        // A client by name is its client: signal, a plain signal a client signal; this connection's context is here.
         yield* laptop.callTool("hub_set_context", { git_remote: "git@github.com:acme/api.git" });
         yield* laptop.callTool("hub_apply", {
           changes: [
-            { op: "enable", target: { resource: "here" }, when: { path: "/srv", tags: ["server", "client:desk"] } },
-            { op: "update_client", client: "this", tags: ["work"] },
+            { op: "enable", target: { resource: "here" }, when: { path: "/srv", signals: ["server", "client:desk"] } },
+            { op: "update_client", client: "this", signals: ["work"] },
             {
               op: "enable",
               target: { resource: "everywhere" },
-              when: { tags: ["work", "harness:opencode", "harness:codex"] },
+              when: { signals: ["work", "harness:opencode", "harness:codex"] },
             },
             { op: "disable", target: { resource: "everywhere" }, when: "here" },
           ],
@@ -616,21 +620,21 @@ describe("agx hub's management tools", () => {
         `;
         expect(rules.map((row) => row.conditions)).toEqual([
           { path: ["/home/u/work/acme"] },
-          { path: ["/home/u/work/acme"], tags: ["client:paths-member-laptop"] },
-          { path: ["/srv"], tags: ["client:desk", "server"] },
-          { tags: ["harness:codex", "harness:opencode", "work"] },
+          { path: ["/home/u/work/acme"], signals: ["client:paths-member-laptop"] },
+          { path: ["/srv"], signals: ["client:desk", "server"] },
+          { signals: ["harness:codex", "harness:opencode", "work"] },
           { gitRemote: ["github.com/acme/api"] },
         ]);
         const listed = structured(yield* laptop.callTool("hub_list", { kind: "client" }));
         expect(listed["items"]).toEqual([
-          { id: desk.token.client.id, name: "desk", tags: [], this: false },
-          expect.objectContaining({ id: member.clientId, tags: ["work"], this: true }),
+          { id: desk.token.client.id, name: "desk", signals: [], this: false },
+          expect.objectContaining({ id: member.clientId, signals: ["work"], this: true }),
         ]);
         expect(
           yield* callError(laptop, "hub_apply", {
-            changes: [{ op: "enable", target: { resource: "here" }, when: { tags: "Not a tag!" } }],
+            changes: [{ op: "enable", target: { resource: "here" }, when: { signals: "Not a signal!" } }],
           }),
-        ).toContain("Not a tag! is no context tag");
+        ).toContain("Not a signal! is no context signal");
       }).pipe(Effect.scoped),
     );
 
@@ -662,7 +666,7 @@ describe("agx hub's management tools", () => {
           changes: [
             { op: "create_resource", id: "on", name: "On", spec: instructions("on") },
             { op: "create_resource", id: "off", name: "Off", spec: instructions("off"), enable: "none" },
-            { op: "disable", target: { resource: "on" }, when: { tags: "client:this" } },
+            { op: "disable", target: { resource: "on" }, when: { signals: "client:this" } },
           ],
         });
         const on = structured(yield* client.callTool("hub_explain", { resource_id: "on" }));
@@ -671,15 +675,15 @@ describe("agx hub's management tools", () => {
           Schema.Struct({ resource: Schema.Struct({ why: Schema.Array(Schema.String) }) }),
         )(on);
         expect(why.resource.why).toEqual([
-          "me: add -> included",
-          "me when client:why-member-laptop: remove -> removed",
+          expect.stringMatching(/^".*" \(me\): add -> included$/),
+          expect.stringMatching(/^".*" \(me when client:why-member-laptop\): remove -> removed$/),
         ]);
         const off = structured(yield* client.callTool("hub_explain", { resource_id: "off" }));
         expect(off).toMatchObject({ resource: { on: false, why: [expect.stringContaining("No rule turns it on")] } });
 
         // Enabling where it was disabled drops the removal rather than stacking an addition on it.
         yield* client.callTool("hub_apply", {
-          changes: [{ op: "enable", target: { resource: "on" }, when: { tags: "client:this" } }],
+          changes: [{ op: "enable", target: { resource: "on" }, when: { signals: "client:this" } }],
         });
         const sql = yield* SqlClient.SqlClient;
         const rows = yield* sql<{ count: string }>`

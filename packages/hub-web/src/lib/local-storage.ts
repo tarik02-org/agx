@@ -29,6 +29,11 @@ export const markdownModeSetting = storedItem("agx-hub:markdown-mode", MarkdownM
 /** Set once My setup was opened, so Home's checklist can tick it; nothing else depends on it. */
 export const seenSetup = storedItem("agx-hub.seen-setup", Schema.Literal("yes"));
 
+/** Whether to always show team/organization UI even in a single-user workspace. */
+export const TeamUiMode = Schema.Literals(["auto", "always"]);
+export type TeamUiMode = typeof TeamUiMode.Type;
+export const teamUiSetting = storedItem("agx-hub:team-ui", TeamUiMode);
+
 /** The item's value, if this browser keeps a valid one; none on the server (the prerendered shell). */
 export const readStored = <A>(item: StoredItem<A>): Option.Option<A> =>
   typeof window === "undefined"

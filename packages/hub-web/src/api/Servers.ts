@@ -6,12 +6,12 @@ import { HubClient } from "./HubClient.ts";
 
 type McpSpec = typeof Resource.ResourceSpec.cases.McpServer.Type;
 
-/** What the first step of adding a server asks: the URL (checked by `probe`), a name, an ID and tags. */
+/** What the first step of adding a server asks: the URL (checked by `probe`), a name, an ID and labels. */
 export interface ServerStep {
   readonly url: string;
   readonly name: string;
   readonly id: string;
-  readonly tags: ReadonlyArray<string>;
+  readonly labels: ReadonlyArray<string>;
   /** What agx hub found at the URL, if it found anything: its instructions and auth suggest the server's. */
   readonly probe: ServerProbe.ProbeResult | null;
 }
@@ -33,7 +33,7 @@ export const saveServerStep = Effect.fn("Servers.saveServerStep")(function* (
         name: step.name.trim(),
         description: step.probe?.server?.instructions?.slice(0, 2000).split("\n")[0] ?? "",
         spec: Resource.ResourceSpec.cases.McpServer.make({ ...base, auth: ServerProbe.suggestedAuth(step.probe) }),
-        tags: step.tags,
+        labels: step.labels,
         personal: true,
         draft: true,
       },
@@ -46,7 +46,7 @@ export const saveServerStep = Effect.fn("Servers.saveServerStep")(function* (
       name: step.name.trim(),
       description: draft.resource.description,
       spec: Resource.ResourceSpec.cases.McpServer.make({ ...base, auth: draft.spec.auth, policy: draft.spec.policy }),
-      tags: step.tags,
+      labels: step.labels,
     },
   });
   return updated.id;

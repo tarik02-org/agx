@@ -33,7 +33,7 @@ export const explain = (context: ManagementTool.Context): McpServer.Tool<never> 
         const selection = yield* context.configuration.explain(member.membership, member.userId, {
           clientId: principal.client.id,
           context: selectionContext,
-          tags: params.tags ?? context.selection.tags,
+          signals: params.signals ?? context.selection.signals,
         });
         const servers = yield* context.credentials.connections(member);
         // A server the user connects to themselves needs the connection each rule named; others ignore names.
@@ -51,7 +51,14 @@ export const explain = (context: ManagementTool.Context): McpServer.Tool<never> 
             name: entry.resource.name,
             on,
             on_request: on ? [] : entry.requestable,
-            why: entry.steps.map((step) => SelectionEngine.describeStep(step, selection)),
+            why: [
+              ...entry.steps.map((step) => SelectionEngine.describeStep(step, selection)),
+              ...entry.tightenings.map((tightening) => {
+                const ctx = tightening.contextName === null ? "" : ` [${tightening.contextName}]`;
+                const note = tightening.ruleDescription === "" ? "" : ` — ${tightening.ruleDescription}`;
+                return `"${tightening.ruleName}"${ctx} (${SelectionEngine.ruleLabel(tightening.owner, tightening.matched, selection)}): tightens policy${note}`;
+              }),
+            ],
           };
           return Resource.ResourceSpec.match(entry.resource.spec, {
             McpServer: (): Schema.JsonObject => {

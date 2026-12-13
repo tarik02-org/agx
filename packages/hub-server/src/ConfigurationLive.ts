@@ -1,15 +1,16 @@
 import * as Bundle from "@agx-hub/domain/Bundle";
-import * as ContextTag from "@agx-hub/domain/ContextTag";
+import * as ContextSignal from "@agx-hub/domain/ContextSignal";
 import * as Harness from "@agx-hub/domain/Harness";
+import * as NamedContext from "@agx-hub/domain/NamedContext";
 import * as Organization from "@agx-hub/domain/Organization";
 import * as Resource from "@agx-hub/domain/Resource";
 import * as Rule from "@agx-hub/domain/Rule";
+import type * as Selection from "@agx-hub/domain/Selection";
 import * as Session from "@agx-hub/domain/Session";
 import * as Skill from "@agx-hub/domain/Skill";
 import * as Team from "@agx-hub/domain/Team";
-import type * as Selection from "@agx-hub/domain/Selection";
-import * as DateTime from "effect/DateTime";
 import * as SecureRandom from "effect/crypto/SecureRandom";
+import * as DateTime from "effect/DateTime";
 import * as Effect from "effect/Effect";
 import * as Layer from "effect/Layer";
 import * as Option from "effect/Option";
@@ -18,35 +19,35 @@ import * as Schema from "effect/Schema";
 import * as SchemaIssue from "effect/SchemaIssue";
 import { AuthStore } from "./AuthStore.ts";
 import { BundleStore } from "./BundleStore.ts";
-import { ClientStore } from "./ClientStore.ts";
-import * as EventBus from "./EventBus.ts";
 import * as Clients from "./Clients.ts";
+import { ClientStore } from "./ClientStore.ts";
+import { Configuration } from "./Configuration.ts";
+import { ContextStore } from "./ContextStore.ts";
+import * as EventBus from "./EventBus.ts";
 import { McpContextStore } from "./McpContextStore.ts";
+import * as MemberAccess from "./MemberAccess.ts";
 import * as Organizations from "./Organizations.ts";
 import * as RandomId from "./RandomId.ts";
 import { ResourceStore } from "./ResourceStore.ts";
 import type { InstructionSnapshot } from "./ResourceStore.ts";
 import { RuleStore } from "./RuleStore.ts";
-import { SkillSourceStore } from "./SkillSourceStore.ts";
 import * as SelectionEngine from "./SelectionEngine.ts";
-import * as MemberAccess from "./MemberAccess.ts";
+import { SkillSourceStore } from "./SkillSourceStore.ts";
 import * as Transactions from "./Transactions.ts";
-import { Configuration } from "./Configuration.ts";
 
 /** Rule failures sharing cannot run into: it names an existing resource, a checked team, and the caller themselves. */
 const impossibleRuleErrors = {
   InvalidRequest: Effect.die,
   MemberNotFound: Effect.die,
   BundleNotFound: Effect.die,
+  NamedContextNotFound: Effect.die,
 } as const;
 
-/** A schema issue as Effect words it (`SchemaError.message`). */
 const formatIssue = SchemaIssue.makeFormatterDefault();
-
 const decodeConditions = Schema.decodeEffect(Rule.Conditions);
+const decodeContextId = Schema.decodeEffect(NamedContext.ContextId);
 const isSourceId = Schema.is(Skill.SkillSourceId);
 
-/** `run`, then `announce` with the same arguments once it succeeded. */
 const announcing =
   <Args extends ReadonlyArray<unknown>, A, E>(
     run: (...args: Args) => Effect.Effect<A, E>,
@@ -55,8 +56,6 @@ const announcing =
   (...args: Args): Effect.Effect<A, E> =>
     Effect.tap(run(...args), () => announce(...args));
 
-// A shared credential goes to whoever a server applies to, sent to the server's URL; a personal server's owner points
-// that URL anywhere, so a shared credential on one would hand them the organization's secret.
 const refuseSharedOnPersonal = (spec: Resource.ResourceSpec, ownerId: Session.UserId | null) =>
   ownerId !== null && Resource.ResourceSpec.guards.McpServer(spec) && Resource.sharedCredentialIds(spec.auth).length > 0
     ? Effect.fail(
@@ -72,10 +71,6 @@ const nonEmptyMessage = (message: string | undefined): string | null => {
   return trimmed === undefined || trimmed.length === 0 ? null : trimmed;
 };
 
-/**
- * The first path, depth-first, by which the bundle graph leads from `start` back to it (starting and ending with
- * `start`); `None` when no cycle runs through it.
- */
 const findCycle = (
   start: Bundle.BundleId,
   graph: ReadonlyMap<Bundle.BundleId, ReadonlyArray<Bundle.Item>>,
@@ -105,23 +100,17 @@ const findCycle = (
   return visit(start, [start]);
 };
 
-/** Targets each once, in the order first given. */
 const uniqueTargets = (targets: ReadonlyArray<Bundle.Item>): ReadonlyArray<Bundle.Item> =>
   targets.filter((target, index) => targets.findIndex((other) => Rule.sameTarget(other, target)) === index);
 
-/** A target as an error message names it. */
 const targetLabel = (target: Bundle.Item): string =>
   Bundle.Item.match(target, {
     Resource: ({ resourceId, connection }) =>
       connection === undefined ? resourceId : `${resourceId} with connection ${connection}`,
     Bundle: ({ bundleId }) => `Bundle ${bundleId}`,
-    Tag: ({ tag }) => `Tag ${tag}`,
+    Label: ({ label }) => `Label ${label}`,
   });
 
-/**
- * A rule's lists with targets put in lists: each leaves the list it was in, and joins the end of its new one unless
- * it is there already.
- */
 const putInLists = (current: Rule.TargetLists, put: Rule.TargetLists): Rule.TargetLists => {
   const moved = Rule.targetsOf(put).map(({ target }) => target);
   const listed = (list: Rule.List) =>
@@ -136,23 +125,8 @@ const putInLists = (current: Rule.TargetLists, put: Rule.TargetLists): Rule.Targ
   return { on: listed("on"), offer: listed("offer"), off: listed("off") };
 };
 
-/** The servers a rule may tighten the policy of: the resources it turns on or offers. */
-const tightenableIn = (targets: Rule.TargetLists): ReadonlySet<string> =>
-  new Set(
-    [...targets.on, ...targets.offer].flatMap((target) =>
-      Bundle.Item.guards.Resource(target) ? [target.resourceId] : [],
-    ),
-  );
-
-/** Tightenings of the servers a rule still turns on or offers: one of a server it no longer does goes. */
-const keptTightenings = (tighten: Rule.Tightenings, targets: Rule.TargetLists): Rule.Tightenings => {
-  const tightenable = tightenableIn(targets);
-  return Object.fromEntries(Object.entries(tighten).filter(([resourceId]) => tightenable.has(resourceId)));
-};
-
 const isOrgWide: (owner: Rule.Owner) => boolean = Rule.Owner.isAnyOf(["Org", "Team"]);
 
-/** What a selection does with a resource target and its connection, as the action a rule would take for it. */
 const stateIn = (
   selection: Selection.Selection,
   target: Extract<Bundle.Item, { readonly _tag: "Resource" }>,
@@ -173,9 +147,30 @@ const stateIn = (
   return has(selection.requestable, (entry) => entry.requestable) ? "request" : "remove";
 };
 
+const defaultQuickRuleName = (
+  contextName: string | null,
+  when: Rule.Conditions,
+  kind: Rule.RuleKind,
+  targets: ReadonlyArray<Bundle.Item>,
+): string => {
+  if (kind === "grant") {
+    const first = targets[0];
+    const what = first === undefined ? "resource" : targetLabel(first);
+    return `Access: ${what}`.slice(0, 200);
+  }
+  const where =
+    contextName !== null
+      ? contextName
+      : NamedContext.isEmptyClause(when)
+        ? "Global"
+        : SelectionEngine.conditionsLabel(when);
+  return `Quick toggles · ${where}`.slice(0, 200);
+};
+
 export const makeConfiguration = Effect.fn("makeConfiguration")(function* () {
   const resources = yield* ResourceStore;
   const bundles = yield* BundleStore;
+  const contexts = yield* ContextStore;
   const rules = yield* RuleStore;
   const authStore = yield* AuthStore;
   const clientStore = yield* ClientStore;
@@ -187,7 +182,7 @@ export const makeConfiguration = Effect.fn("makeConfiguration")(function* () {
   const events = yield* EventBus.EventBus;
   const random = yield* SecureRandom.SecureRandom;
 
-  // Resources: an organization's resources, read and changed as a member, with the member's permissions checked.
+  // Resources
 
   const listResources = Effect.fn("Configuration.listResources")(function* (organizationId: Session.OrganizationId) {
     return yield* resources.list(organizationId);
@@ -244,7 +239,7 @@ export const makeConfiguration = Effect.fn("makeConfiguration")(function* () {
           spec: request.spec,
           ownerId,
           draft,
-          tags: request.tags ?? [],
+          labels: request.labels ?? [],
         });
         if (!inserted) {
           return false;
@@ -269,7 +264,6 @@ export const makeConfiguration = Effect.fn("makeConfiguration")(function* () {
     if (!inserted) {
       return yield* new Resource.ResourceIdTaken({ resourceId: request.id });
     }
-    // Inserted just now.
     return yield* getResource(organizationId, request.id).pipe(Effect.catchTag("ResourceNotFound", Effect.die));
   });
 
@@ -293,7 +287,7 @@ export const makeConfiguration = Effect.fn("makeConfiguration")(function* () {
           name: request.name,
           description: request.description,
           spec: request.spec,
-          tags: request.tags ?? current.tags,
+          labels: request.labels ?? current.labels,
         });
         if (
           updated &&
@@ -325,7 +319,6 @@ export const makeConfiguration = Effect.fn("makeConfiguration")(function* () {
     return yield* getResource(organizationId, resourceId);
   });
 
-  /** Deletes the resource; rules it leaves without targets go too. */
   const removeResource = Effect.fn("Configuration.removeResource")(function* (
     organizationId: Session.OrganizationId,
     resourceId: Resource.ResourceId,
@@ -366,11 +359,6 @@ export const makeConfiguration = Effect.fn("makeConfiguration")(function* () {
     return resource;
   });
 
-  /**
-   * Fails unless the member sees the source a skill resource names (`SkillSources.visibleTo`): a personal source's
-   * skills are served through a resource, so naming another member's would read their private repository. Only a
-   * manager, who sees every source, makes one the organization's by sharing it.
-   */
   const requireSourceVisible = Effect.fn("Configuration.requireSourceVisible")(function* (
     member: MemberAccess.Member,
     spec: Resource.ResourceSpec,
@@ -379,7 +367,6 @@ export const makeConfiguration = Effect.fn("makeConfiguration")(function* () {
       return;
     }
     const sourceId = spec.sourceId;
-    // An ID no source can have names none.
     const source =
       sourceId !== null && isSourceId(sourceId)
         ? yield* sourceStore.find({ organizationId: member.membership.id, sourceId })
@@ -478,10 +465,16 @@ export const makeConfiguration = Effect.fn("makeConfiguration")(function* () {
     yield* removeResource(member.membership.id, resourceId);
   });
 
-  // Bundles: only owners and admins change them.
+  // Bundles (org-wide or personal)
 
   const listBundles = Effect.fn("Configuration.listBundles")(function* (organizationId: Session.OrganizationId) {
     return yield* bundles.list(organizationId);
+  });
+
+  const visibleBundles = Effect.fn("Configuration.visibleBundles")(function* (member: MemberAccess.Member) {
+    const all = yield* listBundles(member.membership.id);
+    const manages = MemberAccess.isManager(member.membership);
+    return all.filter((bundle) => bundle.ownerId === null || bundle.ownerId === member.userId || manages);
   });
 
   const getBundle = Effect.fn("Configuration.getBundle")(function* (
@@ -495,31 +488,34 @@ export const makeConfiguration = Effect.fn("makeConfiguration")(function* () {
     return found;
   });
 
-  /**
-   * Checks that every item exists and that the items close no cycle through `bundleId`, then stores them in place of
-   * the bundle's items.
-   */
   const writeItems = Effect.fn("Configuration.writeItems")(function* (
     organizationId: Session.OrganizationId,
     bundleId: Bundle.BundleId,
+    ownerId: Session.UserId | null,
     items: ReadonlyArray<Bundle.Item>,
   ) {
-    const [all, sharedIds] = yield* Effect.all([listBundles(organizationId), resources.sharedIds(organizationId)]);
-    const shared = new Set(sharedIds);
-    const graph = new Map<Bundle.BundleId, ReadonlyArray<Bundle.Item>>(
-      all.map((bundle) => [bundle.id, bundle.items] as const),
+    const [allBundles, allResources] = yield* Effect.all([listBundles(organizationId), listResources(organizationId)]);
+    const allowedResources = new Set(
+      allResources
+        .filter((resource) => resource.ownerId === null || (ownerId !== null && resource.ownerId === ownerId))
+        .map((resource) => resource.id),
     );
-    graph.set(bundleId, items);
+    const allowedBundles = new Map<Bundle.BundleId, ReadonlyArray<Bundle.Item>>(
+      allBundles
+        .filter((bundle) => bundle.ownerId === null || (ownerId !== null && bundle.ownerId === ownerId))
+        .map((bundle) => [bundle.id, bundle.items] as const),
+    );
+    allowedBundles.set(bundleId, items);
     for (const item of items) {
       yield* Bundle.Item.match(item, {
         Resource: ({ resourceId }) =>
-          shared.has(resourceId) ? Effect.void : Effect.fail(new Resource.ResourceNotFound({ resourceId })),
-        Bundle: ({ bundleId }) =>
-          graph.has(bundleId) ? Effect.void : Effect.fail(new Bundle.BundleNotFound({ bundleId })),
-        Tag: () => Effect.void,
+          allowedResources.has(resourceId) ? Effect.void : Effect.fail(new Resource.ResourceNotFound({ resourceId })),
+        Bundle: ({ bundleId: childId }) =>
+          allowedBundles.has(childId) ? Effect.void : Effect.fail(new Bundle.BundleNotFound({ bundleId: childId })),
+        Label: () => Effect.void,
       });
     }
-    const cycle = findCycle(bundleId, graph);
+    const cycle = findCycle(bundleId, allowedBundles);
     if (Option.isSome(cycle)) {
       return yield* new Bundle.BundleCycle({ path: cycle.value });
     }
@@ -527,11 +523,15 @@ export const makeConfiguration = Effect.fn("makeConfiguration")(function* () {
   });
 
   const createBundle = Effect.fn("Configuration.createBundle")(function* (
-    membership: Session.Membership,
+    member: MemberAccess.Member,
     request: Bundle.CreateBundle,
   ) {
-    yield* MemberAccess.requireManager({ membership }, "Only owners and admins change bundles");
-    const organizationId = membership.id;
+    const personal = request.personal === true;
+    if (!personal) {
+      yield* MemberAccess.requireManager(member, "Only owners and admins create organization bundles");
+    }
+    const organizationId = member.membership.id;
+    const ownerId = personal ? member.userId : null;
     yield* transactions.run(
       Effect.gen(function* () {
         const inserted = yield* bundles.insert({
@@ -539,24 +539,31 @@ export const makeConfiguration = Effect.fn("makeConfiguration")(function* () {
           bundleId: request.id,
           name: request.name,
           description: request.description,
+          ownerId,
         });
         if (!inserted) {
           return yield* new Bundle.BundleIdTaken({ bundleId: request.id });
         }
-        yield* writeItems(organizationId, request.id, request.items);
+        yield* writeItems(organizationId, request.id, ownerId, request.items);
       }),
     );
-    // Inserted just now.
     return yield* getBundle(organizationId, request.id).pipe(Effect.catchTag("BundleNotFound", Effect.die));
   });
 
   const updateBundle = Effect.fn("Configuration.updateBundle")(function* (
-    membership: Session.Membership,
+    member: MemberAccess.Member,
     bundleId: Bundle.BundleId,
     request: Bundle.UpdateBundle,
   ) {
-    yield* MemberAccess.requireManager({ membership }, "Only owners and admins change bundles");
-    const organizationId = membership.id;
+    const organizationId = member.membership.id;
+    const existing = yield* getBundle(organizationId, bundleId);
+    const manages = MemberAccess.isManager(member.membership);
+    if (existing.ownerId === null && !manages) {
+      return yield* new Session.Forbidden({ message: "Only owners and admins change organization bundles" });
+    }
+    if (existing.ownerId !== null && existing.ownerId !== member.userId && !manages) {
+      return yield* new Bundle.BundleNotFound({ bundleId });
+    }
     yield* transactions.run(
       Effect.gen(function* () {
         const updated = yield* bundles.update({
@@ -568,24 +575,143 @@ export const makeConfiguration = Effect.fn("makeConfiguration")(function* () {
         if (!updated) {
           return yield* new Bundle.BundleNotFound({ bundleId });
         }
-        yield* writeItems(organizationId, bundleId, request.items);
+        yield* writeItems(organizationId, bundleId, existing.ownerId, request.items);
       }),
     );
     return yield* getBundle(organizationId, bundleId);
   });
 
-  /** Deletes the bundle; rules it leaves without targets go too. */
   const removeBundle = Effect.fn("Configuration.removeBundle")(function* (
-    membership: Session.Membership,
+    member: MemberAccess.Member,
     bundleId: Bundle.BundleId,
   ) {
-    yield* MemberAccess.requireManager({ membership }, "Only owners and admins change bundles");
-    const organizationId = membership.id;
+    const organizationId = member.membership.id;
+    const existing = yield* getBundle(organizationId, bundleId);
+    const manages = MemberAccess.isManager(member.membership);
+    if (existing.ownerId === null && !manages) {
+      return yield* new Session.Forbidden({ message: "Only owners and admins change organization bundles" });
+    }
+    if (existing.ownerId !== null && existing.ownerId !== member.userId && !manages) {
+      return yield* new Bundle.BundleNotFound({ bundleId });
+    }
     const deleted = yield* transactions.run(
       Effect.tap(bundles.delete({ organizationId, bundleId }), () => rules.deleteEmptyIn(organizationId)),
     );
     if (!deleted) {
       return yield* new Bundle.BundleNotFound({ bundleId });
+    }
+  });
+
+  // Named Contexts (org-wide or personal)
+
+  const listContexts = Effect.fn("Configuration.listContexts")(function* (organizationId: Session.OrganizationId) {
+    return yield* contexts.list(organizationId);
+  });
+
+  const visibleContexts = Effect.fn("Configuration.visibleContexts")(function* (member: MemberAccess.Member) {
+    const all = yield* listContexts(member.membership.id);
+    const manages = MemberAccess.isManager(member.membership);
+    return all.filter((context) => context.ownerId === null || context.ownerId === member.userId || manages);
+  });
+
+  const normalizeClauses = Effect.fn("Configuration.normalizeClauses")(function* (
+    raw: ReadonlyArray<NamedContext.MatchClause>,
+  ) {
+    const normalized = raw.map(NamedContext.clauseOf);
+    if (normalized.length === 0) {
+      return yield* new Session.InvalidRequest({ message: "A context needs at least one match clause" });
+    }
+    if (normalized.some(NamedContext.isEmptyClause)) {
+      return yield* new Session.InvalidRequest({
+        message: "Each match clause needs at least one signal, path, or Git remote; omit context for Global rules",
+      });
+    }
+    return normalized;
+  });
+
+  const getContext = Effect.fn("Configuration.getContext")(function* (
+    organizationId: Session.OrganizationId,
+    contextId: NamedContext.ContextId,
+  ) {
+    const found = yield* contexts.find({ organizationId, contextId });
+    if (Option.isNone(found)) {
+      return yield* new NamedContext.NamedContextNotFound({ contextId });
+    }
+    return found.value;
+  });
+
+  const createContext = Effect.fn("Configuration.createContext")(function* (
+    member: MemberAccess.Member,
+    request: NamedContext.CreateNamedContext,
+  ) {
+    const personal = request.personal === true;
+    if (!personal) {
+      yield* MemberAccess.requireManager(member, "Only owners and admins create organization contexts");
+    }
+    const clauses = yield* normalizeClauses(request.clauses);
+    const organizationId = member.membership.id;
+    const inserted = yield* contexts.insert({
+      organizationId,
+      contextId: request.id,
+      ownerId: personal ? member.userId : null,
+      name: request.name,
+      description: request.description,
+      clauses,
+    });
+    if (!inserted) {
+      return yield* new NamedContext.NamedContextIdTaken({ contextId: request.id });
+    }
+    return yield* getContext(organizationId, request.id).pipe(Effect.catchTag("NamedContextNotFound", Effect.die));
+  });
+
+  const updateContext = Effect.fn("Configuration.updateContext")(function* (
+    member: MemberAccess.Member,
+    contextId: NamedContext.ContextId,
+    request: NamedContext.UpdateNamedContext,
+  ) {
+    const organizationId = member.membership.id;
+    const existing = yield* getContext(organizationId, contextId);
+    const manages = MemberAccess.isManager(member.membership);
+    if (existing.ownerId === null && !manages) {
+      return yield* new Session.Forbidden({ message: "Only owners and admins change organization contexts" });
+    }
+    if (existing.ownerId !== null && existing.ownerId !== member.userId && !manages) {
+      return yield* new NamedContext.NamedContextNotFound({ contextId });
+    }
+    const clauses = yield* normalizeClauses(request.clauses);
+    const updated = yield* contexts.update({
+      organizationId,
+      contextId,
+      name: request.name,
+      description: request.description,
+      clauses,
+    });
+    if (!updated) {
+      return yield* new NamedContext.NamedContextNotFound({ contextId });
+    }
+    return yield* getContext(organizationId, contextId);
+  });
+
+  const removeContext = Effect.fn("Configuration.removeContext")(function* (
+    member: MemberAccess.Member,
+    contextId: NamedContext.ContextId,
+  ) {
+    const organizationId = member.membership.id;
+    const existing = yield* getContext(organizationId, contextId);
+    const manages = MemberAccess.isManager(member.membership);
+    if (existing.ownerId === null && !manages) {
+      return yield* new Session.Forbidden({ message: "Only owners and admins delete organization contexts" });
+    }
+    if (existing.ownerId !== null && existing.ownerId !== member.userId && !manages) {
+      return yield* new NamedContext.NamedContextNotFound({ contextId });
+    }
+    const refs = yield* contexts.referencingRuleIds({ organizationId, contextId });
+    if (refs.length > 0) {
+      return yield* new NamedContext.NamedContextInUse({ contextId, ruleIds: refs });
+    }
+    const deleted = yield* contexts.delete({ organizationId, contextId });
+    if (!deleted) {
+      return yield* new NamedContext.NamedContextNotFound({ contextId });
     }
   });
 
@@ -605,10 +731,8 @@ export const makeConfiguration = Effect.fn("makeConfiguration")(function* () {
     }
   });
 
-  // Rules: org, team and user rules in batches of targets. Permissions depend on a rule's owner, so every change
-  // checks them here.
+  // Rules
 
-  // Expiry follows the `Clock`, as approvals do, not the database's time.
   const unexpired = Effect.fn("Configuration.unexpired")(function* (stored: ReadonlyArray<SelectionEngine.StoredRule>) {
     const now = yield* DateTime.now;
     return stored.filter((rule) => !Rule.isExpired(rule, now));
@@ -628,10 +752,6 @@ export const makeConfiguration = Effect.fn("makeConfiguration")(function* () {
     return yield* unexpired(yield* rules.listPeople(membership.id));
   });
 
-  /**
-   * Checks that `callerId` may create the rule `request` describes, and answers what it holds. `defaultOwner` is whose
-   * a user rule is when `request.userId` is absent.
-   */
   const prepareRule = Effect.fn("Configuration.prepareRule")(function* (
     membership: Session.Membership,
     callerId: Session.UserId,
@@ -661,6 +781,18 @@ export const makeConfiguration = Effect.fn("makeConfiguration")(function* () {
     ) {
       return yield* new Team.TeamNotFound({ teamId: ruleOwner.teamId });
     }
+    const contextId = request.contextId ?? null;
+    if (contextId !== null) {
+      const ctx = yield* getContext(organizationId, contextId);
+      if (ctx.ownerId !== null && ctx.ownerId !== owner) {
+        if (!MemberAccess.isManager(membership) && ctx.ownerId !== callerId) {
+          return yield* new NamedContext.NamedContextNotFound({ contextId });
+        }
+        return yield* new Session.InvalidRequest({
+          message: `Context ${contextId} is personal: org and team rules only reference organization contexts`,
+        });
+      }
+    }
     const conditions = Rule.conditionsOf(request.when ?? {});
     const given = Rule.listsOf(request);
     const targets: Rule.TargetLists = {
@@ -668,10 +800,15 @@ export const makeConfiguration = Effect.fn("makeConfiguration")(function* () {
       offer: uniqueTargets(given.offer),
       off: uniqueTargets(given.off),
     };
+    const tightenings = Object.entries(request.tighten ?? {}).flatMap(([key, policy]) => {
+      const normalized = Rule.normalizeTightening(policy);
+      return Rule.isNoTightening(normalized) ? [] : [[key, normalized] as const];
+    });
     const count = Rule.targetCount(targets);
-    if (count === 0) {
+    if (count === 0 && tightenings.length === 0) {
       return yield* new Session.InvalidRequest({
-        message: "A rule turns on, offers or turns off at least one resource, bundle or tag",
+        message:
+          "A rule must target at least one resource, bundle, or label, or tighten at least one MCP server policy",
       });
     }
     if (count > 500) {
@@ -687,16 +824,22 @@ export const makeConfiguration = Effect.fn("makeConfiguration")(function* () {
     if (expiresAt !== null && DateTime.isLessThanOrEqualTo(expiresAt, yield* DateTime.now)) {
       return yield* new Session.InvalidRequest({ message: "A rule's expiry must lie in the future" });
     }
-    const tightenings = Object.entries(request.tighten ?? {}).flatMap(([resourceId, policy]) => {
-      const normalized = Rule.normalizeTightening(policy);
-      return Rule.isNoTightening(normalized) ? [] : [[resourceId, normalized] as const];
-    });
-    const tightenable = tightenableIn(targets);
-    for (const [resourceId] of tightenings) {
-      if (!tightenable.has(resourceId)) {
+    for (const [key] of tightenings) {
+      if (Rule.isAllTighteningKey(key) || Rule.labelOfTighteningKey(key) !== undefined) {
+        continue;
+      }
+      const resourceId = Resource.ResourceId.make(key);
+      const resource = yield* getResource(organizationId, resourceId);
+      if (resource.ownerId !== null && resource.ownerId !== owner) {
+        if (!MemberAccess.visibleTo(resource, callerId, MemberAccess.isManager(membership))) {
+          return yield* new Resource.ResourceNotFound({ resourceId });
+        }
         return yield* new Session.InvalidRequest({
-          message: `A rule tightens the policy only of MCP servers it turns on or offers; ${resourceId} is not one of them`,
+          message: `${resourceId} is a personal resource: org and team rules tighten only organization servers`,
         });
+      }
+      if (!Resource.ResourceSpec.guards.McpServer(resource.spec)) {
+        return yield* new Session.InvalidRequest({ message: "Only an MCP server has a tool policy to tighten" });
       }
     }
     for (const { target } of Rule.targetsOf(targets)) {
@@ -705,7 +848,6 @@ export const makeConfiguration = Effect.fn("makeConfiguration")(function* () {
           Effect.gen(function* () {
             const resource = yield* getResource(organizationId, resourceId);
             if (resource.ownerId !== null && resource.ownerId !== owner) {
-              // Someone who cannot see the resource learns nothing of it.
               if (!MemberAccess.visibleTo(resource, callerId, MemberAccess.isManager(membership))) {
                 return yield* new Resource.ResourceNotFound({ resourceId });
               }
@@ -719,22 +861,33 @@ export const makeConfiguration = Effect.fn("makeConfiguration")(function* () {
             if (connection !== undefined && !Resource.ResourceSpec.guards.McpServer(resource.spec)) {
               return yield* new Session.InvalidRequest({ message: "Only an MCP server is used with a connection" });
             }
-            if (
-              tightenings.some(([id]) => id === resourceId) &&
-              !Resource.ResourceSpec.guards.McpServer(resource.spec)
-            ) {
-              return yield* new Session.InvalidRequest({ message: "Only an MCP server has a tool policy to tighten" });
+          }),
+        Bundle: ({ bundleId }) =>
+          Effect.gen(function* () {
+            const bundle = yield* getBundle(organizationId, bundleId);
+            if (bundle.ownerId !== null && bundle.ownerId !== owner) {
+              if (!MemberAccess.isManager(membership) && bundle.ownerId !== callerId) {
+                return yield* new Bundle.BundleNotFound({ bundleId });
+              }
+              return yield* new Session.InvalidRequest({
+                message: `Bundle ${bundleId} is personal: org and team rules name only organization bundles`,
+              });
             }
           }),
-        Bundle: ({ bundleId }) => Effect.asVoid(getBundle(organizationId, bundleId)),
-        Tag: () => Effect.void,
+        Label: () => Effect.void,
       });
     }
     const tighten: Rule.Tightenings = Object.fromEntries(tightenings);
     return {
       columns: {
+        name: request.name,
+        description: request.description ?? "",
+        enabled: request.enabled ?? true,
+        priority: request.priority ?? 0,
+        kind: request.kind ?? (expiresAt !== null ? "grant" : "manual"),
         owner: ruleOwner,
         userId: owner,
+        contextId,
         conditions,
         mode: request.mode,
         tighten,
@@ -766,28 +919,13 @@ export const makeConfiguration = Effect.fn("makeConfiguration")(function* () {
     const id = yield* RandomId.make("rul_").pipe(Effect.provideService(SecureRandom.SecureRandom, random));
     return yield* transactions.run(
       Effect.gen(function* () {
-        const ruleId = yield* rules.upsert({ id, organizationId, ...columns });
-        if (ruleId === id) {
-          yield* rules.replaceTargets({ organizationId, ruleId, targets });
-          return yield* getRule(organizationId, ruleId);
-        }
-        // Joining the rule that has this scope: each target goes to its list here, out of another one of the rule.
-        const current = yield* getRule(organizationId, ruleId);
-        const merged = putInLists(current, targets);
-        yield* rules.replaceTargets({ organizationId, ruleId, targets: merged });
-        const kept = keptTightenings(current.tighten, merged);
-        if (Object.keys(kept).length !== Object.keys(current.tighten).length) {
-          yield* rules.update({ organizationId, ruleId, ...columns, tighten: kept }).pipe(
-            // Its own scope, unchanged.
-            Effect.catchTag("RuleScopeTaken", Effect.die),
-          );
-        }
+        const ruleId = yield* rules.insert({ id, organizationId, ...columns });
+        yield* rules.replaceTargets({ organizationId, ruleId, targets });
         return yield* getRule(organizationId, ruleId);
       }),
     );
   });
 
-  /** The rule, if the user may delete it: their own, or for managers an org or team rule or a member's user rule. */
   const removable = Effect.fn("Configuration.removable")(function* (
     membership: Session.Membership,
     userId: Session.UserId,
@@ -798,7 +936,6 @@ export const makeConfiguration = Effect.fn("makeConfiguration")(function* () {
       return yield* new Rule.RuleNotFound({ ruleId });
     }
     const rule = found.value;
-    // Another member's rules are for managers only.
     const othersRule = rule.userId !== null && rule.userId !== userId;
     if (othersRule && !MemberAccess.isManager(membership)) {
       return yield* new Rule.RuleNotFound({ ruleId });
@@ -818,22 +955,12 @@ export const makeConfiguration = Effect.fn("makeConfiguration")(function* () {
     const organizationId = membership.id;
     const current = yield* removable(membership, userId, ruleId);
     const { columns, targets } = yield* prepareRule(membership, userId, request, current.userId ?? userId);
-    yield* transactions
-      .run(
-        Effect.andThen(
-          rules.update({ organizationId, ruleId, ...columns }),
-          rules.replaceTargets({ organizationId, ruleId, targets }),
-        ),
-      )
-      .pipe(
-        Effect.catchTag("RuleScopeTaken", ({ twinId }) =>
-          Effect.fail(
-            new Session.InvalidRequest({
-              message: `${twinId === null ? "Another rule" : `Rule ${twinId}`} already has this owner, these conditions and mode; add the targets to it`,
-            }),
-          ),
-        ),
-      );
+    yield* transactions.run(
+      Effect.andThen(
+        rules.update({ organizationId, ruleId, ...columns }),
+        rules.replaceTargets({ organizationId, ruleId, targets }),
+      ),
+    );
     return yield* getRule(organizationId, ruleId);
   });
 
@@ -843,7 +970,6 @@ export const makeConfiguration = Effect.fn("makeConfiguration")(function* () {
     ruleId: Rule.RuleId,
     edit: Rule.EditRule,
   ) {
-    // The rule's row lock, held until its targets are written, so concurrent edits each see the other's targets.
     yield* rules.lock({ organizationId: membership.id, ruleId });
     const current = yield* removable(membership, userId, ruleId);
     const removed = edit.removeTargets ?? [];
@@ -851,16 +977,28 @@ export const makeConfiguration = Effect.fn("makeConfiguration")(function* () {
     const kept = (list: ReadonlyArray<Bundle.Item>) =>
       list.filter((target) => !removed.some((gone) => Rule.sameTarget(gone, target)));
     const targets: Rule.TargetLists = { on: kept(put.on), offer: kept(put.offer), off: kept(put.off) };
-    if (Rule.targetCount(targets) === 0) {
+    const mergedTighten: Rule.Tightenings = Object.fromEntries(
+      Object.entries({ ...current.tighten, ...edit.tighten }).flatMap(([key, policy]) => {
+        const normalized = Rule.normalizeTightening(policy);
+        return Rule.isNoTightening(normalized) ? [] : [[key, normalized] as const];
+      }),
+    );
+    if (Rule.targetCount(targets) === 0 && Object.keys(mergedTighten).length === 0) {
       yield* rules.delete(ruleId);
       return null;
     }
     return yield* updateRule(membership, userId, ruleId, {
+      name: edit.name ?? current.name,
+      description: edit.description ?? current.description,
+      enabled: edit.enabled ?? current.enabled,
+      priority: edit.priority ?? current.priority,
+      kind: current.kind,
       owner: current.owner,
+      contextId: edit.contextId === undefined ? current.contextId : edit.contextId,
       when: edit.when ?? current.when,
       ...targets,
       mode: current.mode,
-      tighten: keptTightenings({ ...current.tighten, ...edit.tighten }, targets),
+      tighten: mergedTighten,
       expiresAt: current.expiresAt,
     });
   }, transactions.run);
@@ -872,11 +1010,21 @@ export const makeConfiguration = Effect.fn("makeConfiguration")(function* () {
   ) {
     const { owner, action, targets } = request;
     const list = Rule.listOf[action];
+    const contextId = request.contextId ?? null;
     const when = Rule.conditionsOf(request.when ?? {});
     const expiresAt = request.expiresAt ?? null;
     const orgWide = isOrgWide(owner);
     const mode = action === "add" && orgWide ? (request.mode ?? "default") : "default";
-    // Turning a server off with no connection named turns it off with every one: its additions with one go too.
+
+    if (request.ruleId !== undefined) {
+      const updated = yield* editRule(membership, userId, request.ruleId, { [list]: targets }).pipe(
+        Effect.catchTag("RuleNotFound", () =>
+          Effect.fail(new Session.InvalidRequest({ message: `Rule ${request.ruleId} was not found` })),
+        ),
+      );
+      return { rule: updated?.id ?? null, changed: [request.ruleId] } satisfies Selection.StateSet;
+    }
+
     const covers = (ruleTarget: Bundle.Item, target: Bundle.Item, ruleAction: Rule.Action) =>
       Rule.sameTarget(ruleTarget, target) ||
       (action === "remove" &&
@@ -885,21 +1033,24 @@ export const makeConfiguration = Effect.fn("makeConfiguration")(function* () {
         target.connection === undefined &&
         Bundle.Item.guards.Resource(ruleTarget) &&
         ruleTarget.resourceId === target.resourceId);
-    const lasting =
+
+    const existingQuick =
       expiresAt !== null
         ? []
         : (yield* listRules(membership.id, userId)).filter(
             (rule) =>
+              rule.kind === "quick" &&
+              rule.enabled &&
               rule.expiresAt === null &&
               Rule.sameOwner(rule.owner, owner) &&
+              rule.contextId === contextId &&
               Rule.sameConditions(rule.when, when) &&
               (orgWide ? rule.userId === null : rule.userId === userId),
           );
-    const changed: Array<Rule.RuleId> = [];
-    const undone = new Set<Bundle.Item>();
-    for (const rule of lasting) {
-      // What the rule does otherwise: its other lists, and every list of a rule of another mode.
-      const gone = Rule.targetsOf(rule).flatMap(({ list: ruleList, target: ruleTarget }) => {
+
+    const reusable = existingQuick.find((rule) => rule.mode === mode);
+    const goneOf = (rule: Rule.Rule) =>
+      Rule.targetsOf(rule).flatMap(({ list: ruleList, target: ruleTarget }) => {
         if (rule.mode === mode && ruleList === list) {
           return [];
         }
@@ -913,36 +1064,94 @@ export const makeConfiguration = Effect.fn("makeConfiguration")(function* () {
         });
         return hit ? [ruleTarget] : [];
       });
+
+    const changed: Array<Rule.RuleId> = [];
+    const undone = new Set<Bundle.Item>();
+    const at = request.at;
+    for (const rule of existingQuick) {
+      // When `at` is absent and we have a same-mode quick rule to reuse, keep it alive across a list move.
+      if (at === undefined && reusable !== undefined && rule.id === reusable.id) {
+        continue;
+      }
+      const gone = goneOf(rule);
       if (gone.length > 0) {
         yield* editRule(membership, userId, rule.id, { removeTargets: gone }).pipe(
-          // Listed just now, as the caller's own or one they manage.
           Effect.catchTag("RuleNotFound", Effect.die),
         );
         changed.push(rule.id);
       }
     }
-    const at = request.at;
+
+    const reusableGone = at === undefined && reusable !== undefined ? goneOf(reusable) : [];
     const selection = at === undefined ? undefined : yield* explain(membership, userId, at);
     const needed = targets.filter((target) => {
       if (selection === undefined || !Bundle.Item.guards.Resource(target)) {
-        // Turning off what these conditions themselves turned on is done; a broader rule's addition still applies.
         return action !== "remove" || !undone.has(target);
       }
       return stateIn(selection, target) !== action;
     });
     if (needed.length === 0) {
-      const done: Selection.StateSet = { rule: null, changed };
-      return done;
+      if (reusable !== undefined && reusableGone.length > 0) {
+        yield* editRule(membership, userId, reusable.id, { removeTargets: reusableGone }).pipe(
+          Effect.catchTag("RuleNotFound", Effect.die),
+        );
+        changed.push(reusable.id);
+      }
+      return { rule: null, changed } satisfies Selection.StateSet;
     }
+
+    // Reuse an existing lasting quick rule of the same owner, scope, and mode if one still exists.
+    const liveReusable =
+      expiresAt !== null
+        ? undefined
+        : at === undefined
+          ? reusable
+          : (yield* listRules(membership.id, userId)).find(
+              (rule) =>
+                rule.kind === "quick" &&
+                rule.enabled &&
+                rule.expiresAt === null &&
+                rule.mode === mode &&
+                Rule.sameOwner(rule.owner, owner) &&
+                rule.contextId === contextId &&
+                Rule.sameConditions(rule.when, when) &&
+                (orgWide ? rule.userId === null : rule.userId === userId),
+            );
+    if (liveReusable !== undefined) {
+      const drop = reusableGone.filter((item) => !needed.some((target) => Rule.sameTarget(item, target)));
+      const updated = yield* editRule(
+        membership,
+        userId,
+        liveReusable.id,
+        drop.length > 0 ? { [list]: needed, removeTargets: drop } : { [list]: needed },
+      ).pipe(Effect.catchTag("RuleNotFound", Effect.die));
+      if (drop.length > 0) {
+        changed.push(liveReusable.id);
+      }
+      return { rule: updated?.id ?? liveReusable.id, changed } satisfies Selection.StateSet;
+    }
+
+    const contextName =
+      contextId === null
+        ? null
+        : Option.match(yield* contexts.find({ organizationId: membership.id, contextId }), {
+            onNone: () => null,
+            onSome: (ctx) => ctx.name,
+          });
+    const kind: Rule.RuleKind = request.kind ?? (expiresAt !== null ? "grant" : "quick");
+    const name = request.name ?? defaultQuickRuleName(contextName, when, kind, needed);
     const rule = yield* createRule(membership, userId, {
+      name,
+      description: request.description ?? "",
+      kind,
       owner,
+      contextId,
       when,
       [list]: needed,
       mode,
       expiresAt,
     });
-    const done: Selection.StateSet = { rule: rule.id, changed };
-    return done;
+    return { rule: rule.id, changed } satisfies Selection.StateSet;
   }, transactions.run);
 
   const removeRule = Effect.fn("Configuration.removeRule")(function* (
@@ -960,6 +1169,7 @@ export const makeConfiguration = Effect.fn("makeConfiguration")(function* () {
   ) {
     yield* clients.removeAllIn(userId, organizationId);
     yield* rules.deleteOwnedBy({ organizationId, userId });
+    yield* contexts.deleteOwnedBy({ organizationId, userId });
     yield* resources.deleteOwnedBy({ organizationId, userId });
     yield* rules.deleteEmptyIn(organizationId);
   }, transactions.run);
@@ -994,9 +1204,16 @@ export const makeConfiguration = Effect.fn("makeConfiguration")(function* () {
       const when = yield* decodeConditions(share.when ?? {}).pipe(
         Effect.mapError((error) => new Session.InvalidRequest({ message: formatIssue(error.issue) })),
       );
+      const contextId =
+        share.contextId === undefined || share.contextId === null
+          ? null
+          : yield* decodeContextId(share.contextId).pipe(
+              Effect.mapError((error) => new Session.InvalidRequest({ message: formatIssue(error.issue) })),
+            );
       yield* resources.finishDraft({ organizationId, resourceId });
       yield* setState(membership, userId, {
         owner: Rule.Owner.cases.User.make({}),
+        contextId,
         when,
         action: "add",
         targets,
@@ -1013,7 +1230,6 @@ export const makeConfiguration = Effect.fn("makeConfiguration")(function* () {
       return yield* new Team.TeamNotFound({ teamId: owner.teamId });
     }
     yield* resources.share({ organizationId, resourceId });
-    // The mode is part of what a rule is: a resource shared with another mode moves to that mode's rule.
     yield* setState(membership, userId, { owner, action: "add", targets, mode: share.mode }).pipe(
       Effect.catchTags({ ...impossibleRuleErrors, ClientNotFound: Effect.die }),
     );
@@ -1027,13 +1243,14 @@ export const makeConfiguration = Effect.fn("makeConfiguration")(function* () {
     userId: Session.UserId,
     client: Clients.Settings | null,
     context: Selection.Context,
-    tags: ReadonlyArray<ContextTag.ContextTag>,
+    signals: ReadonlyArray<ContextSignal.ContextSignal>,
     grants: ReadonlyArray<SelectionEngine.Grant> = [],
   ) {
-    const [all, allBundles, applying, teams] = yield* Effect.all(
+    const [all, allBundles, allContexts, applying, teams] = yield* Effect.all(
       [
         listResources(organizationId),
         listBundles(organizationId),
+        listContexts(organizationId),
         listRules(organizationId, userId),
         organizations.teamsOf(organizationId, userId),
       ],
@@ -1041,19 +1258,18 @@ export const makeConfiguration = Effect.fn("makeConfiguration")(function* () {
     );
     return SelectionEngine.resolve({
       resources: all.filter((resource) => MemberAccess.servedTo(resource, userId)),
-      bundles: allBundles,
+      bundles: allBundles.filter((bundle) => bundle.ownerId === null || bundle.ownerId === userId),
+      contexts: allContexts.filter((ctx) => ctx.ownerId === null || ctx.ownerId === userId),
       rules: applying,
       teams: SelectionEngine.orderTeams(teams),
       client: client === null ? null : { id: client.id, slug: client.slug, name: client.name },
       context,
-      tags,
+      signals,
       now: yield* DateTime.now,
       grants,
     });
   });
 
-  // Annotated because `setState` reads selections through it while `resolve` reads the rules: inferred, the types
-  // would form a cycle.
   const explain: Configuration["Service"]["explain"] = Effect.fn("Configuration.explain")(function* (
     membership: Session.Membership,
     callerId: Session.UserId,
@@ -1062,40 +1278,44 @@ export const makeConfiguration = Effect.fn("makeConfiguration")(function* () {
     const userId = request.userId ?? callerId;
     yield* checkActingFor(membership, callerId, userId);
     const client = request.clientId === null ? null : yield* clients.get(userId, request.clientId);
-    const tags = SelectionEngine.contextTags(client, null, request.tags ?? []);
-    return yield* resolve(membership.id, userId, client, request.context, tags);
+    const signals = SelectionEngine.contextSignals(client, null, request.signals ?? []);
+    return yield* resolve(membership.id, userId, client, request.context, signals);
   });
 
-  const knownContextTags = Effect.fn("Configuration.knownContextTags")(function* (
+  const knownContextSignals = Effect.fn("Configuration.knownContextSignals")(function* (
     membership: Session.Membership,
     userId: Session.UserId,
   ) {
     const people = MemberAccess.isManager(membership)
       ? (yield* authStore.members(membership.id)).map((member) => member.user.id)
       : [userId];
-    const [clientTags, contextTags] = yield* Effect.all([clientStore.tagsOf(people), contextStore.tagsOf(people)]);
-    const found: ReadonlyArray<readonly [ReadonlyArray<string>, ContextTag.Source]> = [
-      ...clientTags.map((row) => [ContextTag.ofClient(row), "client"] as const),
-      ...contextTags.map((row) => [row.tags, "request"] as const),
-      ...contextTags.flatMap((row) => (row.harness === null ? [] : [[[`harness:${row.harness}`], "harness"] as const])),
+    const [clientSignals, contextSignals] = yield* Effect.all([
+      clientStore.signalsOf(people),
+      contextStore.signalsOf(people),
+    ]);
+    const found: ReadonlyArray<readonly [ReadonlyArray<string>, ContextSignal.Source]> = [
+      ...clientSignals.map((row) => [ContextSignal.ofClient(row), "client"] as const),
+      ...contextSignals.map((row) => [row.signals, "request"] as const),
+      ...contextSignals.flatMap((row) =>
+        row.harness === null ? [] : [[[`harness:${row.harness}`], "harness"] as const],
+      ),
     ];
-    const known = new Map<string, ContextTag.Source>();
-    for (const tag of Harness.known.map(ContextTag.harness)) {
-      known.set(tag, "harness");
+    const known = new Map<string, ContextSignal.Source>();
+    for (const signal of Harness.known.map(ContextSignal.harness)) {
+      known.set(signal, "harness");
     }
-    for (const [tags, source] of found) {
-      for (const tag of tags) {
-        if (Resource.isTag(tag) && !known.has(tag)) {
-          known.set(tag, source);
+    for (const [signals, source] of found) {
+      for (const signal of signals) {
+        if (Resource.isLabel(signal) && !known.has(signal)) {
+          known.set(signal, source);
         }
       }
     }
     return [...known]
-      .map(([tag, source]): ContextTag.KnownTag => ({ tag, source }))
-      .toSorted(Order.mapInput(Order.String, (known) => known.tag));
+      .map(([signal, source]): ContextSignal.KnownSignal => ({ signal, source }))
+      .toSorted(Order.mapInput(Order.String, (entry) => entry.signal));
   });
 
-  // Every change is announced once it is committed, so MCP connections list again (see `McpChanges`).
   const configChanged = (organizationId: Session.OrganizationId) =>
     events.publish(EventBus.Event.cases.ConfigChanged.make({ organizationId }));
   const selectionChanged = (organizationId: Session.OrganizationId, userId: Session.UserId | null) =>
@@ -1116,17 +1336,27 @@ export const makeConfiguration = Effect.fn("makeConfiguration")(function* () {
       Effect.andThen(configChanged(membership.id), selectionChanged(membership.id, null)),
     ),
     listBundles,
-    createBundle: announcing(createBundle, (membership) => configChanged(membership.id)),
-    updateBundle: announcing(updateBundle, (membership) => configChanged(membership.id)),
-    removeBundle: announcing(removeBundle, (membership) => configChanged(membership.id)),
+    visibleBundles,
+    createBundle: announcing(createBundle, (member) => configChanged(member.membership.id)),
+    updateBundle: announcing(updateBundle, (member) => configChanged(member.membership.id)),
+    removeBundle: announcing(removeBundle, (member) => configChanged(member.membership.id)),
+    listContexts,
+    visibleContexts,
+    createContext: announcing(createContext, (member) =>
+      Effect.andThen(configChanged(member.membership.id), selectionChanged(member.membership.id, null)),
+    ),
+    updateContext: announcing(updateContext, (member) =>
+      Effect.andThen(configChanged(member.membership.id), selectionChanged(member.membership.id, null)),
+    ),
+    removeContext: announcing(removeContext, (member) =>
+      Effect.andThen(configChanged(member.membership.id), selectionChanged(member.membership.id, null)),
+    ),
     listRules,
     listPeopleRules,
     createRule: announcing(createRule, (membership, userId, request) =>
       selectionChanged(membership.id, isOrgWide(request.owner) ? null : (request.userId ?? userId)),
     ),
-    // The rule may have moved between owners, so everyone in the organization lists again.
     updateRule: announcing(updateRule, (membership) => selectionChanged(membership.id, null)),
-    // The rule is gone; it may have been an org or team rule, so everyone in the organization lists again.
     removeRule: announcing(removeRule, (membership) => selectionChanged(membership.id, null)),
     editRule: announcing(editRule, (membership) => selectionChanged(membership.id, null)),
     setState: announcing(setState, (membership, userId, request) =>
@@ -1135,12 +1365,11 @@ export const makeConfiguration = Effect.fn("makeConfiguration")(function* () {
     forgetMember: announcing(forgetMember, (organizationId) =>
       Effect.andThen(configChanged(organizationId), selectionChanged(organizationId, null)),
     ),
-    // Team rules reach members through their teams: everyone in the organization lists again.
     removeTeam: announcing(removeTeam, (organizationId) => selectionChanged(organizationId, null)),
     checkActingFor,
     resolve,
     explain,
-    knownContextTags,
+    knownContextSignals,
   });
 });
 
@@ -1149,6 +1378,7 @@ export const ConfigurationLive: Layer.Layer<
   never,
   | ResourceStore
   | BundleStore
+  | ContextStore
   | RuleStore
   | AuthStore
   | ClientStore

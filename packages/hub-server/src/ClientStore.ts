@@ -17,7 +17,7 @@ export interface NewClient {
   readonly userId: Session.UserId;
   readonly slug: string;
   readonly name: string;
-  readonly tags: ReadonlyArray<string>;
+  readonly signals: ReadonlyArray<string>;
   readonly toolLoading: Client.ToolLoading;
   readonly manage: boolean;
 }
@@ -27,7 +27,7 @@ export interface ClientChange {
   readonly userId: Session.UserId;
   readonly clientId: Client.ClientId;
   readonly name: string;
-  readonly tags: ReadonlyArray<string>;
+  readonly signals: ReadonlyArray<string>;
   readonly toolLoading: Client.ToolLoading;
   readonly manage: boolean;
 }
@@ -82,9 +82,9 @@ export class ClientStore extends Context.Service<
     readonly findBySecretHash: (secretHash: string) => Effect.Effect<Option.Option<Holder>, Failure>;
     /** Records that the token was used, at most once a minute. */
     readonly touchApiToken: (tokenId: Client.ApiTokenId) => Effect.Effect<void, Failure>;
-    /** The slug and tags of every client of the users. */
-    readonly tagsOf: (
+    /** The slug and signals of every client of the users. */
+    readonly signalsOf: (
       userIds: ReadonlyArray<Session.UserId>,
-    ) => Effect.Effect<ReadonlyArray<{ readonly slug: string; readonly tags: ReadonlyArray<string> }>, Failure>;
+    ) => Effect.Effect<ReadonlyArray<{ readonly slug: string; readonly signals: ReadonlyArray<string> }>, Failure>;
   }
 >()("@agx-hub/server/ClientStore") {}

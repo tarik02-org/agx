@@ -20,12 +20,15 @@ export const User = Schema.Struct({
 });
 export type User = typeof User.Type;
 
-/** The organization a user belongs to, with their role in it. */
+/** The organization a user belongs to, with their role in it and team-mode counts. */
 export const Membership = Schema.Struct({
   id: OrganizationId,
   name: Schema.String,
   slug: Schema.String,
   role: Role,
+  memberCount: Schema.optionalKey(Schema.Int),
+  teamCount: Schema.optionalKey(Schema.Int),
+  pendingInvitationCount: Schema.optionalKey(Schema.Int),
 });
 export type Membership = typeof Membership.Type;
 

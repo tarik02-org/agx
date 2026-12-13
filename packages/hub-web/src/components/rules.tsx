@@ -1,14 +1,14 @@
 /**
- * Rules in the web app: a row per rule (owner, conditions, expiry, its lists of targets with the mode of what it turns
- * on, and the tool policies it tightens) and the dialog that creates or edits one. A rule is one batch: the targets it
- * turns on, offers on request and turns off under its owner, conditions and mode. The dialogs are route state: `?rule=new`,
- * `?rule=<ruleId>` or `?deleteRule=<ruleId>` on every page that lists rules.
+ * Rules in the web app: a row per named rule (enabled toggle, name, description, context, conditions, priority,
+ * expiry, target lists, and tool policy tightenings) and the dialog that creates or edits one.
  */
 import type * as Bundle from "@agx-hub/domain/Bundle";
 import type * as Organization from "@agx-hub/domain/Organization";
 import * as Rule from "@agx-hub/domain/Rule";
+import { useMutation } from "@tanstack/react-query";
+import * as Match from "effect/Match";
 import * as Schema from "effect/Schema";
-import { Lock, Pencil, Trash2 } from "lucide-react";
+import { Lock, MapPin, Pencil, Trash2 } from "lucide-react";
 import * as Api from "#/api/Api.ts";
 import * as Rules from "#/api/Rules.ts";
 import { runtime } from "#/api/runtime.ts";
@@ -21,36 +21,34 @@ import {
   policyText,
   ruleText,
   TargetChips,
+  tighteningTargetLabel,
 } from "#/components/config.tsx";
 import type { Names } from "#/components/config.tsx";
 import { ConfirmDialog } from "#/components/confirm.tsx";
 import { RouteDialog, useSearchDialogs } from "#/components/route-dialog.tsx";
+import { Badge } from "#/components/ui/badge.tsx";
 import { Button } from "#/components/ui/button.tsx";
+import { Switch } from "#/components/ui/switch.tsx";
 import { RuleEditor } from "#/components/rule-editor.tsx";
 import type { RuleDefaults } from "#/components/rule-editor.tsx";
+import { cn } from "cn";
 
-/**
- * The search parameters of pages that list rules: the rule dialog (`new`, or the ID of the rule being edited), and the
- * delete confirmation of a rule.
- */
 export const RuleSearch = Schema.Struct({
   rule: Schema.optional(Schema.String),
   deleteRule: Schema.optional(Schema.String),
 });
 
-/** The rule dialogs of the current page, through its search parameters. */
 export const useRuleDialogs = () => useSearchDialogs(RuleSearch);
 type RuleDialogs = ReturnType<typeof useRuleDialogs>;
 
-/** What a rule change affects: the rules, and every selection explained from them. */
-
-/** One rule in a few lines: whose, its conditions, then each list of targets; edit and delete. */
+/** One named rule in a few scannable lines: toggle, name & description, context/conditions, actions, tightenings. */
 export function RuleRow({
   rule,
   names,
   owner,
   highlight,
   editable,
+  showContext = true,
   onEdit,
   onDelete,
 }: {
@@ -61,23 +59,70 @@ export function RuleRow({
   /** The target the list is about, marked among the rule's. */
   readonly highlight?: Bundle.Item | undefined;
   readonly editable: boolean;
+  /** Hide the context chip when the list is already grouped under that context. */
+  readonly showContext?: boolean | undefined;
   readonly onEdit: () => void;
   readonly onDelete: () => void;
 }) {
+  const toggleEnabled = useMutation({
+    mutationFn: (enabled: boolean) => runtime.runPromise(Rules.edit(rule.id, { enabled })),
+    meta: { error: { title: `Could not update ${rule.name}` }, invalidates: Api.ruleChanges },
+  });
   const text = ruleText(rule, names);
+  const hasConditions = Rule.conditionCount(rule.when) > 0;
   return (
-    <div className="grid gap-2 px-4 py-2.5">
+    <div className={cn("grid gap-2 px-4 py-3 transition-opacity", !rule.enabled && "opacity-60")}>
       <div className="flex items-start gap-3 text-sm">
+        {editable ? (
+          <Switch
+            size="sm"
+            className="mt-0.5 shrink-0"
+            checked={rule.enabled}
+            disabled={toggleEnabled.isPending}
+            aria-label={`${rule.enabled ? "Disable" : "Enable"} rule ${rule.name}`}
+            onCheckedChange={(checked) => toggleEnabled.mutate(checked)}
+          />
+        ) : null}
         <div className="grid min-w-0 flex-1 gap-1.5">
           <div className="flex min-w-0 flex-wrap items-center gap-1.5">
-            {owner === undefined ? null : (
-              <span className="max-w-48 truncate font-medium" title={owner}>
-                {owner}
-              </span>
+            <span className="max-w-full truncate font-medium">{rule.name}</span>
+            {!rule.enabled ? <Badge variant="outline">disabled</Badge> : null}
+            {Match.value(rule.kind).pipe(
+              Match.when("quick", () => (
+                <Badge variant="outline" className="font-normal text-muted-foreground">
+                  quick toggle
+                </Badge>
+              )),
+              Match.when("grant", () => (
+                <Badge variant="outline" className="font-normal text-muted-foreground">
+                  access grant
+                </Badge>
+              )),
+              Match.when("manual", () => null),
+              Match.exhaustive,
             )}
-            <ConditionChips when={rule.when} />
+            {rule.priority !== 0 ? (
+              <Badge variant="secondary" className="font-mono text-xs" title="Higher priority overrides lower priority">
+                p{rule.priority > 0 ? `+${rule.priority}` : rule.priority}
+              </Badge>
+            ) : null}
+            {owner === undefined ? null : (
+              <Badge variant="outline" className="font-normal text-muted-foreground" title={owner}>
+                {owner}
+              </Badge>
+            )}
+            {showContext && rule.contextId !== null ? (
+              <Badge variant="secondary" className="gap-1 font-normal">
+                <MapPin className="size-3" />
+                {names.contextName(rule.contextId)}
+              </Badge>
+            ) : null}
+            {hasConditions || (showContext && rule.contextId === null) ? (
+              <ConditionChips when={rule.when} emptyLabel={showContext ? "Global" : null} />
+            ) : null}
             <ExpiryBadge expiresAt={rule.expiresAt} />
           </div>
+          {rule.description === "" ? null : <p className="text-xs text-muted-foreground">{rule.description}</p>}
           {Rule.lists
             .filter((list) => rule[list].length > 0)
             .map((list) => (
@@ -87,9 +132,10 @@ export function RuleRow({
                 <TargetChips targets={rule[list]} names={names} highlight={highlight} />
               </div>
             ))}
-          {Object.entries(rule.tighten).map(([resourceId, policy]) => (
-            <p key={resourceId} className="text-xs text-muted-foreground">
-              Tightens {names.resourceName(resourceId)}: {policyText(policy)}
+          {Object.entries(rule.tighten).map(([key, policy]) => (
+            <p key={key} className="text-xs text-muted-foreground">
+              Tightens <span className="font-medium text-foreground">{tighteningTargetLabel(key, names)}</span>:{" "}
+              {policyText(policy)}
             </p>
           ))}
         </div>
@@ -118,8 +164,7 @@ export function RuleRow({
 
 /**
  * The dialogs of a page's rules: the one that adds a rule (`?rule=new`) or edits one (a rule ID among `rules`), and the
- * delete confirmation (`?deleteRule=<id>`). `members` lets owners and admins choose whose rule it is (the
- * organization, a team, a person); without it the rule is the signed-in user's.
+ * delete confirmation (`?deleteRule=<id>`).
  */
 export function RuleDialog({
   dialogs,
@@ -135,7 +180,6 @@ export function RuleDialog({
   readonly members?: ReadonlyArray<Organization.Member> | undefined;
 }) {
   const { rule: value, deleteRule } = dialogs.value;
-  // An ID no list has (deleted, or still loading) opens nothing.
   const shown = value === "new" ? value : rules.find((candidate) => candidate.id === value)?.id;
   return (
     <>
@@ -154,10 +198,8 @@ export function RuleDialog({
       <ConfirmDialog
         value={rules.find((candidate) => candidate.id === deleteRule)}
         onClose={dialogs.close}
-        title={() => "Delete this rule?"}
-        description={(rule) =>
-          `${ruleText(rule, names)}. What it turns on or off goes back to what the rules before it say.`
-        }
+        title={(rule) => `Delete "${rule.name}"?`}
+        description={(rule) => `${ruleText(rule, names)}. What it turns on or off goes back to what other rules say.`}
         confirmLabel="Delete rule"
         pendingLabel="Deleting…"
         errorTitle={() => "Could not delete the rule"}

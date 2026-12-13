@@ -5,6 +5,7 @@ import * as McpError from "@agx-hub/mcp/McpError";
 import * as Effect from "effect/Effect";
 import * as Layer from "effect/Layer";
 import * as Option from "effect/Option";
+import type * as Types from "effect/Types";
 import type { McpHttp } from "@agx-hub/mcp/McpHttp";
 import type * as AccessGrants from "./AccessGrants.ts";
 import type * as AuthConfig from "./AuthConfig.ts";
@@ -87,14 +88,36 @@ export const makeUpstreamTools = Effect.fn("makeUpstreamTools")(function* () {
             connection,
             via,
             credentialName,
-            tools: tools.map((tool) => ({
-              name: tool.name,
-              namespacedName: UpstreamServing.namespacedName(resourceId, tool.name),
-              title: tool.title ?? null,
-              description: tool.description ?? "",
-              policy: Resource.policyOf(spec.policy, tool.name),
-              inputSchema: tool.inputSchema,
-            })),
+            tools: tools.map((tool) => {
+              let annotations: Types.Mutable<Resource.ToolAnnotations> | undefined;
+              if (tool.annotations !== undefined) {
+                annotations = {};
+                if (tool.annotations.readOnlyHint !== undefined) {
+                  annotations.readOnlyHint = tool.annotations.readOnlyHint;
+                }
+                if (tool.annotations.destructiveHint !== undefined) {
+                  annotations.destructiveHint = tool.annotations.destructiveHint;
+                }
+                if (tool.annotations.idempotentHint !== undefined) {
+                  annotations.idempotentHint = tool.annotations.idempotentHint;
+                }
+                if (tool.annotations.openWorldHint !== undefined) {
+                  annotations.openWorldHint = tool.annotations.openWorldHint;
+                }
+              }
+              const preview: Types.Mutable<Credential.ToolPreview> = {
+                name: tool.name,
+                namespacedName: UpstreamServing.namespacedName(resourceId, tool.name),
+                title: tool.title ?? null,
+                description: tool.description ?? "",
+                policy: Resource.policyOf(spec.policy, tool.name, annotations),
+                inputSchema: tool.inputSchema,
+              };
+              if (annotations !== undefined) {
+                preview.annotations = annotations;
+              }
+              return preview;
+            }),
             error: null,
           })),
           Effect.catchTag("UpstreamFailed", (error) => Effect.succeed(failed(error.description))),
@@ -131,12 +154,7 @@ export const makeUpstreamTools = Effect.fn("makeUpstreamTools")(function* () {
       return yield* failWith("failed", `The server ${approved.label} is no longer available`);
     }
     const spec = resource.spec;
-    if (Resource.toolPolicy([spec.policy, ...approved.policies], approved.tool) === "block") {
-      return yield* failWith(
-        "blocked",
-        `The tool ${approved.tool} of ${approved.label} is blocked by agx hub's policy`,
-      );
-    }
+    const allPolicies = [spec.policy, ...approved.policies];
     const teams: ReadonlyArray<{ readonly id: Team.TeamId }> = yield* organizations.teamsOf(
       approved.organizationId,
       approved.userId,
@@ -157,19 +175,35 @@ export const makeUpstreamTools = Effect.fn("makeUpstreamTools")(function* () {
         ),
       Unavailable: ({ reason }) => failWith("failed", reason),
       Ready: ({ credentialId, key, via }) =>
-        callUpstream.executeDirect({
-          audit,
-          poolKey: new UpstreamPool.PoolKey({
+        Effect.gen(function* () {
+          const poolKey = new UpstreamPool.PoolKey({
             url: spec.url,
             credentialId,
             accessKey: key,
             personal: via === "personal",
-          }),
-          spec,
-          label: approved.label,
-          tool: approved.tool,
-          args: approved.args,
-          logOwner: via === "personal" ? approved.userId : undefined,
+          });
+          const needsAnnotations = allPolicies.some((policy) => policy.annotations !== undefined);
+          const toolAnnotations = needsAnnotations
+            ? yield* pool.tools.get(poolKey).pipe(
+                Effect.map((list) => list.find((candidate) => candidate.name === approved.tool)?.annotations),
+                Effect.catchTag("UpstreamFailed", () => Effect.undefined),
+              )
+            : undefined;
+          if (Resource.toolPolicy(allPolicies, approved.tool, toolAnnotations) === "block") {
+            return yield* failWith(
+              "blocked",
+              `The tool ${approved.tool} of ${approved.label} is blocked by agx hub's policy`,
+            );
+          }
+          return yield* callUpstream.executeDirect({
+            audit,
+            poolKey,
+            spec,
+            label: approved.label,
+            tool: approved.tool,
+            args: approved.args,
+            logOwner: via === "personal" ? approved.userId : undefined,
+          });
         }),
     });
   });

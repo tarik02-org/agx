@@ -2,7 +2,7 @@
  * The contexts MCP sessions keep (`mcp_contexts`), one row per key (`McpContexts.Key`): the context, its tags, the
  * harness and agent the session said it is, and what the user granted it.
  */
-import type * as ContextTag from "@agx-hub/domain/ContextTag";
+import type * as ContextSignal from "@agx-hub/domain/ContextSignal";
 import type * as Harness from "@agx-hub/domain/Harness";
 import type * as Selection from "@agx-hub/domain/Selection";
 import * as Context from "effect/Context";
@@ -14,7 +14,7 @@ import type * as McpContexts from "./McpContexts.ts";
 /** What a write sets besides the key; what is left out keeps its value on a row there is. */
 export interface Columns {
   readonly context?: Selection.Context;
-  readonly tags?: ReadonlyArray<ContextTag.ContextTag>;
+  readonly signals?: ReadonlyArray<ContextSignal.ContextSignal>;
   readonly harness?: Harness.HarnessName | null;
   readonly agent?: McpContexts.AgentInfo | null;
 }
@@ -57,11 +57,11 @@ export class McpContextStore extends Context.Service<
     readonly deleteOAuth: (contexts: OAuthContexts) => Effect.Effect<void, Database.DatabaseError>;
     /** Deletes the contexts of OAuth grants nothing authenticates any more; answers how many. */
     readonly deleteUnauthenticated: Effect.Effect<number, Database.DatabaseError>;
-    /** The request tags and harness of every context of the users. */
-    readonly tagsOf: (
+    /** The request signals and harness of every context of the users. */
+    readonly signalsOf: (
       userIds: ReadonlyArray<string>,
     ) => Effect.Effect<
-      ReadonlyArray<{ readonly tags: ReadonlyArray<string>; readonly harness: string | null }>,
+      ReadonlyArray<{ readonly signals: ReadonlyArray<string>; readonly harness: string | null }>,
       Database.DatabaseError
     >;
   }

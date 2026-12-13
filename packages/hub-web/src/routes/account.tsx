@@ -219,7 +219,16 @@ function AddPasskey({ onDone }: { readonly onDone: () => void }) {
   });
   return (
     <form className="contents" noValidate onSubmit={submitHandler(form)}>
-      <DialogHeader>
+      <DialogHeader
+        actions={
+          <form.AppForm>
+            <form.SubmitButton pendingLabel="Waiting for your browser…">
+              <KeyRound />
+              Add passkey
+            </form.SubmitButton>
+          </form.AppForm>
+        }
+      >
         <DialogTitle>Add a passkey</DialogTitle>
         <DialogDescription>Your browser asks where to keep it next.</DialogDescription>
       </DialogHeader>
@@ -228,14 +237,6 @@ function AddPasskey({ onDone }: { readonly onDone: () => void }) {
           {(field) => <field.TextField label="Name" autoComplete="off" maxLength={100} autoFocus />}
         </form.AppField>
       </DialogBody>
-      <DialogFooter>
-        <form.AppForm>
-          <form.SubmitButton pendingLabel="Waiting for your browser…">
-            <KeyRound />
-            Add passkey
-          </form.SubmitButton>
-        </form.AppForm>
-      </DialogFooter>
     </form>
   );
 }
@@ -266,7 +267,13 @@ function ChangePassword({ onDone }: { readonly onDone: () => void }) {
   });
   return (
     <form className="contents" noValidate onSubmit={submitHandler(form)}>
-      <DialogHeader>
+      <DialogHeader
+        actions={
+          <form.AppForm>
+            <form.SubmitButton pendingLabel="Changing…">Change password</form.SubmitButton>
+          </form.AppForm>
+        }
+      >
         <DialogTitle>Change password</DialogTitle>
         <DialogDescription>Your other sessions are signed out.</DialogDescription>
       </DialogHeader>
@@ -296,11 +303,6 @@ function ChangePassword({ onDone }: { readonly onDone: () => void }) {
           )}
         </form.AppField>
       </DialogBody>
-      <DialogFooter>
-        <form.AppForm>
-          <form.SubmitButton pendingLabel="Changing…">Change password</form.SubmitButton>
-        </form.AppForm>
-      </DialogFooter>
     </form>
   );
 }
@@ -405,7 +407,13 @@ function SetUpTotp({ onDone }: { readonly onDone: () => void }) {
   }
   return (
     <form className="contents" noValidate onSubmit={submitHandler(form)}>
-      <DialogHeader>
+      <DialogHeader
+        actions={
+          <form.AppForm>
+            <form.SubmitButton pendingLabel="Verifying…">Turn on</form.SubmitButton>
+          </form.AppForm>
+        }
+      >
         <DialogTitle>Scan the QR code</DialogTitle>
         <DialogDescription>
           Scan it with your authenticator app, or enter the secret by hand, then type the code the app shows.
@@ -423,11 +431,6 @@ function SetUpTotp({ onDone }: { readonly onDone: () => void }) {
           {(field) => <field.TextField label="Code" inputMode="numeric" autoComplete="one-time-code" maxLength={6} />}
         </form.AppField>
       </DialogBody>
-      <DialogFooter>
-        <form.AppForm>
-          <form.SubmitButton pendingLabel="Verifying…">Turn on</form.SubmitButton>
-        </form.AppForm>
-      </DialogFooter>
     </form>
   );
 }

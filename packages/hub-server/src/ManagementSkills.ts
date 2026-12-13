@@ -90,7 +90,7 @@ export const importSkills = (context: ManagementTool.Context): McpServer.Tool<ne
             ),
           );
           yield* context.announce;
-          const [tag] = Resource.autoTags(
+          const [label] = Resource.autoLabels(
             Resource.ResourceSpec.cases.Skill.make({ sourceId: id, skillName: null, servedName: null }),
             { id, repositoryUrl: params.repository_url },
           );
@@ -104,9 +104,9 @@ export const importSkills = (context: ManagementTool.Context): McpServer.Tool<ne
               suffixed: (created.get(skill.name) ?? skill.name) !== skill.name,
             })),
             next_step:
-              tag === undefined
+              label === undefined
                 ? "The skills are off until enabled with hub_apply."
-                : `The skills are off until enabled, e.g. hub_apply {"changes":[{"op":"enable","target":{"tag":"${tag}"}}]}.`,
+                : `The skills are off until enabled, e.g. hub_apply {"changes":[{"op":"enable","target":{"label":"${label}"}}]}.`,
           });
         }).pipe(ManagementTool.asToolError("hub_import_skills")),
       ),

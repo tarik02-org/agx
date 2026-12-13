@@ -1,6 +1,6 @@
 import * as Client from "@agx-hub/domain/Client";
+import * as ContextSignal from "@agx-hub/domain/ContextSignal";
 import * as Organization from "@agx-hub/domain/Organization";
-import * as Resource from "@agx-hub/domain/Resource";
 import * as Session from "@agx-hub/domain/Session";
 import * as Team from "@agx-hub/domain/Team";
 import * as Effect from "effect/Effect";
@@ -25,6 +25,9 @@ const MembershipRow = Schema.Struct({
   name: Schema.String,
   slug: Schema.String,
   role: Session.Role,
+  memberCount: Schema.Int,
+  teamCount: Schema.Int,
+  pendingInvitationCount: Schema.Int,
 });
 
 const MemberRow = Schema.Struct({
@@ -72,7 +75,7 @@ const AccessTokenRow = Schema.Struct({
   id: Client.ClientId,
   slug: Client.ClientSlug,
   name: Schema.String,
-  tags: Schema.Array(Resource.Tag),
+  signals: Schema.Array(ContextSignal.ContextSignal),
   tool_loading: Client.ToolLoading,
   manage: Schema.Boolean,
 });
@@ -106,7 +109,11 @@ export const makeAuthStore = Effect.fn("makeAuthStore")(function* () {
     Request: Session.UserId,
     Result: MembershipRow,
     execute: (userId) => sql`
-      SELECT o.id, o.name, o.slug, m.role
+      SELECT o.id, o.name, o.slug, m.role,
+             (SELECT count(*)::int FROM members om WHERE om.organization_id = o.id) AS "memberCount",
+             (SELECT count(*)::int FROM teams ot WHERE ot.organization_id = o.id) AS "teamCount",
+             (SELECT count(*)::int FROM invitations oi WHERE oi.organization_id = o.id AND oi.status = 'pending')
+               AS "pendingInvitationCount"
       FROM members m JOIN organizations o ON o.id = m.organization_id
       WHERE m.user_id = ${userId}
       ORDER BY m.created_at
@@ -121,7 +128,11 @@ export const makeAuthStore = Effect.fn("makeAuthStore")(function* () {
     Request: Schema.Struct({ userId: Session.UserId, organizationId: Session.OrganizationId }),
     Result: MembershipRow,
     execute: ({ userId, organizationId }) => sql`
-      SELECT o.id, o.name, o.slug, m.role
+      SELECT o.id, o.name, o.slug, m.role,
+             (SELECT count(*)::int FROM members om WHERE om.organization_id = o.id) AS "memberCount",
+             (SELECT count(*)::int FROM teams ot WHERE ot.organization_id = o.id) AS "teamCount",
+             (SELECT count(*)::int FROM invitations oi WHERE oi.organization_id = o.id AND oi.status = 'pending')
+               AS "pendingInvitationCount"
       FROM members m JOIN organizations o ON o.id = m.organization_id
       WHERE m.user_id = ${userId} AND m.organization_id = ${organizationId}
     `,
@@ -300,7 +311,7 @@ export const makeAuthStore = Effect.fn("makeAuthStore")(function* () {
     Result: AccessTokenRow,
     execute: (storedToken) => sql`
       SELECT t.user_id, t.client_id AS oauth_client_id, o.name AS oauth_client_name, c.organization_id, c.id, c.slug,
-             c.name, c.tags, c.tool_loading, c.manage
+             c.name, c.signals, c.tool_loading, c.manage
       FROM oauth_access_tokens t
       JOIN clients c ON c.id = t.reference_id AND c.user_id = t.user_id
       LEFT JOIN oauth_clients o ON o.client_id = t.client_id
@@ -317,7 +328,7 @@ export const makeAuthStore = Effect.fn("makeAuthStore")(function* () {
         id: row.id,
         slug: row.slug,
         name: row.name,
-        tags: row.tags,
+        signals: row.signals,
         toolLoading: row.tool_loading,
         manage: row.manage,
       },

@@ -48,12 +48,13 @@ describe("instruction history", () => {
             name: "Style guide",
             description: "First draft",
             spec: instructionsSpec("Keep answers short.", 200),
-            tags: ["work"],
+            labels: ["work"],
             message: "Initial style guide",
           },
         });
         // Enable it for the owner so `/mcp` serves its instructions.
         yield* configuration.createRule(owner.membership, owner.userId, {
+          name: "Enable style guide",
           owner: Rule.Owner.cases.Org.make({}),
           on: [Bundle.Item.cases.Resource.make({ resourceId })],
           mode: "default",
@@ -80,7 +81,7 @@ describe("instruction history", () => {
             name: "Style guide",
             description: "First draft",
             spec: instructionsSpec("Keep answers short.", 200),
-            tags: ["work", "team"],
+            labels: ["work", "team"],
           },
         });
         expect((yield* api.resources.history({ params: { resourceId } })).entries).toHaveLength(1);
@@ -92,7 +93,7 @@ describe("instruction history", () => {
             name: "Style guide",
             description: "Expanded",
             spec: instructionsSpec("Keep answers short and cite files.", 100),
-            tags: ["work", "team"],
+            labels: ["work", "team"],
             message: "Require file citations",
           },
         });

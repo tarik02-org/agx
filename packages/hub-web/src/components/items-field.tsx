@@ -60,7 +60,7 @@ const detailOf = (item: Bundle.Item, names: Names): string =>
       return `${kind} · ${ref.resourceId}${ref.connection === undefined ? "" : ` · connection ${ref.connection}`}`;
     },
     Bundle: (ref) => `Bundle · ${ref.bundleId}`,
-    Tag: ({ tag }) => `Everything tagged ${tag}: ${names.tagCount(tag)} now, and whatever gets the tag later`,
+    Label: ({ label }) => `Everything labeled ${label}: ${names.labelCount(label)} now, and whatever gets it later`,
   });
 
 /** A chip's text: the item, and a resource's connection when it is not the default. */
@@ -69,8 +69,8 @@ const chipText = (item: Bundle.Item, names: Names): string =>
     ? `${itemText(item, names)} @${item.connection}`
     : itemText(item, names);
 
-/** What kind of target an item is, as a rule's fields group them: a resource's kind, a bundle, a tag, or missing. */
-export type TargetKind = Resource.ResourceKind | "bundle" | "tag" | "missing";
+/** What kind of target an item is, as a rule's fields group them: a resource's kind, a bundle, a label, or missing. */
+export type TargetKind = Resource.ResourceKind | "bundle" | "label" | "missing";
 
 /** The kind of a target; a resource nobody can see (deleted, or another's) is `missing`. */
 export const targetKindOf = (item: Bundle.Item, names: Names): TargetKind =>
@@ -80,7 +80,7 @@ export const targetKindOf = (item: Bundle.Item, names: Names): TargetKind =>
       return resource === undefined ? "missing" : Resource.kindOf(resource.spec);
     },
     Bundle: () => "bundle" as const,
-    Tag: () => "tag" as const,
+    Label: () => "label" as const,
   });
 
 /**
@@ -99,8 +99,8 @@ export function ItemsField({
   personalOf,
   addLabel = "Add",
   kind,
-  searchLabel = "Search resources, bundles and tags",
-  emptyLabel = "No resource, bundle or tag matches.",
+  searchLabel = "Search resources, bundles and labels",
+  emptyLabel = "No resource, bundle or label matches.",
   showError = true,
 }: {
   readonly kind?: TargetKind | undefined;

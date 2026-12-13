@@ -1,5 +1,5 @@
 import * as Client from "@agx-hub/domain/Client";
-import * as Resource from "@agx-hub/domain/Resource";
+import * as ContextSignal from "@agx-hub/domain/ContextSignal";
 import * as Session from "@agx-hub/domain/Session";
 import * as Effect from "effect/Effect";
 import * as Layer from "effect/Layer";
@@ -12,10 +12,10 @@ import type { Holder } from "./Clients.ts";
 import { ClientStore } from "./ClientStore.ts";
 import type { ClientChange, NewApiToken, NewClient } from "./ClientStore.ts";
 
-const encodeTagsJson = Schema.encodeEffect(Schema.fromJsonString(Resource.Tags));
+const encodeSignalsJson = Schema.encodeEffect(Schema.fromJsonString(ContextSignal.ContextSignals));
 
-/** Tags as stored: each once, sorted, as JSON. */
-const encodeTags = (tags: ReadonlyArray<string>) => encodeTagsJson([...new Set(tags)].toSorted());
+/** Signals as stored: each once, sorted, as JSON. */
+const encodeSignals = (signals: ReadonlyArray<string>) => encodeSignalsJson([...new Set(signals)].toSorted());
 
 /** A row of `clients`, with its credentials. */
 const ClientRow = Schema.Struct({
@@ -23,7 +23,7 @@ const ClientRow = Schema.Struct({
   organization_id: Session.OrganizationId,
   slug: Client.ClientSlug,
   name: Schema.String,
-  tags: Schema.Array(Resource.Tag),
+  signals: Schema.Array(ContextSignal.ContextSignal),
   tool_loading: Client.ToolLoading,
   manage: Schema.Boolean,
   created_at: Schema.DateTimeUtcFromDate,
@@ -46,7 +46,7 @@ const toClient = (row: ClientRow): Client.Client => ({
   id: row.id,
   slug: row.slug,
   name: row.name,
-  tags: row.tags,
+  signals: row.signals,
   toolLoading: row.tool_loading,
   manage: row.manage,
   apiTokens: row.api_tokens.map((token) => ({
@@ -70,7 +70,7 @@ const HolderRow = Schema.Struct({
   id: Client.ClientId,
   slug: Client.ClientSlug,
   name: Schema.String,
-  tags: Schema.Array(Resource.Tag),
+  signals: Schema.Array(ContextSignal.ContextSignal),
   tool_loading: Client.ToolLoading,
   manage: Schema.Boolean,
 });
@@ -81,7 +81,7 @@ export const makeClientStore = Effect.fn("makeClientStore")(function* () {
   const sql = yield* SqlClient.SqlClient;
 
   const selectClients = sql`
-    SELECT c.id, c.organization_id, c.slug, c.name, c.tags, c.tool_loading, c.manage, c.created_at,
+    SELECT c.id, c.organization_id, c.slug, c.name, c.signals, c.tool_loading, c.manage, c.created_at,
            coalesce((
              SELECT jsonb_agg(jsonb_build_object(
                       'id', t.id, 'name', t.name, 'prefix', t.prefix, 'created_at', t.created_at,
@@ -122,12 +122,12 @@ export const makeClientStore = Effect.fn("makeClientStore")(function* () {
   const decodeIds = Schema.decodeUnknownEffect(Schema.Array(Id));
 
   const insert = Effect.fn("ClientStore.insert")(function* (client: NewClient) {
-    // One client per name and per slug: two names that make one slug would share the client's context tag.
+    // One client per name and per slug: two names that make one slug would share the client's context signal.
     const inserted = yield* decodeIds(
       yield* sql`
-        INSERT INTO clients (id, organization_id, user_id, slug, name, tags, tool_loading, manage)
+        INSERT INTO clients (id, organization_id, user_id, slug, name, signals, tool_loading, manage)
         VALUES (${client.id}, ${client.organizationId}, ${client.userId}, ${client.slug}, ${client.name},
-                ${yield* encodeTags(client.tags)}::jsonb, ${client.toolLoading}, ${client.manage})
+                ${yield* encodeSignals(client.signals)}::jsonb, ${client.toolLoading}, ${client.manage})
         ON CONFLICT DO NOTHING
         RETURNING id
       `,
@@ -140,7 +140,7 @@ export const makeClientStore = Effect.fn("makeClientStore")(function* () {
     const updated = yield* decodeIds(
       yield* sql`
         UPDATE clients
-        SET name = ${name}, tags = ${yield* encodeTags(change.tags)}::jsonb,
+        SET name = ${name}, signals = ${yield* encodeSignals(change.signals)}::jsonb,
             tool_loading = ${change.toolLoading}, manage = ${change.manage}
         WHERE user_id = ${userId} AND id = ${clientId}
           AND NOT EXISTS (
@@ -205,7 +205,7 @@ export const makeClientStore = Effect.fn("makeClientStore")(function* () {
     Request: Schema.String,
     Result: HolderRow,
     execute: (secretHash) => sql`
-      SELECT t.id AS token_id, c.user_id, c.organization_id, c.id, c.slug, c.name, c.tags, c.tool_loading, c.manage
+      SELECT t.id AS token_id, c.user_id, c.organization_id, c.id, c.slug, c.name, c.signals, c.tool_loading, c.manage
       FROM api_tokens t JOIN clients c ON c.id = t.client_id
       WHERE t.secret_hash = ${secretHash}
     `,
@@ -219,7 +219,7 @@ export const makeClientStore = Effect.fn("makeClientStore")(function* () {
         id: row.id,
         slug: row.slug,
         name: row.name,
-        tags: row.tags,
+        signals: row.signals,
         toolLoading: row.tool_loading,
         manage: row.manage,
       },
@@ -234,14 +234,14 @@ export const makeClientStore = Effect.fn("makeClientStore")(function* () {
     `;
   }, Database.failsAs("ClientStore.touchApiToken"));
 
-  const findTags = SqlSchema.findAll({
+  const findSignals = SqlSchema.findAll({
     Request: Schema.Array(Session.UserId),
-    Result: Schema.Struct({ slug: Schema.String, tags: Schema.Array(Schema.String) }),
-    execute: (userIds) => sql`SELECT slug, tags FROM clients WHERE user_id IN ${sql.in(userIds)}`,
+    Result: Schema.Struct({ slug: Schema.String, signals: Schema.Array(Schema.String) }),
+    execute: (userIds) => sql`SELECT slug, signals FROM clients WHERE user_id IN ${sql.in(userIds)}`,
   });
-  const tagsOf = Effect.fn("ClientStore.tagsOf")(function* (userIds: ReadonlyArray<Session.UserId>) {
-    return userIds.length === 0 ? [] : yield* findTags(userIds);
-  }, Database.failsAs("ClientStore.tagsOf"));
+  const signalsOf = Effect.fn("ClientStore.signalsOf")(function* (userIds: ReadonlyArray<Session.UserId>) {
+    return userIds.length === 0 ? [] : yield* findSignals(userIds);
+  }, Database.failsAs("ClientStore.signalsOf"));
 
   return ClientStore.of({
     list,
@@ -255,7 +255,7 @@ export const makeClientStore = Effect.fn("makeClientStore")(function* () {
     deleteApiToken,
     findBySecretHash,
     touchApiToken,
-    tagsOf,
+    signalsOf,
   });
 });
 

@@ -138,7 +138,8 @@ const rule = (
   target: Bundle.Item | readonly [Bundle.Item, ...Array<Bundle.Item>],
   mode: Rule.CascadeMode = "default",
   when: Rule.Conditions = {},
-): Rule.CreateRule => ({ owner, when, [Rule.listOf[action]]: "_tag" in target ? [target] : target, mode });
+  name = "Seed rule",
+): Rule.CreateRule => ({ name, owner, when, [Rule.listOf[action]]: "_tag" in target ? [target] : target, mode });
 const me = Owner.cases.User.make({});
 const resourceItem = (id: string) => Bundle.Item.cases.Resource.make({ resourceId: Resource.ResourceId.make(id) });
 const bundleItem = (id: string) => Bundle.Item.cases.Bundle.make({ bundleId: Bundle.BundleId.make(id) });
@@ -222,7 +223,7 @@ const program = Effect.gen(function* () {
   const laptop = yield* owner.clients.create({ payload: { name: "olivia-macbook" } }).pipe(step("create client"));
   // Its harness finds tools with hub_search_tools and runs them with hub_call_tool, as the calls below do.
   const buildServer = yield* owner.clients
-    .create({ payload: { name: "build-server", toolLoading: "search", tags: ["ci"] } })
+    .create({ payload: { name: "build-server", toolLoading: "search", signals: ["ci"] } })
     .pipe(step("create client build-server"));
   const desktop = yield* owner.clients
     .create({ payload: { name: "olivia-desktop" } })
@@ -233,8 +234,10 @@ const program = Effect.gen(function* () {
       [desktop, ["work"]],
       [buildServer, ["ci", "server"]],
     ] as const,
-    ([client, tags]) =>
-      owner.clients.update({ params: { clientId: client.id }, payload: { tags } }).pipe(step(`tag ${client.name}`)),
+    ([client, signals]) =>
+      owner.clients
+        .update({ params: { clientId: client.id }, payload: { signals } })
+        .pipe(step(`signal ${client.name}`)),
   );
   const token = yield* owner.clients
     .createApiToken({ params: { clientId: buildServer.id }, payload: { name: "CI" } })
@@ -441,20 +444,36 @@ const program = Effect.gen(function* () {
     rule(Owner.cases.Team.make({ teamId: frontend.id }), "add", resourceItem("sentry"), "optional"),
     rule(me, "add", resourceItem("linear")),
     rule(me, "add", resourceItem("review-pr")),
-    rule(me, "remove", resourceItem("linear"), "default", { tags: ["server"] }),
-    rule(me, "add", resourceItem("ops"), "default", { tags: [`client:${buildServer.name}`] }),
-    rule(me, "add", resourceItem("sentry"), "default", {
-      tags: ["work"],
-      path: ["/home/olivia/work/acme/**", "/home/olivia/work/acme-legacy/**"],
-    }),
-    rule(me, "remove", resourceItem("tdd"), "default", { gitRemote: ["github.com/acme/*"] }),
-    rule(me, "add", [resourceItem("on-call"), resourceItem("ops")], "default", {
-      tags: ["harness:claude-code", "harness:codex"],
-    }),
+    rule(me, "remove", resourceItem("linear"), "default", { signals: ["server"] }, "Disable linear on servers"),
+    rule(me, "add", resourceItem("ops"), "default", { signals: [`client:${buildServer.name}`] }, "Ops on build server"),
+    rule(
+      me,
+      "add",
+      resourceItem("sentry"),
+      "default",
+      {
+        signals: ["work"],
+        path: ["/home/olivia/work/acme/**", "/home/olivia/work/acme-legacy/**"],
+      },
+      "Sentry in acme repos",
+    ),
+    rule(me, "remove", resourceItem("tdd"), "default", { gitRemote: ["github.com/acme/*"] }, "Disable TDD in acme"),
+    rule(
+      me,
+      "add",
+      [resourceItem("on-call"), resourceItem("ops")],
+      "default",
+      {
+        signals: ["harness:claude-code", "harness:codex"],
+      },
+      "Ops for coding harnesses",
+    ),
     // One rule doing all three, with a tool policy tightened by pattern.
     {
+      name: "OpenCode custom stack",
+      description: "Enable demo tools with safety tightenings, offer linear, disable tdd",
       owner: me,
-      when: { tags: ["harness:opencode"] },
+      when: { signals: ["harness:opencode"] },
       on: [resourceItem("demo-tools")],
       offer: [resourceItem("linear")],
       off: [resourceItem("tdd")],

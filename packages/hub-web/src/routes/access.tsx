@@ -94,7 +94,7 @@ function Person() {
     client: search.client,
     path: search.path,
     remote: search.remote,
-    tags: search.tags,
+    signals: search.signals,
   };
   return (
     <>

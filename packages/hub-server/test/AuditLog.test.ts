@@ -38,6 +38,7 @@ const addAlpha = Effect.fn("addAlpha")(function* (membership: Session.Membership
     null,
   );
   yield* configuration.createRule(membership, userId, {
+    name: "Enable alpha",
     owner: Rule.Owner.cases.Org.make({}),
     on: [Bundle.Item.cases.Resource.make({ resourceId: rid("alpha") })],
     mode: "default",

@@ -1,32 +1,34 @@
 import * as Bundle from "@agx-hub/domain/Bundle";
-import * as ContextTag from "@agx-hub/domain/ContextTag";
+import * as ContextSignal from "@agx-hub/domain/ContextSignal";
 import * as Harness from "@agx-hub/domain/Harness";
 import * as Resource from "@agx-hub/domain/Resource";
 import * as Rule from "@agx-hub/domain/Rule";
 import type * as Selection from "@agx-hub/domain/Selection";
 import { useQuery } from "@tanstack/react-query";
+import { Link } from "@tanstack/react-router";
 import * as DateTime from "effect/DateTime";
 import * as Match from "effect/Match";
 import * as Api from "#/api/Api.ts";
 import { MiddleTruncate } from "#/components/middle-truncate.tsx";
 import { Badge } from "#/components/ui/badge.tsx";
+import { teamUiSetting, useStored } from "#/lib/local-storage.ts";
 import { cn } from "cn";
 import { ResourceName, resourceLabel } from "#/components/skill-name.tsx";
 
-/** Every tag the resources have, people's and agx hub's, with how many resources have it and whether only agx hub gave it. */
-export const tagsOf = (
+/** Every label the resources have, people's and agx hub's, with how many resources have it and whether only agx hub gave it. */
+export const labelsOf = (
   resources: ReadonlyArray<Resource.Resource>,
-): ReadonlyArray<{ readonly tag: string; readonly count: number; readonly auto: boolean }> => {
+): ReadonlyArray<{ readonly label: string; readonly count: number; readonly auto: boolean }> => {
   const counts = new Map<string, { readonly count: number; readonly auto: boolean }>();
   for (const resource of resources) {
-    for (const tag of Resource.allTags(resource)) {
-      const seen = counts.get(tag) ?? { count: 0, auto: true };
-      counts.set(tag, { count: seen.count + 1, auto: seen.auto && !resource.tags.includes(tag) });
+    for (const label of Resource.allLabels(resource)) {
+      const seen = counts.get(label) ?? { count: 0, auto: true };
+      counts.set(label, { count: seen.count + 1, auto: seen.auto && !resource.labels.includes(label) });
     }
   }
   return [...counts]
-    .map(([tag, { count, auto }]) => ({ tag, count, auto }))
-    .toSorted((a, b) => a.tag.localeCompare(b.tag));
+    .map(([label, { count, auto }]) => ({ label, count, auto }))
+    .toSorted((a, b) => a.label.localeCompare(b.label));
 };
 
 /** Whether the signed-in user may change org-wide configuration: resources, bundles, teams, org and team rules. */
@@ -34,6 +36,23 @@ export function useManages(): boolean {
   const me = useQuery(Api.me);
   const organization = me.data?.organization ?? null;
   return organization !== null && organization.role !== "member";
+}
+
+/**
+ * Whether multi-user / team UI is shown: automatically enabled once the organization has more than one member, any
+ * team, or a pending invitation, or when the user opts into "always" from Settings.
+ */
+export function useTeamMode(): boolean {
+  const me = useQuery(Api.me);
+  const [preference] = useStored(teamUiSetting, "auto");
+  if (preference === "always") {
+    return true;
+  }
+  const org = me.data?.organization ?? null;
+  if (org === null) {
+    return false;
+  }
+  return (org.memberCount ?? 1) > 1 || (org.teamCount ?? 0) > 0 || (org.pendingInvitationCount ?? 0) > 0;
 }
 
 /**
@@ -80,13 +99,32 @@ export function ActionBadge({ action }: { readonly action: Rule.Action }) {
   );
 }
 
-/** A tool policy in a few words: `ask for every tool; push: block`, or `as the server says` for no change. */
+/** A tool policy in a few words: `ask for every tool; read-only: allow; push: block`, or `nothing tightened`. */
 export const policyText = (policy: Resource.McpServerPolicy): string => {
+  const ann = policy.annotations;
+  const annotations: Array<string> = [];
+  if (ann?.readOnly !== undefined) {
+    annotations.push(`read-only: ${ann.readOnly}`);
+  }
+  if (ann?.write !== undefined) {
+    annotations.push(`write: ${ann.write}`);
+  }
+  if (ann?.destructive !== undefined) {
+    annotations.push(`destructive: ${ann.destructive}`);
+  }
   const tools = Object.entries(policy.tools).map(([tool, value]) => `${tool}: ${value}`);
   const floor = policy.default === "allow" ? [] : [`${policy.default} for every tool`];
-  const parts = [...floor, ...tools];
+  const parts = [...floor, ...annotations, ...tools];
   return parts.length === 0 ? "nothing tightened" : parts.join("; ");
 };
+
+/** How a tightening key is displayed: `all MCP servers` for `*`, `label:<l>`, or the server's name. */
+export const tighteningTargetLabel = (key: string, names: Names): string =>
+  key === "*"
+    ? "all MCP servers"
+    : key.startsWith("label:")
+      ? `servers labeled ${key.slice("label:".length)}`
+      : names.resourceName(key);
 
 /** When a time-limited rule stops applying. */
 export function ExpiryBadge({ expiresAt }: { readonly expiresAt: DateTime.Utc | null }) {
@@ -122,18 +160,18 @@ export const specificity = (when: Rule.Conditions): number => {
   return Rule.conditionCount(when) * 1000 + depth;
 };
 
-/** How rules' tag conditions group tags, for the descriptions of tag fields. */
-export const tagGroupsHint =
-  "Tags with the same key (harness:codex, harness:opencode) match any of them; tags with different keys must all match; tags without a key (work, server) are one group.";
+/** How rules' signal conditions group signals, for the descriptions of signal fields. */
+export const signalGroupsHint =
+  "Signals with the same key (harness:codex, harness:opencode) match any of them; signals with different keys must all match; signals without a key (work, server) are one group.";
 
-/** A condition's parts as text: each tag group (`harness: codex | opencode`), then paths and remotes. */
+/** A condition's parts as text: each signal group (`harness: codex | opencode`), then paths and remotes. */
 const conditionParts = (
   when: Rule.Conditions,
 ): ReadonlyArray<{ readonly key: string; readonly label: string; readonly values: ReadonlyArray<string> }> => [
-  ...ContextTag.groups(when.tags ?? []).map((group) => ({
-    key: `tags:${group.key}`,
+  ...ContextSignal.groups(when.signals ?? []).map((group) => ({
+    key: `signals:${group.key}`,
     label: group.key,
-    values: group.key === "" ? group.tags : group.tags.map((tag) => tag.slice(group.key.length + 1)),
+    values: group.key === "" ? group.signals : group.signals.map((signal) => signal.slice(group.key.length + 1)),
   })),
   ...((when.path ?? []).length === 0 ? [] : [{ key: "path", label: "path", values: when.path ?? [] }]),
   ...((when.gitRemote ?? []).length === 0 ? [] : [{ key: "gitRemote", label: "remote", values: when.gitRemote ?? [] }]),
@@ -146,21 +184,26 @@ export const conditionsText = (when: Rule.Conditions): string =>
     .join(", ");
 
 /**
- * A rule's conditions as compact chips, one per tag group and per kind (`harness: codex | opencode`, `work | server`,
- * `path: /work/acme/**`); "always" without any.
+ * A rule's conditions as compact chips, one per signal group and per kind (`harness: codex | opencode`, `work | server`,
+ * `path: /work/acme/**`); "always" without any (or omitted when `emptyLabel` is `null`).
  */
 export function ConditionChips({
   when,
+  emptyLabel = "always",
   className,
 }: {
   readonly when: Rule.Conditions;
+  readonly emptyLabel?: string | null | undefined;
   readonly className?: string | undefined;
 }) {
   const parts = conditionParts(when);
+  if (parts.length === 0 && emptyLabel === null) {
+    return null;
+  }
   return (
     <span className={cn("inline-flex min-w-0 flex-wrap items-center gap-1", className)}>
       {parts.length === 0 ? (
-        <Badge variant="secondary">always</Badge>
+        <Badge variant="secondary">{emptyLabel}</Badge>
       ) : (
         parts.map((part) => {
           const text = part.values.join(" | ");
@@ -182,16 +225,16 @@ export function ConditionChips({
 }
 
 /**
- * The context tags a tag field suggests: those agx hub has seen (harnesses, clients, requests), the known
- * harnesses as `harness:<name>`, and the user's clients' tags.
+ * The context signals a signal field suggests: those agx hub has seen (harnesses, clients, requests), the known
+ * harnesses as `harness:<name>`, and the user's clients' signals.
  */
-export function useContextTags(): ReadonlyArray<string> {
-  const known = useQuery(Api.contextTags);
+export function useContextSignals(): ReadonlyArray<string> {
+  const known = useQuery(Api.contextSignals);
   const clients = useQuery(Api.clients);
-  return ContextTag.union(
-    (known.data ?? []).map((known) => known.tag),
-    Harness.known.map(ContextTag.harness),
-    (clients.data ?? []).flatMap(ContextTag.ofClient),
+  return ContextSignal.union(
+    (known.data ?? []).map((known) => known.signal),
+    Harness.known.map(ContextSignal.harness),
+    (clients.data ?? []).flatMap(ContextSignal.ofClient),
   );
 }
 
@@ -199,15 +242,17 @@ export function useContextTags(): ReadonlyArray<string> {
 export function useNames() {
   const resources = useQuery(Api.resources);
   const bundles = useQuery(Api.bundles);
+  const contexts = useQuery(Api.contexts);
   const teams = useQuery(Api.teams);
   const clients = useQuery(Api.clients);
   const resourceName = (id: string) => resources.data?.find((resource) => resource.id === id)?.name ?? id;
   const bundleName = (id: string) => bundles.data?.find((bundle) => bundle.id === id)?.name ?? id;
+  const contextName = (id: string) => contexts.data?.find((context) => context.id === id)?.name ?? id;
   const teamName = (id: string) => teams.data?.find((team) => team.id === id)?.name ?? id;
   const clientName = (id: string) => clients.data?.find((client) => client.id === id)?.name ?? id;
-  const contextTags = useContextTags();
-  const tags = tagsOf(resources.data ?? []);
-  const tagCount = (tag: string) => tags.find((candidate) => candidate.tag === tag)?.count ?? 0;
+  const contextSignals = useContextSignals();
+  const labels = labelsOf(resources.data ?? []);
+  const labelCount = (label: string) => labels.find((candidate) => candidate.label === label)?.count ?? 0;
 
   const ownerLabel = (owner: Rule.Owner) =>
     Rule.Owner.match(owner, {
@@ -221,15 +266,17 @@ export function useNames() {
     loaded: resources.isSuccess && bundles.isSuccess,
     resources: resources.data ?? [],
     bundles: bundles.data ?? [],
+    contexts: contexts.data ?? [],
     teams: teams.data ?? [],
     clients: clients.data ?? [],
-    tags,
-    tagCount,
+    labels,
+    labelCount,
     resourceName,
     bundleName,
+    contextName,
     teamName,
     clientName,
-    contextTags,
+    contextSignals,
     ownerLabel,
   };
 }
@@ -274,12 +321,12 @@ export function ItemLabel({ item, names }: { readonly item: Bundle.Item; readonl
         </span>
       );
     },
-    Tag: ({ tag }) => (
+    Label: ({ label }) => (
       <span className="inline-flex max-w-full min-w-0 items-center gap-2">
-        <Badge variant="outline">Tag</Badge>
-        <span className="truncate font-mono font-medium">{tag}</span>
+        <Badge variant="outline">Label</Badge>
+        <span className="truncate font-mono font-medium">{label}</span>
         <span className="truncate text-xs text-muted-foreground max-sm:hidden">
-          {names.tagCount(tag)} resource{names.tagCount(tag) === 1 ? "" : "s"} now
+          {names.labelCount(label)} resource{names.labelCount(label) === 1 ? "" : "s"} now
         </span>
       </span>
     ),
@@ -292,21 +339,25 @@ export const targetKey = (item: Bundle.Item): string =>
     ? `${itemKey(item)}@${item.connection}`
     : itemKey(item);
 
-/** One target as a compact chip: a resource by name (a skill as invoked) with its connection, a bundle, a tag. */
+/** One target as a compact clickable chip: a resource by name (a skill as invoked) with its connection, a bundle, or a label. */
 function TargetChip({
   item,
   names,
   highlight = false,
+  showPrefix = true,
 }: {
   readonly item: Bundle.Item;
   readonly names: Names;
   /** The target the list is about (a resource's Who gets it). */
   readonly highlight?: boolean | undefined;
+  /** Whether to prefix bundle/label chips with "bundle" / "label" (omitted when grouped under a heading). */
+  readonly showPrefix?: boolean | undefined;
 }) {
-  const content = Bundle.Item.match(item, {
+  const variant = highlight ? "default" : "outline";
+  return Bundle.Item.match(item, {
     Resource: (ref) => {
       const resource = names.resources.find((candidate) => candidate.id === ref.resourceId);
-      return (
+      const body = (
         <>
           {resource === undefined ? (
             <span className="truncate text-destructive">missing {ref.resourceId}</span>
@@ -318,42 +369,84 @@ function TargetChip({
           )}
         </>
       );
+      if (resource === undefined) {
+        return (
+          <Badge variant={variant} className="max-w-64 font-normal">
+            {body}
+          </Badge>
+        );
+      }
+      return Resource.ResourceSpec.guards.McpServer(resource.spec) ? (
+        <Badge
+          variant={variant}
+          className="max-w-64 font-normal"
+          render={<Link to="/servers/$resourceId" params={{ resourceId: resource.id }} search={{}} />}
+        >
+          {body}
+        </Badge>
+      ) : (
+        <Badge
+          variant={variant}
+          className="max-w-64 font-normal"
+          render={<Link to="/catalog/$resourceId" params={{ resourceId: resource.id }} search={{}} />}
+        >
+          {body}
+        </Badge>
+      );
     },
     Bundle: (ref) => {
       const bundle = names.bundles.find((candidate) => candidate.id === ref.bundleId);
-      return (
+      const body = (
         <>
-          <span className="text-muted-foreground">bundle</span>
+          {showPrefix ? <span className="text-muted-foreground">bundle</span> : null}
           <span className={cn("truncate", bundle === undefined && "text-destructive")}>
             {bundle?.name ?? ref.bundleId}
           </span>
         </>
       );
+      return bundle === undefined ? (
+        <Badge variant={variant} className="max-w-64 font-normal">
+          {body}
+        </Badge>
+      ) : (
+        <Badge
+          variant={variant}
+          className="max-w-64 font-normal"
+          render={<Link to="/bundles/$bundleId" params={{ bundleId: bundle.id }} search={{}} />}
+        >
+          {body}
+        </Badge>
+      );
     },
-    Tag: ({ tag }) => (
-      <>
-        <span className="text-muted-foreground">tag</span>
-        <span className="truncate font-mono">{tag}</span>
-      </>
-    ),
+    Label: ({ label }) => {
+      const count = names.labelCount(label);
+      return (
+        <Badge
+          variant={variant}
+          className="max-w-64 font-normal"
+          title={`${count} resource${count === 1 ? "" : "s"} now`}
+        >
+          {showPrefix ? <span className="text-muted-foreground">label</span> : null}
+          <span className="truncate font-mono">{label}</span>
+          <span className="text-muted-foreground">{count}</span>
+        </Badge>
+      );
+    },
   });
-  return (
-    <Badge variant={highlight ? "default" : "outline"} className="max-w-64 font-normal">
-      {content}
-    </Badge>
-  );
 }
 
-/** A rule's targets as chips; `highlight` marks the ones equal to it. */
+/** A rule's or bundle's targets as chips; `highlight` marks the ones equal to it. */
 export function TargetChips({
   targets,
   names,
   highlight,
+  showPrefix = true,
   className,
 }: {
   readonly targets: ReadonlyArray<Bundle.Item>;
   readonly names: Names;
   readonly highlight?: Bundle.Item | undefined;
+  readonly showPrefix?: boolean | undefined;
   readonly className?: string | undefined;
 }) {
   return (
@@ -364,6 +457,7 @@ export function TargetChips({
           item={item}
           names={names}
           highlight={highlight !== undefined && itemKey(highlight) === itemKey(item)}
+          showPrefix={showPrefix}
         />
       ))}
     </span>
@@ -375,17 +469,17 @@ export const itemKey = (item: Bundle.Item): string =>
   Bundle.Item.match(item, {
     Resource: (ref) => `resource:${ref.resourceId}`,
     Bundle: (ref) => `bundle:${ref.bundleId}`,
-    Tag: (ref) => `tag:${ref.tag}`,
+    Label: (ref) => `label:${ref.label}`,
   });
 
-/** Every resource, bundle and tag as an item, keyed for a select. */
+/** Every resource, bundle and label as an item, keyed for a select. */
 export const itemChoices = (
   resources: ReadonlyArray<Resource.Resource>,
   bundles: ReadonlyArray<Bundle.Bundle>,
 ): ReadonlyArray<Bundle.Item> => [
   ...resources.map((resource) => Bundle.Item.cases.Resource.make({ resourceId: resource.id })),
   ...bundles.map((bundle) => Bundle.Item.cases.Bundle.make({ bundleId: bundle.id })),
-  ...tagsOf(resources).map(({ tag }) => Bundle.Item.cases.Tag.make({ tag })),
+  ...labelsOf(resources).map(({ label }) => Bundle.Item.cases.Label.make({ label })),
 ];
 
 export const outcomeVariant = (outcome: Selection.Outcome) =>
@@ -397,7 +491,7 @@ export const outcomeVariant = (outcome: Selection.Outcome) =>
     Match.orElse(() => "secondary" as const),
   );
 
-/** An item as plain text: a resource as it is shown (a skill as invoked), a bundle by name, a tag as itself. */
+/** An item as plain text: a resource as it is shown (a skill as invoked), a bundle by name, a label as itself. */
 export const itemText = (item: Bundle.Item, names: Names): string =>
   Bundle.Item.match(item, {
     Resource: (ref) => {
@@ -405,10 +499,10 @@ export const itemText = (item: Bundle.Item, names: Names): string =>
       return resource === undefined ? ref.resourceId : resourceLabel(resource);
     },
     Bundle: (ref) => `bundle ${names.bundleName(ref.bundleId)}`,
-    Tag: (ref) => `tag ${ref.tag}`,
+    Label: (ref) => `label ${ref.label}`,
   });
 
-/** A rule in a few words, for a button's accessible name: `GitHub, tag work on; Jira off when path /w/*`. */
+/** A rule in a few words, for a button's accessible name: `"Work stack": GitHub on when path /w/*`. */
 export const ruleText = (rule: Rule.Rule, names: Names): string => {
   const conditions = conditionsText(rule.when);
   const lists = Rule.lists
@@ -417,5 +511,7 @@ export const ruleText = (rule: Rule.Rule, names: Names): string => {
       (list) =>
         `${rule[list].map((target) => itemText(target, names)).join(", ")} ${actionLabels[Rule.actionOf[list]]}`,
     );
-  return `${lists.join("; ")}${conditions === "" ? "" : ` when ${conditions}`}`;
+  const contextPart = rule.contextId === null ? "" : ` in ${names.contextName(rule.contextId)}`;
+  const body = lists.length > 0 ? lists.join("; ") : "policy tightening";
+  return `${rule.name}: ${body}${contextPart}${conditions === "" ? "" : ` when ${conditions}`}`;
 };

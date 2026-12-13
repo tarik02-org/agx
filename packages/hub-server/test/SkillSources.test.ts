@@ -407,6 +407,7 @@ describe("/mcp skills", () => {
         ]);
         // only alpha is selected
         yield* configuration.createRule(membership, erin, {
+          name: "Enable alpha",
           owner: Rule.Owner.cases.Org.make({}),
           // SAFETY: created above from the skill's name.
           on: [Bundle.Item.cases.Resource.make({ resourceId: "alpha" as Resource.ResourceId })],
