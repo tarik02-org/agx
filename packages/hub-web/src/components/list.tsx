@@ -17,6 +17,19 @@ import { cn } from "cn";
  * A search box over a search parameter. It keeps what is typed itself, so the caret does not wait for the URL, and
  * takes the parameter's value again when that changes from outside (a "clear filters" link).
  */
+/**
+ * A list row the whole of which opens what it shows: give its main link {@link rowLink}. The link's `::after` covers
+ * the row; the row's other links, buttons and fields sit above it, so they keep working.
+ */
+export const rowClass =
+  "relative transition-colors hover:bg-accent/40 has-[[data-row-link]:focus-visible]:bg-accent/40 [&_:is(a,button,input,select,textarea,label,summary,[role=button],[role=combobox],[tabindex]):not([data-row-link])]:relative [&_:is(a,button,input,select,textarea,label,summary,[role=button],[role=combobox],[tabindex]):not([data-row-link])]:z-10";
+
+/** Props for a row's main link: see {@link rowClass}. */
+export const rowLink = {
+  "data-row-link": "",
+  className: "after:absolute after:inset-0 after:content-[''] focus-visible:outline-none",
+} as const;
+
 export function SearchBox({
   value,
   onChange,

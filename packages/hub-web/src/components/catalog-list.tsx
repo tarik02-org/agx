@@ -11,7 +11,7 @@ import type { LucideIcon } from "lucide-react";
 import type { ReactNode } from "react";
 import * as Api from "#/api/Api.ts";
 import { LoadAlert } from "#/components/errors.tsx";
-import { EmptyState, ListSkeleton, SearchBox } from "#/components/list.tsx";
+import { EmptyState, ListSkeleton, rowClass, rowLink, SearchBox } from "#/components/list.tsx";
 import { hasTag, TagBadges, TagFilter } from "#/components/tags.tsx";
 import { Badge } from "#/components/ui/badge.tsx";
 import { Card } from "#/components/ui/card.tsx";
@@ -98,6 +98,7 @@ export function CatalogList({
                   <div
                     key={resource.id}
                     className={cn(
+                      rowClass,
                       "grid gap-x-6 gap-y-1 px-4",
                       aside === undefined
                         ? "py-3"
@@ -151,7 +152,11 @@ function Head({
 }) {
   return (
     <div className="flex min-w-0 flex-wrap items-baseline gap-x-2 gap-y-1">
-      <Link {...link} className="max-w-full truncate font-medium hover:underline">
+      <Link
+        {...link}
+        data-row-link={rowLink["data-row-link"]}
+        className={cn("max-w-full truncate font-medium", rowLink.className)}
+      >
         {resource.name}
       </Link>
       <span className="truncate font-mono text-xs text-muted-foreground">{resource.id}</span>
