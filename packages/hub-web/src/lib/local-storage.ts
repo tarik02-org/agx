@@ -34,6 +34,11 @@ export const TeamUiMode = Schema.Literals(["auto", "always"]);
 export type TeamUiMode = typeof TeamUiMode.Type;
 export const teamUiSetting = storedItem("agx-hub:team-ui", TeamUiMode);
 
+/** Whether the desktop sidebar shows only icons. */
+export const SidebarMode = Schema.Literals(["expanded", "collapsed"]);
+export type SidebarMode = typeof SidebarMode.Type;
+export const sidebarSetting = storedItem("agx-hub:sidebar", SidebarMode);
+
 /** The item's value, if this browser keeps a valid one; none on the server (the prerendered shell). */
 export const readStored = <A>(item: StoredItem<A>): Option.Option<A> =>
   typeof window === "undefined"

@@ -87,6 +87,7 @@ catalog:
   "@types/qrcode": ^1.5.6
   # SKILL.md frontmatter (hub) and agx configuration (OpenCode plugin): parsed as YAML documents
   yaml: ^2.9.1
+  "@xyflow/react": ^13.1.0
 
 catalogs:
   # OpenCode 2.4.4 provides Effect 4.1.0 to plugins.

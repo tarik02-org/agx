@@ -3,6 +3,8 @@ import { Link, useNavigate, useRouterState } from "@tanstack/react-router";
 import * as Predicate from "effect/Predicate";
 import {
   Building2,
+  ChevronLeft,
+  ChevronRight,
   CircleUserRound,
   History,
   House,
@@ -10,6 +12,7 @@ import {
   LogOut,
   Menu,
   MessageSquareText,
+  Moon,
   Monitor,
   Package,
   Plug,
@@ -17,12 +20,13 @@ import {
   Settings,
   ShieldCheck,
   SlidersHorizontal,
+  Sun,
   Sparkles,
   Users,
   UsersRound,
 } from "lucide-react";
 import type { LucideIcon } from "lucide-react";
-import { useEffect, useState } from "react";
+import { createContext, use, useEffect, useLayoutEffect, useMemo, useState } from "react";
 import type { ReactNode } from "react";
 import * as Api from "#/api/Api.ts";
 import * as Auth from "#/api/Auth.ts";
@@ -30,9 +34,17 @@ import { runtime } from "#/api/runtime.ts";
 import { useTeamMode } from "#/components/config.tsx";
 import { LoadAlert } from "#/components/errors.tsx";
 import { LogoMark, Wordmark } from "#/components/logo.tsx";
-import { ThemeToggle } from "#/components/theme-toggle.tsx";
+import { ThemeToggle, useToggleTheme } from "#/components/theme-toggle.tsx";
 import { Button } from "#/components/ui/button.tsx";
+import {
+  DropdownMenu,
+  DropdownMenuContent,
+  DropdownMenuItem,
+  DropdownMenuTrigger,
+} from "#/components/ui/dropdown-menu.tsx";
 import { Sheet, SheetContent, SheetTitle, SheetTrigger } from "#/components/ui/sheet.tsx";
+import { sidebarSetting, useStored } from "#/lib/local-storage.ts";
+import { cn } from "cn";
 
 /** Pages a signed-out visitor may see; the shell does not wrap them. */
 const publicPaths = ["/sign-in", "/invite/", "/consent", "/bootstrap"];
@@ -123,32 +135,65 @@ function useCounts(): Partial<Record<NavPath, number>> {
   return pending === 0 ? {} : { "/approvals": pending };
 }
 
-/** The sidebar's content: the organization, the pages, and the signed-in user. */
+interface PageCanvas {
+  readonly slot: HTMLElement | null;
+  readonly setActive: (active: boolean) => void;
+}
+
+const PageCanvasContext = createContext<PageCanvas>({ slot: null, setActive: () => {} });
+
+/**
+ * The element a page portals a canvas into: it fills the window below the page's header, edge to edge, while the
+ * calling component is mounted. Null until the shell has mounted it.
+ */
+export function usePageCanvas(): HTMLElement | null {
+  const { slot, setActive } = use(PageCanvasContext);
+  // Before paint, so the page doesn't render a frame in its scrolling layout first.
+  useLayoutEffect(() => {
+    setActive(true);
+    return () => setActive(false);
+  }, [setActive]);
+  return slot;
+}
+
+/**
+ * The sidebar's content: the organization, the pages, and the signed-in user. Laid out at full width even when
+ * collapsed: the sidebar clips it to its icon column, and the text fades, so collapsing slides rather than reflows.
+ */
 function SidebarContent({
   onSignOut,
   onNavigate,
+  collapsed = false,
 }: {
   readonly onSignOut: () => void;
   readonly onNavigate?: () => void;
+  readonly collapsed?: boolean;
 }) {
   const me = useQuery(Api.me);
   const bundles = useQuery(Api.bundles);
   const teamMode = useTeamMode();
   const counts = useCounts();
+  const theme = useToggleTheme();
   const nav = navFor(teamMode, (bundles.data?.length ?? 0) > 0);
+  const fade = cn("transition-opacity duration-200", collapsed && "pointer-events-none opacity-0");
   return (
-    <div className="flex h-full min-h-0 flex-col">
-      <Link to="/" className="flex h-14 shrink-0 items-center gap-2 px-5" onClick={onNavigate}>
-        <Wordmark />
-        {me.data === undefined || me.data.organization === null ? null : (
-          <span className="min-w-0 truncate text-sm text-muted-foreground">· {me.data.organization.name}</span>
-        )}
+    <div className="flex h-full min-h-0 w-60 flex-col">
+      <Link to="/" className="flex h-14 shrink-0 items-center gap-2 px-4" onClick={onNavigate}>
+        <LogoMark />
+        <span className={cn("flex min-w-0 items-center gap-2", fade)}>
+          <span className="font-semibold tracking-tight whitespace-nowrap">agx hub</span>
+          {me.data === undefined || me.data.organization === null ? null : (
+            <span className="min-w-0 truncate text-sm text-muted-foreground">· {me.data.organization.name}</span>
+          )}
+        </span>
       </Link>
-      <nav className="min-h-0 flex-1 overflow-y-auto px-3 py-2" aria-label="Pages">
+      <nav className="min-h-0 flex-1 overflow-x-hidden overflow-y-auto px-2 py-2" aria-label="Pages">
         {nav.map((group) => (
-          <div key={group.label ?? "top"} className="mb-4">
+          <div key={group.label ?? "top"} className="mb-3">
             {group.label === null ? null : (
-              <div className="px-2 pb-1 text-xs font-medium text-muted-foreground">{group.label}</div>
+              <div className={cn("px-3 pb-1 text-xs font-medium whitespace-nowrap text-muted-foreground", fade)}>
+                {group.label}
+              </div>
             )}
             <ul className="grid gap-0.5">
               {group.items.map((item) => (
@@ -157,16 +202,34 @@ function SidebarContent({
                     to={item.to}
                     search={{}}
                     onClick={onNavigate}
-                    className="flex h-9 items-center gap-2.5 rounded-md px-2 text-sm text-muted-foreground transition-colors hover:bg-accent hover:text-foreground lg:h-8 [&_svg]:size-4"
+                    title={collapsed ? item.label : undefined}
+                    className={cn(
+                      "relative flex h-9 items-center gap-2.5 overflow-hidden rounded-md px-3 text-sm text-muted-foreground transition-[width,background-color,color] duration-200 ease-out hover:bg-accent hover:text-foreground lg:h-8 [&_svg]:size-4 [&_svg]:shrink-0",
+                      // Shrinks to an icon tile with the sidebar, so the highlight isn't cut at its edge.
+                      collapsed ? "w-10" : "w-full",
+                    )}
                     activeProps={{ className: "bg-accent font-medium text-foreground!" }}
                     activeOptions={{ exact: item.to === "/", includeSearch: false }}
                   >
                     <item.icon />
-                    <span className="flex-1">{item.label}</span>
+                    <span className={cn("flex-1 whitespace-nowrap", fade)}>{item.label}</span>
                     {counts[item.to] === undefined ? null : (
-                      <span className="rounded-full bg-primary px-1.5 text-xs leading-5 font-medium text-primary-foreground">
-                        {counts[item.to]}
-                      </span>
+                      <>
+                        <span
+                          className={cn(
+                            "rounded-full bg-primary px-1.5 text-xs leading-5 font-medium text-primary-foreground",
+                            fade,
+                          )}
+                        >
+                          {counts[item.to]}
+                        </span>
+                        <span
+                          className={cn(
+                            "absolute top-1.5 left-7 size-2 rounded-full bg-primary transition-opacity duration-200",
+                            !collapsed && "opacity-0",
+                          )}
+                        />
+                      </>
                     )}
                   </Link>
                 </li>
@@ -175,19 +238,38 @@ function SidebarContent({
           </div>
         ))}
       </nav>
-      <div className="flex shrink-0 items-center gap-2 border-t p-3">
-        {me.data === undefined ? (
-          <div className="flex-1" />
-        ) : (
-          <div className="min-w-0 flex-1 text-sm leading-tight">
-            <div className="truncate font-medium">{me.data.user.name}</div>
-            <div className="truncate text-xs text-muted-foreground">{me.data.user.email}</div>
-          </div>
-        )}
-        <ThemeToggle />
-        <Button variant="ghost" size="icon" aria-label="Sign out" title="Sign out" onClick={onSignOut}>
-          <LogOut />
-        </Button>
+      <div className="shrink-0 border-t p-2">
+        <DropdownMenu>
+          <DropdownMenuTrigger
+            render={<button type="button" />}
+            className={cn(
+              "flex items-center gap-2.5 overflow-hidden rounded-md px-1.5 py-1.5 text-left transition-[width,background-color] duration-200 ease-out hover:bg-accent",
+              collapsed ? "w-10" : "w-full",
+            )}
+            aria-label="Account menu"
+          >
+            <span className="flex size-7 shrink-0 items-center justify-center rounded-full bg-primary text-xs font-medium text-primary-foreground">
+              {(me.data?.user.name ?? "?").slice(0, 1).toUpperCase()}
+            </span>
+            {me.data === undefined ? null : (
+              <span className={cn("min-w-0 flex-1 text-sm leading-tight", fade)}>
+                <span className="block truncate font-medium">{me.data.user.name}</span>
+                <span className="block truncate text-xs text-muted-foreground">{me.data.user.email}</span>
+              </span>
+            )}
+          </DropdownMenuTrigger>
+          <DropdownMenuContent side="top" align="start" className="w-52">
+            <DropdownMenuItem onClick={theme.toggle}>
+              <Moon className="dark:hidden" />
+              <Sun className="hidden dark:block" />
+              {theme.dark ? "Light theme" : "Dark theme"}
+            </DropdownMenuItem>
+            <DropdownMenuItem onClick={onSignOut}>
+              <LogOut />
+              Sign out
+            </DropdownMenuItem>
+          </DropdownMenuContent>
+        </DropdownMenu>
       </div>
     </div>
   );
@@ -202,6 +284,22 @@ export function AppShell({ children }: { readonly children: ReactNode }) {
   const unauthorized = me.isError && Predicate.isTagged(me.error, "Unauthorized");
   // Below `lg` the sidebar is a sheet; whether it is open is not worth a history entry.
   const [menu, setMenu] = useState(false);
+  const [sidebar, setSidebar] = useStored(sidebarSetting, "expanded");
+  const collapsed = sidebar === "collapsed";
+  const toggleSidebar = () => setSidebar(collapsed ? "expanded" : "collapsed");
+  useEffect(() => {
+    const onKey = (event: KeyboardEvent) => {
+      if ((event.ctrlKey || event.metaKey) && !event.altKey && !event.shiftKey && event.key.toLowerCase() === "b") {
+        event.preventDefault();
+        setSidebar(collapsed ? "expanded" : "collapsed");
+      }
+    };
+    window.addEventListener("keydown", onKey);
+    return () => window.removeEventListener("keydown", onKey);
+  }, [collapsed, setSidebar]);
+  const [canvasSlot, setCanvasSlot] = useState<HTMLElement | null>(null);
+  const [canvas, setCanvas] = useState(false);
+  const pageCanvas = useMemo(() => ({ slot: canvasSlot, setActive: setCanvas }), [canvasSlot]);
 
   useEffect(() => {
     if (unauthorized) {
@@ -225,10 +323,24 @@ export function AppShell({ children }: { readonly children: ReactNode }) {
   }
   return (
     <div className="flex min-h-svh flex-col lg:flex-row">
-      <aside className="hidden w-60 shrink-0 border-r bg-sidebar lg:block">
-        <div className="sticky top-0 h-svh">
-          <SidebarContent onSignOut={signOut} />
+      <aside
+        className={cn(
+          "group/sidebar relative hidden shrink-0 border-r bg-sidebar transition-[width] duration-200 ease-out lg:block",
+          collapsed ? "w-14" : "w-60",
+        )}
+      >
+        <div className="sticky top-0 h-svh overflow-hidden">
+          <SidebarContent onSignOut={signOut} collapsed={collapsed} />
         </div>
+        <button
+          type="button"
+          onClick={toggleSidebar}
+          aria-label={collapsed ? "Expand the sidebar" : "Collapse the sidebar"}
+          title={`${collapsed ? "Expand" : "Collapse"} the sidebar (Ctrl+B)`}
+          className="absolute top-4 -right-3 z-20 flex size-6 items-center justify-center rounded-full border bg-background text-muted-foreground opacity-0 shadow-xs transition-opacity group-hover/sidebar:opacity-100 hover:text-foreground focus-visible:opacity-100 [&_svg]:size-3.5"
+        >
+          {collapsed ? <ChevronRight /> : <ChevronLeft />}
+        </button>
       </aside>
       <header className="sticky top-0 z-40 flex h-14 items-center gap-2 border-b bg-sidebar/95 px-3 backdrop-blur supports-backdrop-filter:bg-sidebar/80 lg:hidden">
         <Sheet open={menu} onOpenChange={setMenu}>
@@ -247,11 +359,19 @@ export function AppShell({ children }: { readonly children: ReactNode }) {
           )}
         </Link>
       </header>
-      <main className="min-w-0 flex-1">
-        <div className="mx-auto w-full max-w-5xl px-4 py-4 sm:px-6 lg:px-8 lg:py-5">
+      <main
+        className={cn("min-w-0 flex-1", canvas && "flex h-[calc(100svh-3.5rem)] flex-col overflow-hidden lg:h-svh")}
+      >
+        <div
+          className={cn(
+            "mx-auto w-full max-w-5xl px-4 py-3 sm:px-6 lg:px-8 lg:py-4",
+            canvas && "shrink-0 pb-0 lg:pb-0",
+          )}
+        >
           <LoadAlert query={me} what="your session" className="mb-6" />
-          {children}
+          <PageCanvasContext value={pageCanvas}>{children}</PageCanvasContext>
         </div>
+        <div ref={setCanvasSlot} className={cn("min-h-0 flex-1", !canvas && "hidden")} />
       </main>
     </div>
   );

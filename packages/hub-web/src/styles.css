@@ -94,3 +94,10 @@
     @apply min-h-svh bg-background text-foreground antialiased;
   }
 }
+
+/* Theme switches cross-fade (see useToggleTheme); the default view transition is too quick to read as one. */
+::view-transition-old(root),
+::view-transition-new(root) {
+  animation-duration: 250ms;
+  animation-timing-function: ease-out;
+}
