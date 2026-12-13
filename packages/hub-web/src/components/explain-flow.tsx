@@ -1,9 +1,8 @@
 /**
- * Fullscreen interactive Explain Flow modal powered by React Flow (@xyflow/react):
- * pan/zoom/minimap canvas, composable multi-context presets, expandable bulk resource groups,
+ * Interactive Explain Flow diagram powered by React Flow (@xyflow/react):
+ * pan/zoom/minimap canvas, expandable bulk resource groups,
  * transitive path highlighting, and a right-hand inspector with single-resource micro-traces.
  */
-import type * as NamedContext from "@agx-hub/domain/NamedContext";
 import * as Resource from "@agx-hub/domain/Resource";
 import type * as Rule from "@agx-hub/domain/Rule";
 import type * as Selection from "@agx-hub/domain/Selection";
@@ -18,6 +17,7 @@ import {
   Position,
   ReactFlow,
   ReactFlowProvider,
+  getNodesBounds,
   useReactFlow,
 } from "@xyflow/react";
 import type { Edge, Node, NodeProps } from "@xyflow/react";
@@ -25,7 +25,6 @@ import "@xyflow/react/dist/style.css";
 import * as Match from "effect/Match";
 import {
   ArrowRight,
-  Check,
   ChevronDown,
   ChevronRight,
   ExternalLink,
@@ -43,7 +42,6 @@ import {
   PanelRight,
   Pencil,
   Plug,
-  Plus,
   ShieldAlert,
   SlidersHorizontal,
   Sparkles,
@@ -56,7 +54,6 @@ import { ComboboxControl } from "#/components/choice.tsx";
 import type { Choice } from "#/components/choice.tsx";
 import { ActionBadge, ConditionChips, kindLabels, outcomeVariant, policyText } from "#/components/config.tsx";
 import type { Names } from "#/components/config.tsx";
-import type { ContextSearch } from "#/components/context-picker.tsx";
 import { buildExplainFlow, connectedSubgraph } from "#/components/explain-flow-graph.ts";
 import type {
   ExplainFlowGraph,
@@ -447,41 +444,10 @@ const nodeTypes = {
   columnHeader: ColumnHeaderNode,
 };
 
-/** Splits contexts into location contexts (path/gitRemote) vs signal-only contexts for composable multi-context switching. */
-const partitionContexts = (contexts: ReadonlyArray<NamedContext.NamedContext>) => {
-  const places: Array<{
-    readonly ctx: NamedContext.NamedContext;
-    readonly path?: string | undefined;
-    readonly remote?: string | undefined;
-  }> = [];
-  const signalContexts: Array<{
-    readonly ctx: NamedContext.NamedContext;
-    readonly signals: ReadonlyArray<string>;
-  }> = [];
-  for (const ctx of contexts) {
-    const clause = ctx.clauses[0];
-    const rawPath = clause?.path?.[0];
-    const rawRemote = clause?.gitRemote?.[0];
-    if (rawPath !== undefined || rawRemote !== undefined) {
-      places.push({
-        ctx,
-        path: rawPath === undefined ? undefined : rawPath.replace(/\/\*+$/, ""),
-        remote: rawRemote === undefined ? undefined : rawRemote.replace(/\*+$/, "example"),
-      });
-    } else if (clause?.signals !== undefined && clause.signals.length > 0) {
-      signalContexts.push({ ctx, signals: clause.signals });
-    }
-  }
-  return { places, signalContexts };
-};
-
 export function ExplainFlow({
   selection,
   fetching = false,
   rules,
-  contexts,
-  context,
-  onApplyContext,
   names,
   onEditRule,
   onEditContext,
@@ -490,9 +456,6 @@ export function ExplainFlow({
   readonly selection: Selection.Selection;
   readonly fetching?: boolean | undefined;
   readonly rules: ReadonlyArray<Rule.Rule>;
-  readonly contexts: ReadonlyArray<NamedContext.NamedContext>;
-  readonly context: ContextSearch;
-  readonly onApplyContext: (next: ContextSearch) => void;
   readonly names: Names;
   readonly onEditRule?: ((ruleId: string) => void) | undefined;
   readonly onEditContext?: ((contextId: string) => void) | undefined;
@@ -505,9 +468,6 @@ export function ExplainFlow({
           selection={selection}
           fetching={fetching}
           rules={rules}
-          contexts={contexts}
-          context={context}
-          onApplyContext={onApplyContext}
           names={names}
           onEditRule={onEditRule}
           onEditContext={onEditContext}
@@ -611,9 +571,6 @@ function ExplainFlowWorkspace({
   selection,
   fetching,
   rules,
-  contexts,
-  context,
-  onApplyContext,
   names,
   onEditRule,
   onEditContext,
@@ -621,9 +578,6 @@ function ExplainFlowWorkspace({
   readonly selection: Selection.Selection;
   readonly fetching: boolean;
   readonly rules: ReadonlyArray<Rule.Rule>;
-  readonly contexts: ReadonlyArray<NamedContext.NamedContext>;
-  readonly context: ContextSearch;
-  readonly onApplyContext: (next: ContextSearch) => void;
   readonly names: Names;
   readonly onEditRule?: ((ruleId: string) => void) | undefined;
   readonly onEditContext?: ((contextId: string) => void) | undefined;
@@ -631,6 +585,26 @@ function ExplainFlowWorkspace({
   const { resolvedTheme } = useTheme();
   const reactFlow = useReactFlow<CanvasRFNode, Edge>();
   const canvasRef = useRef<HTMLDivElement | null>(null);
+  // A tall graph fitted whole renders unreadably small; fit its width instead. Contexts and rules sit level with the
+  // middle of what they lead to, so a graph taller than the canvas opens on its middle rather than its empty top.
+  const fitToWidth = useCallback(() => {
+    const canvas = canvasRef.current;
+    const nodes = reactFlow.getNodes();
+    if (canvas === null || nodes.length === 0) {
+      return;
+    }
+    const bounds = getNodesBounds(nodes);
+    const margin = 32;
+    const zoom = Math.min(1, Math.max(MIN_ZOOM, (canvas.clientWidth - margin * 2) / bounds.width));
+    void reactFlow.setViewport({
+      x: (canvas.clientWidth - bounds.width * zoom) / 2 - bounds.x * zoom,
+      y:
+        bounds.height * zoom + margin * 2 <= canvas.clientHeight
+          ? margin - bounds.y * zoom
+          : (canvas.clientHeight - bounds.height * zoom) / 2 - bounds.y * zoom,
+      zoom,
+    });
+  }, [reactFlow]);
   const [expandedGroups, setExpandedGroups] = useState<ReadonlySet<string>>(() => new Set());
   const [showSkipped, setShowSkipped] = useState(false);
   const [showSummary, setShowSummary] = useState(false);
@@ -779,15 +753,6 @@ function ExplainFlowWorkspace({
       }
     },
     [],
-  );
-
-  const applyContext = useCallback(
-    (next: ContextSearch) => {
-      clearHoverNow();
-      setFocus({ kind: "none" });
-      onApplyContext(next);
-    },
-    [onApplyContext, clearHoverNow],
   );
 
   const toggleGroupKey = useCallback(
@@ -1089,17 +1054,6 @@ function ExplainFlowWorkspace({
     );
   }, [graph.entriesById]);
 
-  const { places, signalContexts } = useMemo(() => partitionContexts(contexts), [contexts]);
-  const activeSignals = context.signals ?? [];
-
-  const toggleSignalGroup = (signals: ReadonlyArray<string>) => {
-    const allOn = signals.every((s) => activeSignals.includes(s));
-    const next = allOn
-      ? activeSignals.filter((s) => !signals.includes(s))
-      : [...new Set([...activeSignals, ...signals])];
-    applyContext({ ...context, signals: next.length === 0 ? undefined : next });
-  };
-
   const allExpanded =
     graph.collapsibleGroupKeys.length > 0 && graph.collapsibleGroupKeys.every((key) => expandedGroups.has(key));
 
@@ -1110,66 +1064,42 @@ function ExplainFlowWorkspace({
     <div className="flex min-h-0 flex-1 flex-col">
       {/* Slim single-row top toolbar */}
       <div className="flex shrink-0 items-center justify-between gap-2 border-b bg-muted/20 px-3 py-1.5">
-        <div className="flex min-w-0 flex-1 items-center gap-2 overflow-x-auto">
-          <span className="shrink-0 text-xs font-semibold tracking-tight">Flow</span>
-          <div
-            role="group"
-            aria-label="Location context"
-            className="inline-flex shrink-0 items-center gap-0.5 rounded-lg border bg-muted/50 p-0.5"
+        <div className="flex min-w-0 flex-1 items-center gap-2 overflow-x-auto text-xs text-muted-foreground">
+          <button
+            type="button"
+            onClick={() => setShowSummary((prev) => !prev)}
+            className="font-medium text-foreground hover:underline"
           >
-            <button
-              type="button"
-              onClick={() => applyContext({ ...context, path: undefined, remote: undefined })}
-              className={cn(
-                "inline-flex h-6 items-center gap-1 rounded-md px-2 text-xs transition-colors",
-                context.path === undefined && context.remote === undefined
-                  ? "bg-primary font-medium text-primary-foreground shadow-xs"
-                  : "text-muted-foreground hover:text-foreground",
-              )}
-            >
-              <Globe className="size-3" />
-              Global
-            </button>
-            {places.map((place) => {
-              const active = place.path === context.path && place.remote === context.remote;
-              return (
-                <button
-                  key={place.ctx.id}
-                  type="button"
-                  onClick={() => applyContext({ ...context, path: place.path, remote: place.remote })}
-                  className={cn(
-                    "inline-flex h-6 items-center gap-1 rounded-md px-2 text-xs transition-colors",
-                    active
-                      ? "bg-primary font-medium text-primary-foreground shadow-xs"
-                      : "text-muted-foreground hover:text-foreground",
-                  )}
-                >
-                  <MapPin className="size-3" />
-                  {place.ctx.name}
-                </button>
-              );
-            })}
-          </div>
-          {signalContexts.map((sc) => {
-            const active = sc.signals.every((s) => activeSignals.includes(s));
-            return (
+            {selection.selected.length} selected
+          </button>
+          <span>·</span>
+          <span>{graph.columnCounts.context} contexts</span>
+          {tightenedCount > 0 ? (
+            <>
+              <span>·</span>
               <button
-                key={sc.ctx.id}
                 type="button"
-                onClick={() => toggleSignalGroup(sc.signals)}
-                title={`Toggle signal context (${sc.signals.join(", ")})`}
-                className={cn(
-                  "inline-flex h-6 shrink-0 items-center gap-1 rounded-md border px-2 text-xs transition-colors",
-                  active
-                    ? "border-primary bg-primary/15 font-medium text-primary"
-                    : "border-dashed border-border text-muted-foreground hover:border-foreground/40 hover:text-foreground",
-                )}
+                onClick={() => setShowSummary(true)}
+                className="inline-flex items-center gap-1 font-medium text-amber-600 hover:underline dark:text-amber-400"
               >
-                {active ? <Check className="size-3" /> : <Plus className="size-3" />}
-                {sc.ctx.name}
+                <ShieldAlert className="size-3" />
+                {tightenedCount} tightened
               </button>
-            );
-          })}
+            </>
+          ) : null}
+          <span className="hidden text-border sm:inline">|</span>
+          <span className="hidden items-center gap-1 sm:inline-flex">
+            <span className="h-0.5 w-3 rounded-full bg-primary" />
+            On
+          </span>
+          <span className="hidden items-center gap-1 sm:inline-flex">
+            <span className="h-0.5 w-3 border-t-2 border-dashed border-amber-500" />
+            Policy
+          </span>
+          <span className="hidden items-center gap-1 sm:inline-flex">
+            <span className="h-0.5 w-3 rounded-full bg-destructive" />
+            Off
+          </span>
           <Loader2
             aria-hidden={!fetching}
             className={cn(
@@ -1249,8 +1179,7 @@ function ExplainFlowWorkspace({
             edges={rfEdges}
             nodeTypes={nodeTypes}
             className={resolvedTheme === "dark" ? "dark" : undefined}
-            fitView
-            fitViewOptions={{ padding: 0.12, maxZoom: 1.05 }}
+            onInit={fitToWidth}
             minZoom={MIN_ZOOM}
             maxZoom={MAX_ZOOM}
             panOnScroll
@@ -1292,45 +1221,6 @@ function ExplainFlowWorkspace({
             />
           </ReactFlow>
         </FlowCardActionsContext>
-
-        {/* Compact floating status + legend pill (bottom-left, beside Controls so it never overlaps column headers) */}
-        <div className="absolute bottom-3 left-14 flex flex-wrap items-center gap-2 rounded-lg border bg-popover/90 px-2.5 py-1 text-[11px] text-muted-foreground shadow-xs backdrop-blur-xs">
-          <button
-            type="button"
-            onClick={() => setShowSummary((prev) => !prev)}
-            className="font-medium text-foreground hover:underline"
-          >
-            {selection.selected.length} selected
-          </button>
-          <span>·</span>
-          <span>{graph.columnCounts.context} contexts</span>
-          {tightenedCount > 0 ? (
-            <>
-              <span>·</span>
-              <button
-                type="button"
-                onClick={() => setShowSummary(true)}
-                className="inline-flex items-center gap-1 font-medium text-amber-600 hover:underline dark:text-amber-400"
-              >
-                <ShieldAlert className="size-3" />
-                {tightenedCount} tightened
-              </button>
-            </>
-          ) : null}
-          <span className="hidden text-border sm:inline">|</span>
-          <span className="hidden items-center gap-1 sm:inline-flex">
-            <span className="h-0.5 w-3 rounded-full bg-primary" />
-            On
-          </span>
-          <span className="hidden items-center gap-1 sm:inline-flex">
-            <span className="h-0.5 w-3 border-t-2 border-dashed border-amber-500" />
-            Policy
-          </span>
-          <span className="hidden items-center gap-1 sm:inline-flex">
-            <span className="h-0.5 w-3 rounded-full bg-destructive" />
-            Off
-          </span>
-        </div>
 
         {/* Floating compact right inspector — only shown when a node/resource is focused or summary toggled */}
         {inspectorOpen ? (

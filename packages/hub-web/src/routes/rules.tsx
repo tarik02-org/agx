@@ -4,14 +4,14 @@ import { keepPreviousData, useQuery } from "@tanstack/react-query";
 import { createFileRoute } from "@tanstack/react-router";
 import * as Match from "effect/Match";
 import * as Schema from "effect/Schema";
-import { Check, Globe, Layers, MapPin, Network, Pencil, Plus, SlidersHorizontal, Trash2 } from "lucide-react";
+import { Check, Globe, Layers, MapPin, Pencil, Plus, SlidersHorizontal, Trash2 } from "lucide-react";
 import { useState } from "react";
 import * as Api from "#/api/Api.ts";
+import { useWidePage } from "#/components/app-shell.tsx";
 import { ConditionChips, useManages, useNames, useTeamMode } from "#/components/config.tsx";
 import { ContextDialog, ContextDialogSearch, useContextDialogs } from "#/components/context-editor.tsx";
 import { ContextPicker, contextKey, ContextSearch, requestOf } from "#/components/context-picker.tsx";
 import { LoadAlert } from "#/components/errors.tsx";
-import { useWidePage } from "#/components/app-shell.tsx";
 import { ExplainFlow } from "#/components/explain-flow.tsx";
 import { EmptyState, ListSkeleton } from "#/components/list.tsx";
 import { Loading, PageHeader, pageTitle } from "#/components/page.tsx";
@@ -49,6 +49,7 @@ interface RuleGroup {
 }
 
 function RulesPage() {
+  useWidePage();
   const search = Route.useSearch();
   const navigate = Route.useNavigate();
   const names = useNames();
@@ -269,11 +270,18 @@ function RulesPage() {
         </TabsContent>
 
         <TabsContent value="preview">
-          <PreviewTab contexts={allContexts} onOpenFlow={() => setTab("flow")} />
+          <TryContextTab
+            view="preview"
+            rules={allRules}
+            contexts={allContexts}
+            onEditRule={(ruleId) => ruleDialogs.open({ rule: ruleId })}
+            onEditContext={(contextId) => contextDialogs.open({ context: contextId })}
+          />
         </TabsContent>
 
         <TabsContent value="flow">
-          <FlowTab
+          <TryContextTab
+            view="flow"
             rules={allRules}
             contexts={allContexts}
             onEditRule={(ruleId) => ruleDialogs.open({ rule: ruleId })}
@@ -322,13 +330,28 @@ const partitionQuickContexts = (contexts: ReadonlyArray<NamedContext.NamedContex
 };
 
 /**
- * The context the Preview and Flow tabs try, kept in the URL so both tabs (and a reload) share it, and the selection
- * the hub resolves for it.
+ * Preview & Explain and Flow: the same context picker and summary in the same place, so switching between them only
+ * swaps what sits below. The tried context lives in the URL, which both tabs read.
  */
-function useTriedContext(tab: "preview" | "flow") {
+function TryContextTab({
+  view,
+  rules,
+  contexts,
+  onEditRule,
+  onEditContext,
+}: {
+  readonly view: "preview" | "flow";
+  readonly rules: ReadonlyArray<Rule.Rule>;
+  readonly contexts: ReadonlyArray<NamedContext.NamedContext>;
+  readonly onEditRule: (ruleId: string) => void;
+  readonly onEditContext: (contextId: string) => void;
+}) {
   const search = Route.useSearch();
   const navigate = Route.useNavigate();
+  const names = useNames();
   const clients = useQuery(Api.clients);
+  const sources = useQuery(Api.skillSources);
+  const connections = useQuery(Api.connections);
   const [context, setContext] = useState<ContextSearch>(() => ({
     client: search.client,
     path: search.path,
@@ -340,7 +363,7 @@ function useTriedContext(tab: "preview" | "flow") {
     void navigate({
       search: (prev) => ({
         ...prev,
-        tab,
+        tab: view,
         client: next.client,
         path: next.path,
         remote: next.remote,
@@ -354,20 +377,6 @@ function useTriedContext(tab: "preview" | "flow") {
     enabled: clients.isSuccess || clients.isError,
     placeholderData: keepPreviousData,
   });
-  return { context, applyContext, clients, selection };
-}
-
-function PreviewTab({
-  contexts,
-  onOpenFlow,
-}: {
-  readonly contexts: ReadonlyArray<NamedContext.NamedContext>;
-  readonly onOpenFlow: () => void;
-}) {
-  const names = useNames();
-  const sources = useQuery(Api.skillSources);
-  const connections = useQuery(Api.connections);
-  const { context, applyContext, clients, selection } = useTriedContext("preview");
 
   const { places, signalContexts } = partitionQuickContexts(contexts);
   const activeSignals = context.signals ?? [];
@@ -378,7 +387,6 @@ function PreviewTab({
       : [...new Set([...activeSignals, ...signals])];
     applyContext({ ...context, signals: next.length === 0 ? undefined : next });
   };
-
   return (
     <div className="grid gap-4">
       <Card className="gap-3 py-4">
@@ -453,63 +461,35 @@ function PreviewTab({
       {selection.isPending ? <Loading /> : null}
       {selection.data === undefined ? null : (
         <div className="grid gap-4">
-          <div className="flex flex-wrap items-center justify-between gap-2 rounded-lg border bg-muted/25 px-4 py-2.5">
-            <span className="text-xs text-muted-foreground">
-              <strong className="font-medium text-foreground">{selection.data.selected.length}</strong> selected
-              {selection.data.requestable.length > 0 ? ` · ${selection.data.requestable.length} on request` : ""}
-              {selection.data.excluded.length > 0 ? ` · ${selection.data.excluded.length} excluded` : ""}
-            </span>
-            <Button type="button" size="sm" variant="outline" onClick={onOpenFlow}>
-              <Network />
-              Show as flow
-            </Button>
-          </div>
-          <SelectionView
-            selection={selection.data}
-            names={names}
-            whose="Your"
-            sources={sources.data ?? []}
-            connections={connections.data}
-          />
+          {view === "preview" ? (
+            <div className="flex flex-wrap items-center justify-between gap-2 rounded-lg border bg-muted/25 px-4 py-2.5">
+              <span className="text-xs text-muted-foreground">
+                <strong className="font-medium text-foreground">{selection.data.selected.length}</strong> selected
+                {selection.data.requestable.length > 0 ? ` · ${selection.data.requestable.length} on request` : ""}
+                {selection.data.excluded.length > 0 ? ` · ${selection.data.excluded.length} excluded` : ""}
+              </span>
+            </div>
+          ) : null}
+          {view === "preview" ? (
+            <SelectionView
+              selection={selection.data}
+              names={names}
+              whose="Your"
+              sources={sources.data ?? []}
+              connections={connections.data}
+            />
+          ) : (
+            <ExplainFlow
+              className="h-[75svh] min-h-[32rem]"
+              selection={selection.data}
+              fetching={selection.isFetching}
+              rules={rules}
+              names={names}
+              onEditRule={onEditRule}
+              onEditContext={onEditContext}
+            />
+          )}
         </div>
-      )}
-    </div>
-  );
-}
-
-function FlowTab({
-  rules,
-  contexts,
-  onEditRule,
-  onEditContext,
-}: {
-  readonly rules: ReadonlyArray<Rule.Rule>;
-  readonly contexts: ReadonlyArray<NamedContext.NamedContext>;
-  readonly onEditRule: (ruleId: string) => void;
-  readonly onEditContext: (contextId: string) => void;
-}) {
-  useWidePage();
-  const names = useNames();
-  const { context, applyContext, clients, selection } = useTriedContext("flow");
-  return (
-    <div className="grid gap-4">
-      <LoadAlert query={clients} what="your clients" />
-      <LoadAlert query={selection} what="the preview" />
-      {selection.isPending ? <Loading /> : null}
-      {selection.data === undefined ? null : (
-        <ExplainFlow
-          // Fills the viewport below the page header and tabs; a floor keeps it usable on short windows.
-          className="h-[calc(100svh-11rem)] min-h-[32rem]"
-          selection={selection.data}
-          fetching={selection.isFetching}
-          rules={rules}
-          contexts={contexts}
-          context={context}
-          onApplyContext={applyContext}
-          names={names}
-          onEditRule={onEditRule}
-          onEditContext={onEditContext}
-        />
       )}
     </div>
   );

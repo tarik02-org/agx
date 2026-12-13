@@ -24,7 +24,7 @@ import {
   UsersRound,
 } from "lucide-react";
 import type { LucideIcon } from "lucide-react";
-import { createContext, use, useEffect, useState } from "react";
+import { createContext, use, useEffect, useLayoutEffect, useState } from "react";
 import type { ReactNode } from "react";
 import * as Api from "#/api/Api.ts";
 import * as Auth from "#/api/Auth.ts";
@@ -127,13 +127,13 @@ function useCounts(): Partial<Record<NavPath, number>> {
   return pending === 0 ? {} : { "/approvals": pending };
 }
 
-/** Lets a page drop the content column's width cap while it is shown, e.g. for a canvas. */
+/** Lets a page take a wider content column while it is shown, e.g. for a canvas. */
 const WidePageContext = createContext<(wide: boolean) => void>(() => {});
 
-/** Shows the page full width while the calling component is mounted. */
+/** Widens the content column while the calling page is mounted; before paint, so the page doesn't jump. */
 export function useWidePage(): void {
   const setWide = use(WidePageContext);
-  useEffect(() => {
+  useLayoutEffect(() => {
     setWide(true);
     return () => setWide(false);
   }, [setWide]);
@@ -302,7 +302,7 @@ export function AppShell({ children }: { readonly children: ReactNode }) {
         </Link>
       </header>
       <main className="min-w-0 flex-1">
-        <div className={cn("mx-auto w-full px-4 py-4 sm:px-6 lg:px-8 lg:py-5", wide ? "max-w-none" : "max-w-5xl")}>
+        <div className={cn("mx-auto w-full px-4 py-4 sm:px-6 lg:px-8 lg:py-5", wide ? "max-w-7xl" : "max-w-5xl")}>
           <LoadAlert query={me} what="your session" className="mb-6" />
           <WidePageContext value={setWide}>{children}</WidePageContext>
         </div>
