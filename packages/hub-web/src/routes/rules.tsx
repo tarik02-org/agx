@@ -1,14 +1,18 @@
 import type * as NamedContext from "@agx-hub/domain/NamedContext";
 import * as Rule from "@agx-hub/domain/Rule";
+import type * as Selection from "@agx-hub/domain/Selection";
 import { keepPreviousData, useQuery } from "@tanstack/react-query";
 import { createFileRoute } from "@tanstack/react-router";
 import * as Match from "effect/Match";
 import * as Schema from "effect/Schema";
 import { Check, Globe, Layers, MapPin, Pencil, Plus, SlidersHorizontal, Trash2 } from "lucide-react";
 import { useState } from "react";
+import type { ReactNode } from "react";
+import { createPortal } from "react-dom";
 import * as Api from "#/api/Api.ts";
-import { useWidePage } from "#/components/app-shell.tsx";
+import { usePageCanvas } from "#/components/app-shell.tsx";
 import { ConditionChips, useManages, useNames, useTeamMode } from "#/components/config.tsx";
+import type { Names } from "#/components/config.tsx";
 import { ContextDialog, ContextDialogSearch, useContextDialogs } from "#/components/context-editor.tsx";
 import { ContextPicker, contextKey, ContextSearch, requestOf } from "#/components/context-picker.tsx";
 import { LoadAlert } from "#/components/errors.tsx";
@@ -20,6 +24,7 @@ import { SelectionView } from "#/components/selection-view.tsx";
 import { Badge } from "#/components/ui/badge.tsx";
 import { Button } from "#/components/ui/button.tsx";
 import { Card, CardAction, CardContent, CardDescription, CardHeader, CardTitle } from "#/components/ui/card.tsx";
+import { Popover, PopoverContent, PopoverTrigger } from "#/components/ui/popover.tsx";
 import { Tabs, TabsContent, TabsList, TabsTrigger } from "#/components/ui/tabs.tsx";
 import { cn } from "cn";
 
@@ -49,7 +54,6 @@ interface RuleGroup {
 }
 
 function RulesPage() {
-  useWidePage();
   const search = Route.useSearch();
   const navigate = Route.useNavigate();
   const names = useNames();
@@ -387,73 +391,118 @@ function TryContextTab({
       : [...new Set([...activeSignals, ...signals])];
     applyContext({ ...context, signals: next.length === 0 ? undefined : next });
   };
+  // Quick switches between named contexts: one location at a time, signal contexts toggled on top.
+  const quickContexts =
+    contexts.length === 0 ? null : (
+      <>
+        <div
+          role="group"
+          aria-label="Location context"
+          className="inline-flex flex-wrap items-center gap-0.5 rounded-lg border bg-muted/50 p-0.5"
+        >
+          <button
+            type="button"
+            onClick={() => applyContext({ ...context, path: undefined, remote: undefined })}
+            className={cn(
+              "inline-flex h-6 items-center gap-1 rounded-md px-2 text-xs transition-colors",
+              context.path === undefined && context.remote === undefined
+                ? "bg-primary font-medium text-primary-foreground shadow-xs"
+                : "text-muted-foreground hover:text-foreground",
+            )}
+          >
+            <Globe className="size-3" />
+            Global
+          </button>
+          {places.map((place) => {
+            const active = place.path === context.path && place.remote === context.remote;
+            return (
+              <button
+                key={place.ctx.id}
+                type="button"
+                onClick={() => applyContext({ ...context, path: place.path, remote: place.remote })}
+                className={cn(
+                  "inline-flex h-6 items-center gap-1 rounded-md px-2 text-xs transition-colors",
+                  active
+                    ? "bg-primary font-medium text-primary-foreground shadow-xs"
+                    : "text-muted-foreground hover:text-foreground",
+                )}
+              >
+                <MapPin className="size-3" />
+                {place.ctx.name}
+              </button>
+            );
+          })}
+        </div>
+        {signalContexts.map((sc) => {
+          const active = sc.signals.every((s) => activeSignals.includes(s));
+          return (
+            <button
+              key={sc.ctx.id}
+              type="button"
+              onClick={() => toggleSignalGroup(sc.signals)}
+              className={cn(
+                "inline-flex h-6 items-center gap-1 rounded-md border px-2 text-xs transition-colors",
+                active
+                  ? "border-primary bg-primary/15 font-medium text-primary"
+                  : "border-dashed border-border text-muted-foreground hover:border-foreground/40 hover:text-foreground",
+              )}
+            >
+              {active ? <Check className="size-3" /> : <Plus className="size-3" />}
+              {sc.ctx.name}
+            </button>
+          );
+        })}
+      </>
+    );
+  const picker = (
+    <ContextPicker key={contextKey(context)} search={context} submitLabel="Preview" onApply={applyContext} />
+  );
+
+  if (view === "flow") {
+    return (
+      <FlowCanvas
+        alerts={
+          <>
+            <LoadAlert query={clients} what="your clients" />
+            <LoadAlert query={selection} what="the preview" />
+          </>
+        }
+        selection={selection.data}
+        pending={selection.isPending}
+        fetching={selection.isFetching}
+        toolbarStart={
+          <>
+            {quickContexts}
+            <Popover>
+              <PopoverTrigger render={<Button type="button" size="xs" variant="ghost" />}>
+                <SlidersHorizontal className="size-3" />
+                Custom
+              </PopoverTrigger>
+              <PopoverContent align="start" className="w-[40rem] max-w-[calc(100vw-2rem)]">
+                {picker}
+              </PopoverContent>
+            </Popover>
+          </>
+        }
+        rules={rules}
+        names={names}
+        onEditRule={onEditRule}
+        onEditContext={onEditContext}
+      />
+    );
+  }
+
   return (
     <div className="grid gap-4">
       <Card className="gap-3 py-4">
         <CardContent className="grid gap-3">
-          {contexts.length > 0 ? (
+          {quickContexts === null ? null : (
             <div className="flex flex-wrap items-center gap-2 text-xs">
               <span className="text-muted-foreground">Try context:</span>
-              <div
-                role="group"
-                aria-label="Location context"
-                className="inline-flex flex-wrap items-center gap-0.5 rounded-lg border bg-muted/50 p-0.5"
-              >
-                <button
-                  type="button"
-                  onClick={() => applyContext({ ...context, path: undefined, remote: undefined })}
-                  className={cn(
-                    "inline-flex h-6 items-center gap-1 rounded-md px-2 text-xs transition-colors",
-                    context.path === undefined && context.remote === undefined
-                      ? "bg-primary font-medium text-primary-foreground shadow-xs"
-                      : "text-muted-foreground hover:text-foreground",
-                  )}
-                >
-                  <Globe className="size-3" />
-                  Global
-                </button>
-                {places.map((place) => {
-                  const active = place.path === context.path && place.remote === context.remote;
-                  return (
-                    <button
-                      key={place.ctx.id}
-                      type="button"
-                      onClick={() => applyContext({ ...context, path: place.path, remote: place.remote })}
-                      className={cn(
-                        "inline-flex h-6 items-center gap-1 rounded-md px-2 text-xs transition-colors",
-                        active
-                          ? "bg-primary font-medium text-primary-foreground shadow-xs"
-                          : "text-muted-foreground hover:text-foreground",
-                      )}
-                    >
-                      <MapPin className="size-3" />
-                      {place.ctx.name}
-                    </button>
-                  );
-                })}
-              </div>
-              {signalContexts.map((sc) => {
-                const active = sc.signals.every((s) => activeSignals.includes(s));
-                return (
-                  <button
-                    key={sc.ctx.id}
-                    type="button"
-                    onClick={() => toggleSignalGroup(sc.signals)}
-                    className={cn(
-                      "inline-flex h-6 items-center gap-1 rounded-md border px-2 text-xs transition-colors",
-                      active
-                        ? "border-primary bg-primary/15 font-medium text-primary"
-                        : "border-dashed border-border text-muted-foreground hover:border-foreground/40 hover:text-foreground",
-                    )}
-                  >
-                    {active ? <Check className="size-3" /> : <Plus className="size-3" />}
-                    {sc.ctx.name}
-                  </button>
-                );
-              })}
+              {quickContexts}
             </div>
-          ) : null}
-          <ContextPicker key={contextKey(context)} search={context} submitLabel="Preview" onApply={applyContext} />
+          )}
+          {picker}
         </CardContent>
       </Card>
       <LoadAlert query={clients} what="your clients" />
@@ -461,36 +510,72 @@ function TryContextTab({
       {selection.isPending ? <Loading /> : null}
       {selection.data === undefined ? null : (
         <div className="grid gap-4">
-          {view === "preview" ? (
-            <div className="flex flex-wrap items-center justify-between gap-2 rounded-lg border bg-muted/25 px-4 py-2.5">
-              <span className="text-xs text-muted-foreground">
-                <strong className="font-medium text-foreground">{selection.data.selected.length}</strong> selected
-                {selection.data.requestable.length > 0 ? ` · ${selection.data.requestable.length} on request` : ""}
-                {selection.data.excluded.length > 0 ? ` · ${selection.data.excluded.length} excluded` : ""}
-              </span>
-            </div>
-          ) : null}
-          {view === "preview" ? (
-            <SelectionView
-              selection={selection.data}
-              names={names}
-              whose="Your"
-              sources={sources.data ?? []}
-              connections={connections.data}
-            />
-          ) : (
-            <ExplainFlow
-              className="h-[75svh] min-h-[32rem]"
-              selection={selection.data}
-              fetching={selection.isFetching}
-              rules={rules}
-              names={names}
-              onEditRule={onEditRule}
-              onEditContext={onEditContext}
-            />
-          )}
+          <div className="flex flex-wrap items-center justify-between gap-2 rounded-lg border bg-muted/25 px-4 py-2.5">
+            <span className="text-xs text-muted-foreground">
+              <strong className="font-medium text-foreground">{selection.data.selected.length}</strong> selected
+              {selection.data.requestable.length > 0 ? ` · ${selection.data.requestable.length} on request` : ""}
+              {selection.data.excluded.length > 0 ? ` · ${selection.data.excluded.length} excluded` : ""}
+            </span>
+          </div>
+          <SelectionView
+            selection={selection.data}
+            names={names}
+            whose="Your"
+            sources={sources.data ?? []}
+            connections={connections.data}
+          />
         </div>
       )}
     </div>
+  );
+}
+
+/** The flow, filling the window below the page header edge to edge. */
+function FlowCanvas({
+  alerts,
+  selection,
+  pending,
+  fetching,
+  toolbarStart,
+  rules,
+  names,
+  onEditRule,
+  onEditContext,
+}: {
+  readonly alerts: ReactNode;
+  readonly selection: Selection.Selection | undefined;
+  readonly pending: boolean;
+  readonly fetching: boolean;
+  readonly toolbarStart: ReactNode;
+  readonly rules: ReadonlyArray<Rule.Rule>;
+  readonly names: Names;
+  readonly onEditRule: (ruleId: string) => void;
+  readonly onEditContext: (contextId: string) => void;
+}) {
+  const slot = usePageCanvas();
+  if (slot === null) {
+    return null;
+  }
+  return createPortal(
+    <div className="flex h-full min-h-0 flex-col border-t">
+      {alerts}
+      {selection === undefined ? (
+        pending ? (
+          <Loading />
+        ) : null
+      ) : (
+        <ExplainFlow
+          className="min-h-0 flex-1 rounded-none border-0"
+          toolbarStart={toolbarStart}
+          selection={selection}
+          fetching={fetching}
+          rules={rules}
+          names={names}
+          onEditRule={onEditRule}
+          onEditContext={onEditContext}
+        />
+      )}
+    </div>,
+    slot,
   );
 }

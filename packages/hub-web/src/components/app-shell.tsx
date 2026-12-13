@@ -24,7 +24,7 @@ import {
   UsersRound,
 } from "lucide-react";
 import type { LucideIcon } from "lucide-react";
-import { createContext, use, useEffect, useLayoutEffect, useState } from "react";
+import { createContext, use, useEffect, useLayoutEffect, useMemo, useState } from "react";
 import type { ReactNode } from "react";
 import * as Api from "#/api/Api.ts";
 import * as Auth from "#/api/Auth.ts";
@@ -127,16 +127,25 @@ function useCounts(): Partial<Record<NavPath, number>> {
   return pending === 0 ? {} : { "/approvals": pending };
 }
 
-/** Lets a page take a wider content column while it is shown, e.g. for a canvas. */
-const WidePageContext = createContext<(wide: boolean) => void>(() => {});
+interface PageCanvas {
+  readonly slot: HTMLElement | null;
+  readonly setActive: (active: boolean) => void;
+}
 
-/** Widens the content column while the calling page is mounted; before paint, so the page doesn't jump. */
-export function useWidePage(): void {
-  const setWide = use(WidePageContext);
+const PageCanvasContext = createContext<PageCanvas>({ slot: null, setActive: () => {} });
+
+/**
+ * The element a page portals a canvas into: it fills the window below the page's header, edge to edge, while the
+ * calling component is mounted. Null until the shell has mounted it.
+ */
+export function usePageCanvas(): HTMLElement | null {
+  const { slot, setActive } = use(PageCanvasContext);
+  // Before paint, so the page doesn't render a frame in its scrolling layout first.
   useLayoutEffect(() => {
-    setWide(true);
-    return () => setWide(false);
-  }, [setWide]);
+    setActive(true);
+    return () => setActive(false);
+  }, [setActive]);
+  return slot;
 }
 
 /** The sidebar's content: the organization, the pages, and the signed-in user. */
@@ -246,7 +255,9 @@ export function AppShell({ children }: { readonly children: ReactNode }) {
   const [menu, setMenu] = useState(false);
   const [sidebar, setSidebar] = useStored(sidebarSetting, "expanded");
   const collapsed = sidebar === "collapsed";
-  const [wide, setWide] = useState(false);
+  const [canvasSlot, setCanvasSlot] = useState<HTMLElement | null>(null);
+  const [canvas, setCanvas] = useState(false);
+  const pageCanvas = useMemo(() => ({ slot: canvasSlot, setActive: setCanvas }), [canvasSlot]);
 
   useEffect(() => {
     if (unauthorized) {
@@ -301,11 +312,19 @@ export function AppShell({ children }: { readonly children: ReactNode }) {
           )}
         </Link>
       </header>
-      <main className="min-w-0 flex-1">
-        <div className={cn("mx-auto w-full px-4 py-4 sm:px-6 lg:px-8 lg:py-5", wide ? "max-w-7xl" : "max-w-5xl")}>
+      <main
+        className={cn("min-w-0 flex-1", canvas && "flex h-[calc(100svh-3.5rem)] flex-col overflow-hidden lg:h-svh")}
+      >
+        <div
+          className={cn(
+            "mx-auto w-full max-w-5xl px-4 py-4 sm:px-6 lg:px-8 lg:py-5",
+            canvas && "shrink-0 pb-0 lg:pb-0",
+          )}
+        >
           <LoadAlert query={me} what="your session" className="mb-6" />
-          <WidePageContext value={setWide}>{children}</WidePageContext>
+          <PageCanvasContext value={pageCanvas}>{children}</PageCanvasContext>
         </div>
+        <div ref={setCanvasSlot} className={cn("min-h-0 flex-1", !canvas && "hidden")} />
       </main>
     </div>
   );

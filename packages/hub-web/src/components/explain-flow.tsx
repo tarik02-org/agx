@@ -50,6 +50,7 @@ import {
 } from "lucide-react";
 import { useTheme } from "next-themes";
 import { createContext, useCallback, useContext, useEffect, useMemo, useRef, useState } from "react";
+import type { ReactNode } from "react";
 import { ComboboxControl } from "#/components/choice.tsx";
 import type { Choice } from "#/components/choice.tsx";
 import { ActionBadge, ConditionChips, kindLabels, outcomeVariant, policyText } from "#/components/config.tsx";
@@ -452,6 +453,7 @@ export function ExplainFlow({
   onEditRule,
   onEditContext,
   className,
+  toolbarStart,
 }: {
   readonly selection: Selection.Selection;
   readonly fetching?: boolean | undefined;
@@ -460,6 +462,7 @@ export function ExplainFlow({
   readonly onEditRule?: ((ruleId: string) => void) | undefined;
   readonly onEditContext?: ((contextId: string) => void) | undefined;
   readonly className?: string | undefined;
+  readonly toolbarStart?: ReactNode;
 }) {
   return (
     <div className={cn("flex min-h-0 flex-col overflow-hidden rounded-xl border bg-card", className)}>
@@ -471,6 +474,7 @@ export function ExplainFlow({
           names={names}
           onEditRule={onEditRule}
           onEditContext={onEditContext}
+          toolbarStart={toolbarStart}
         />
       </ReactFlowProvider>
     </div>
@@ -574,6 +578,7 @@ function ExplainFlowWorkspace({
   names,
   onEditRule,
   onEditContext,
+  toolbarStart,
 }: {
   readonly selection: Selection.Selection;
   readonly fetching: boolean;
@@ -581,6 +586,7 @@ function ExplainFlowWorkspace({
   readonly names: Names;
   readonly onEditRule?: ((ruleId: string) => void) | undefined;
   readonly onEditContext?: ((contextId: string) => void) | undefined;
+  readonly toolbarStart?: ReactNode;
 }) {
   const { resolvedTheme } = useTheme();
   const reactFlow = useReactFlow<CanvasRFNode, Edge>();
@@ -1064,7 +1070,9 @@ function ExplainFlowWorkspace({
     <div className="flex min-h-0 flex-1 flex-col">
       {/* Slim single-row top toolbar */}
       <div className="flex shrink-0 items-center justify-between gap-2 border-b bg-muted/20 px-3 py-1.5">
-        <div className="flex min-w-0 flex-1 items-center gap-2 overflow-x-auto text-xs text-muted-foreground">
+        <div className="flex min-w-0 flex-1 items-center gap-2 overflow-x-auto text-xs whitespace-nowrap text-muted-foreground *:shrink-0 [&_[role=group]]:flex-nowrap">
+          {toolbarStart}
+          {toolbarStart === undefined ? null : <span className="h-4 w-px shrink-0 bg-border" />}
           <button
             type="button"
             onClick={() => setShowSummary((prev) => !prev)}
