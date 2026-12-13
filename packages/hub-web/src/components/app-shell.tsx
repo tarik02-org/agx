@@ -204,7 +204,11 @@ function SidebarContent({
                     search={{}}
                     onClick={onNavigate}
                     title={collapsed ? item.label : undefined}
-                    className="relative flex h-9 items-center gap-2.5 rounded-md px-3 text-sm text-muted-foreground transition-colors hover:bg-accent hover:text-foreground lg:h-8 [&_svg]:size-4 [&_svg]:shrink-0"
+                    className={cn(
+                      "relative flex h-9 items-center gap-2.5 overflow-hidden rounded-md px-3 text-sm text-muted-foreground transition-[width,background-color,color] duration-200 ease-out hover:bg-accent hover:text-foreground lg:h-8 [&_svg]:size-4 [&_svg]:shrink-0",
+                      // Shrinks to an icon tile with the sidebar, so the highlight isn't cut at its edge.
+                      collapsed ? "w-10" : "w-full",
+                    )}
                     activeProps={{ className: "bg-accent font-medium text-foreground!" }}
                     activeOptions={{ exact: item.to === "/", includeSearch: false }}
                   >
@@ -239,7 +243,10 @@ function SidebarContent({
         <DropdownMenu>
           <DropdownMenuTrigger
             render={<button type="button" />}
-            className="flex w-full items-center gap-2.5 rounded-md px-1.5 py-1.5 text-left transition-colors hover:bg-accent"
+            className={cn(
+              "flex items-center gap-2.5 overflow-hidden rounded-md px-1.5 py-1.5 text-left transition-[width,background-color] duration-200 ease-out hover:bg-accent",
+              collapsed ? "w-10" : "w-full",
+            )}
             aria-label="Account menu"
           >
             <span className="flex size-7 shrink-0 items-center justify-center rounded-full bg-primary text-xs font-medium text-primary-foreground">
