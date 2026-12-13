@@ -28,14 +28,13 @@ import {
 import type { LucideIcon } from "lucide-react";
 import { createContext, use, useEffect, useLayoutEffect, useMemo, useState } from "react";
 import type { ReactNode } from "react";
-import { useTheme } from "next-themes";
 import * as Api from "#/api/Api.ts";
 import * as Auth from "#/api/Auth.ts";
 import { runtime } from "#/api/runtime.ts";
 import { useTeamMode } from "#/components/config.tsx";
 import { LoadAlert } from "#/components/errors.tsx";
 import { LogoMark, Wordmark } from "#/components/logo.tsx";
-import { ThemeToggle } from "#/components/theme-toggle.tsx";
+import { ThemeToggle, useToggleTheme } from "#/components/theme-toggle.tsx";
 import { Button } from "#/components/ui/button.tsx";
 import {
   DropdownMenu,
@@ -174,7 +173,7 @@ function SidebarContent({
   const bundles = useQuery(Api.bundles);
   const teamMode = useTeamMode();
   const counts = useCounts();
-  const { resolvedTheme, setTheme } = useTheme();
+  const theme = useToggleTheme();
   const nav = navFor(teamMode, (bundles.data?.length ?? 0) > 0);
   const fade = cn("transition-opacity duration-200", collapsed && "pointer-events-none opacity-0");
   return (
@@ -260,10 +259,10 @@ function SidebarContent({
             )}
           </DropdownMenuTrigger>
           <DropdownMenuContent side="top" align="start" className="w-52">
-            <DropdownMenuItem onClick={() => setTheme(resolvedTheme === "dark" ? "light" : "dark")}>
+            <DropdownMenuItem onClick={theme.toggle}>
               <Moon className="dark:hidden" />
               <Sun className="hidden dark:block" />
-              {resolvedTheme === "dark" ? "Light theme" : "Dark theme"}
+              {theme.dark ? "Light theme" : "Dark theme"}
             </DropdownMenuItem>
             <DropdownMenuItem onClick={onSignOut}>
               <LogOut />
