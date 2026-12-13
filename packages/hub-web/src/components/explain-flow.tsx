@@ -203,7 +203,7 @@ function FlowCardNode({ data }: NodeProps<FlowCardRFNode>) {
             ? "border-dashed border-border/70 bg-muted/30 text-muted-foreground hover:border-border"
             : "border-border bg-card hover:border-primary/60 hover:bg-accent/35";
 
-  // Compact individual resource card fanned out in a 2D grid from an expanded bundle/label/rule.
+  // Resource card fanned out in a 2D grid from an expanded bundle/label/rule.
   if (node.entity.kind === "resource" && node.fromGroupId !== undefined) {
     return (
       <div
@@ -216,7 +216,7 @@ function FlowCardNode({ data }: NodeProps<FlowCardRFNode>) {
           onSelect(node);
         }}
         className={cn(
-          "nodrag nopan relative flex h-[36px] cursor-pointer items-center justify-between gap-1.5 rounded-lg border px-2.5 text-left text-xs font-medium text-foreground shadow-xs transition-[opacity,background-color,border-color,box-shadow] duration-200 ease-out",
+          "nodrag nopan relative flex h-[82px] cursor-pointer flex-col gap-1 overflow-hidden rounded-lg border px-2.5 py-2 text-left text-xs text-foreground shadow-xs transition-[opacity,background-color,border-color,box-shadow] duration-200 ease-out",
           surfaceClass,
           !highlighted && "opacity-35",
         )}
@@ -226,25 +226,51 @@ function FlowCardNode({ data }: NodeProps<FlowCardRFNode>) {
           position={Position.Left}
           className="!size-1.5 !border-background !bg-muted-foreground/60"
         />
-        <span className="flex min-w-0 items-center gap-1.5">
-          <NodeIcon node={node} />
-          <span className="truncate">{node.title}</span>
-        </span>
-        {node.connections !== undefined && node.connections.length > 0 ? (
-          <Badge variant="outline" className="h-4 shrink-0 px-1 font-mono text-[10px] font-normal">
-            @{node.connections[0]}
-          </Badge>
-        ) : null}
+        <div className="flex h-4 shrink-0 items-center justify-between gap-1.5">
+          <span className="flex min-w-0 items-center gap-1.5 font-medium">
+            <NodeIcon node={node} />
+            <span className="truncate">{node.title}</span>
+          </span>
+          <span className="flex shrink-0 items-center gap-1">
+            {node.connections !== undefined && node.connections.length > 0 ? (
+              <Badge variant="outline" className="h-4 px-1 font-mono text-[10px] font-normal">
+                @{node.connections[0]}
+              </Badge>
+            ) : null}
+            {node.badge === undefined ? null : (
+              <Badge variant="secondary" className="h-4 px-1.5 text-[10px] font-normal">
+                {node.badge}
+              </Badge>
+            )}
+          </span>
+        </div>
+        {node.preview !== undefined ? (
+          <p
+            className={cn(
+              "min-w-0 text-muted-foreground",
+              node.previewMono === true
+                ? "truncate font-mono text-[10px] leading-[14px]"
+                : "line-clamp-3 whitespace-pre-line text-[11px] leading-[14px]",
+            )}
+          >
+            {node.preview}
+          </p>
+        ) : (
+          <span className="truncate font-mono text-[10px] leading-[14px] text-muted-foreground/70">
+            {node.entity.id}
+          </span>
+        )}
       </div>
     );
   }
 
-  // Compact individual top-level resource card (MCP servers, tightened, excluded, small groups).
+  // Individual top-level resource card (MCP servers, tightened, excluded, small groups).
   if (node.entity.kind === "resource") {
     const inlineConnections = (node.connections?.length ?? 0) <= 1 ? node.connections : undefined;
     const extraConnections = (node.connections?.length ?? 0) > 1 ? node.connections : undefined;
     return (
       <div
+        title={node.title}
         style={{ width: node.width }}
         onMouseEnter={() => onHover(node.id)}
         onMouseLeave={() => onHover(null)}
@@ -253,7 +279,7 @@ function FlowCardNode({ data }: NodeProps<FlowCardRFNode>) {
           onSelect(node);
         }}
         className={cn(
-          "nodrag nopan relative flex cursor-pointer flex-col gap-1 rounded-lg border px-2.5 py-1.5 text-left text-xs shadow-xs transition-[opacity,background-color,border-color,box-shadow] duration-200 ease-out",
+          "nodrag nopan relative flex cursor-pointer flex-col gap-1 rounded-lg border px-2.5 py-2 text-left text-xs shadow-xs transition-[opacity,background-color,border-color,box-shadow] duration-200 ease-out",
           surfaceClass,
           !highlighted && "opacity-35",
         )}
@@ -293,8 +319,25 @@ function FlowCardNode({ data }: NodeProps<FlowCardRFNode>) {
                 @{conn}
               </Badge>
             ))}
-            {node.subtitle === undefined ? null : <span className="truncate">{node.subtitle}</span>}
+            {node.subtitle === undefined ? null : (
+              <span className={cn("truncate", node.tone === "policy" && "text-amber-600 dark:text-amber-400")}>
+                {node.subtitle}
+              </span>
+            )}
           </div>
+        ) : null}
+
+        {node.preview !== undefined ? (
+          <p
+            className={cn(
+              "min-w-0 text-muted-foreground",
+              node.previewMono === true
+                ? "truncate font-mono text-[10px] leading-[14px]"
+                : "line-clamp-2 whitespace-pre-line text-[11px] leading-[14.5px]",
+            )}
+          >
+            {node.preview}
+          </p>
         ) : null}
       </div>
     );
@@ -1647,6 +1690,7 @@ function ResourceInspector({
       </div>
 
       <div className="flex min-h-0 flex-1 flex-col gap-2.5 overflow-y-auto p-4 text-xs">
+        <ResourceContentPreview resource={resource} />
         <span className="font-medium text-muted-foreground">Causal trace</span>
         {entry.steps.map((step, index) => (
           <div key={`${step.ruleId}-${index}`} className="grid gap-1.5 rounded-lg border bg-muted/20 p-2.5">
@@ -1717,6 +1761,76 @@ function ResourceInspector({
       </div>
     </div>
   );
+}
+
+function ResourceContentPreview({ resource }: { readonly resource: Resource.Resource }) {
+  const description = resource.description.trim();
+  const detail = Resource.ResourceSpec.match(resource.spec, {
+    Skill: () =>
+      description === "" ? null : (
+        <div className="grid gap-1">
+          <span className="font-medium text-muted-foreground">Description</span>
+          <p className="whitespace-pre-wrap text-xs leading-relaxed text-foreground/90">{description}</p>
+        </div>
+      ),
+    Instructions: (spec) => {
+      const content = spec.content.trim();
+      if (description === "" && content === "") {
+        return null;
+      }
+      return (
+        <div className="grid gap-1.5">
+          {description === "" ? null : (
+            <p className="whitespace-pre-wrap text-xs leading-relaxed text-muted-foreground">{description}</p>
+          )}
+          {content === "" ? null : (
+            <>
+              <span className="font-medium text-muted-foreground">Instructions</span>
+              <div className="max-h-48 overflow-y-auto whitespace-pre-wrap rounded-lg border bg-muted/20 p-2.5 text-xs leading-relaxed text-foreground/90">
+                {content}
+              </div>
+            </>
+          )}
+        </div>
+      );
+    },
+    McpServer: (spec) => (
+      <div className="grid gap-1">
+        <span className="font-medium text-muted-foreground">Endpoint</span>
+        <span className="break-all font-mono text-[11px] text-foreground/90">{spec.url}</span>
+        {description === "" ? null : (
+          <p className="whitespace-pre-wrap pt-0.5 text-xs leading-relaxed text-muted-foreground">{description}</p>
+        )}
+      </div>
+    ),
+    Prompt: (spec) => {
+      const template = spec.template.trim();
+      if (description === "" && template === "") {
+        return null;
+      }
+      return (
+        <div className="grid gap-1.5">
+          {description === "" ? null : (
+            <p className="whitespace-pre-wrap text-xs leading-relaxed text-muted-foreground">{description}</p>
+          )}
+          {template === "" ? null : (
+            <>
+              <span className="font-medium text-muted-foreground">Template</span>
+              <div className="max-h-48 overflow-y-auto whitespace-pre-wrap rounded-lg border bg-muted/20 p-2.5 font-mono text-[11px] leading-relaxed text-foreground/90">
+                {template}
+              </div>
+            </>
+          )}
+        </div>
+      );
+    },
+  });
+
+  if (detail === null) {
+    return null;
+  }
+
+  return <div className="border-b pb-3">{detail}</div>;
 }
 
 function StatTile({

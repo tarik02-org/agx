@@ -22,7 +22,12 @@ const names: FlowNames = {
   contextName: (id) => (id === "work" ? "Work workspace" : id),
 };
 
-const makeResource = (id: string, name: string, kind: Resource.ResourceKind): Resource.Resource => {
+const makeResource = (
+  id: string,
+  name: string,
+  kind: Resource.ResourceKind,
+  opts: { readonly description?: string | undefined; readonly content?: string | undefined } = {},
+): Resource.Resource => {
   const spec: Resource.ResourceSpec = Match.value(kind).pipe(
     Match.when("mcp_server", () =>
       Resource.ResourceSpec.cases.McpServer.make({
@@ -33,11 +38,13 @@ const makeResource = (id: string, name: string, kind: Resource.ResourceKind): Re
     ),
     Match.when("instructions", () =>
       Resource.ResourceSpec.cases.Instructions.make({
-        content: `# ${name}`,
+        content: opts.content ?? `# ${name}`,
         order: Resource.InstructionsOrder.make(100),
       }),
     ),
-    Match.when("prompt", () => Resource.ResourceSpec.cases.Prompt.make({ arguments: [], template: name })),
+    Match.when("prompt", () =>
+      Resource.ResourceSpec.cases.Prompt.make({ arguments: [], template: opts.content ?? name }),
+    ),
     Match.when("skill", () =>
       Resource.ResourceSpec.cases.Skill.make({
         sourceId: null,
@@ -50,7 +57,7 @@ const makeResource = (id: string, name: string, kind: Resource.ResourceKind): Re
   return {
     id: Resource.ResourceId.make(id),
     name,
-    description: "",
+    description: opts.description ?? "",
     spec,
     ownerId: null,
     draft: false,
@@ -279,5 +286,40 @@ describe("buildExplainFlow", () => {
     expect(leafSubgraph.nodeIds.has("ctx:global")).toBe(true);
     expect(leafSubgraph.nodeIds.has("res:vcs-1")).toBe(false);
     expect(leafSubgraph.nodeIds.has("res:t3-0")).toBe(false);
+  });
+
+  it("populates resource card previews from skill description, instruction text, and MCP server URL", () => {
+    const infraStep = makeStep("r-global", "Global defaults", { bundleId: "infra" });
+    const selection = emptySelection({
+      selected: [
+        makeEntry(
+          makeResource("ssh", "SSH access", "instructions", {
+            content: "Use warpgate tickets for SSH.\n\n\nNever copy keys.",
+          }),
+          [infraStep],
+        ),
+        makeEntry(makeResource("wt", "worktrunk", "skill", { description: "Manage git worktrees cleanly via wt." }), [
+          infraStep,
+        ]),
+        makeEntry(makeResource("warpgate", "Warpgate", "mcp_server"), [infraStep]),
+      ],
+    });
+
+    const graph = buildExplainFlow(selection, [makeRule("r-global", "Global defaults")], names, {
+      expandedGroups: new Set(),
+      showSkipped: false,
+    });
+
+    const instr = graph.nodesById.get("res:ssh");
+    expect(instr?.preview).toBe("Use warpgate tickets for SSH.\n\nNever copy keys.");
+    expect(instr?.previewMono).toBeUndefined();
+
+    const skill = graph.nodesById.get("res:wt");
+    expect(skill?.preview).toBe("Manage git worktrees cleanly via wt.");
+    expect(skill?.previewMono).toBeUndefined();
+
+    const mcp = graph.nodesById.get("res:warpgate");
+    expect(mcp?.preview).toBe("mcp.example.com/warpgate");
+    expect(mcp?.previewMono).toBe(true);
   });
 });

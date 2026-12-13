@@ -38,6 +38,8 @@ export interface FlowNode {
   readonly column: FlowColumn;
   readonly title: string;
   readonly subtitle?: string | undefined;
+  readonly preview?: string | undefined;
+  readonly previewMono?: boolean | undefined;
   readonly badge?: string | undefined;
   readonly connections?: ReadonlyArray<string> | undefined;
   readonly tone?: "default" | "policy" | "remove" | "request" | "skipped" | undefined;
@@ -97,6 +99,8 @@ interface MutableNode {
   readonly column: FlowColumn;
   readonly title: string;
   subtitle?: string | undefined;
+  preview?: string | undefined;
+  previewMono?: boolean | undefined;
   badge?: string | undefined;
   connections?: ReadonlyArray<string> | undefined;
   tone?: FlowNode["tone"];
@@ -122,24 +126,45 @@ interface MutableEdge {
 
 const AUTO_EXPAND_LIMIT = 3;
 const COLUMN_WIDTH = 252;
-const RESOURCE_BASE_WIDTH = 264;
+const RESOURCE_BASE_WIDTH = 276;
 const COLUMN_GAP = 84;
-const ITEM_GAP = 8;
+const ITEM_GAP = 10;
 const ROW_GAP = 16;
 const CLUSTER_GAP = 28;
-const GRID_CARD_WIDTH = 224;
-const GRID_CARD_HEIGHT = 36;
-const GRID_GAP_X = 18;
-const GRID_GAP_Y = 10;
+const GRID_CARD_WIDTH = 256;
+const GRID_CARD_HEIGHT = 82;
+const GRID_GAP_X = 16;
+const GRID_GAP_Y = 12;
 
 const gridColsForCount = (count: number): number => {
-  if (count <= 8) {
+  if (count <= 4) {
     return 2;
   }
-  if (count <= 18) {
+  if (count <= 12) {
     return 3;
   }
   return 4;
+};
+
+const resourcePreview = (
+  resource: Resource.Resource,
+): { readonly text?: string | undefined; readonly mono?: boolean | undefined } => {
+  const desc = resource.description.trim();
+  return Resource.ResourceSpec.match(resource.spec, {
+    Skill: () => (desc !== "" ? { text: desc } : {}),
+    Instructions: (spec) => {
+      const content = spec.content.trim().replaceAll(/\n{3,}/g, "\n\n");
+      return content !== "" ? { text: content } : desc !== "" ? { text: desc } : {};
+    },
+    McpServer: (spec) => (desc !== "" ? { text: desc } : { text: spec.url.replace(/^https?:\/\//, ""), mono: true }),
+    Prompt: (spec) => {
+      if (desc !== "") {
+        return { text: desc };
+      }
+      const tpl = spec.template.trim().replaceAll(/\n{3,}/g, "\n\n");
+      return tpl !== "" ? { text: tpl } : {};
+    },
+  });
 };
 
 const kindRank: Readonly<Record<Resource.ResourceKind, number>> = {
@@ -229,6 +254,8 @@ const estimatedHeight = (node: {
   readonly entity: FlowNodeEntity;
   readonly fromGroupId?: string | undefined;
   readonly subtitle?: string | undefined;
+  readonly preview?: string | undefined;
+  readonly previewMono?: boolean | undefined;
   readonly badge?: string | undefined;
   readonly connections?: ReadonlyArray<string> | undefined;
   readonly matched?: Rule.Conditions | undefined;
@@ -238,8 +265,14 @@ const estimatedHeight = (node: {
     if (node.fromGroupId !== undefined) {
       return GRID_CARD_HEIGHT;
     }
-    const hasSecondRow = node.subtitle !== undefined || (node.connections?.length ?? 0) > 1;
-    return hasSecondRow ? 56 : 36;
+    let height = 36;
+    if (node.subtitle !== undefined || (node.connections?.length ?? 0) > 1) {
+      height += 20;
+    }
+    if (node.preview !== undefined) {
+      height += node.previewMono === true ? 18 : 34;
+    }
+    return height;
   }
   let height = 46;
   if (node.subtitle !== undefined || node.badge !== undefined || (node.connections?.length ?? 0) > 0) {
@@ -443,13 +476,16 @@ export const buildExplainFlow = (
           : entry.tightenings.length > 0
             ? "policy tightened"
             : kindShort[resourceKind];
+    const preview = resourcePreview(resource);
     const node = ensureNode({
       id: `res:${resource.id}`,
       column: "resource",
       title: resourceLabel(resource),
       subtitle:
         entry.tightenings.length > 0 ? entry.tightenings.map((t) => policyText(t.policy)).join(" · ") : undefined,
-      badge: fromGroupId === undefined ? badge : undefined,
+      preview: preview.text,
+      previewMono: preview.mono,
+      badge: fromGroupId === undefined ? badge : kindShort[resourceKind],
       connections: nonDefaultConnections.length > 0 ? nonDefaultConnections : undefined,
       tone,
       fromGroupId,
@@ -600,6 +636,8 @@ export const buildExplainFlow = (
       column: node.column,
       title: node.title,
       subtitle: node.subtitle,
+      preview: node.preview,
+      previewMono: node.previewMono,
       badge: node.badge,
       connections: node.connections,
       tone: node.tone,
