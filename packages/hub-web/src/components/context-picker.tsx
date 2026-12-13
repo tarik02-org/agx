@@ -148,6 +148,7 @@ export function ContextPicker({
   people,
   me,
   className,
+  layout = "row",
 }: {
   readonly search: ContextSearch;
   readonly onApply: (search: ContextSearch) => void;
@@ -156,6 +157,8 @@ export function ContextPicker({
   readonly people?: ReadonlyArray<Organization.Member> | undefined;
   readonly me?: string | undefined;
   readonly className?: string | undefined;
+  /** Fields side by side, or stacked for a narrow panel. */
+  readonly layout?: "row" | "column";
 }) {
   const form = useAppForm({
     defaultValues: valuesOf(search),
@@ -165,78 +168,87 @@ export function ContextPicker({
   return (
     <form className={className} noValidate onSubmit={submitHandler(form)}>
       <form.Subscribe selector={(state) => state.values.kind}>
-        {(kind) => (
-          <FieldRow
-            columns={[
-              people === undefined ? null : "minmax(0,14rem)",
-              "minmax(0,12rem)",
-              "minmax(0,18rem)",
-              "9rem",
-              kind === "None" ? null : "minmax(0,1fr)",
-              "auto",
-            ]
-              .filter((column) => column !== null)
-              .join(" ")}
-          >
-            {people === undefined ? null : (
-              <form.AppField name="user">
-                {(field) => (
-                  <field.ComboboxField
-                    label="Person"
-                    onValueChange={() => form.setFieldValue("client", "")}
-                    placeholder="Choose a person…"
-                    options={people
-                      .filter((member) => member.user.id !== me)
-                      .map((member) => ({
-                        value: member.user.id,
-                        label: member.user.name,
-                        detail: member.user.email,
-                      }))}
-                  />
-                )}
-              </form.AppField>
-            )}
-            <form.Subscribe selector={(state) => state.values.user}>
-              {(user) => <form.AppField name="client">{() => <ClientField user={user} />}</form.AppField>}
-            </form.Subscribe>
-            <form.Subscribe selector={(state) => [state.values.user, state.values.client] as const}>
-              {([user, client]) => (
-                <form.AppField name="signals">
-                  {() => <ContextSignalsField user={user} client={client} />}
+        {(kind) => {
+          const fields = (
+            <>
+              {people === undefined ? null : (
+                <form.AppField name="user">
+                  {(field) => (
+                    <field.ComboboxField
+                      label="Person"
+                      onValueChange={() => form.setFieldValue("client", "")}
+                      placeholder="Choose a person…"
+                      options={people
+                        .filter((member) => member.user.id !== me)
+                        .map((member) => ({
+                          value: member.user.id,
+                          label: member.user.name,
+                          detail: member.user.email,
+                        }))}
+                    />
+                  )}
                 </form.AppField>
               )}
-            </form.Subscribe>
-            <form.AppField name="kind">
-              {(field) => (
-                <field.SelectField
-                  label="Project"
-                  options={[
-                    { value: "None", label: "No project" },
-                    { value: "Path", label: "Path" },
-                    { value: "GitRemote", label: "Git remote" },
-                  ]}
-                />
-              )}
-            </form.AppField>
-            {kind === "None" ? null : (
-              <form.AppField name="value">
+              <form.Subscribe selector={(state) => state.values.user}>
+                {(user) => <form.AppField name="client">{() => <ClientField user={user} />}</form.AppField>}
+              </form.Subscribe>
+              <form.Subscribe selector={(state) => [state.values.user, state.values.client] as const}>
+                {([user, client]) => (
+                  <form.AppField name="signals">
+                    {() => <ContextSignalsField user={user} client={client} />}
+                  </form.AppField>
+                )}
+              </form.Subscribe>
+              <form.AppField name="kind">
                 {(field) => (
-                  <field.TextField
-                    label={kind === "Path" ? "Path" : "Remote"}
-                    inputClassName="font-mono"
-                    placeholder={kind === "Path" ? "/work/acme/api" : "git@github.com:acme/api.git"}
-                    maxLength={4000}
+                  <field.SelectField
+                    label="Project"
+                    options={[
+                      { value: "None", label: "No project" },
+                      { value: "Path", label: "Path" },
+                      { value: "GitRemote", label: "Git remote" },
+                    ]}
                   />
                 )}
               </form.AppField>
-            )}
-            <div data-action>
-              <form.AppForm>
-                <form.SubmitButton>{submitLabel}</form.SubmitButton>
-              </form.AppForm>
-            </div>
-          </FieldRow>
-        )}
+              {kind === "None" ? null : (
+                <form.AppField name="value">
+                  {(field) => (
+                    <field.TextField
+                      label={kind === "Path" ? "Path" : "Remote"}
+                      inputClassName="font-mono"
+                      placeholder={kind === "Path" ? "/work/acme/api" : "git@github.com:acme/api.git"}
+                      maxLength={4000}
+                    />
+                  )}
+                </form.AppField>
+              )}
+              <div data-action>
+                <form.AppForm>
+                  <form.SubmitButton>{submitLabel}</form.SubmitButton>
+                </form.AppForm>
+              </div>
+            </>
+          );
+          return layout === "column" ? (
+            <div className="grid gap-2.5">{fields}</div>
+          ) : (
+            <FieldRow
+              columns={[
+                people === undefined ? null : "minmax(0,14rem)",
+                "minmax(0,12rem)",
+                "minmax(0,18rem)",
+                "9rem",
+                kind === "None" ? null : "minmax(0,1fr)",
+                "auto",
+              ]
+                .filter((column) => column !== null)
+                .join(" ")}
+            >
+              {fields}
+            </FieldRow>
+          );
+        }}
       </form.Subscribe>
     </form>
   );

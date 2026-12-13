@@ -5,7 +5,7 @@ import { keepPreviousData, useQuery } from "@tanstack/react-query";
 import { createFileRoute } from "@tanstack/react-router";
 import * as Match from "effect/Match";
 import * as Schema from "effect/Schema";
-import { Check, Globe, Layers, MapPin, Pencil, Plus, SlidersHorizontal, Trash2 } from "lucide-react";
+import { Check, ChevronDown, Globe, Layers, MapPin, Pencil, Plus, SlidersHorizontal, Trash2 } from "lucide-react";
 import { useState } from "react";
 import type { ReactNode } from "react";
 import { createPortal } from "react-dom";
@@ -24,7 +24,6 @@ import { SelectionView } from "#/components/selection-view.tsx";
 import { Badge } from "#/components/ui/badge.tsx";
 import { Button } from "#/components/ui/button.tsx";
 import { Card, CardAction, CardContent, CardDescription, CardHeader, CardTitle } from "#/components/ui/card.tsx";
-import { Popover, PopoverContent, PopoverTrigger } from "#/components/ui/popover.tsx";
 import { Tabs, TabsContent, TabsList, TabsTrigger } from "#/components/ui/tabs.tsx";
 import { cn } from "cn";
 
@@ -400,8 +399,8 @@ function TryContextTab({
           role="group"
           aria-label="Location context"
           className={cn(
-            "items-center gap-0.5 rounded-lg border bg-muted/50 p-0.5",
-            column ? "flex flex-col items-stretch" : "inline-flex flex-wrap",
+            "items-center gap-0.5",
+            column ? "flex flex-col items-stretch" : "inline-flex flex-wrap rounded-lg border bg-muted/50 p-0.5",
           )}
         >
           <button
@@ -447,11 +446,17 @@ function TryContextTab({
               type="button"
               onClick={() => toggleSignalGroup(sc.signals)}
               className={cn(
-                "inline-flex h-6 items-center gap-1 rounded-md border px-2 text-xs transition-colors",
-                column && "h-7 w-full",
-                active
-                  ? "border-primary bg-primary/15 font-medium text-primary"
-                  : "border-dashed border-border text-muted-foreground hover:border-foreground/40 hover:text-foreground",
+                "inline-flex h-6 items-center gap-1 rounded-md px-2 text-xs transition-colors",
+                column
+                  ? cn(
+                      "h-7 w-full",
+                      active
+                        ? "bg-primary/15 font-medium text-primary"
+                        : "text-muted-foreground hover:bg-accent hover:text-foreground",
+                    )
+                  : active
+                    ? "border border-primary bg-primary/15 font-medium text-primary"
+                    : "border border-dashed border-border text-muted-foreground hover:border-foreground/40 hover:text-foreground",
               )}
             >
               {active ? <Check className="size-3" /> : <Plus className="size-3" />}
@@ -461,6 +466,7 @@ function TryContextTab({
         })}
       </>
     );
+  const [customOpen, setCustomOpen] = useState(false);
   const picker = (
     <ContextPicker key={contextKey(context)} search={context} submitLabel="Preview" onApply={applyContext} />
   );
@@ -481,15 +487,27 @@ function TryContextTab({
           <>
             <span className="px-1 pt-0.5 text-[11px] font-medium text-muted-foreground">Context</span>
             {quickContexts(true)}
-            <Popover>
-              <PopoverTrigger render={<Button type="button" size="xs" variant="ghost" className="justify-start" />}>
-                <SlidersHorizontal className="size-3" />
-                Custom
-              </PopoverTrigger>
-              <PopoverContent side="right" align="start" className="w-[40rem] max-w-[calc(100vw-2rem)]">
-                {picker}
-              </PopoverContent>
-            </Popover>
+            <span className="my-0.5 h-px bg-border" />
+            <button
+              type="button"
+              onClick={() => setCustomOpen((open) => !open)}
+              aria-expanded={customOpen}
+              className="inline-flex h-7 w-full items-center gap-1 rounded-md px-2 text-xs text-muted-foreground transition-colors hover:bg-accent hover:text-foreground"
+            >
+              <SlidersHorizontal className="size-3" />
+              <span className="flex-1 text-left">Custom</span>
+              <ChevronDown className={cn("size-3 transition-transform", customOpen && "rotate-180")} />
+            </button>
+            {customOpen ? (
+              <ContextPicker
+                key={contextKey(context)}
+                className="w-72 px-1 pt-1 pb-1.5"
+                layout="column"
+                search={context}
+                submitLabel="Apply"
+                onApply={applyContext}
+              />
+            ) : null}
           </>
         }
         rules={rules}
