@@ -19,6 +19,7 @@ import {
 } from "#/components/form.tsx";
 import { ComboboxControl } from "#/components/choice.tsx";
 import { TagInput } from "#/components/tag-input.tsx";
+import { cn } from "cn";
 
 const isContextSignal = Schema.is(ContextSignal.ContextSignal);
 
@@ -237,7 +238,18 @@ export function ContextPicker({
             </>
           );
           return layout === "column" ? (
-            <div className="grid gap-2">{fields}</div>
+            <div
+              className={cn(
+                "grid gap-2",
+                // Quiet controls for a side panel: borderless, filled, one size smaller.
+                "[&_[data-slot=combobox-chips]]:min-h-7 [&_[data-slot=combobox-chips]]:border-transparent [&_[data-slot=combobox-chips]]:bg-muted/60 [&_[data-slot=combobox-chips]]:text-xs",
+                "[&_[data-slot=combobox-trigger]]:h-7 [&_[data-slot=combobox-trigger]]:border-transparent [&_[data-slot=combobox-trigger]]:bg-muted/60 [&_[data-slot=combobox-trigger]]:text-xs",
+                "[&_[data-slot=select-trigger]]:h-7 [&_[data-slot=select-trigger]]:border-transparent [&_[data-slot=select-trigger]]:bg-muted/60 [&_[data-slot=select-trigger]]:text-xs",
+                "[&_[data-slot=input]]:h-7 [&_[data-slot=input]]:border-transparent [&_[data-slot=input]]:bg-muted/60 [&_[data-slot=input]]:text-xs",
+              )}
+            >
+              {fields}
+            </div>
           ) : (
             <FieldRow
               columns={[
