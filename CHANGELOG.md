@@ -6,6 +6,12 @@ From 0.3.0 each release's entry is written from the changesets of the pull reque
 contains, under the version pull request; before it, release-please wrote them from pull
 request titles. See [Releasing](docs/development/releasing.md).
 
+## [0.3.1](https://github.com/tarik02-org/agx/compare/v0.3.0...v0.3.1) (2026-12-16)
+
+### Patch changes
+
+- agx hub: UI stabilization — the Rules Flow tab also draws what rules for other contexts would turn on (faded with dashed edges, shown by default and hidden via Unmatched); Connections is always listed in the sidebar; `/connections` header, card header vertical alignment, and Settings duplicate Workspace mode card are fixed; explanatory descriptions on dialogs, cards, sections, and fields live in `(i)` info tooltips beside their titles/labels; and `/approvals` separates pending action cards from compact expandable history rows with structured argument previews. ([#112](https://github.com/tarik02-org/agx/pull/112))
+
 ## [0.3.0](https://github.com/tarik02-org/agx/compare/v0.2.3...v0.3.0) (2026-12-13)
 
 ### Major changes
