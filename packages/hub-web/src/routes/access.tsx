@@ -203,14 +203,14 @@ function Assignments() {
           group.rules.length === 0
             ? []
             : [
-                <Card key={group.key} className="gap-2 py-4">
-                  <CardHeader>
+                <Card key={group.key} className="gap-0 py-0">
+                  <CardHeader className="py-3">
                     <CardTitle className="flex items-center gap-1.5 text-sm">
                       <span>{group.title}</span>
                       <InfoTip label={`About ${group.title}`}>{group.description}</InfoTip>
                     </CardTitle>
                   </CardHeader>
-                  <CardContent className="divide-y px-0">
+                  <CardContent className="divide-y border-t px-0">
                     {group.rules.map((rule) => (
                       <RuleRow
                         key={rule.id}

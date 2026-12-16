@@ -379,8 +379,8 @@ function PersonalRules({
 }) {
   const personal = (rules ?? []).filter((rule) => Rule.Owner.guards.User(rule.owner));
   return (
-    <Card className="py-0">
-      <CardHeader className="py-3.5">
+    <Card className="gap-0 py-0">
+      <CardHeader className="py-3">
         <CardTitle className="flex items-center gap-1.5">
           <span>Your rules</span>
           <InfoTip label="About your rules">

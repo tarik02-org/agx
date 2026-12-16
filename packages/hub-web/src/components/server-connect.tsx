@@ -1031,7 +1031,7 @@ export function ServerConnectionsCard({
   const heading = title ?? server?.name ?? resourceId;
   return (
     <Card role="region" aria-label={heading} className={cn("gap-0 py-0", highlighted ? "ring-2 ring-primary/40" : "")}>
-      <CardHeader className="gap-0.5 py-3">
+      <CardHeader className="gap-y-0.5 py-3">
         <CardTitle className="flex min-w-0 flex-wrap items-center gap-x-2 gap-y-0.5">
           <span className="min-w-0 truncate">{heading}</span>
           {server === undefined ? null : <InfoTip label={`How ${heading} connects`}>{methodsNote(server)}</InfoTip>}

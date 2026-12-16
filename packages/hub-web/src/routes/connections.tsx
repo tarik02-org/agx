@@ -23,7 +23,7 @@ import { formatDate, Loading, PageHeader, pageTitle } from "#/components/page.ts
 import { RouteDialog, useSearchDialogs } from "#/components/route-dialog.tsx";
 import { Badge } from "#/components/ui/badge.tsx";
 import { Button, buttonVariants } from "#/components/ui/button.tsx";
-import { Card, CardContent, CardHeader, CardTitle } from "#/components/ui/card.tsx";
+import { Card, CardAction, CardContent, CardHeader, CardTitle } from "#/components/ui/card.tsx";
 import { DialogBody, DialogHeader, DialogTitle } from "#/components/ui/dialog.tsx";
 import { cn } from "cn";
 
@@ -257,8 +257,8 @@ function SharedCredentials({
 }) {
   const teams = useQuery(Api.teams);
   return (
-    <Card className="py-0">
-      <CardHeader className="flex flex-col gap-3 py-3.5 sm:flex-row sm:items-center sm:justify-between sm:gap-4">
+    <Card className="gap-0 py-0">
+      <CardHeader className="py-3">
         <CardTitle className="flex items-center gap-1.5">
           <span>Credentials</span>
           <InfoTip label="About credentials">
@@ -266,16 +266,18 @@ function SharedCredentials({
             team&apos;s only works for its members), and your own Git tokens, which only your skill sources fetch with.
           </InfoTip>
         </CardTitle>
-        <Button size="sm" onClick={onNew}>
-          <Plus />
-          New credential
-        </Button>
+        <CardAction>
+          <Button size="sm" onClick={onNew}>
+            <Plus />
+            New credential
+          </Button>
+        </CardAction>
       </CardHeader>
-      <CardContent className="divide-y px-0">
-        <LoadAlert query={credentials} what="the credentials" className="mx-4 mb-4 w-auto" />
+      <CardContent className="divide-y border-t px-0">
+        <LoadAlert query={credentials} what="the credentials" className="mx-4 my-3 w-auto" />
         {credentials.isPending ? <Loading /> : null}
         {credentials.isSuccess && shared.length === 0 ? (
-          <p className="px-4 pt-2 pb-5 text-sm text-muted-foreground">
+          <p className="px-4 py-4 text-sm text-muted-foreground">
             No credentials yet.
             {manages
               ? " Create one for a service account the organization or a team uses, or a Git token of your own."
