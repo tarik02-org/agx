@@ -27,6 +27,7 @@ import {
   useTeamMode,
 } from "#/components/config.tsx";
 import type { Names } from "#/components/config.tsx";
+import { InfoTip } from "#/components/info-tip.tsx";
 import { ItemsField, targetKindOf } from "#/components/items-field.tsx";
 import type { TargetKind } from "#/components/items-field.tsx";
 import { conflictIn, listsOfRows, newRow, rowKinds, rowsOf } from "#/components/rule-rows.ts";
@@ -51,7 +52,7 @@ import {
   ComboboxList,
   ComboboxTrigger,
 } from "#/components/ui/combobox.tsx";
-import { DialogBody, DialogDescription, DialogHeader, DialogTitle } from "#/components/ui/dialog.tsx";
+import { DialogBody, DialogHeader, DialogTitle } from "#/components/ui/dialog.tsx";
 import { FieldError } from "#/components/ui/field.tsx";
 import { InputGroupAddon } from "#/components/ui/input-group.tsx";
 import { Skeleton } from "#/components/ui/skeleton.tsx";
@@ -291,6 +292,7 @@ function RuleEditorForm({
   return (
     <form className="contents" noValidate onSubmit={submitHandler(form)}>
       <DialogHeader
+        description="Turn resources on, offer them on request, turn them off, or tighten MCP tool policies in a context."
         actions={
           <form.AppForm>
             <form.SubmitButton pendingLabel={rule === undefined ? "Adding…" : "Saving…"}>
@@ -300,9 +302,6 @@ function RuleEditorForm({
         }
       >
         <DialogTitle>{rule === undefined ? "Add a rule" : `Edit "${rule.name}"`}</DialogTitle>
-        <DialogDescription>
-          Turn resources on, offer them on request, turn them off, or tighten MCP tool policies in a context.
-        </DialogDescription>
       </DialogHeader>
       <DialogBody>
         <div className="grid gap-3">
@@ -617,10 +616,10 @@ function Section({
 }) {
   return (
     <section className="grid gap-3 rounded-lg border p-3" aria-label={title}>
-      <header className="flex items-start gap-2">
-        <div className="grid min-w-0 flex-1 gap-0.5">
+      <header className="flex items-center justify-between gap-2">
+        <div className="flex min-w-0 items-center gap-1.5">
           <h3 className="text-sm font-medium">{title}</h3>
-          <p className="text-xs text-muted-foreground">{description}</p>
+          <InfoTip label={`About ${title}`}>{description}</InfoTip>
         </div>
         {aside}
       </header>

@@ -33,7 +33,7 @@ import {
 import { Badge } from "#/components/ui/badge.tsx";
 import { Button } from "#/components/ui/button.tsx";
 import { Card } from "#/components/ui/card.tsx";
-import { DialogBody, DialogDescription, DialogHeader, DialogTitle } from "#/components/ui/dialog.tsx";
+import { DialogBody, DialogHeader, DialogTitle } from "#/components/ui/dialog.tsx";
 import { SelectControl } from "#/components/choice.tsx";
 import { Table, TableBody, TableCell, TableHead, TableHeader, TableRow } from "#/components/ui/table.tsx";
 import { Tabs, TabsList, TabsTrigger } from "#/components/ui/tabs.tsx";
@@ -667,6 +667,12 @@ function ForkFields({
   return (
     <form className="contents" noValidate onSubmit={submitHandler(form)}>
       <DialogHeader
+        description={
+          <>
+            Copies version <CommitLabel commit={commit} /> into a local source to edit it. The fork remembers where it
+            came from and shows when upstream changes.
+          </>
+        }
         actions={
           <form.AppForm>
             <form.SubmitButton pendingLabel="Forking…">Fork</form.SubmitButton>
@@ -674,10 +680,6 @@ function ForkFields({
         }
       >
         <DialogTitle>Fork {skillLabel(skillName)}</DialogTitle>
-        <DialogDescription>
-          Copies version <CommitLabel commit={commit} /> into a local source to edit it. The fork remembers where it
-          came from and shows when upstream changes.
-        </DialogDescription>
       </DialogHeader>
       <DialogBody>
         <form.AppField name="target">

@@ -3,7 +3,8 @@ import * as Schema from "effect/Schema";
 import { useId } from "react";
 import type { ReactNode } from "react";
 import { SelectControl } from "#/components/choice.tsx";
-import { Field, FieldDescription, FieldLabel } from "#/components/ui/field.tsx";
+import { FieldTip } from "#/components/form.tsx";
+import { Field, FieldLabel } from "#/components/ui/field.tsx";
 import { Input } from "#/components/ui/input.tsx";
 
 /** OAuth settings as edited: the port as typed. */
@@ -95,16 +96,16 @@ export function OAuthFields({
       </Field>
       {values.redirect === "loopback" ? (
         <Field className="gap-1.5">
-          <FieldLabel htmlFor={ids.port}>Loopback port</FieldLabel>
+          <span className="flex items-center gap-1.5">
+            <FieldLabel htmlFor={ids.port}>Loopback port</FieldLabel>
+            <FieldTip>Redirects to http://localhost:{portOf(values.loopbackPort)}/callback</FieldTip>
+          </span>
           <Input
             id={ids.port}
             inputMode="numeric"
             value={values.loopbackPort}
             onChange={(event) => onChange({ ...values, loopbackPort: event.target.value.replaceAll(/\D/g, "") })}
           />
-          <FieldDescription className="text-xs">
-            Redirects to http://localhost:{portOf(values.loopbackPort)}/callback
-          </FieldDescription>
         </Field>
       ) : null}
     </div>

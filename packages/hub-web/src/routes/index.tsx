@@ -9,6 +9,7 @@ import * as Api from "#/api/Api.ts";
 import { requestOf } from "#/components/context-picker.tsx";
 import { ErrorAlert } from "#/components/errors.tsx";
 import { HarnessSetup } from "#/components/harness-setup.tsx";
+import { InfoTip } from "#/components/info-tip.tsx";
 import { Loading, PageHeader, pageTitle } from "#/components/page.tsx";
 import { buttonVariants } from "#/components/ui/button.tsx";
 import { Card, CardContent, CardDescription, CardHeader, CardTitle } from "#/components/ui/card.tsx";
@@ -263,8 +264,10 @@ function Home() {
       <div className="grid gap-6 md:grid-cols-2">
         <Card id="connect">
           <CardHeader>
-            <CardTitle>Connect a harness</CardTitle>
-            <CardDescription>One endpoint for every agent, on every client.</CardDescription>
+            <CardTitle className="flex items-center gap-1.5">
+              <span>Connect a harness</span>
+              <InfoTip label="About connecting a harness">One endpoint for every agent, on every client.</InfoTip>
+            </CardTitle>
           </CardHeader>
           <CardContent>
             <HarnessSetup />
@@ -273,8 +276,12 @@ function Home() {
         {inOrganization ? (
           <Card>
             <CardHeader>
-              <CardTitle>Needs attention</CardTitle>
-              <CardDescription>What keeps your harnesses from getting everything you set up.</CardDescription>
+              <CardTitle className="flex items-center gap-1.5">
+                <span>Needs attention</span>
+                <InfoTip label="About needs attention">
+                  What keeps your harnesses from getting everything you set up.
+                </InfoTip>
+              </CardTitle>
             </CardHeader>
             <CardContent>
               {!attentionLoaded ? (

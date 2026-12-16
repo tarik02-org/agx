@@ -10,9 +10,8 @@ import {
   BreadcrumbList,
   BreadcrumbSeparator,
 } from "#/components/ui/breadcrumb.tsx";
+import { InfoTip } from "#/components/info-tip.tsx";
 import { Skeleton } from "#/components/ui/skeleton.tsx";
-import { Tooltip, TooltipContent, TooltipTrigger } from "#/components/ui/tooltip.tsx";
-import { Info } from "lucide-react";
 
 /** A page above the current one: what it is called, and where it is. */
 interface Crumb {
@@ -55,17 +54,7 @@ export function PageHeader({
         <div className="flex flex-wrap items-center gap-x-1.5 gap-y-2">
           <h1 className="text-base leading-tight font-semibold tracking-tight break-words">{title}</h1>
           {/* What the page is for stays a hover away, so the header takes one line on every page. */}
-          {description === undefined ? null : (
-            <Tooltip>
-              <TooltipTrigger
-                render={<button type="button" aria-label={`About ${title}`} />}
-                className="text-muted-foreground transition-colors hover:text-foreground"
-              >
-                <Info className="size-3.5" />
-              </TooltipTrigger>
-              <TooltipContent className="max-w-sm">{description}</TooltipContent>
-            </Tooltip>
-          )}
+          {description === undefined ? null : <InfoTip label={`About ${title}`}>{description}</InfoTip>}
           {beside === undefined ? null : <div className="ml-3">{beside}</div>}
         </div>
       </div>

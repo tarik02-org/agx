@@ -10,10 +10,11 @@ import { runtime } from "#/api/runtime.ts";
 import { useManages, useTeamMode } from "#/components/config.tsx";
 import { LoadAlert } from "#/components/errors.tsx";
 import { formSchema, submitHandler, useAppForm } from "#/components/form.tsx";
+import { InfoTip } from "#/components/info-tip.tsx";
 import { ListSkeleton } from "#/components/list.tsx";
 import { PageHeader, pageTitle } from "#/components/page.tsx";
 import { buttonVariants } from "#/components/ui/button.tsx";
-import { Card, CardAction, CardContent, CardDescription, CardHeader, CardTitle } from "#/components/ui/card.tsx";
+import { Card, CardAction, CardContent, CardHeader, CardTitle } from "#/components/ui/card.tsx";
 import { Switch } from "#/components/ui/switch.tsx";
 import { Table, TableBody, TableCell, TableHead, TableHeader, TableRow } from "#/components/ui/table.tsx";
 import { teamUiSetting, useStored } from "#/lib/local-storage.ts";
@@ -69,12 +70,14 @@ function Settings() {
         {settings.isPending ? <ListSkeleton rows={2} /> : null}
         <Card>
           <CardHeader>
-            <CardTitle>Workspace mode</CardTitle>
-            <CardDescription>
-              {teamMode
-                ? "Team & organization controls (Members, Teams, shared credentials, Who gets what) are shown in the sidebar."
-                : "Solo mode hides multi-user controls until you invite a teammate or create a team."}
-            </CardDescription>
+            <CardTitle className="flex items-center gap-1.5">
+              <span>Workspace mode</span>
+              <InfoTip label="About workspace mode">
+                {teamMode
+                  ? "Team & organization controls (Members, Teams, Who gets what) are shown in the sidebar."
+                  : "Solo mode hides multi-user controls until you invite a teammate or create a team."}
+              </InfoTip>
+            </CardTitle>
             <CardAction>
               <Link to="/members" search={{}} className={cn(buttonVariants({ variant: "outline", size: "sm" }))}>
                 Invite teammate
@@ -83,11 +86,11 @@ function Settings() {
           </CardHeader>
           <CardContent>
             <label className="flex items-center justify-between gap-4 text-sm">
-              <span>
-                <span className="font-medium">Always show team & organization controls</span>
-                <span className="block text-xs text-muted-foreground">
-                  Show Members, Teams, Bundles, and shared credentials even in a single-user workspace.
-                </span>
+              <span className="flex items-center gap-1.5 font-medium">
+                <span>Always show team & organization controls</span>
+                <InfoTip label="About showing team controls">
+                  Show Members, Teams, Bundles, and organization controls even in a single-user workspace.
+                </InfoTip>
               </span>
               <Switch
                 checked={teamUi === "always"}
@@ -100,11 +103,13 @@ function Settings() {
         {settings.data === undefined ? null : (
           <Card>
             <CardHeader>
-              <CardTitle>Organization</CardTitle>
-              <CardDescription>
-                One organization per hub; everyone here belongs to it. Its ID stays{" "}
-                <code className="font-mono">{settings.data.slug}</code> when it is renamed.
-              </CardDescription>
+              <CardTitle className="flex items-center gap-1.5">
+                <span>Organization</span>
+                <InfoTip label="About organization">
+                  One organization per hub; everyone here belongs to it. Its ID stays{" "}
+                  <code className="font-mono">{settings.data.slug}</code> when it is renamed.
+                </InfoTip>
+              </CardTitle>
             </CardHeader>
             <CardContent>
               {manages ? (
@@ -118,11 +123,13 @@ function Settings() {
 
         <Card className="pb-0">
           <CardHeader>
-            <CardTitle>Roles</CardTitle>
-            <CardDescription>
-              Admins cannot change, remove or invite owners, and the organization always keeps at least one owner.
-              Approvals are self-service: each person approves their own agents&apos; calls.
-            </CardDescription>
+            <CardTitle className="flex items-center gap-1.5">
+              <span>Roles</span>
+              <InfoTip label="About roles">
+                Admins cannot change, remove or invite owners, and the organization always keeps at least one owner.
+                Approvals are self-service: each person approves their own agents&apos; calls.
+              </InfoTip>
+            </CardTitle>
           </CardHeader>
           <Table>
             <TableHeader>
@@ -156,8 +163,10 @@ function Settings() {
 
         <Card>
           <CardHeader>
-            <CardTitle>Owners</CardTitle>
-            <CardDescription>Who may change everything here, other owners included.</CardDescription>
+            <CardTitle className="flex items-center gap-1.5">
+              <span>Owners</span>
+              <InfoTip label="About owners">Who may change everything here, other owners included.</InfoTip>
+            </CardTitle>
             <CardAction>
               <Link to="/members" search={{}} className={cn(buttonVariants({ variant: "outline", size: "sm" }))}>
                 Members
@@ -175,43 +184,15 @@ function Settings() {
           </CardContent>
         </Card>
 
-        <Card>
-          <CardHeader>
-            <CardTitle>Workspace mode</CardTitle>
-            <CardDescription>
-              {teamMode
-                ? "Team & organization controls (Members, Teams, shared credentials, Who gets what) are shown in the sidebar."
-                : "Solo mode hides multi-user controls until you invite a teammate or create a team."}
-            </CardDescription>
-            <CardAction>
-              <Link to="/members" search={{}} className={cn(buttonVariants({ variant: "outline", size: "sm" }))}>
-                Invite teammate
-              </Link>
-            </CardAction>
-          </CardHeader>
-          <CardContent>
-            <label className="flex items-center justify-between gap-4 text-sm">
-              <span>
-                <span className="font-medium">Always show team & organization controls</span>
-                <span className="block text-xs text-muted-foreground">
-                  Show Members, Teams, Bundles, and shared credentials even in a single-user workspace.
-                </span>
-              </span>
-              <Switch
-                checked={teamUi === "always"}
-                onCheckedChange={(checked) => setTeamUi(checked ? "always" : "auto")}
-              />
-            </label>
-          </CardContent>
-        </Card>
-
         {settings.data === undefined ? null : (
           <Card>
             <CardHeader>
-              <CardTitle>Deployment</CardTitle>
-              <CardDescription>
-                Set by the server&apos;s environment; change them where agx hub is deployed.
-              </CardDescription>
+              <CardTitle className="flex items-center gap-1.5">
+                <span>Deployment</span>
+                <InfoTip label="About deployment">
+                  Set by the server&apos;s environment; change them where agx hub is deployed.
+                </InfoTip>
+              </CardTitle>
             </CardHeader>
             <CardContent>
               <dl className="grid gap-3 text-sm sm:grid-cols-[max-content_1fr] sm:gap-x-6">

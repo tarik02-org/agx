@@ -51,6 +51,7 @@ import { runtime } from "#/api/runtime.ts";
 import { ConfirmDialog } from "#/components/confirm.tsx";
 import { StatusBadge } from "#/components/connection-state.tsx";
 import { LoadAlert } from "#/components/errors.tsx";
+import { InfoTip } from "#/components/info-tip.tsx";
 import { filled, formSchema, submitHandler, useAppForm } from "#/components/form.tsx";
 import { blankHeaders, HeaderRows, headersOf, headersProblem, HeadersField } from "#/components/headers-field.tsx";
 import { connectionChanges, SignInButton, SignInStatus, useSignIn } from "#/components/oauth-connect.tsx";
@@ -1030,14 +1031,15 @@ export function ServerConnectionsCard({
   const heading = title ?? server?.name ?? resourceId;
   return (
     <Card role="region" aria-label={heading} className={cn("gap-0 py-0", highlighted ? "ring-2 ring-primary/40" : "")}>
-      <CardHeader className="gap-0.5 py-3">
+      <CardHeader className="gap-y-0.5 py-3">
         <CardTitle className="flex min-w-0 flex-wrap items-center gap-x-2 gap-y-0.5">
           <span className="min-w-0 truncate">{heading}</span>
+          {server === undefined ? null : <InfoTip label={`How ${heading} connects`}>{methodsNote(server)}</InfoTip>}
           {server === undefined ? null : <ServerStatus server={server} />}
         </CardTitle>
-        <CardDescription className="text-xs">
-          {server === undefined ? (connections.isSuccess ? noPersonalMethod : null) : methodsNote(server)}
-        </CardDescription>
+        {server === undefined && connections.isSuccess ? (
+          <CardDescription className="text-xs">{noPersonalMethod}</CardDescription>
+        ) : null}
         <CardAction className="flex items-center gap-1">
           {server === undefined || server.connections.length === 0 || adding ? null : (
             <Button size="sm" variant="outline" onClick={() => setAdding(true)}>

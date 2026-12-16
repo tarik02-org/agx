@@ -2,6 +2,7 @@ import * as React from "react";
 import { Dialog as DialogPrimitive } from "@base-ui/react/dialog";
 import { cn } from "cn";
 
+import { InfoTip } from "#/components/info-tip.tsx";
 import { Button } from "#/components/ui/button.tsx";
 import { XIcon } from "lucide-react";
 
@@ -71,12 +72,29 @@ function DialogContent({
 function DialogHeader({
   className,
   actions,
+  description,
   children,
   ...props
 }: React.ComponentProps<"div"> & {
   /** Primary form actions placed beside the close button in the sticky header. */
   actions?: React.ReactNode;
+  /** Explanatory copy tucked into an info icon beside the title, while remaining screen-reader accessible. */
+  description?: React.ReactNode;
 }) {
+  const headerContent =
+    description === undefined ? (
+      children
+    ) : (
+      <>
+        <div className="flex min-w-0 items-center gap-1.5">
+          {children}
+          <InfoTip ariaHidden tabIndex={-1}>
+            {description}
+          </InfoTip>
+        </div>
+        <DialogDescription className="sr-only">{description}</DialogDescription>
+      </>
+    );
   if (actions === undefined) {
     return (
       <div
@@ -84,7 +102,7 @@ function DialogHeader({
         className={cn("flex shrink-0 flex-col gap-2 px-4 pt-4 pr-12 pb-3", className)}
         {...props}
       >
-        {children}
+        {headerContent}
       </div>
     );
   }
@@ -97,7 +115,7 @@ function DialogHeader({
       )}
       {...props}
     >
-      {children}
+      {headerContent}
       <div data-slot="dialog-header-actions" className="col-start-2 row-start-1 flex shrink-0 items-center gap-2">
         {actions}
       </div>

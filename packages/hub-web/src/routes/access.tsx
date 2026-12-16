@@ -7,12 +7,13 @@ import * as Api from "#/api/Api.ts";
 import { useManages, useNames } from "#/components/config.tsx";
 import { ContextPicker, contextKey, ContextSearch, clientsOf, requestOf } from "#/components/context-picker.tsx";
 import { LoadAlert } from "#/components/errors.tsx";
+import { InfoTip } from "#/components/info-tip.tsx";
 import { EmptyState, ListSkeleton } from "#/components/list.tsx";
 import { Loading, PageHeader, pageTitle } from "#/components/page.tsx";
 import { RuleDialog, RuleRow, RuleSearch, useRuleDialogs } from "#/components/rules.tsx";
 import { SelectionView } from "#/components/selection-view.tsx";
 import { Button, buttonVariants } from "#/components/ui/button.tsx";
-import { Card, CardContent, CardDescription, CardHeader, CardTitle } from "#/components/ui/card.tsx";
+import { Card, CardContent, CardHeader, CardTitle } from "#/components/ui/card.tsx";
 import { Tabs, TabsContent, TabsList, TabsTrigger } from "#/components/ui/tabs.tsx";
 import { cn } from "cn";
 
@@ -202,12 +203,14 @@ function Assignments() {
           group.rules.length === 0
             ? []
             : [
-                <Card key={group.key} className="gap-2 py-4">
-                  <CardHeader>
-                    <CardTitle className="text-sm">{group.title}</CardTitle>
-                    <CardDescription>{group.description}</CardDescription>
+                <Card key={group.key} className="gap-0 py-0">
+                  <CardHeader className="py-3">
+                    <CardTitle className="flex items-center gap-1.5 text-sm">
+                      <span>{group.title}</span>
+                      <InfoTip label={`About ${group.title}`}>{group.description}</InfoTip>
+                    </CardTitle>
                   </CardHeader>
-                  <CardContent className="divide-y px-0">
+                  <CardContent className="divide-y border-t px-0">
                     {group.rules.map((rule) => (
                       <RuleRow
                         key={rule.id}

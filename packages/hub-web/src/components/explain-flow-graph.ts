@@ -3,22 +3,27 @@
  *
  *   Column 0: Contexts (Global + all matched Named Contexts / inline conditions)
  *   Column 1: Rules (matched rules + optional unmatched/disabled rules)
+ *
+ * Unmatched rules also bring in what they would turn on or offer ("dormant": their context, bundles/labels and
+ * resources), drawn muted with dashed edges; resources the current context already reaches keep their one card.
  *   Column 2: Bundles & Labels (user-defined purpose groups; collapsible when holding > 3 bulk resources)
  *   Column 3: Resources (small groups <= 3 and cross-cutting/tightened/excluded resources always visible;
  *             larger purpose bundles/labels expand in-place to the right as vertically-centered 2D card grids,
  *             spreading sibling bands and upstream parents apart cleanly with zero collisions)
  */
+import * as Bundle from "@agx-hub/domain/Bundle";
 import * as Resource from "@agx-hub/domain/Resource";
 import * as Rule from "@agx-hub/domain/Rule";
 import type * as Selection from "@agx-hub/domain/Selection";
 import * as Match from "effect/Match";
-import { policyText } from "#/components/config.tsx";
+import { conditionsText, policyText } from "#/components/config.tsx";
 import type { Names } from "#/components/config.tsx";
 import { resourceLabel } from "#/components/skill-name.tsx";
 
 export type FlowColumn = "context" | "rule" | "via" | "resource";
 
-export type FlowEdgeKind = "add" | "request" | "remove" | "tighten";
+/** `dormant`: what an unmatched rule would do, in a context other than the current one. */
+export type FlowEdgeKind = "add" | "request" | "remove" | "tighten" | "dormant";
 
 export type FlowNodeEntity =
   | { readonly kind: "context"; readonly id: string }
@@ -42,7 +47,7 @@ export interface FlowNode {
   readonly previewMono?: boolean | undefined;
   readonly badge?: string | undefined;
   readonly connections?: ReadonlyArray<string> | undefined;
-  readonly tone?: "default" | "policy" | "remove" | "request" | "skipped" | undefined;
+  readonly tone?: "default" | "policy" | "remove" | "request" | "skipped" | "dormant" | undefined;
   readonly count: number;
   readonly resourceIds: ReadonlySet<string>;
   readonly matched?: Rule.Conditions | undefined;
@@ -92,6 +97,8 @@ export interface ExplainFlowGraph {
   readonly nodesById: ReadonlyMap<string, FlowNode>;
   readonly entriesById: ReadonlyMap<string, ResourceEntryRef>;
   readonly traceByResourceId: ReadonlyMap<string, FlowSubgraph>;
+  /** Resources only unmatched rules would turn on or offer, by ID: drawn dormant, not part of the selection. */
+  readonly dormantResources: ReadonlyMap<string, Resource.Resource>;
 }
 
 interface MutableNode {
@@ -186,6 +193,7 @@ const edgePriority: Readonly<Record<FlowEdgeKind, number>> = {
   tighten: 3,
   request: 2,
   add: 1,
+  dormant: 0,
 };
 
 const stepEdgeKind = (action: Rule.Action): FlowEdgeKind =>
@@ -293,10 +301,55 @@ const compareResourceNodes = (a: FlowNode, b: FlowNode): number => {
   return aRank - bRank || a.title.localeCompare(b.title);
 };
 
+/** What rules can name, to resolve the targets of rules that did not match (their bundles, labels and resources). */
+export interface FlowCatalog {
+  readonly resources: ReadonlyArray<Resource.Resource>;
+  readonly bundles: ReadonlyArray<Bundle.Bundle>;
+}
+
 export interface BuildExplainFlowOptions {
   readonly expandedGroups: ReadonlySet<string>;
+  /** Show unmatched and disabled rules, and what the unmatched ones would turn on or offer (with `catalog`). */
   readonly showSkipped: boolean;
+  readonly catalog?: FlowCatalog | undefined;
 }
+
+const clip = (text: string): string => (text.length > 26 ? `${text.slice(0, 25)}…` : text);
+
+/** A path or remote pattern by its last two segments, without a trailing glob: `/home/acme/work/x/**` as `…/work/x`. */
+const shortPattern = (pattern: string): string => {
+  const segments = pattern.split("/").filter((segment) => segment !== "");
+  while (segments.length > 1 && /^\*+$/.test(segments.at(-1) ?? "")) {
+    segments.pop();
+  }
+  return segments.length > 2 ? `…/${segments.slice(-2).join("/")}` : pattern;
+};
+
+/** Adds resources to a node only when it is dormant or skipped itself, so live cards keep counting what is selected. */
+const addDormantIds = (node: MutableNode, resourceIds: Iterable<string>): void => {
+  if (node.tone === "dormant" || node.tone === "skipped") {
+    for (const resourceId of resourceIds) {
+      node.resourceIds.add(resourceId);
+    }
+  }
+};
+
+/** A short label for where an unmatched rule applies: its first path or remote, or its context's name. */
+const dormantBadge = (rule: Rule.Rule, names: FlowNames): string => {
+  const path = rule.when.path?.[0];
+  if (path !== undefined) {
+    return clip(`path ${shortPattern(path)}`);
+  }
+  const remote = rule.when.gitRemote?.[0];
+  if (remote !== undefined) {
+    return clip(`remote ${shortPattern(remote)}`);
+  }
+  const text = conditionsText(rule.when);
+  if (text !== "") {
+    return clip(text);
+  }
+  return rule.contextId === null ? "other context" : clip(names.contextName(rule.contextId));
+};
 
 export type FlowNames = Pick<Names, "bundleName" | "contextName">;
 
@@ -603,10 +656,247 @@ export const buildExplainFlow = (
     }
   }
 
+  const linkDormant = (from: string, to: string, resourceIds: Iterable<string>): string => {
+    const id = `${from}->${to}:dormant`;
+    const existing = edges.get(id);
+    if (existing === undefined) {
+      edges.set(id, { id, from, to, kind: "dormant", resourceIds: new Set(resourceIds) });
+    } else {
+      for (const resourceId of resourceIds) {
+        existing.resourceIds.add(resourceId);
+      }
+    }
+    return id;
+  };
+
+  const dormantContextFor = (rule: Rule.Rule): MutableNode | undefined => {
+    const conditions = Rule.conditionCount(rule.when) > 0 ? rule.when : undefined;
+    if (rule.contextId !== null) {
+      return (
+        nodes.get(`ctx:${rule.contextId}`) ??
+        ensureNode({
+          id: `ctx:${rule.contextId}`,
+          column: "context",
+          title: names.contextName(rule.contextId),
+          badge: "other context",
+          tone: "dormant",
+          matched: conditions,
+          entity: { kind: "context", id: rule.contextId },
+        })
+      );
+    }
+    if (conditions === undefined) {
+      return undefined;
+    }
+    return ensureNode({
+      id: `ctx:inline:${rule.id}`,
+      column: "context",
+      title: "Inline conditions",
+      tone: "dormant",
+      matched: conditions,
+      entity: { kind: "context", id: `inline:${rule.id}` },
+    });
+  };
+
+  const dormantResourceNode = (resource: Resource.Resource, rule: Rule.Rule, fromGroupId?: string): MutableNode => {
+    const resourceKind = Resource.kindOf(resource.spec);
+    const preview = resourcePreview(resource);
+    const node = ensureNode({
+      id: `res:${resource.id}`,
+      column: "resource",
+      title: resourceLabel(resource),
+      preview: preview.text,
+      previewMono: preview.mono,
+      badge: fromGroupId === undefined ? dormantBadge(rule, names) : kindShort[resourceKind],
+      tone: "dormant",
+      fromGroupId,
+      width: fromGroupId === undefined ? RESOURCE_BASE_WIDTH : GRID_CARD_WIDTH,
+      entity: { kind: "resource", id: resource.id, resourceKind },
+    });
+    node.resourceIds.add(resource.id);
+    return node;
+  };
+
+  // What unmatched rules would turn on or offer, drawn dormant: their context, the rule, its bundles/labels and their
+  // resources. A node the current context already shows (a named context, a bundle, a resource) keeps its one card and
+  // only gains a dormant edge; a resource the selection holds but hides in a collapsed group gets none.
+  const addDormantTargets = (rules: ReadonlyArray<Rule.Rule>, dormant: Map<string, Resource.Resource>) => {
+    const catalogResources = new Map<string, Resource.Resource>(
+      (options.catalog?.resources ?? []).flatMap((resource) => (resource.draft ? [] : [[resource.id, resource]])),
+    );
+    const catalogBundles = new Map<string, Bundle.Bundle>(
+      (options.catalog?.bundles ?? []).map((bundle) => [bundle.id, bundle]),
+    );
+    const itemResourceIds = (item: Bundle.Item, seenBundles: Set<string>): ReadonlyArray<string> =>
+      Bundle.Item.match(item, {
+        Resource: (ref) => (catalogResources.has(ref.resourceId) ? [ref.resourceId] : []),
+        Bundle: (ref) => {
+          if (seenBundles.has(ref.bundleId)) {
+            return [];
+          }
+          seenBundles.add(ref.bundleId);
+          return (catalogBundles.get(ref.bundleId)?.items ?? []).flatMap((inner) =>
+            itemResourceIds(inner, seenBundles),
+          );
+        },
+        Label: (ref) =>
+          [...catalogResources.values()].flatMap((resource) =>
+            Resource.allLabels(resource).includes(ref.label) ? [resource.id] : [],
+          ),
+      });
+
+    interface DormantTarget {
+      readonly rule: Rule.Rule;
+      /** The bundle or label node the rule names, or `null` for a resource it names directly. */
+      readonly via: Omit<MutableNode, "resourceIds"> | null;
+      readonly resourceIds: ReadonlyArray<string>;
+    }
+
+    const targets: ReadonlyArray<DormantTarget> = rules.flatMap((rule) =>
+      [...rule.on, ...rule.offer].map((item) => ({
+        rule,
+        via: Bundle.Item.match(item, {
+          Resource: (): Omit<MutableNode, "resourceIds"> | null => null,
+          Bundle: (ref) => ({
+            id: `via:bundle:${ref.bundleId}`,
+            column: "via" as const,
+            title: names.bundleName(ref.bundleId),
+            badge: "bundle",
+            tone: "dormant" as const,
+            entity: { kind: "bundle" as const, id: ref.bundleId },
+          }),
+          Label: (ref) => ({
+            id: `via:label:${ref.label}`,
+            column: "via" as const,
+            title: ref.label,
+            badge: "label",
+            tone: "dormant" as const,
+            entity: { kind: "label" as const, label: ref.label },
+          }),
+        }),
+        resourceIds: itemResourceIds(item, new Set()),
+      })),
+    );
+
+    // A bundle or label the current context already shows takes only a dormant edge, not its members again.
+    const liveViaIds = new Set(
+      targets.flatMap((target) => (target.via !== null && nodes.has(target.via.id) ? [target.via.id] : [])),
+    );
+    const parentOf = (target: DormantTarget): string => target.via?.id ?? `rule:${target.rule.id}`;
+    const isLiveVia = (target: DormantTarget): boolean => target.via !== null && liveViaIds.has(target.via.id);
+
+    // Group new dormant resources by parent like selected ones: one reached through several parents stays a card.
+    const parentsByResource = new Map<string, Set<string>>();
+    for (const target of targets) {
+      if (isLiveVia(target)) {
+        continue;
+      }
+      for (const resourceId of target.resourceIds) {
+        if (entriesById.has(resourceId)) {
+          continue;
+        }
+        let parents = parentsByResource.get(resourceId);
+        if (parents === undefined) {
+          parents = new Set();
+          parentsByResource.set(resourceId, parents);
+        }
+        parents.add(parentOf(target));
+      }
+    }
+    const bulkMembers = new Map<string, Set<string>>();
+    for (const [resourceId, parents] of parentsByResource) {
+      const [only] = parents;
+      if (parents.size === 1 && only !== undefined) {
+        let members = bulkMembers.get(only);
+        if (members === undefined) {
+          members = new Set();
+          bulkMembers.set(only, members);
+        }
+        members.add(resourceId);
+      }
+    }
+    for (const [parentId, members] of bulkMembers) {
+      if (members.size > AUTO_EXPAND_LIMIT && !collapsibleGroupKeys.includes(parentId)) {
+        collapsibleGroupKeys.push(parentId);
+      }
+    }
+
+    for (const rule of rules) {
+      const ruleNode = nodes.get(`rule:${rule.id}`);
+      if (ruleNode === undefined) {
+        continue;
+      }
+      const ruleTargets = targets.filter((target) => target.rule.id === rule.id);
+      const reached = ruleTargets.flatMap((target) =>
+        isLiveVia(target) ? [] : target.resourceIds.filter((id) => !entriesById.has(id) || nodes.has(`res:${id}`)),
+      );
+      addDormantIds(ruleNode, reached);
+      const ctxNode = dormantContextFor(rule);
+      if (ctxNode !== undefined) {
+        addDormantIds(ctxNode, reached);
+        linkDormant(ctxNode.id, ruleNode.id, reached);
+      }
+
+      for (const target of ruleTargets) {
+        let parentNode = ruleNode;
+        if (target.via !== null) {
+          if (isLiveVia(target)) {
+            linkDormant(ruleNode.id, target.via.id, []);
+            continue;
+          }
+          parentNode = ensureNode(target.via);
+          linkDormant(ruleNode.id, parentNode.id, target.resourceIds);
+        }
+        const members = bulkMembers.get(parentNode.id);
+        const collapsible = (members?.size ?? 0) > AUTO_EXPAND_LIMIT;
+        const expanded = collapsible && options.expandedGroups.has(parentNode.id);
+
+        for (const resourceId of target.resourceIds) {
+          const shown = nodes.get(`res:${resourceId}`);
+          if (entriesById.has(resourceId)) {
+            // Already selected, requested or excluded here: link to its card if it has one.
+            if (shown !== undefined && shown.fromGroupId === undefined) {
+              addDormantIds(parentNode, [resourceId]);
+              linkDormant(parentNode.id, shown.id, [resourceId]);
+            }
+            continue;
+          }
+          const resource = catalogResources.get(resourceId);
+          if (resource === undefined) {
+            continue;
+          }
+          addDormantIds(parentNode, [resourceId]);
+          dormant.set(resourceId, resource);
+          if (collapsible && members?.has(resourceId) === true) {
+            parentNode.expandable = true;
+            parentNode.expanded = expanded;
+            parentNode.expandableCount = members.size;
+            parentNode.items ??= new Map<string, FlowGroupItem>();
+            parentNode.items.set(resourceId, {
+              id: resourceId,
+              title: resourceLabel(resource),
+              resourceKind: Resource.kindOf(resource.spec),
+            });
+            if (!expanded) {
+              continue;
+            }
+            const child = dormantResourceNode(resource, rule, parentNode.id);
+            linkDormant(parentNode.id, child.id, [resourceId]);
+            continue;
+          }
+          const leaf = dormantResourceNode(resource, rule);
+          linkDormant(parentNode.id, leaf.id, [resourceId]);
+        }
+      }
+    }
+  };
+
   // Skipped (disabled / unmatched) rules.
   const skippedRules = allRules.flatMap((rule) =>
     firedRuleIds.has(rule.id) ? [] : [{ rule, reason: rule.enabled ? ("unmatched" as const) : ("disabled" as const) }],
   );
+
+  const dormantResources = new Map<string, Resource.Resource>();
 
   if (options.showSkipped) {
     for (const { rule, reason } of skippedRules) {
@@ -620,6 +910,10 @@ export const buildExplainFlow = (
         entity: { kind: "rule", id: rule.id, skippedReason: reason },
       });
     }
+    addDormantTargets(
+      skippedRules.flatMap(({ rule, reason }) => (reason === "unmatched" ? [rule] : [])),
+      dormantResources,
+    );
   }
 
   const allFlowNodes: Array<FlowNode> = [...nodes.values()].map((node) => {
@@ -674,7 +968,16 @@ export const buildExplainFlow = (
   const ruleOrder = new Map<string, number>(allRules.map((rule, index) => [rule.id, index]));
 
   const byCol = (col: FlowColumn) => allFlowNodes.filter((node) => node.column === col);
+  // Dormant edges place a node only when it has no live ones, so what unmatched rules add never pulls live cards apart.
+  const liveEdges = allFlowEdges.filter((edge) => edge.kind !== "dormant");
+  const dormantEdges = allFlowEdges.filter((edge) => edge.kind === "dormant");
+
   const contextCol = byCol("context").toSorted((a, b) => {
+    const aDormant = a.tone === "dormant" ? 1 : 0;
+    const bDormant = b.tone === "dormant" ? 1 : 0;
+    if (aDormant !== bDormant) {
+      return aDormant - bDormant;
+    }
     if (a.id === "ctx:global") {
       return -1;
     }
@@ -692,23 +995,28 @@ export const buildExplainFlow = (
     parentRanks: ReadonlyMap<string, number>,
     preferPrimary = false,
   ): number => {
-    let primarySum = 0;
-    let primaryCount = 0;
-    let allSum = 0;
-    let allCount = 0;
-    for (const edge of allFlowEdges) {
-      if (edge.to === nodeId) {
-        const rank = parentRanks.get(edge.from);
-        if (rank !== undefined) {
-          allSum += rank;
-          allCount += 1;
-          if (edge.kind !== "tighten") {
-            primarySum += rank;
-            primaryCount += 1;
+    const measure = (edgeList: ReadonlyArray<FlowEdge>) => {
+      let primarySum = 0;
+      let primaryCount = 0;
+      let allSum = 0;
+      let allCount = 0;
+      for (const edge of edgeList) {
+        if (edge.to === nodeId) {
+          const rank = parentRanks.get(edge.from);
+          if (rank !== undefined) {
+            allSum += rank;
+            allCount += 1;
+            if (edge.kind !== "tighten") {
+              primarySum += rank;
+              primaryCount += 1;
+            }
           }
         }
       }
-    }
+      return { primarySum, primaryCount, allSum, allCount };
+    };
+    const live = measure(liveEdges);
+    const { primarySum, primaryCount, allSum, allCount } = live.allCount > 0 ? live : measure(dormantEdges);
     if (preferPrimary && primaryCount > 0) {
       return primarySum / primaryCount;
     }
@@ -717,15 +1025,19 @@ export const buildExplainFlow = (
 
   const primaryParentOf = (nodeId: string): string => {
     let fallback: string | undefined;
+    let dormantFallback: string | undefined;
     for (const edge of allFlowEdges) {
       if (edge.to === nodeId) {
-        if (edge.kind !== "tighten") {
+        if (edge.kind === "dormant") {
+          dormantFallback ??= edge.from;
+        } else if (edge.kind !== "tighten") {
           return edge.from;
+        } else {
+          fallback ??= edge.from;
         }
-        fallback ??= edge.from;
       }
     }
-    return fallback ?? "";
+    return fallback ?? dormantFallback ?? "";
   };
 
   const ctxRanks = rankMap(contextCol);
@@ -911,27 +1223,30 @@ export const buildExplainFlow = (
   }
 
   const outgoingCenter = (nodeId: string, childCenters: ReadonlyMap<string, number>): number | undefined => {
-    let primarySum = 0;
-    let primaryCount = 0;
-    let allSum = 0;
-    let allCount = 0;
-    for (const edge of allFlowEdges) {
-      if (edge.from === nodeId) {
-        const cy = childCenters.get(edge.to);
-        if (cy !== undefined) {
-          allSum += cy;
-          allCount += 1;
-          if (edge.kind !== "tighten") {
-            primarySum += cy;
-            primaryCount += 1;
+    const measure = (edgeList: ReadonlyArray<FlowEdge>): number | undefined => {
+      let primarySum = 0;
+      let primaryCount = 0;
+      let allSum = 0;
+      let allCount = 0;
+      for (const edge of edgeList) {
+        if (edge.from === nodeId) {
+          const cy = childCenters.get(edge.to);
+          if (cy !== undefined) {
+            allSum += cy;
+            allCount += 1;
+            if (edge.kind !== "tighten") {
+              primarySum += cy;
+              primaryCount += 1;
+            }
           }
         }
       }
-    }
-    if (primaryCount > 0) {
-      return primarySum / primaryCount;
-    }
-    return allCount === 0 ? undefined : allSum / allCount;
+      if (primaryCount > 0) {
+        return primarySum / primaryCount;
+      }
+      return allCount === 0 ? undefined : allSum / allCount;
+    };
+    return measure(liveEdges) ?? measure(dormantEdges);
   };
 
   const placeAlignedColumn = (
@@ -1025,6 +1340,7 @@ export const buildExplainFlow = (
     nodesById,
     entriesById,
     traceByResourceId,
+    dormantResources,
   };
 };
 

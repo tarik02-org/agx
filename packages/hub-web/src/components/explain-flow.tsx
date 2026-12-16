@@ -128,6 +128,7 @@ const edgeColor = (kind: FlowEdgeKind, focused: boolean): string =>
     Match.when("remove", () => (focused ? "#ef4444" : "rgba(239, 68, 68, 0.55)")),
     Match.when("request", () => (focused ? "#0ea5e9" : "rgba(14, 165, 233, 0.55)")),
     Match.when("add", () => (focused ? "var(--primary)" : "var(--border)")),
+    Match.when("dormant", () => "var(--muted-foreground)"),
     Match.exhaustive,
   );
 
@@ -198,7 +199,21 @@ function FlowCardNode({ data }: NodeProps<FlowCardRFNode>) {
           ? "border-sky-500/45 bg-sky-500/8 hover:border-sky-500/80"
           : node.tone === "skipped"
             ? "border-dashed border-border/70 bg-muted/30 text-muted-foreground hover:border-border"
-            : "border-border bg-card hover:border-primary/60 hover:bg-accent/35";
+            : node.tone === "dormant"
+              ? "border-dashed border-border/60 bg-muted/15 shadow-none hover:border-border"
+              : "border-border bg-card hover:border-primary/60 hover:bg-accent/35";
+  // Dormant cards (what only rules for other contexts turn on) stay faded, and fade further outside a trace.
+  const dimClass =
+    node.tone === "dormant"
+      ? pinned
+        ? "opacity-90"
+        : highlighted
+          ? "opacity-55 hover:opacity-85"
+          : "opacity-25"
+      : highlighted
+        ? undefined
+        : "opacity-35";
+  const titleClass = node.tone === "dormant" ? "text-muted-foreground" : "text-foreground";
 
   // Resource card fanned out in a 2D grid from an expanded bundle/label/rule.
   if (node.entity.kind === "resource" && node.fromGroupId !== undefined) {
@@ -213,9 +228,10 @@ function FlowCardNode({ data }: NodeProps<FlowCardRFNode>) {
           onSelect(node);
         }}
         className={cn(
-          "nodrag nopan relative flex h-[82px] cursor-pointer flex-col gap-1 overflow-hidden rounded-lg border px-2.5 py-2 text-left text-xs text-foreground shadow-xs transition-[opacity,background-color,border-color,box-shadow] duration-200 ease-out",
+          "nodrag nopan relative flex h-[82px] cursor-pointer flex-col gap-1 overflow-hidden rounded-lg border px-2.5 py-2 text-left text-xs shadow-xs transition-[opacity,background-color,border-color,box-shadow] duration-200 ease-out",
+          titleClass,
           surfaceClass,
-          !highlighted && "opacity-35",
+          dimClass,
         )}
       >
         <Handle
@@ -278,13 +294,13 @@ function FlowCardNode({ data }: NodeProps<FlowCardRFNode>) {
         className={cn(
           "nodrag nopan relative flex cursor-pointer flex-col gap-1 rounded-lg border px-2.5 py-2 text-left text-xs shadow-xs transition-[opacity,background-color,border-color,box-shadow] duration-200 ease-out",
           surfaceClass,
-          !highlighted && "opacity-35",
+          dimClass,
         )}
       >
         <Handle type="target" position={Position.Left} className="!size-2 !border-background !bg-muted-foreground/60" />
 
         <div className="flex items-center justify-between gap-1.5">
-          <span className="flex min-w-0 items-center gap-1.5 text-xs font-medium text-foreground">
+          <span className={cn("flex min-w-0 items-center gap-1.5 text-xs font-medium", titleClass)}>
             <NodeIcon node={node} />
             <span className="truncate">{node.title}</span>
           </span>
@@ -296,7 +312,7 @@ function FlowCardNode({ data }: NodeProps<FlowCardRFNode>) {
             ))}
             {node.badge === undefined ? null : (
               <Badge
-                variant={node.tone === "policy" ? "outline" : "secondary"}
+                variant={node.tone === "policy" || node.tone === "dormant" ? "outline" : "secondary"}
                 className={cn(
                   "h-4 px-1.5 text-[10px] font-normal",
                   node.tone === "policy" && "border-amber-500/45 text-amber-600 dark:text-amber-400",
@@ -357,7 +373,7 @@ function FlowCardNode({ data }: NodeProps<FlowCardRFNode>) {
       className={cn(
         "nodrag nopan relative flex cursor-pointer flex-col gap-1 rounded-lg border px-3 py-2 text-left text-xs shadow-xs transition-[opacity,background-color,border-color,box-shadow] duration-200 ease-out",
         surfaceClass,
-        !highlighted && "opacity-35",
+        dimClass,
       )}
     >
       {hasLeftHandle ? (
@@ -375,7 +391,7 @@ function FlowCardNode({ data }: NodeProps<FlowCardRFNode>) {
       ) : null}
 
       <div className="flex items-center justify-between gap-2">
-        <span className="flex min-w-0 items-center gap-1.5 text-[13px] font-medium text-foreground">
+        <span className={cn("flex min-w-0 items-center gap-1.5 text-[13px] font-medium", titleClass)}>
           <NodeIcon node={node} />
           <span className={cn("truncate", node.entity.kind === "label" && "font-mono text-xs")}>{node.title}</span>
         </span>
@@ -388,7 +404,9 @@ function FlowCardNode({ data }: NodeProps<FlowCardRFNode>) {
         <div className="flex min-w-0 flex-wrap items-center gap-1 text-[11px] text-muted-foreground">
           {node.badge === undefined ? null : (
             <Badge
-              variant={node.tone === "policy" || node.tone === "skipped" ? "outline" : "secondary"}
+              variant={
+                node.tone === "policy" || node.tone === "skipped" || node.tone === "dormant" ? "outline" : "secondary"
+              }
               className={cn(
                 "h-4 px-1.5 text-[10px] font-normal",
                 node.tone === "policy" && "border-amber-500/45 text-amber-600 dark:text-amber-400",
@@ -612,7 +630,7 @@ function ExplainFlowWorkspace({
     });
   }, [reactFlow]);
   const [expandedGroups, setExpandedGroups] = useState<ReadonlySet<string>>(() => new Set());
-  const [showSkipped, setShowSkipped] = useState(false);
+  const [showSkipped, setShowSkipped] = useState(true);
   const [showSummary, setShowSummary] = useState(false);
   const [focus, setFocus] = useState<FocusState>({ kind: "none" });
   const [hoveredNodeId, setHoveredNodeId] = useState<string | null>(null);
@@ -695,7 +713,12 @@ function ExplainFlowWorkspace({
   }, [reactFlow]);
 
   const graph = useMemo(
-    () => buildExplainFlow(selection, rules, names, { expandedGroups, showSkipped }),
+    () =>
+      buildExplainFlow(selection, rules, names, {
+        expandedGroups,
+        showSkipped,
+        catalog: { resources: names.resources, bundles: names.bundles },
+      }),
     [selection, rules, names, expandedGroups, showSkipped],
   );
 
@@ -789,7 +812,8 @@ function ExplainFlowWorkspace({
   const handleSelectNode = useCallback(
     (node: FlowNode) => {
       clearHoverNow();
-      if (node.entity.kind === "resource") {
+      // A dormant resource has no selection entry to inspect; it focuses as a node, tracing the rules that would add it.
+      if (node.entity.kind === "resource" && node.tone !== "dormant") {
         const resourceId = node.entity.id;
         setFocus((current) =>
           current.kind === "resource" && current.resourceId === resourceId
@@ -1007,6 +1031,18 @@ function ExplainFlowWorkspace({
         const visible = activeHighlight === null || focused;
         const isGroupFanout = graph.nodesById.get(edge.to)?.fromGroupId !== undefined;
         const stroke = edgeColor(edge.kind, focused);
+        const dormant = edge.kind === "dormant";
+        const opacity = dormant
+          ? !visible
+            ? 0.1
+            : focused
+              ? 0.75
+              : 0.35
+          : !visible
+            ? 0.18
+            : isGroupFanout && !focused
+              ? 0.42
+              : 1;
         return {
           id: edge.id,
           source: edge.from,
@@ -1025,9 +1061,9 @@ function ExplainFlowWorkspace({
           },
           style: {
             stroke,
-            strokeWidth: focused ? 2.25 : isGroupFanout ? 1.1 : 1.4,
-            strokeDasharray: edge.kind === "tighten" || edge.kind === "request" ? "5 3" : undefined,
-            opacity: !visible ? 0.18 : isGroupFanout && !focused ? 0.42 : 1,
+            strokeWidth: dormant ? (focused ? 1.6 : 1.1) : focused ? 2.25 : isGroupFanout ? 1.1 : 1.4,
+            strokeDasharray: dormant ? "3 4" : edge.kind === "tighten" || edge.kind === "request" ? "5 3" : undefined,
+            opacity,
             transition: "stroke 200ms ease-out, stroke-width 200ms ease-out, opacity 200ms ease-out",
           },
         };
@@ -1065,6 +1101,7 @@ function ExplainFlowWorkspace({
 
   const inspectorOpen = activeFocus.kind !== "none" || showSummary;
   const tightenedCount = selection.selected.filter((entry) => entry.tightenings.length > 0).length;
+  const matchedContextCount = graph.nodes.filter((n) => n.column === "context" && n.tone !== "dormant").length;
 
   return (
     <div className="flex min-h-0 flex-1 flex-col">
@@ -1111,6 +1148,9 @@ function ExplainFlowWorkspace({
                 }
                 if (flowNode.tone === "skipped") {
                   return "#52525b";
+                }
+                if (flowNode.tone === "dormant") {
+                  return "#3f3f46";
                 }
                 const highlighted = activeHighlight === null || activeHighlight.nodeIds.has(flowNode.id);
                 return highlighted ? "#a1a1aa" : "#27272a";
@@ -1161,7 +1201,12 @@ function ExplainFlowWorkspace({
               type="button"
               size="xs"
               variant={showSkipped ? "secondary" : "outline"}
-              title="Toggle unmatched and disabled rules"
+              title={
+                showSkipped
+                  ? "Hide unmatched and disabled rules, and what rules for other contexts would turn on"
+                  : "Show unmatched and disabled rules, and what rules for other contexts would turn on"
+              }
+              aria-pressed={showSkipped}
               onClick={() => setShowSkipped((prev) => !prev)}
             >
               {showSkipped ? <EyeOff className="size-3" /> : <Eye className="size-3" />}
@@ -1195,7 +1240,7 @@ function ExplainFlowWorkspace({
             {selection.selected.length} selected
           </button>
           <span>·</span>
-          <span>{graph.columnCounts.context} contexts</span>
+          <span>{matchedContextCount} contexts</span>
           {tightenedCount > 0 ? (
             <>
               <span>·</span>
@@ -1222,6 +1267,12 @@ function ExplainFlowWorkspace({
             <span className="h-0.5 w-3 rounded-full bg-destructive" />
             Off
           </span>
+          {graph.dormantResources.size > 0 ? (
+            <span className="hidden items-center gap-1 sm:inline-flex">
+              <span className="h-0.5 w-3 border-t-2 border-dotted border-muted-foreground/60" />
+              Other contexts
+            </span>
+          ) : null}
           <Loader2
             aria-hidden={!fetching}
             className={cn(
@@ -1280,7 +1331,7 @@ function RightInspector({
   readonly onEditContext?: ((contextId: string) => void) | undefined;
 }) {
   if (focus.kind === "none") {
-    const contextNodes = graph.nodes.filter((n) => n.column === "context");
+    const contextNodes = graph.nodes.filter((n) => n.column === "context" && n.tone !== "dormant");
     const tightenedEntries = selection.selected.filter((entry) => entry.tightenings.length > 0);
     return (
       <div className="flex min-h-0 flex-1 flex-col gap-4 overflow-y-auto p-4 text-sm">
@@ -1392,6 +1443,12 @@ function RightInspector({
       .toSorted((a, b) => a.entry.resource.name.localeCompare(b.entry.resource.name));
     return items.length === 0 ? [] : [{ kind, label: kindHeadings[kind], items }];
   });
+  const dormant = [...node.resourceIds]
+    .flatMap((id) => {
+      const resource = graph.dormantResources.get(id);
+      return resource === undefined ? [] : [resource];
+    })
+    .toSorted((a, b) => a.name.localeCompare(b.name));
 
   return (
     <div className="flex min-h-0 flex-1 flex-col">
@@ -1447,40 +1504,61 @@ function RightInspector({
           <p className="text-xs text-muted-foreground">
             {entity.kind === "rule" && entity.skippedReason === "disabled"
               ? "This rule is turned off. Edit it to enable."
-              : "This rule did not match the current session context."}
+              : node.tone === "dormant"
+                ? "Not selected here: only rules for other contexts turn this on."
+                : "This rule did not match the current session context."}
           </p>
-        ) : (
-          groups.map((group) => (
-            <div key={group.kind} className="grid gap-1.5">
-              <span className="text-xs font-medium text-muted-foreground">
-                {group.label} ({group.items.length})
-              </span>
-              <div className="flex flex-wrap gap-1.5">
-                {group.items.map(({ entry, bucket }) => (
-                  <button
-                    key={entry.resource.id}
-                    type="button"
-                    onClick={() => onSelectResource(entry.resource.id, node.id)}
-                    className={cn(
-                      "inline-flex max-w-full items-center gap-1 rounded-full border px-2 py-0.5 text-xs transition-colors hover:border-primary/60 hover:bg-accent",
-                      entry.tightenings.length > 0 && "border-amber-500/45 bg-amber-500/5",
-                      bucket === "excluded" && "border-destructive/40 text-muted-foreground line-through",
-                    )}
-                  >
-                    <ResourceName resource={entry.resource} className="truncate" />
-                    {Resource.ResourceSpec.guards.McpServer(entry.resource.spec) &&
-                    entry.connections.some((c) => c !== Resource.defaultConnection) ? (
-                      <span className="font-mono text-[10px] text-muted-foreground">
-                        @{entry.connections.join(",")}
-                      </span>
-                    ) : null}
-                    {entry.tightenings.length > 0 ? <ShieldAlert className="size-3 shrink-0 text-amber-500" /> : null}
-                  </button>
-                ))}
-              </div>
+        ) : null}
+        {dormant.length > 0 ? (
+          <div className="grid gap-1.5">
+            <span className="text-xs font-medium text-muted-foreground">In other contexts ({dormant.length})</span>
+            <div className="flex flex-wrap gap-1.5">
+              {dormant.map((resource) => (
+                <button
+                  key={resource.id}
+                  type="button"
+                  disabled={!graph.nodesById.has(`res:${resource.id}`)}
+                  onClick={() => onSelectNode(`res:${resource.id}`)}
+                  className="inline-flex max-w-full items-center gap-1 rounded-full border border-dashed px-2 py-0.5 text-xs text-muted-foreground transition-colors enabled:hover:border-border enabled:hover:bg-accent"
+                >
+                  <ResourceName resource={resource} className="truncate" />
+                </button>
+              ))}
             </div>
-          ))
-        )}
+          </div>
+        ) : null}
+        {entries.length === 0
+          ? null
+          : groups.map((group) => (
+              <div key={group.kind} className="grid gap-1.5">
+                <span className="text-xs font-medium text-muted-foreground">
+                  {group.label} ({group.items.length})
+                </span>
+                <div className="flex flex-wrap gap-1.5">
+                  {group.items.map(({ entry, bucket }) => (
+                    <button
+                      key={entry.resource.id}
+                      type="button"
+                      onClick={() => onSelectResource(entry.resource.id, node.id)}
+                      className={cn(
+                        "inline-flex max-w-full items-center gap-1 rounded-full border px-2 py-0.5 text-xs transition-colors hover:border-primary/60 hover:bg-accent",
+                        entry.tightenings.length > 0 && "border-amber-500/45 bg-amber-500/5",
+                        bucket === "excluded" && "border-destructive/40 text-muted-foreground line-through",
+                      )}
+                    >
+                      <ResourceName resource={entry.resource} className="truncate" />
+                      {Resource.ResourceSpec.guards.McpServer(entry.resource.spec) &&
+                      entry.connections.some((c) => c !== Resource.defaultConnection) ? (
+                        <span className="font-mono text-[10px] text-muted-foreground">
+                          @{entry.connections.join(",")}
+                        </span>
+                      ) : null}
+                      {entry.tightenings.length > 0 ? <ShieldAlert className="size-3 shrink-0 text-amber-500" /> : null}
+                    </button>
+                  ))}
+                </div>
+              </div>
+            ))}
       </div>
     </div>
   );

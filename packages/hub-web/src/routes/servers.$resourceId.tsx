@@ -16,6 +16,7 @@ import { useManages, useNames, useTeamMode } from "#/components/config.tsx";
 import { ConfirmDialog } from "#/components/confirm.tsx";
 import { ErrorAlert, LoadAlert } from "#/components/errors.tsx";
 import { formSchema, submitHandler, useAppForm, useFieldContext, useFieldError } from "#/components/form.tsx";
+import { InfoTip } from "#/components/info-tip.tsx";
 import { Loading, PageHeader, pageTitle } from "#/components/page.tsx";
 import { useSearchDialogs } from "#/components/route-dialog.tsx";
 import {
@@ -33,7 +34,7 @@ import { Sharing } from "#/components/sharing.tsx";
 import { TagBadges, tagSuggestions } from "#/components/tags.tsx";
 import { Badge } from "#/components/ui/badge.tsx";
 import { Button, buttonVariants } from "#/components/ui/button.tsx";
-import { Card, CardAction, CardContent, CardDescription, CardHeader, CardTitle } from "#/components/ui/card.tsx";
+import { Card, CardAction, CardContent, CardHeader, CardTitle } from "#/components/ui/card.tsx";
 import { Tabs, TabsContent, TabsList, TabsTrigger } from "#/components/ui/tabs.tsx";
 import { ToggleGroup, ToggleGroupItem } from "#/components/ui/toggle-group.tsx";
 import { hostOf } from "#/components/server-labels.ts";
@@ -135,11 +136,13 @@ function ServerPage() {
           <ActiveContextsCard resource={resource} />
           <Card>
             <CardHeader>
-              <CardTitle>Tools & policy</CardTitle>
-              <CardDescription>
-                Pick a preset, tune annotation rules or wildcard patterns, or override individual tools.
-                {editable ? "" : " Only whoever manages this server changes its base policy."}
-              </CardDescription>
+              <CardTitle className="flex items-center gap-1.5">
+                <span>Tools & policy</span>
+                <InfoTip label="About tools & policy">
+                  Pick a preset, tune annotation rules or wildcard patterns, or override individual tools.
+                  {editable ? "" : " Only whoever manages this server changes its base policy."}
+                </InfoTip>
+              </CardTitle>
             </CardHeader>
             <CardContent>
               <ServerTools
@@ -159,8 +162,12 @@ function ServerPage() {
           {teamMode || resource.ownerId === null ? (
             <Card>
               <CardHeader>
-                <CardTitle>Sharing & team access</CardTitle>
-                <CardDescription>Share this server with everyone or specific teams.</CardDescription>
+                <CardTitle className="flex items-center gap-1.5">
+                  <span>Sharing & team access</span>
+                  <InfoTip label="About sharing & team access">
+                    Share this server with everyone or specific teams.
+                  </InfoTip>
+                </CardTitle>
               </CardHeader>
               <CardContent>
                 <Sharing resource={resource} />
@@ -271,10 +278,12 @@ function ActiveContextsCard({ resource }: { readonly resource: Resource.Resource
   return (
     <Card>
       <CardHeader>
-        <CardTitle>Active in contexts</CardTitle>
-        <CardDescription>
-          Quickly turn this server on, on request, or off globally or in any named context.
-        </CardDescription>
+        <CardTitle className="flex items-center gap-1.5">
+          <span>Active in contexts</span>
+          <InfoTip label="About active in contexts">
+            Quickly turn this server on, on request, or off globally or in any named context.
+          </InfoTip>
+        </CardTitle>
         <CardAction>
           <Link to="/rules" search={{}} className={cn(buttonVariants({ variant: "outline", size: "sm" }))}>
             Manage rules
@@ -406,11 +415,13 @@ function OverviewTab({
   return (
     <Card>
       <CardHeader>
-        <CardTitle>Server settings</CardTitle>
-        <CardDescription>
-          ID <span className="font-mono">{resource.id}</span>: harnesses see its tools as{" "}
-          <span className="font-mono">{resource.id}__tool</span>.
-        </CardDescription>
+        <CardTitle className="flex items-center gap-1.5">
+          <span>Server settings</span>
+          <InfoTip label="About server settings">
+            ID <span className="font-mono">{resource.id}</span>: harnesses see its tools as{" "}
+            <span className="font-mono">{resource.id}__tool</span>.
+          </InfoTip>
+        </CardTitle>
       </CardHeader>
       <CardContent>
         <form className="grid gap-4" noValidate onSubmit={submitHandler(form)}>
@@ -503,11 +514,13 @@ function AuthTab({
   return (
     <Card>
       <CardHeader>
-        <CardTitle>How people get in</CardTitle>
-        <CardDescription>
-          The ways agx hub may authenticate. It uses a person&apos;s own connection first, then a shared credential,
-          then none.
-        </CardDescription>
+        <CardTitle className="flex items-center gap-1.5">
+          <span>How people get in</span>
+          <InfoTip label="About authentication methods">
+            The ways agx hub may authenticate. It uses a person&apos;s own connection first, then a shared credential,
+            then none.
+          </InfoTip>
+        </CardTitle>
       </CardHeader>
       <CardContent>
         <form className="grid gap-4" noValidate onSubmit={submitHandler(form)}>

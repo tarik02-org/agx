@@ -18,7 +18,7 @@ import { PageHeader, pageTitle } from "#/components/page.tsx";
 import { RouteDialog, useSearchDialogs } from "#/components/route-dialog.tsx";
 import { Button } from "#/components/ui/button.tsx";
 import { Card, CardAction, CardContent, CardHeader, CardTitle } from "#/components/ui/card.tsx";
-import { DialogBody, DialogDescription, DialogHeader, DialogTitle } from "#/components/ui/dialog.tsx";
+import { DialogBody, DialogHeader, DialogTitle } from "#/components/ui/dialog.tsx";
 
 const TeamsSearch = Schema.Struct({
   /** The new-team dialog is open. */
@@ -133,6 +133,7 @@ function NewTeam({ onCreated }: { readonly onCreated: () => void }) {
   return (
     <form className="contents" noValidate onSubmit={submitHandler(form)}>
       <DialogHeader
+        description="Add members on its card once it exists."
         actions={
           <form.AppForm>
             <form.SubmitButton pendingLabel="Creating…">Create team</form.SubmitButton>
@@ -140,7 +141,6 @@ function NewTeam({ onCreated }: { readonly onCreated: () => void }) {
         }
       >
         <DialogTitle>New team</DialogTitle>
-        <DialogDescription>Add members on its card once it exists.</DialogDescription>
       </DialogHeader>
       <DialogBody>
         <form.AppField name="name">
@@ -165,6 +165,7 @@ function RenameTeam({ team, onRenamed }: { readonly team: Team.Team; readonly on
   return (
     <form className="contents" noValidate onSubmit={submitHandler(form)}>
       <DialogHeader
+        description="Its members, assignments and credentials stay with it."
         actions={
           <form.AppForm>
             <form.SubmitButton pendingLabel="Saving…">Rename</form.SubmitButton>
@@ -172,7 +173,6 @@ function RenameTeam({ team, onRenamed }: { readonly team: Team.Team; readonly on
         }
       >
         <DialogTitle>Rename {team.name}</DialogTitle>
-        <DialogDescription>Its members, assignments and credentials stay with it.</DialogDescription>
       </DialogHeader>
       <DialogBody>
         <form.AppField name="name">

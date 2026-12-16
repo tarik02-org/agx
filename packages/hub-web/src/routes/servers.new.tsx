@@ -50,6 +50,7 @@ import { AddConnectionButton, ServerConnect } from "#/components/server-connect.
 
 import { ServerTools } from "#/components/server-tools.tsx";
 import { ShareForm, sharingChanges } from "#/components/sharing.tsx";
+import { InfoTip } from "#/components/info-tip.tsx";
 import { tagSuggestions } from "#/components/tags.tsx";
 import { Alert, AlertDescription, AlertTitle } from "#/components/ui/alert.tsx";
 import { Badge } from "#/components/ui/badge.tsx";
@@ -163,8 +164,10 @@ function StepCard({
   return (
     <Card>
       <CardHeader>
-        <CardTitle>{title}</CardTitle>
-        <CardDescription>{description}</CardDescription>
+        <CardTitle className="flex items-center gap-1.5">
+          <span>{title}</span>
+          <InfoTip label={`About ${title}`}>{description}</InfoTip>
+        </CardTitle>
       </CardHeader>
       <CardContent className="grid gap-5">{children}</CardContent>
       <div className="flex flex-wrap items-center justify-between gap-2 border-t px-6 pt-4">{footer}</div>

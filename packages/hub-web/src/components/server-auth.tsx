@@ -20,6 +20,7 @@ import { changeSpec } from "#/components/server-tools.tsx";
 import { Badge } from "#/components/ui/badge.tsx";
 import { Button } from "#/components/ui/button.tsx";
 import { FieldTip } from "#/components/form.tsx";
+import { InfoTip } from "#/components/info-tip.tsx";
 import { Field, FieldLabel } from "#/components/ui/field.tsx";
 import { Input } from "#/components/ui/input.tsx";
 import { Switch } from "#/components/ui/switch.tsx";
@@ -142,13 +143,13 @@ function Section({
 }) {
   return (
     <section className="grid gap-3 rounded-xl border p-4">
-      <div className="flex items-start gap-3">
-        <span className="mt-0.5 flex size-8 shrink-0 items-center justify-center rounded-md bg-muted text-muted-foreground [&_svg]:size-4">
+      <div className="flex items-center gap-3">
+        <span className="flex size-8 shrink-0 items-center justify-center rounded-md bg-muted text-muted-foreground [&_svg]:size-4">
           {icon}
         </span>
-        <div className="grid gap-0.5">
+        <div className="flex items-center gap-1.5">
           <h3 className="text-sm font-medium">{title}</h3>
-          <p className="text-sm text-muted-foreground">{description}</p>
+          <InfoTip label={`About ${title}`}>{description}</InfoTip>
         </div>
       </div>
       {children}

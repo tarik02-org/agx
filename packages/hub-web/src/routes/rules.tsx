@@ -17,6 +17,7 @@ import { ContextDialog, ContextDialogSearch, useContextDialogs } from "#/compone
 import { ContextPicker, contextKey, ContextSearch, requestOf } from "#/components/context-picker.tsx";
 import { LoadAlert } from "#/components/errors.tsx";
 import { ExplainFlow } from "#/components/explain-flow.tsx";
+import { InfoTip } from "#/components/info-tip.tsx";
 import { EmptyState, ListSkeleton } from "#/components/list.tsx";
 import { Loading, PageHeader, pageTitle } from "#/components/page.tsx";
 import { RuleDialog, RuleRow, RuleSearch, useRuleDialogs } from "#/components/rules.tsx";
@@ -170,9 +171,9 @@ function RulesPage() {
                         Match.exhaustive,
                       )}
                       <span>{group.title}</span>
+                      <InfoTip label={`About ${group.title}`}>{group.description}</InfoTip>
                       <span className="font-normal text-muted-foreground">{group.rules.length}</span>
                     </CardTitle>
-                    <CardDescription>{group.description}</CardDescription>
                   </CardHeader>
                   <CardContent className="divide-y border-t px-0">
                     {group.rules.length === 0 ? (
