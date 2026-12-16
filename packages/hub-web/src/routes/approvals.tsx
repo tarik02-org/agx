@@ -350,97 +350,83 @@ function PendingApprovalCard({
         </div>
       </CardHeader>
 
-      <CardContent className="grid gap-3 py-3">
-        {access ? (
-          <div className="grid gap-1.5 text-sm">
-            <p className="text-muted-foreground">
-              Requests access {placeText(approval.place)}
-              {approval.connection === null || approval.connection === "default"
-                ? "."
-                : ` with connection @${approval.connection}.`}
-            </p>
-            {approval.reason === null ? null : (
-              <blockquote className="border-l-2 pl-3 text-sm text-foreground">{approval.reason}</blockquote>
-            )}
-          </div>
-        ) : null}
+      {access ? (
+        <CardContent className="grid gap-1.5 py-3 text-sm">
+          <p className="text-muted-foreground">
+            Requests access {placeText(approval.place)}
+            {approval.connection === null || approval.connection === "default"
+              ? "."
+              : ` with connection @${approval.connection}.`}
+          </p>
+          {approval.reason === null ? null : (
+            <blockquote className="border-l-2 pl-3 text-sm text-foreground">{approval.reason}</blockquote>
+          )}
+        </CardContent>
+      ) : null}
 
-        {approval.arguments === null ? null : <ArgumentsViewer args={approval.arguments} />}
-      </CardContent>
+      {approval.arguments === null ? null : <ArgumentsViewer args={approval.arguments} />}
 
       <div className="flex flex-wrap items-center justify-between gap-2 border-t bg-muted/30 px-4 py-2.5">
+        <Button size="sm" variant="ghost" disabled={!actionable} onClick={() => decide.mutate({ approve: false })}>
+          <X />
+          Deny
+        </Button>
         {access ? (
-          <>
-            <div className="flex flex-wrap items-center gap-2">
+          <div className="flex flex-wrap items-center justify-end gap-2">
+            <div className="flex items-center gap-1.5">
+              <SelectControl
+                aria-label="For how long"
+                size="sm"
+                className="w-24"
+                value={hours}
+                onValueChange={setHours}
+                options={hourChoices}
+              />
               <Button
                 size="sm"
+                variant="outline"
                 disabled={!actionable}
+                title={`A rule of yours ${placeText(approval.place)} that expires`}
+                onClick={() => decide.mutate({ approve: true, grant: "hours", hours: Number(hours) })}
+              >
+                <Clock />
+                Allow
+              </Button>
+            </div>
+            <Button
+              size="sm"
+              variant="outline"
+              disabled={!actionable}
+              title={`A rule of yours ${placeText(approval.place)}`}
+              onClick={() => decide.mutate({ approve: true, grant: "always" })}
+            >
+              <Always />
+              Always {placeText(approval.place)}
+            </Button>
+            <Button size="sm" disabled={!actionable} onClick={() => decide.mutate({ approve: true, grant: "session" })}>
+              <Check />
+              This session
+            </Button>
+          </div>
+        ) : (
+          <div className="flex flex-wrap items-center justify-end gap-2">
+            {approval.resourceId === null ? null : (
+              <Button
+                size="sm"
+                variant="outline"
+                disabled={!actionable}
+                title="This tool runs without asking for the rest of the session that asked"
                 onClick={() => decide.mutate({ approve: true, grant: "session" })}
               >
                 <Check />
                 This session
               </Button>
-              <Button
-                size="sm"
-                variant="outline"
-                disabled={!actionable}
-                title={`A rule of yours ${placeText(approval.place)}`}
-                onClick={() => decide.mutate({ approve: true, grant: "always" })}
-              >
-                <Always />
-                Always {placeText(approval.place)}
-              </Button>
-              <div className="flex items-center gap-1.5">
-                <SelectControl
-                  aria-label="For how long"
-                  size="sm"
-                  className="w-24"
-                  value={hours}
-                  onValueChange={setHours}
-                  options={hourChoices}
-                />
-                <Button
-                  size="sm"
-                  variant="outline"
-                  disabled={!actionable}
-                  title={`A rule of yours ${placeText(approval.place)} that expires`}
-                  onClick={() => decide.mutate({ approve: true, grant: "hours", hours: Number(hours) })}
-                >
-                  <Clock />
-                  Allow
-                </Button>
-              </div>
-            </div>
-            <Button size="sm" variant="ghost" disabled={!actionable} onClick={() => decide.mutate({ approve: false })}>
-              <X />
-              Deny
+            )}
+            <Button size="sm" disabled={!actionable} onClick={() => decide.mutate({ approve: true, grant: "once" })}>
+              <Check />
+              Approve once
             </Button>
-          </>
-        ) : (
-          <>
-            <div className="flex flex-wrap items-center gap-2">
-              <Button size="sm" disabled={!actionable} onClick={() => decide.mutate({ approve: true, grant: "once" })}>
-                <Check />
-                Approve once
-              </Button>
-              {approval.resourceId === null ? null : (
-                <Button
-                  size="sm"
-                  variant="outline"
-                  disabled={!actionable}
-                  title="This tool runs without asking for the rest of the session that asked"
-                  onClick={() => decide.mutate({ approve: true, grant: "session" })}
-                >
-                  <Check />
-                  This session
-                </Button>
-              )}
-            </div>
-            <Button size="sm" variant="ghost" disabled={!actionable} onClick={() => decide.mutate({ approve: false })}>
-              <X />
-              Deny
-            </Button>
-          </>
+          </div>
         )}
       </div>
     </Card>
@@ -530,13 +516,13 @@ function HistoryApprovalRow({
       )}
 
       {expanded && hasDetail ? (
-        <div className="grid gap-2.5 border-t bg-muted/20 px-4 py-3 pl-10.5">
-          <div className="flex flex-wrap items-center gap-x-3 gap-y-1 text-xs text-muted-foreground md:hidden">
+        <div className="border-t bg-muted/15">
+          <div className="flex flex-wrap items-center gap-x-3 gap-y-1 px-4 pt-2.5 pl-10.5 text-xs text-muted-foreground md:hidden">
             <span>Client: {approval.client.name}</span>
             <span className="tabular-nums">Asked: {formatDate(approval.createdAt)}</span>
           </div>
           {access ? (
-            <div className="grid gap-1.5 text-sm">
+            <div className="grid gap-1.5 px-4 py-3 pl-10.5 text-sm">
               {approval.place === null ? null : (
                 <div className="text-xs text-muted-foreground">Scope: {placeText(approval.place)}</div>
               )}
@@ -545,22 +531,30 @@ function HistoryApprovalRow({
               )}
             </div>
           ) : null}
-          {approval.arguments === null ? null : <ArgumentsViewer args={approval.arguments} />}
+          {approval.arguments === null ? null : (
+            <ArgumentsViewer args={approval.arguments} insetClassName="pl-10.5 pr-4" />
+          )}
         </div>
       ) : null}
     </div>
   );
 }
 
-function ArgumentsViewer({ args }: { readonly args: Approval.ArgumentsPreview }) {
+function ArgumentsViewer({
+  args,
+  insetClassName = "px-4",
+}: {
+  readonly args: Approval.ArgumentsPreview;
+  readonly insetClassName?: string | undefined;
+}) {
   const parsed = decodeJsonObject(args.text);
   const canFormat = Option.isSome(parsed) && Object.keys(parsed.value).length > 0;
   const [rawMode, setRawMode] = useState(false);
   const showRaw = rawMode || !canFormat;
 
   return (
-    <div className="overflow-hidden rounded-lg border bg-background/60">
-      <div className="flex items-center justify-between gap-2 border-b bg-muted/30 px-2.5 py-1">
+    <div>
+      <div className={cn("flex items-center justify-between gap-2 pt-2 pb-1", insetClassName)}>
         <div className="flex items-center gap-1.5 text-[11px] font-medium text-muted-foreground">
           <span>Arguments</span>
           {args.truncated ? (
@@ -587,13 +581,21 @@ function ArgumentsViewer({ args }: { readonly args: Approval.ArgumentsPreview })
       </div>
 
       {showRaw ? (
-        <pre className="max-h-56 overflow-auto p-2.5 font-mono text-xs leading-relaxed whitespace-pre-wrap break-all text-foreground/90">
+        <pre
+          className={cn(
+            "max-h-56 overflow-auto pt-1 pb-3 font-mono text-xs leading-relaxed whitespace-pre-wrap break-all text-foreground/90",
+            insetClassName,
+          )}
+        >
           {args.text}
         </pre>
       ) : (
-        <dl className="divide-y text-xs">
+        <dl className="divide-y divide-border/50 pb-1 text-xs">
           {Object.entries(parsed.value).map(([key, value]) => (
-            <div key={key} className="grid gap-1 px-2.5 py-2 sm:grid-cols-[minmax(96px,150px)_minmax(0,1fr)] sm:gap-3">
+            <div
+              key={key}
+              className={cn("grid gap-1 py-2 sm:grid-cols-[minmax(96px,150px)_minmax(0,1fr)] sm:gap-3", insetClassName)}
+            >
               <dt className="truncate font-mono text-muted-foreground" title={key}>
                 {key}
               </dt>
