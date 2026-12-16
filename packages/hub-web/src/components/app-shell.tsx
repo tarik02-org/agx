@@ -100,7 +100,7 @@ const navFor = (
   {
     label: "Activity",
     items: [
-      ...(teamMode ? [{ to: "/connections" as const, label: "Sign-ins & credentials", icon: KeyRound }] : []),
+      { to: "/connections", label: "Connections", icon: KeyRound },
       { to: "/approvals", label: "Approvals", icon: ShieldCheck },
       { to: "/audit", label: "Tool calls", icon: History },
     ],

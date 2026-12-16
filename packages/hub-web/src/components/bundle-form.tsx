@@ -14,6 +14,7 @@ import { runtime } from "#/api/runtime.ts";
 import { useManages, useTeamMode } from "#/components/config.tsx";
 import type { Names } from "#/components/config.tsx";
 import { filled, formSchema, showOnField, submitHandler, useAppForm } from "#/components/form.tsx";
+import { InfoTip } from "#/components/info-tip.tsx";
 import { ItemsField, targetKindOf } from "#/components/items-field.tsx";
 import type { TargetKind } from "#/components/items-field.tsx";
 import { DialogBody, DialogHeader, DialogTitle } from "#/components/ui/dialog.tsx";
@@ -180,11 +181,11 @@ export function BundleForm({
             <form.AppField name="items">
               {() => (
                 <div className="grid gap-3">
-                  <div>
+                  <div className="flex items-center gap-1.5">
                     <h3 className="text-sm font-medium">Items</h3>
-                    <p className="text-xs text-muted-foreground">
+                    <InfoTip label="About bundle items">
                       Resources, other bundles and labels; a label reaches everything with it, also what gets it later.
-                    </p>
+                    </InfoTip>
                   </div>
                   {bundleItemKinds.map((section) => (
                     <ItemsField

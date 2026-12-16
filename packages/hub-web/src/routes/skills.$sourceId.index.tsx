@@ -28,7 +28,7 @@ import { Button } from "#/components/ui/button.tsx";
 import { SkillName } from "#/components/skill-name.tsx";
 import { CredentialSearch, GitSourceFields, gitSourceFields, subpathOf } from "#/components/skill-source-fields.tsx";
 import { Card, CardContent, CardHeader, CardTitle } from "#/components/ui/card.tsx";
-import { DialogBody, DialogDescription, DialogHeader, DialogTitle } from "#/components/ui/dialog.tsx";
+import { DialogBody, DialogHeader, DialogTitle } from "#/components/ui/dialog.tsx";
 import { Table, TableBody, TableCell, TableHead, TableHeader, TableRow } from "#/components/ui/table.tsx";
 
 const SourceDialogs = Schema.Struct({
@@ -386,6 +386,11 @@ function EditSource({ source, onSaved }: { readonly source: Skill.SkillSource; r
   return (
     <form className="contents" noValidate onSubmit={submitHandler(form)}>
       <DialogHeader
+        description={
+          git === null
+            ? undefined
+            : "A new directory, policy or ref is imported when you save, and harnesses are served what it finds, also for a pinned source. The repository stays; add another source for another one."
+        }
         actions={
           <form.AppForm>
             <form.SubmitButton pendingLabel={git === null ? "Saving…" : "Saving and importing…"}>
@@ -395,12 +400,6 @@ function EditSource({ source, onSaved }: { readonly source: Skill.SkillSource; r
         }
       >
         <DialogTitle className="break-words">Edit {source.name}</DialogTitle>
-        {git === null ? null : (
-          <DialogDescription>
-            A new directory, policy or ref is imported when you save, and harnesses are served what it finds, also for a
-            pinned source. The repository stays; add another source for another one.
-          </DialogDescription>
-        )}
       </DialogHeader>
       <DialogBody>
         <form.AppField name="name">

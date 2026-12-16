@@ -14,7 +14,7 @@ import { createFormHook, createFormHookContexts, useStore } from "@tanstack/reac
 import type { AnyFieldApi, AnyFormApi } from "@tanstack/react-form";
 import * as Option from "effect/Option";
 import * as Schema from "effect/Schema";
-import { Info, Lock, LockOpen, Plus, Trash2, WandSparkles } from "lucide-react";
+import { Lock, LockOpen, Plus, Trash2, WandSparkles } from "lucide-react";
 import { useEffect, useId, useState } from "react";
 import type { ComponentProps, CSSProperties, FormEvent, ReactNode } from "react";
 import { ComboboxControl, SelectControl } from "#/components/choice.tsx";
@@ -25,8 +25,8 @@ import * as Function from "effect/Function";
 import { CodeEditor } from "#/components/lazy-code.tsx";
 import { Button } from "#/components/ui/button.tsx";
 import { Input } from "#/components/ui/input.tsx";
+import { InfoTip } from "#/components/info-tip.tsx";
 import { Field, FieldDescription, FieldError, FieldLabel } from "#/components/ui/field.tsx";
-import { Tooltip, TooltipContent, TooltipTrigger } from "#/components/ui/tooltip.tsx";
 import { InputGroup, InputGroupAddon, InputGroupButton, InputGroupInput } from "#/components/ui/input-group.tsx";
 import { Switch } from "#/components/ui/switch.tsx";
 import { TagInput } from "#/components/tag-input.tsx";
@@ -104,15 +104,9 @@ export function useFieldError(field: AnyFieldApi): string | undefined {
 export function FieldTip({ children }: { readonly children: ReactNode }) {
   return (
     <>
-      <Tooltip>
-        <TooltipTrigger
-          render={<button type="button" aria-hidden tabIndex={-1} />}
-          className="inline-flex text-muted-foreground transition-colors hover:text-foreground"
-        >
-          <Info className="size-3.5" />
-        </TooltipTrigger>
-        <TooltipContent className="max-w-sm">{children}</TooltipContent>
-      </Tooltip>
+      <InfoTip ariaHidden tabIndex={-1}>
+        {children}
+      </InfoTip>
       <FieldDescription className="sr-only">{children}</FieldDescription>
     </>
   );

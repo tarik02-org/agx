@@ -361,6 +361,11 @@ function ClientSettings({ client, onSaved }: { readonly client: Client.Client | 
   return (
     <form className="contents" noValidate onSubmit={submitHandler(form)}>
       <DialogHeader
+        description={
+          client === null
+            ? "Where you run harnesses; add API tokens to it, or pick it when a harness signs in."
+            : `Its slug stays client:${client.slug}, so rules naming it keep matching when you rename it.`
+        }
         actions={
           <form.AppForm>
             <form.SubmitButton pendingLabel={client === null ? "Adding…" : "Saving…"}>
@@ -370,11 +375,6 @@ function ClientSettings({ client, onSaved }: { readonly client: Client.Client | 
         }
       >
         <DialogTitle>{client === null ? "New client" : `Edit ${client.name}`}</DialogTitle>
-        <DialogDescription>
-          {client === null
-            ? "Where you run harnesses; add API tokens to it, or pick it when a harness signs in."
-            : `Its slug stays client:${client.slug}, so rules naming it keep matching when you rename it.`}
-        </DialogDescription>
       </DialogHeader>
       <DialogBody>
         <form.AppField name="name">
@@ -441,6 +441,7 @@ function NewToken({ client, onDone }: { readonly client: Client.Client; readonly
   return (
     <form className="contents" noValidate onSubmit={submitHandler(form)}>
       <DialogHeader
+        description={`For a harness on ${client.name} that cannot sign in with OAuth; it gets what ${client.name} is set up for.`}
         actions={
           <form.AppForm>
             <form.SubmitButton pendingLabel="Creating…">Create token</form.SubmitButton>
@@ -448,9 +449,6 @@ function NewToken({ client, onDone }: { readonly client: Client.Client; readonly
         }
       >
         <DialogTitle>New API token</DialogTitle>
-        <DialogDescription>
-          For a harness on {client.name} that cannot sign in with OAuth; it gets what {client.name} is set up for.
-        </DialogDescription>
       </DialogHeader>
       <DialogBody>
         <form.AppField name="name">

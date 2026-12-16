@@ -12,6 +12,7 @@ import type { TotpSetup } from "#/api/AuthClient.ts";
 import { ConfirmDialog } from "#/components/confirm.tsx";
 import { LoadAlert } from "#/components/errors.tsx";
 import { filled, formSchema, submitHandler, useAppForm } from "#/components/form.tsx";
+import { InfoTip } from "#/components/info-tip.tsx";
 import { formatDate, PageHeader, pageTitle } from "#/components/page.tsx";
 import { BackupCodes, newPasswordRules, passwordDescription, QrCode, totpSecret } from "#/components/password.tsx";
 import { RouteDialog, useSearchDialogs } from "#/components/route-dialog.tsx";
@@ -51,8 +52,12 @@ function Account() {
       <div className="grid max-w-2xl gap-6">
         <Card>
           <CardHeader>
-            <CardTitle>Passkeys</CardTitle>
-            <CardDescription>Sign in with a passkey on this device instead of your identity provider.</CardDescription>
+            <CardTitle className="flex items-center gap-1.5">
+              <span>Passkeys</span>
+              <InfoTip label="About passkeys">
+                Sign in with a passkey on this device instead of your identity provider.
+              </InfoTip>
+            </CardTitle>
             <CardAction>
               <Button variant="outline" onClick={() => open("add-passkey")}>
                 <KeyRound />
@@ -87,8 +92,10 @@ function Account() {
           <>
             <Card>
               <CardHeader>
-                <CardTitle>Password</CardTitle>
-                <CardDescription>Changing it signs you out everywhere else.</CardDescription>
+                <CardTitle className="flex items-center gap-1.5">
+                  <span>Password</span>
+                  <InfoTip label="About password">Changing it signs you out everywhere else.</InfoTip>
+                </CardTitle>
                 <CardAction>
                   <Button variant="outline" onClick={() => open("password")}>
                     Change password
@@ -99,18 +106,18 @@ function Account() {
             <Card>
               <CardHeader>
                 <CardTitle className="flex items-center gap-2">
-                  Two-factor authentication
+                  <span>Two-factor authentication</span>
+                  <InfoTip label="About two-factor authentication">
+                    {security.data.twoFactorEnabled
+                      ? "Signing in with your password asks for a code from your authenticator app, or a backup code."
+                      : "Ask for a code from an authenticator app after your password, so a stolen password is not enough."}
+                  </InfoTip>
                   {security.data.twoFactorEnabled ? (
                     <Badge variant="secondary">On</Badge>
                   ) : (
                     <Badge variant="outline">Off</Badge>
                   )}
                 </CardTitle>
-                <CardDescription>
-                  {security.data.twoFactorEnabled
-                    ? "Signing in with your password asks for a code from your authenticator app, or a backup code."
-                    : "Ask for a code from an authenticator app after your password, so a stolen password is not enough."}
-                </CardDescription>
                 <CardAction>
                   {security.data.twoFactorEnabled ? null : (
                     <Button onClick={() => open("totp")}>
@@ -220,6 +227,7 @@ function AddPasskey({ onDone }: { readonly onDone: () => void }) {
   return (
     <form className="contents" noValidate onSubmit={submitHandler(form)}>
       <DialogHeader
+        description="Your browser asks where to keep it next."
         actions={
           <form.AppForm>
             <form.SubmitButton pendingLabel="Waiting for your browser…">
@@ -230,7 +238,6 @@ function AddPasskey({ onDone }: { readonly onDone: () => void }) {
         }
       >
         <DialogTitle>Add a passkey</DialogTitle>
-        <DialogDescription>Your browser asks where to keep it next.</DialogDescription>
       </DialogHeader>
       <DialogBody>
         <form.AppField name="name">
@@ -268,6 +275,7 @@ function ChangePassword({ onDone }: { readonly onDone: () => void }) {
   return (
     <form className="contents" noValidate onSubmit={submitHandler(form)}>
       <DialogHeader
+        description="Your other sessions are signed out."
         actions={
           <form.AppForm>
             <form.SubmitButton pendingLabel="Changing…">Change password</form.SubmitButton>
@@ -275,7 +283,6 @@ function ChangePassword({ onDone }: { readonly onDone: () => void }) {
         }
       >
         <DialogTitle>Change password</DialogTitle>
-        <DialogDescription>Your other sessions are signed out.</DialogDescription>
       </DialogHeader>
       <DialogBody>
         <form.AppField name="current">

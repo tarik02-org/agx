@@ -16,6 +16,7 @@ import { specificity, useNames } from "#/components/config.tsx";
 import type { Names } from "#/components/config.tsx";
 import { ContextPicker, contextKey, ContextSearch, contextSignalsOf, requestOf } from "#/components/context-picker.tsx";
 import { LoadAlert } from "#/components/errors.tsx";
+import { InfoTip } from "#/components/info-tip.tsx";
 import { Loading, PageHeader, pageTitle } from "#/components/page.tsx";
 import { RuleDialog, RuleRow, RuleSearch, useRuleDialogs } from "#/components/rules.tsx";
 import { SelectionView } from "#/components/selection-view.tsx";
@@ -30,7 +31,7 @@ import {
   DropdownMenuLabel,
   DropdownMenuTrigger,
 } from "#/components/ui/dropdown-menu.tsx";
-import { Card, CardAction, CardContent, CardDescription, CardHeader, CardTitle } from "#/components/ui/card.tsx";
+import { Card, CardAction, CardContent, CardHeader, CardTitle } from "#/components/ui/card.tsx";
 import { ToggleGroup, ToggleGroupItem } from "#/components/ui/toggle-group.tsx";
 import { seenSetup, writeStored } from "#/lib/local-storage.ts";
 
@@ -379,12 +380,15 @@ function PersonalRules({
   const personal = (rules ?? []).filter((rule) => Rule.Owner.guards.User(rule.owner));
   return (
     <Card className="py-0">
-      <CardHeader className="pt-4">
-        <CardTitle>Your rules</CardTitle>
-        <CardDescription>
-          What the switches and Add wrote, one rule per conditions and action. Yours come after the organization&apos;s
-          and your teams&apos;; among them, the one with more conditions decides, then the deeper path.
-        </CardDescription>
+      <CardHeader className="py-3.5">
+        <CardTitle className="flex items-center gap-1.5">
+          <span>Your rules</span>
+          <InfoTip label="About your rules">
+            What the switches and Add wrote, one rule per conditions and action. Yours come after the
+            organization&apos;s and your teams&apos;; among them, the one with more conditions decides, then the deeper
+            path.
+          </InfoTip>
+        </CardTitle>
         <CardAction>
           <Button size="sm" onClick={onAdd}>
             <Plus />

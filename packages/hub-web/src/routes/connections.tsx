@@ -14,6 +14,7 @@ import { useManages } from "#/components/config.tsx";
 import { ConfirmDialog } from "#/components/confirm.tsx";
 import { StatusBadge } from "#/components/connection-state.tsx";
 import { ErrorAlert, LoadAlert } from "#/components/errors.tsx";
+import { InfoTip } from "#/components/info-tip.tsx";
 import { SignInButton, SignInStatus, useSignIn } from "#/components/oauth-connect.tsx";
 import { SignInTarget } from "#/api/SignIns.ts";
 import { ServerConnectionsCard } from "#/components/server-connect.tsx";
@@ -22,7 +23,7 @@ import { formatDate, Loading, PageHeader, pageTitle } from "#/components/page.ts
 import { RouteDialog, useSearchDialogs } from "#/components/route-dialog.tsx";
 import { Badge } from "#/components/ui/badge.tsx";
 import { Button, buttonVariants } from "#/components/ui/button.tsx";
-import { Card, CardContent, CardDescription, CardHeader, CardTitle } from "#/components/ui/card.tsx";
+import { Card, CardContent, CardHeader, CardTitle } from "#/components/ui/card.tsx";
 import { DialogBody, DialogHeader, DialogTitle } from "#/components/ui/dialog.tsx";
 import { cn } from "cn";
 
@@ -190,14 +191,14 @@ function Connections({
   const shown = (connections.data ?? []).filter((connection) => !drafts.has(connection.resourceId));
   return (
     <section aria-labelledby="your-sign-ins" className="grid gap-3">
-      <div className="grid gap-1">
-        <h2 id="your-sign-ins" className="text-base font-medium">
+      <div className="flex items-center gap-1.5">
+        <h2 id="your-sign-ins" className="text-sm font-medium text-muted-foreground">
           Your sign-ins
         </h2>
-        <p className="text-sm text-muted-foreground">
+        <InfoTip label="About your sign-ins">
           MCP servers you may connect your own accounts to, each sign-in a named connection (default first; add one per
           extra account). Until you connect, agx hub uses a shared credential or none, if the server allows it.
-        </p>
+        </InfoTip>
       </div>
       <LoadAlert query={connections} what="your connections" />
       {connections.isPending ? <Loading /> : null}
@@ -257,14 +258,14 @@ function SharedCredentials({
   const teams = useQuery(Api.teams);
   return (
     <Card className="py-0">
-      <CardHeader className="flex flex-col gap-3 pt-4 sm:flex-row sm:items-start sm:justify-between sm:gap-4">
-        <div className="grid gap-1.5">
-          <CardTitle>Credentials</CardTitle>
-          <CardDescription>
+      <CardHeader className="flex flex-col gap-3 py-3.5 sm:flex-row sm:items-center sm:justify-between sm:gap-4">
+        <CardTitle className="flex items-center gap-1.5">
+          <span>Credentials</span>
+          <InfoTip label="About credentials">
             Service accounts of the organization or a team, which an MCP server or skill source uses when it says so (a
             team&apos;s only works for its members), and your own Git tokens, which only your skill sources fetch with.
-          </CardDescription>
-        </div>
+          </InfoTip>
+        </CardTitle>
         <Button size="sm" onClick={onNew}>
           <Plus />
           New credential

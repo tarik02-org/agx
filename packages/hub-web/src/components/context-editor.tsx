@@ -23,9 +23,10 @@ import {
   useFieldContext,
   useFieldError,
 } from "#/components/form.tsx";
+import { InfoTip } from "#/components/info-tip.tsx";
 import { RouteDialog, useSearchDialogs } from "#/components/route-dialog.tsx";
 import { Button } from "#/components/ui/button.tsx";
-import { DialogBody, DialogDescription, DialogHeader, DialogTitle } from "#/components/ui/dialog.tsx";
+import { DialogBody, DialogHeader, DialogTitle } from "#/components/ui/dialog.tsx";
 import { FieldError } from "#/components/ui/field.tsx";
 
 export const ContextDialogSearch = Schema.Struct({
@@ -155,6 +156,7 @@ export function ContextEditor({
   return (
     <form className="contents" noValidate onSubmit={submitHandler(form)}>
       <DialogHeader
+        description="A named place your rules can target. A session matches the context if any clause holds (all conditions inside one clause must hold)."
         actions={
           <form.AppForm>
             <form.SubmitButton pendingLabel={context === undefined ? "Creating…" : "Saving…"}>
@@ -164,10 +166,6 @@ export function ContextEditor({
         }
       >
         <DialogTitle>{context === undefined ? "New context" : `Edit ${context.name}`}</DialogTitle>
-        <DialogDescription>
-          A named place your rules can target. A session matches the context if any clause holds (all conditions inside
-          one clause must hold).
-        </DialogDescription>
       </DialogHeader>
       <DialogBody>
         <div className="grid gap-4 sm:grid-cols-2">
@@ -208,11 +206,11 @@ export function ContextEditor({
           {(clausesField) => (
             <div className="grid gap-3">
               <div className="flex items-center justify-between gap-2">
-                <div>
+                <div className="flex items-center gap-1.5">
                   <h3 className="text-sm font-medium">Match clauses</h3>
-                  <p className="text-xs text-muted-foreground">
+                  <InfoTip label="About match clauses">
                     Matches if any clause holds. Inside a clause, every filled condition must match.
-                  </p>
+                  </InfoTip>
                 </div>
                 <Button type="button" size="sm" variant="outline" onClick={() => clausesField.pushValue(emptyClause())}>
                   <Plus />

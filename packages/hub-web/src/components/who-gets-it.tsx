@@ -6,6 +6,7 @@ import { Plus } from "lucide-react";
 import * as Api from "#/api/Api.ts";
 import { itemKey, useNames } from "#/components/config.tsx";
 import { LoadAlert } from "#/components/errors.tsx";
+import { InfoTip } from "#/components/info-tip.tsx";
 import { RuleDialog, RuleRow, useRuleDialogs } from "#/components/rules.tsx";
 import { Button } from "#/components/ui/button.tsx";
 import { Skeleton } from "#/components/ui/skeleton.tsx";
@@ -45,15 +46,18 @@ export function WhoGetsIt({ target, manages }: { readonly target: Bundle.Item; r
 
   return (
     <div className="grid gap-4">
-      <p className="text-sm text-muted-foreground">
-        Rules apply from the organization to teams to each person, where their conditions hold; a team&apos;s{" "}
-        <span className="font-medium">enforce</span> cannot be removed by its members,{" "}
-        <span className="font-medium">default</span> is on until they turn it off, and{" "}
-        <span className="font-medium">optional</span> is off until they turn it on. A rule may instead put it{" "}
-        <span className="font-medium">on request</span>: harnesses see it by name and ask before using it. Rules may
-        also tighten an MCP server&apos;s tool policy where they apply; calls get the strictest of the server&apos;s own
-        policy and every tightening, so a block on the server always holds.
-      </p>
+      <div className="flex items-center gap-1.5">
+        <h3 className="text-sm font-medium">Rules</h3>
+        <InfoTip label="How rules apply">
+          Rules apply from the organization to teams to each person, where their conditions hold; a team&apos;s{" "}
+          <span className="font-medium">enforce</span> cannot be removed by its members,{" "}
+          <span className="font-medium">default</span> is on until they turn it off, and{" "}
+          <span className="font-medium">optional</span> is off until they turn it on. A rule may instead put it{" "}
+          <span className="font-medium">on request</span>: harnesses see it by name and ask before using it. Rules may
+          also tighten an MCP server&apos;s tool policy where they apply; calls get the strictest of the server&apos;s
+          own policy and every tightening, so a block on the server always holds.
+        </InfoTip>
+      </div>
       <LoadAlert query={rules} what="the rules" />
       {manages ? <LoadAlert query={people} what="people's rules" /> : null}
       {manages ? <LoadAlert query={members} what="the members" /> : null}
