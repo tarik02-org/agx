@@ -2,7 +2,7 @@ import type * as SystemPrompt from "@agx-hub/domain/SystemPrompt";
 import * as Effect from "effect/Effect";
 import { HubClient } from "./HubClient.ts";
 
-/** Forgets a captured default prompt; the next launch of that harness version and model captures it again. */
+/** Forgets a captured default prompt, until an agx launcher captures that harness version and model again. */
 export const removeCaptured = Effect.fn("SystemPrompts.removeCaptured")(function* (
   capturedId: SystemPrompt.CapturedId,
 ) {

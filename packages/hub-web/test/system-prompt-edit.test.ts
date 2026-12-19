@@ -68,9 +68,34 @@ const textEdit = (target: "base" | "host", mode: "append" | "prepend", content: 
 describe("system prompt edit rules", () => {
   it("asks for text to append and a whole-number order", () => {
     expect(failing({ ...Edits.blank, content: "  ", order: "1.5" })).toEqual([
-      { path: ["content"], message: "Write the text to add" },
       { path: ["order"], message: "Use a whole number; lower comes first" },
+      { path: ["content"], message: "Write the text to add" },
     ]);
+  });
+
+  it("takes an order of an optional sign and decimal digits only", () => {
+    expect(["10", " -5 ", "+7", "0"].map(Edits.orderOf)).toEqual([10, -5, 7, 0]);
+    expect(["0x10", "1e2", "1.5", "", " ", "--1", "2000000"].map(Edits.orderOf)).toEqual([
+      undefined,
+      undefined,
+      undefined,
+      undefined,
+      undefined,
+      undefined,
+      undefined,
+    ]);
+  });
+
+  it("checks only the fields the mode shows", () => {
+    const tooLong = "x".repeat(200_001);
+    // The operations left over from a patch, malformed or too many, do not block saving text.
+    const leftOver = Array.from({ length: 101 }, () => Edits.blankOp("replace"));
+    expect(failing({ ...Edits.blank, mode: "append", content: "Extra", patch: leftOver })).toEqual([]);
+    // Nor does text left over from another mode block a patch.
+    expect(failing(patchValues([{ ...Edits.blankOp("replace"), match: "a" }], { content: tooLong }))).toEqual([]);
+    expect(Edits.specOf(patchValues([{ ...Edits.blankOp("replace"), match: "a" }], { content: tooLong })).content).toBe(
+      "",
+    );
   });
 
   it("lets a replace be empty", () => {

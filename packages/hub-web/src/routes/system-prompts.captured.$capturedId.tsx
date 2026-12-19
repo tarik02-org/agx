@@ -93,7 +93,7 @@ function CapturedView() {
         onClose={dialogs.close}
         title={(shown) => `Delete the captured ${shown.harness} ${shown.version} prompt?`}
         description={(shown) =>
-          `Previews can no longer use it. agx captures it again the next time it launches ${shown.harness} ${shown.version} with ${shown.model}.`
+          `Previews can no longer use it until an agx launcher captures ${shown.harness} ${shown.version} with ${shown.model} again.`
         }
         confirmLabel="Delete"
         pendingLabel="Deleting…"

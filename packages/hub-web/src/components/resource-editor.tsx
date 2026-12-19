@@ -85,7 +85,8 @@ const rulesFor = (kind: EditorKind) =>
       kind !== "Instructions" || (value.order.trim() !== "" && isOrder(Number(value.order))),
       "Use a whole number; lower comes first",
     ],
-    [["content"], value.content.length <= 200_000, "Keep it under 200,000 characters"],
+    // A system prompt edit checks its text only in the modes that show it (`Edits.rules`).
+    [["content"], kind === "SystemPrompt" || value.content.length <= 200_000, "Keep it under 200,000 characters"],
     [["message"], value.message.trim().length <= 200, "Keep the note under 200 characters"],
     [["template"], value.template.length <= 200_000, "Keep it under 200,000 characters"],
     ...value.arguments.map((argument, index): readonly [ReadonlyArray<PropertyKey>, boolean, string] => [
@@ -502,8 +503,8 @@ export function ResourceEditor({
                     </form.AppField>
                     {target === "base" ? (
                       <p className="text-xs text-muted-foreground">
-                        Patching a harness&apos;s default prompt needs the default: agx captures it for each harness
-                        version and model, then gives the harness the patched prompt in its place.
+                        Patching a harness&apos;s default prompt needs the default: agx launchers capture it for the
+                        harness version and model they launch, then give the harness the patched prompt in its place.
                       </p>
                     ) : null}
                   </>

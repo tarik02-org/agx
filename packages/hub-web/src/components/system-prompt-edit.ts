@@ -129,32 +129,42 @@ export const opProblems = (values: OpValues): ReadonlyArray<readonly [field: key
 
 const isOrder = Schema.is(SystemPrompt.specFields.order);
 
+// What agx's configuration takes as an order: an optional sign and decimal digits, not `0x10` or `1e2`.
+const decimal = /^[+-]?\d+$/;
+
 /** The form's order as a number, when it is a valid one. */
 export const orderOf = (order: string): number | undefined => {
-  const value = Number(order);
-  return order.trim() !== "" && isOrder(value) ? value : undefined;
+  const trimmed = order.trim();
+  const value = Number(trimmed);
+  return decimal.test(trimmed) && isOrder(value) ? value : undefined;
 };
 
-/** The form's rules for a system prompt edit, in `formSchema`'s shape. */
-export const rules = (value: Values): ReadonlyArray<readonly [ReadonlyArray<PropertyKey>, boolean, string]> => [
+type FormRule = readonly [ReadonlyArray<PropertyKey>, boolean, string];
+
+/**
+ * The form's rules for a system prompt edit, in `formSchema`'s shape. Only the fields the mode shows are checked: the
+ * text outside a patch, the operations in one. Saving drops the other (`specOf`), so it never blocks a save unseen.
+ */
+export const rules = (value: Values): ReadonlyArray<FormRule> => [
+  [["order"], orderOf(value.order) !== undefined, "Use a whole number; lower comes first"],
+  ...(value.mode === "patch" ? patchRules(value.patch) : textRules(value)),
+];
+
+const textRules = (value: Values): ReadonlyArray<FormRule> => [
   [
     ["content"],
     (value.mode !== "append" && value.mode !== "prepend") || value.content.trim() !== "",
     "Write the text to add",
   ],
   [["content"], value.content.length <= insertedLimit, "Keep it under 200,000 characters"],
-  [["order"], orderOf(value.order) !== undefined, "Use a whole number; lower comes first"],
-  [["patch"], value.mode !== "patch" || value.patch.length > 0, "Add an operation"],
-  [["patch"], value.patch.length <= 100, "Use at most 100 operations"],
-  ...(value.mode === "patch"
-    ? value.patch.flatMap((op, index) =>
-        opProblems(op).map(([field, message]): readonly [ReadonlyArray<PropertyKey>, boolean, string] => [
-          ["patch", index, field],
-          false,
-          message,
-        ]),
-      )
-    : []),
+];
+
+const patchRules = (patch: ReadonlyArray<OpValues>): ReadonlyArray<FormRule> => [
+  [["patch"], patch.length > 0, "Add an operation"],
+  [["patch"], patch.length <= 100, "Use at most 100 operations"],
+  ...patch.flatMap((op, index) =>
+    opProblems(op).map(([field, message]): FormRule => [["patch", index, field], false, message]),
+  ),
 ];
 
 /** The spec the form's values save as: text only for append, prepend and replace, operations only for a patch. */

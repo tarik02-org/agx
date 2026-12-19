@@ -41,7 +41,7 @@ function Captured() {
     <>
       <PageHeader
         title="Captured default prompts"
-        description="The default system prompts agx launchers captured, one per harness version and model, to preview system prompt edits against."
+        description="The default system prompts agx launchers captured, one per harness version and model, to preview system prompt edits against. agx hub keeps the most recent ones."
         crumbs={[{ label: "System prompts", link: { to: "/system-prompts" } }]}
       />
       <LoadAlert query={list} what="the captured prompts" className="mb-4" />
@@ -50,7 +50,7 @@ function Captured() {
         <EmptyState
           icon={Archive}
           title="Nothing captured yet"
-          description="agx captures a harness's default prompt the first time it launches that version and model with agx hub's system prompts on, and pushes it here."
+          description="agx launchers capture the default prompt of a harness version and model when they launch it with agx hub connected, and push it here."
         />
       ) : null}
       {captured.length === 0 ? null : (
@@ -108,7 +108,7 @@ function Captured() {
         onClose={dialogs.close}
         title={(entry) => `Delete the captured ${entry.harness} ${entry.version} prompt?`}
         description={(entry) =>
-          `Previews can no longer use it. agx captures it again the next time it launches ${entry.harness} ${entry.version} with ${entry.model}.`
+          `Previews can no longer use it until an agx launcher captures ${entry.harness} ${entry.version} with ${entry.model} again.`
         }
         confirmLabel="Delete"
         pendingLabel="Deleting…"

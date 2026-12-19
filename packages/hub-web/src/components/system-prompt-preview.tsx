@@ -115,7 +115,7 @@ function BasePreview({
   const captured = (list.data ?? []).toSorted(newestFirst);
   const chosen = captured.find((candidate) => candidate.id === search.captured) ?? captured[0];
   const text = useQuery({
-    ...Api.capturedPrompt(chosen?.id ?? SystemPrompt.CapturedId.make("none")),
+    ...Api.capturedPromptText(chosen ?? { id: SystemPrompt.CapturedId.make("none"), digest: "" }),
     enabled: chosen !== undefined,
   });
 
@@ -128,8 +128,8 @@ function BasePreview({
   if (chosen === undefined) {
     return (
       <p className="rounded-lg border border-dashed px-4 py-6 text-sm text-muted-foreground">
-        No default prompt captured yet. agx captures a harness&apos;s default prompt the first time it launches that
-        version and model with agx hub&apos;s system prompts on; it shows up here to preview against.
+        No default prompt captured yet. agx launchers capture the default prompt of a harness version and model when
+        they launch it with agx hub connected; it shows up here to preview against.
       </p>
     );
   }

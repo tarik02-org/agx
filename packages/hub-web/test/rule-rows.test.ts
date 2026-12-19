@@ -2,7 +2,7 @@ import * as Bundle from "@agx-hub/domain/Bundle";
 import * as Resource from "@agx-hub/domain/Resource";
 import { describe, expect, it } from "@effect/vitest";
 import type { TargetKind } from "../src/components/items-field.tsx";
-import { conflictIn, listsOfRows, newRow, rowsOf } from "../src/components/rule-rows.ts";
+import { conflictIn, listsOfRows, newRow, rowsOf, verbsFor } from "../src/components/rule-rows.ts";
 
 const R = (id: string) => Bundle.Item.cases.Resource.make({ resourceId: Resource.ResourceId.make(id) });
 const L = (label: string) => Bundle.Item.cases.Label.make({ label: Resource.Label.make(label) });
@@ -48,5 +48,16 @@ describe("a rule's action rows", () => {
     ];
     expect(conflictIn(rows, 0)).toEqual(R("review"));
     expect(conflictIn(rows, 1)).toEqual(R("review"));
+  });
+});
+
+describe("rule row verbs", () => {
+  it("turns system prompt edits on or off, never offers them", () => {
+    expect(verbsFor("system_prompt")).toEqual(["on", "off"]);
+  });
+
+  it("offers every other kind", () => {
+    expect(verbsFor("mcp_server")).toContain("offer");
+    expect(verbsFor("instructions")).toContain("offer");
   });
 });

@@ -1,5 +1,6 @@
 import * as Bundle from "@agx-hub/domain/Bundle";
 import * as ContextSignal from "@agx-hub/domain/ContextSignal";
+import * as Resource from "@agx-hub/domain/Resource";
 import * as Rule from "@agx-hub/domain/Rule";
 import type * as Selection from "@agx-hub/domain/Selection";
 import { useMutation, useQuery } from "@tanstack/react-query";
@@ -351,7 +352,10 @@ function SetupSwitch({
           }
         }}
       >
-        {(["on", "request", "off"] as const).map((value) => (
+        {(Resource.ResourceSpec.guards.SystemPrompt(entry.resource.spec)
+          ? (["on", "off"] as const)
+          : (["on", "request", "off"] as const)
+        ).map((value) => (
           <ToggleGroupItem
             key={value}
             value={value}

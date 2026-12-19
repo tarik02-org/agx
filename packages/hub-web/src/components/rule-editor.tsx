@@ -30,7 +30,7 @@ import type { Names } from "#/components/config.tsx";
 import { InfoTip } from "#/components/info-tip.tsx";
 import { ItemsField, targetKindOf } from "#/components/items-field.tsx";
 import type { TargetKind } from "#/components/items-field.tsx";
-import { conflictIn, listsOfRows, newRow, rowKinds, rowsOf } from "#/components/rule-rows.ts";
+import { conflictIn, listsOfRows, newRow, rowKinds, rowsOf, verbsFor } from "#/components/rule-rows.ts";
 import {
   filled,
   formSchema,
@@ -124,6 +124,14 @@ const RuleForm = formSchema(RuleValues.fields, (value) => [
       `Already in an ${verbs[0] ?? "other"} row`,
     ] as const;
   }),
+  ...value.rows.map(
+    (row, index) =>
+      [
+        ["rows", index, "targets"],
+        verbsFor(row.kind).includes(row.verb),
+        "System prompt edits are on or off; they cannot be offered on request",
+      ] as const,
+  ),
 ]);
 
 export interface RuleDefaults {
@@ -503,6 +511,9 @@ function RuleEditorForm({
                             onKind={(kind) => {
                               form.setFieldValue(`rows[${index}].kind`, kind);
                               form.setFieldValue(`rows[${index}].targets`, []);
+                              if (!verbsFor(kind).includes(row.verb)) {
+                                form.setFieldValue(`rows[${index}].verb`, "on");
+                              }
                             }}
                             onRemove={() => rowsField.removeValue(index)}
                           >
@@ -583,7 +594,7 @@ function ActionRow({
         className="w-24"
         value={verb}
         onValueChange={(next) => onVerb(toVerb(next))}
-        options={Rule.lists.map((value) => ({ value, label: verbLabels[value] }))}
+        options={verbsFor(kind).map((value) => ({ value, label: verbLabels[value] }))}
       />
       <SelectControl
         aria-label="Kind of target"

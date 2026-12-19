@@ -26,6 +26,7 @@ import { Card } from "#/components/ui/card.tsx";
 import { Collapsible, CollapsibleContent, CollapsibleTrigger } from "#/components/ui/collapsible.tsx";
 import { cn } from "cn";
 import { issueKey, issueText, Why, whyText } from "#/components/selection-why.tsx";
+import { modeLabels, targetLabels } from "#/components/system-prompt-edit.ts";
 import type { State } from "#/components/selection-why.tsx";
 
 /** Something to change a resource with, at the end of its row (My setup's switches). */
@@ -236,26 +237,36 @@ export function SelectionView({
           </Card>
         </Section>
       )}
-      {systemPrompts.length === 0 ? null : (
-        <Section title="System prompt edits" count={`${systemPrompts.length}, applied by agx launchers in this order`}>
-          <Card className="gap-0 divide-y py-0">
-            {systemPrompts.map((entry) => (
-              <Row
-                key={entry.resource.id}
-                entry={entry}
-                state="on"
-                names={names}
-                control={control}
-                detail={
-                  Resource.ResourceSpec.guards.SystemPrompt(entry.resource.spec)
-                    ? `${entry.resource.spec.target} · ${entry.resource.spec.mode}`
-                    : undefined
-                }
-              />
-            ))}
-          </Card>
-        </Section>
-      )}
+      {(["base", "host"] as const).map((target) => {
+        const edits = systemPrompts.filter(
+          (entry) =>
+            Resource.ResourceSpec.guards.SystemPrompt(entry.resource.spec) && entry.resource.spec.target === target,
+        );
+        return edits.length === 0 ? null : (
+          <Section
+            key={target}
+            title={`System prompt edits: ${targetLabels[target].toLowerCase()}`}
+            count={`${edits.length}, applied by agx launchers in this order`}
+          >
+            <Card className="gap-0 divide-y py-0">
+              {edits.map((entry) => (
+                <Row
+                  key={entry.resource.id}
+                  entry={entry}
+                  state="on"
+                  names={names}
+                  control={control}
+                  detail={
+                    Resource.ResourceSpec.guards.SystemPrompt(entry.resource.spec)
+                      ? modeLabels[entry.resource.spec.mode]
+                      : undefined
+                  }
+                />
+              ))}
+            </Card>
+          </Section>
+        );
+      })}
       {prompts.length === 0 ? null : (
         <Section title="Prompts" count={prompts.length}>
           <Card className="gap-0 divide-y py-0">
