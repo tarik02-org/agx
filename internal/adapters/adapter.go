@@ -14,6 +14,8 @@ import (
 	"strings"
 
 	"github.com/tarik02-org/agx/internal/config"
+	"github.com/tarik02-org/agx/internal/promptcapture"
+	"github.com/tarik02-org/agx/internal/sysprompt"
 )
 
 const (
@@ -156,6 +158,10 @@ type Launch struct {
 	// Uninstalled marks a launch whose native installation was skipped; Arguments must leave out
 	// what needs it.
 	Uninstalled bool
+	// SystemPrompts are the launch's system prompt edits, served ones included.
+	SystemPrompts []sysprompt.Edit
+	// Settings are the definition's native settings as the launch delivers them.
+	Settings map[string]any
 	// Native holds the caller's native arguments, which follow the returned ones; Arguments reads
 	// them to adapt to the invocation and never repeats them.
 	Native []string
@@ -336,6 +342,14 @@ type Plan struct {
 	// request on the harness's standard input, which replaces the flag-given append; empty leaves
 	// the input untouched.
 	InitializeSystemPrompt string
+	// HostSystemPrompts edit the string appendSystemPrompt and systemPrompt of that initialize
+	// request, each on its own, before InitializeSystemPrompt is prepended.
+	HostSystemPrompts []sysprompt.Edit
+	// InitializeBaseSystemPrompt becomes that request's systemPrompt when it sends none, the
+	// base prompt the launch's edits made; empty when they replace nothing.
+	InitializeBaseSystemPrompt string
+	// Captured are the default prompts the launch captured, for MCP servers that take them.
+	Captured []promptcapture.Captured
 }
 
 // Endpoint is a native MCP server of a launch; on-demand servers have none in the harness.
@@ -521,6 +535,9 @@ func Build(
 	if err != nil {
 		return Plan{}, err
 	}
+	if l.SystemPrompts, err = l.Snapshot.SystemPromptEdits(); err != nil {
+		return Plan{}, err
+	}
 	settings := []string{}
 	if s, ok := a.(SettingsAdapter); ok && len(h.Settings) > 0 {
 		merged := h.Settings
@@ -532,6 +549,7 @@ func Build(
 		if settings, err = s.SettingsArguments(merged, l.LaunchDirectory()); err != nil {
 			return Plan{}, fmt.Errorf("harness %s settings: %w", h.Name, err)
 		}
+		l.Settings = merged
 	}
 	l.Native = args
 	plan.Settings = settings

@@ -450,6 +450,7 @@ type ResourceRef struct {
 	//	*ResourceRef_SkillId
 	//	*ResourceRef_InstructionsId
 	//	*ResourceRef_McpId
+	//	*ResourceRef_SystemPromptId
 	Resource      isResourceRef_Resource `protobuf_oneof:"resource"`
 	unknownFields protoimpl.UnknownFields
 	sizeCache     protoimpl.SizeCache
@@ -519,6 +520,15 @@ func (x *ResourceRef) GetMcpId() string {
 	return ""
 }
 
+func (x *ResourceRef) GetSystemPromptId() string {
+	if x != nil {
+		if x, ok := x.Resource.(*ResourceRef_SystemPromptId); ok {
+			return x.SystemPromptId
+		}
+	}
+	return ""
+}
+
 type isResourceRef_Resource interface {
 	isResourceRef_Resource()
 }
@@ -535,11 +545,17 @@ type ResourceRef_McpId struct {
 	McpId string `protobuf:"bytes,3,opt,name=mcp_id,json=mcpId,proto3,oneof"`
 }
 
+type ResourceRef_SystemPromptId struct {
+	SystemPromptId string `protobuf:"bytes,4,opt,name=system_prompt_id,json=systemPromptId,proto3,oneof"`
+}
+
 func (*ResourceRef_SkillId) isResourceRef_Resource() {}
 
 func (*ResourceRef_InstructionsId) isResourceRef_Resource() {}
 
 func (*ResourceRef_McpId) isResourceRef_Resource() {}
+
+func (*ResourceRef_SystemPromptId) isResourceRef_Resource() {}
 
 type SourceLocation struct {
 	state         protoimpl.MessageState `protogen:"open.v1"`
@@ -2432,9 +2448,11 @@ func (*WatchResourcesResponse_Resources) isWatchResourcesResponse_State() {}
 func (*WatchResourcesResponse_Invalid) isWatchResourcesResponse_State() {}
 
 type ResourceContent struct {
-	state         protoimpl.MessageState `protogen:"open.v1"`
-	Skills        []*SkillContent        `protobuf:"bytes,1,rep,name=skills,proto3" json:"skills,omitempty"`
-	Instructions  string                 `protobuf:"bytes,2,opt,name=instructions,proto3" json:"instructions,omitempty"`
+	state        protoimpl.MessageState `protogen:"open.v1"`
+	Skills       []*SkillContent        `protobuf:"bytes,1,rep,name=skills,proto3" json:"skills,omitempty"`
+	Instructions string                 `protobuf:"bytes,2,opt,name=instructions,proto3" json:"instructions,omitempty"`
+	// The selected system prompt edits, which an integration that sees the finished prompt applies.
+	SystemPrompts []*SystemPromptEdit `protobuf:"bytes,3,rep,name=system_prompts,json=systemPrompts,proto3" json:"system_prompts,omitempty"`
 	unknownFields protoimpl.UnknownFields
 	sizeCache     protoimpl.SizeCache
 }
@@ -2481,6 +2499,13 @@ func (x *ResourceContent) GetInstructions() string {
 		return x.Instructions
 	}
 	return ""
+}
+
+func (x *ResourceContent) GetSystemPrompts() []*SystemPromptEdit {
+	if x != nil {
+		return x.SystemPrompts
+	}
+	return nil
 }
 
 type SkillContent struct {
@@ -2763,8 +2788,14 @@ type SpawnPlan struct {
 	// Prepended to the appendSystemPrompt of the first initialize request the harness reads from
 	// stream-json standard input, which replaces the flag-given append. Empty leaves input untouched.
 	InitializeSystemPrompt string `protobuf:"bytes,5,opt,name=initialize_system_prompt,json=initializeSystemPrompt,proto3" json:"initialize_system_prompt,omitempty"`
-	unknownFields          protoimpl.UnknownFields
-	sizeCache              protoimpl.SizeCache
+	// Edit the string appendSystemPrompt and systemPrompt of that initialize request, each on its
+	// own, before initialize_system_prompt is prepended.
+	HostSystemPrompts []*SystemPromptEdit `protobuf:"bytes,6,rep,name=host_system_prompts,json=hostSystemPrompts,proto3" json:"host_system_prompts,omitempty"`
+	// Becomes that request's systemPrompt when it sends none: the base prompt the launch's edits
+	// made. Empty when they replace nothing.
+	InitializeBaseSystemPrompt string `protobuf:"bytes,7,opt,name=initialize_base_system_prompt,json=initializeBaseSystemPrompt,proto3" json:"initialize_base_system_prompt,omitempty"`
+	unknownFields              protoimpl.UnknownFields
+	sizeCache                  protoimpl.SizeCache
 }
 
 func (x *SpawnPlan) Reset() {
@@ -2828,6 +2859,20 @@ func (x *SpawnPlan) GetUnsetEnvironment() []string {
 func (x *SpawnPlan) GetInitializeSystemPrompt() string {
 	if x != nil {
 		return x.InitializeSystemPrompt
+	}
+	return ""
+}
+
+func (x *SpawnPlan) GetHostSystemPrompts() []*SystemPromptEdit {
+	if x != nil {
+		return x.HostSystemPrompts
+	}
+	return nil
+}
+
+func (x *SpawnPlan) GetInitializeBaseSystemPrompt() string {
+	if x != nil {
+		return x.InitializeBaseSystemPrompt
 	}
 	return ""
 }
@@ -3213,8 +3258,10 @@ type ThreadPlan struct {
 	Instructions string `protobuf:"bytes,2,opt,name=instructions,proto3" json:"instructions,omitempty"`
 	// Native plugin IDs the thread keeps disabled.
 	DisabledPlugins []string `protobuf:"bytes,3,rep,name=disabled_plugins,json=disabledPlugins,proto3" json:"disabled_plugins,omitempty"`
-	unknownFields   protoimpl.UnknownFields
-	sizeCache       protoimpl.SizeCache
+	// The thread's system prompt edits, which the relay applies.
+	SystemPrompts []*SystemPromptEdit `protobuf:"bytes,4,rep,name=system_prompts,json=systemPrompts,proto3" json:"system_prompts,omitempty"`
+	unknownFields protoimpl.UnknownFields
+	sizeCache     protoimpl.SizeCache
 }
 
 func (x *ThreadPlan) Reset() {
@@ -3264,6 +3311,13 @@ func (x *ThreadPlan) GetInstructions() string {
 func (x *ThreadPlan) GetDisabledPlugins() []string {
 	if x != nil {
 		return x.DisabledPlugins
+	}
+	return nil
+}
+
+func (x *ThreadPlan) GetSystemPrompts() []*SystemPromptEdit {
+	if x != nil {
+		return x.SystemPrompts
 	}
 	return nil
 }
@@ -8533,15 +8587,330 @@ func (*RecordLaunchResponse) Descriptor() ([]byte, []int) {
 	return file_agx_v1_agx_proto_rawDescGZIP(), []int{127}
 }
 
+// A system prompt edit: text appended to, prepended to, or replacing its target, or a patch.
+type SystemPromptEdit struct {
+	state protoimpl.MessageState `protogen:"open.v1"`
+	Id    string                 `protobuf:"bytes,1,opt,name=id,proto3" json:"id,omitempty"`
+	// base: the harness's default prompt; host: what a host application adds to it.
+	Target string `protobuf:"bytes,2,opt,name=target,proto3" json:"target,omitempty"`
+	// append, prepend, replace, or patch.
+	Mode  string            `protobuf:"bytes,3,opt,name=mode,proto3" json:"mode,omitempty"`
+	Text  string            `protobuf:"bytes,4,opt,name=text,proto3" json:"text,omitempty"`
+	Patch []*SystemPromptOp `protobuf:"bytes,5,rep,name=patch,proto3" json:"patch,omitempty"`
+	Order int32             `protobuf:"varint,6,opt,name=order,proto3" json:"order,omitempty"`
+	// warn or skip.
+	OnMiss        string `protobuf:"bytes,7,opt,name=on_miss,json=onMiss,proto3" json:"on_miss,omitempty"`
+	unknownFields protoimpl.UnknownFields
+	sizeCache     protoimpl.SizeCache
+}
+
+func (x *SystemPromptEdit) Reset() {
+	*x = SystemPromptEdit{}
+	mi := &file_agx_v1_agx_proto_msgTypes[128]
+	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
+	ms.StoreMessageInfo(mi)
+}
+
+func (x *SystemPromptEdit) String() string {
+	return protoimpl.X.MessageStringOf(x)
+}
+
+func (*SystemPromptEdit) ProtoMessage() {}
+
+func (x *SystemPromptEdit) ProtoReflect() protoreflect.Message {
+	mi := &file_agx_v1_agx_proto_msgTypes[128]
+	if x != nil {
+		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
+		if ms.LoadMessageInfo() == nil {
+			ms.StoreMessageInfo(mi)
+		}
+		return ms
+	}
+	return mi.MessageOf(x)
+}
+
+// Deprecated: Use SystemPromptEdit.ProtoReflect.Descriptor instead.
+func (*SystemPromptEdit) Descriptor() ([]byte, []int) {
+	return file_agx_v1_agx_proto_rawDescGZIP(), []int{128}
+}
+
+func (x *SystemPromptEdit) GetId() string {
+	if x != nil {
+		return x.Id
+	}
+	return ""
+}
+
+func (x *SystemPromptEdit) GetTarget() string {
+	if x != nil {
+		return x.Target
+	}
+	return ""
+}
+
+func (x *SystemPromptEdit) GetMode() string {
+	if x != nil {
+		return x.Mode
+	}
+	return ""
+}
+
+func (x *SystemPromptEdit) GetText() string {
+	if x != nil {
+		return x.Text
+	}
+	return ""
+}
+
+func (x *SystemPromptEdit) GetPatch() []*SystemPromptOp {
+	if x != nil {
+		return x.Patch
+	}
+	return nil
+}
+
+func (x *SystemPromptEdit) GetOrder() int32 {
+	if x != nil {
+		return x.Order
+	}
+	return 0
+}
+
+func (x *SystemPromptEdit) GetOnMiss() string {
+	if x != nil {
+		return x.OnMiss
+	}
+	return ""
+}
+
+// A literal patch operation: remove_section, replace, insert_before, or insert_after.
+type SystemPromptOp struct {
+	state         protoimpl.MessageState `protogen:"open.v1"`
+	Op            string                 `protobuf:"bytes,1,opt,name=op,proto3" json:"op,omitempty"`
+	Heading       string                 `protobuf:"bytes,2,opt,name=heading,proto3" json:"heading,omitempty"`
+	Match         string                 `protobuf:"bytes,3,opt,name=match,proto3" json:"match,omitempty"`
+	With          string                 `protobuf:"bytes,4,opt,name=with,proto3" json:"with,omitempty"`
+	All           bool                   `protobuf:"varint,5,opt,name=all,proto3" json:"all,omitempty"`
+	Anchor        string                 `protobuf:"bytes,6,opt,name=anchor,proto3" json:"anchor,omitempty"`
+	Text          string                 `protobuf:"bytes,7,opt,name=text,proto3" json:"text,omitempty"`
+	unknownFields protoimpl.UnknownFields
+	sizeCache     protoimpl.SizeCache
+}
+
+func (x *SystemPromptOp) Reset() {
+	*x = SystemPromptOp{}
+	mi := &file_agx_v1_agx_proto_msgTypes[129]
+	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
+	ms.StoreMessageInfo(mi)
+}
+
+func (x *SystemPromptOp) String() string {
+	return protoimpl.X.MessageStringOf(x)
+}
+
+func (*SystemPromptOp) ProtoMessage() {}
+
+func (x *SystemPromptOp) ProtoReflect() protoreflect.Message {
+	mi := &file_agx_v1_agx_proto_msgTypes[129]
+	if x != nil {
+		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
+		if ms.LoadMessageInfo() == nil {
+			ms.StoreMessageInfo(mi)
+		}
+		return ms
+	}
+	return mi.MessageOf(x)
+}
+
+// Deprecated: Use SystemPromptOp.ProtoReflect.Descriptor instead.
+func (*SystemPromptOp) Descriptor() ([]byte, []int) {
+	return file_agx_v1_agx_proto_rawDescGZIP(), []int{129}
+}
+
+func (x *SystemPromptOp) GetOp() string {
+	if x != nil {
+		return x.Op
+	}
+	return ""
+}
+
+func (x *SystemPromptOp) GetHeading() string {
+	if x != nil {
+		return x.Heading
+	}
+	return ""
+}
+
+func (x *SystemPromptOp) GetMatch() string {
+	if x != nil {
+		return x.Match
+	}
+	return ""
+}
+
+func (x *SystemPromptOp) GetWith() string {
+	if x != nil {
+		return x.With
+	}
+	return ""
+}
+
+func (x *SystemPromptOp) GetAll() bool {
+	if x != nil {
+		return x.All
+	}
+	return false
+}
+
+func (x *SystemPromptOp) GetAnchor() string {
+	if x != nil {
+		return x.Anchor
+	}
+	return ""
+}
+
+func (x *SystemPromptOp) GetText() string {
+	if x != nil {
+		return x.Text
+	}
+	return ""
+}
+
+type PlanThreadSystemPromptRequest struct {
+	state protoimpl.MessageState `protogen:"open.v1"`
+	// The thread launch.
+	LaunchId string `protobuf:"bytes,1,opt,name=launch_id,json=launchId,proto3" json:"launch_id,omitempty"`
+	// The thread's model; empty for the harness's default.
+	Model         string `protobuf:"bytes,2,opt,name=model,proto3" json:"model,omitempty"`
+	unknownFields protoimpl.UnknownFields
+	sizeCache     protoimpl.SizeCache
+}
+
+func (x *PlanThreadSystemPromptRequest) Reset() {
+	*x = PlanThreadSystemPromptRequest{}
+	mi := &file_agx_v1_agx_proto_msgTypes[130]
+	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
+	ms.StoreMessageInfo(mi)
+}
+
+func (x *PlanThreadSystemPromptRequest) String() string {
+	return protoimpl.X.MessageStringOf(x)
+}
+
+func (*PlanThreadSystemPromptRequest) ProtoMessage() {}
+
+func (x *PlanThreadSystemPromptRequest) ProtoReflect() protoreflect.Message {
+	mi := &file_agx_v1_agx_proto_msgTypes[130]
+	if x != nil {
+		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
+		if ms.LoadMessageInfo() == nil {
+			ms.StoreMessageInfo(mi)
+		}
+		return ms
+	}
+	return mi.MessageOf(x)
+}
+
+// Deprecated: Use PlanThreadSystemPromptRequest.ProtoReflect.Descriptor instead.
+func (*PlanThreadSystemPromptRequest) Descriptor() ([]byte, []int) {
+	return file_agx_v1_agx_proto_rawDescGZIP(), []int{130}
+}
+
+func (x *PlanThreadSystemPromptRequest) GetLaunchId() string {
+	if x != nil {
+		return x.LaunchId
+	}
+	return ""
+}
+
+func (x *PlanThreadSystemPromptRequest) GetModel() string {
+	if x != nil {
+		return x.Model
+	}
+	return ""
+}
+
+type PlanThreadSystemPromptResponse struct {
+	state protoimpl.MessageState `protogen:"open.v1"`
+	// Text for the harness's native append, when every base edit appends.
+	Append string `protobuf:"bytes,1,opt,name=append,proto3" json:"append,omitempty"`
+	// The whole base prompt, when replaced is set.
+	Replace  string `protobuf:"bytes,2,opt,name=replace,proto3" json:"replace,omitempty"`
+	Replaced bool   `protobuf:"varint,3,opt,name=replaced,proto3" json:"replaced,omitempty"`
+	// Misses and a default prompt that could not be read.
+	Warnings      []string `protobuf:"bytes,4,rep,name=warnings,proto3" json:"warnings,omitempty"`
+	unknownFields protoimpl.UnknownFields
+	sizeCache     protoimpl.SizeCache
+}
+
+func (x *PlanThreadSystemPromptResponse) Reset() {
+	*x = PlanThreadSystemPromptResponse{}
+	mi := &file_agx_v1_agx_proto_msgTypes[131]
+	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
+	ms.StoreMessageInfo(mi)
+}
+
+func (x *PlanThreadSystemPromptResponse) String() string {
+	return protoimpl.X.MessageStringOf(x)
+}
+
+func (*PlanThreadSystemPromptResponse) ProtoMessage() {}
+
+func (x *PlanThreadSystemPromptResponse) ProtoReflect() protoreflect.Message {
+	mi := &file_agx_v1_agx_proto_msgTypes[131]
+	if x != nil {
+		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
+		if ms.LoadMessageInfo() == nil {
+			ms.StoreMessageInfo(mi)
+		}
+		return ms
+	}
+	return mi.MessageOf(x)
+}
+
+// Deprecated: Use PlanThreadSystemPromptResponse.ProtoReflect.Descriptor instead.
+func (*PlanThreadSystemPromptResponse) Descriptor() ([]byte, []int) {
+	return file_agx_v1_agx_proto_rawDescGZIP(), []int{131}
+}
+
+func (x *PlanThreadSystemPromptResponse) GetAppend() string {
+	if x != nil {
+		return x.Append
+	}
+	return ""
+}
+
+func (x *PlanThreadSystemPromptResponse) GetReplace() string {
+	if x != nil {
+		return x.Replace
+	}
+	return ""
+}
+
+func (x *PlanThreadSystemPromptResponse) GetReplaced() bool {
+	if x != nil {
+		return x.Replaced
+	}
+	return false
+}
+
+func (x *PlanThreadSystemPromptResponse) GetWarnings() []string {
+	if x != nil {
+		return x.Warnings
+	}
+	return nil
+}
+
 var File_agx_v1_agx_proto protoreflect.FileDescriptor
 
 const file_agx_v1_agx_proto_rawDesc = "" +
 	"\n" +
-	"\x10agx/v1/agx.proto\x12\x06agx.v1\x1a\x1egoogle/protobuf/duration.proto\x1a\x1fgoogle/protobuf/timestamp.proto\x1a\x1cgoogle/protobuf/struct.proto\"z\n" +
+	"\x10agx/v1/agx.proto\x12\x06agx.v1\x1a\x1egoogle/protobuf/duration.proto\x1a\x1fgoogle/protobuf/timestamp.proto\x1a\x1cgoogle/protobuf/struct.proto\"\xa6\x01\n" +
 	"\vResourceRef\x12\x1b\n" +
 	"\bskill_id\x18\x01 \x01(\tH\x00R\askillId\x12)\n" +
 	"\x0finstructions_id\x18\x02 \x01(\tH\x00R\x0einstructionsId\x12\x17\n" +
-	"\x06mcp_id\x18\x03 \x01(\tH\x00R\x05mcpIdB\n" +
+	"\x06mcp_id\x18\x03 \x01(\tH\x00R\x05mcpId\x12*\n" +
+	"\x10system_prompt_id\x18\x04 \x01(\tH\x00R\x0esystemPromptIdB\n" +
 	"\n" +
 	"\bresource\"f\n" +
 	"\x0eSourceLocation\x12\x12\n" +
@@ -8692,10 +9061,11 @@ const file_agx_v1_agx_proto_rawDesc = "" +
 	"\x16WatchResourcesResponse\x126\n" +
 	"\tresources\x18\x01 \x01(\v2\x16.agx.v1.LeaseResourcesH\x00R\tresources\x128\n" +
 	"\ainvalid\x18\x02 \x01(\v2\x1c.agx.v1.ResourceWatchInvalidH\x00R\ainvalidB\a\n" +
-	"\x05state\"c\n" +
+	"\x05state\"\xa4\x01\n" +
 	"\x0fResourceContent\x12,\n" +
 	"\x06skills\x18\x01 \x03(\v2\x14.agx.v1.SkillContentR\x06skills\x12\"\n" +
-	"\finstructions\x18\x02 \x01(\tR\finstructions\"\x98\x01\n" +
+	"\finstructions\x18\x02 \x01(\tR\finstructions\x12?\n" +
+	"\x0esystem_prompts\x18\x03 \x03(\v2\x18.agx.v1.SystemPromptEditR\rsystemPrompts\"\x98\x01\n" +
 	"\fSkillContent\x12\x0e\n" +
 	"\x02id\x18\x01 \x01(\tR\x02id\x12\x12\n" +
 	"\x04name\x18\x02 \x01(\tR\x04name\x12\x16\n" +
@@ -8716,13 +9086,15 @@ const file_agx_v1_agx_proto_rawDesc = "" +
 	"\x05spawn\x18\x02 \x01(\v2\x11.agx.v1.SpawnPlanR\x05spawn\x12'\n" +
 	"\x0flifecycle_token\x18\x03 \x01(\tR\x0elifecycleToken\x12.\n" +
 	"\x13renew_after_seconds\x18\x04 \x01(\rR\x11renewAfterSeconds\x12\x1a\n" +
-	"\bwarnings\x18\x05 \x03(\tR\bwarnings\"\xd9\x02\n" +
+	"\bwarnings\x18\x05 \x03(\tR\bwarnings\"\xe6\x03\n" +
 	"\tSpawnPlan\x12\x1c\n" +
 	"\targuments\x18\x01 \x03(\tR\targuments\x12\x1c\n" +
 	"\tdirectory\x18\x02 \x01(\tR\tdirectory\x12`\n" +
 	"\x15environment_overrides\x18\x03 \x03(\v2+.agx.v1.SpawnPlan.EnvironmentOverridesEntryR\x14environmentOverrides\x12+\n" +
 	"\x11unset_environment\x18\x04 \x03(\tR\x10unsetEnvironment\x128\n" +
-	"\x18initialize_system_prompt\x18\x05 \x01(\tR\x16initializeSystemPrompt\x1aG\n" +
+	"\x18initialize_system_prompt\x18\x05 \x01(\tR\x16initializeSystemPrompt\x12H\n" +
+	"\x13host_system_prompts\x18\x06 \x03(\v2\x18.agx.v1.SystemPromptEditR\x11hostSystemPrompts\x12A\n" +
+	"\x1dinitialize_base_system_prompt\x18\a \x01(\tR\x1ainitializeBaseSystemPrompt\x1aG\n" +
 	"\x19EnvironmentOverridesEntry\x12\x10\n" +
 	"\x03key\x18\x01 \x01(\tR\x03key\x12\x14\n" +
 	"\x05value\x18\x02 \x01(\tR\x05value:\x028\x01\"\xa3\x04\n" +
@@ -8772,13 +9144,14 @@ const file_agx_v1_agx_proto_rawDesc = "" +
 	"\x06launch\x18\x01 \x01(\v2\x0e.agx.v1.LaunchR\x06launch\x12*\n" +
 	"\x06thread\x18\x02 \x01(\v2\x12.agx.v1.ThreadPlanR\x06thread\x12\x1a\n" +
 	"\bwarnings\x18\x03 \x03(\tR\bwarnings\x12\x14\n" +
-	"\x05grant\x18\x04 \x01(\tR\x05grant\"|\n" +
+	"\x05grant\x18\x04 \x01(\tR\x05grant\"\xbd\x01\n" +
 	"\n" +
 	"ThreadPlan\x12\x1f\n" +
 	"\vconfig_json\x18\x01 \x01(\tR\n" +
 	"configJson\x12\"\n" +
 	"\finstructions\x18\x02 \x01(\tR\finstructions\x12)\n" +
-	"\x10disabled_plugins\x18\x03 \x03(\tR\x0fdisabledPlugins\"\x92\x01\n" +
+	"\x10disabled_plugins\x18\x03 \x03(\tR\x0fdisabledPlugins\x12?\n" +
+	"\x0esystem_prompts\x18\x04 \x03(\v2\x18.agx.v1.SystemPromptEditR\rsystemPrompts\"\x92\x01\n" +
 	"\x12RenewLaunchRequest\x12\x1b\n" +
 	"\tlaunch_id\x18\x01 \x01(\tR\blaunchId\x12\x1f\n" +
 	"\vharness_pid\x18\x02 \x01(\x04R\n" +
@@ -9194,7 +9567,31 @@ const file_agx_v1_agx_proto_rawDesc = "" +
 	"\vsession_ids\x18\b \x03(\tR\n" +
 	"sessionIds\x12\x14\n" +
 	"\x05exact\x18\t \x01(\bR\x05exact\"\x16\n" +
-	"\x14RecordLaunchResponse2\xf4\a\n" +
+	"\x14RecordLaunchResponse\"\xbf\x01\n" +
+	"\x10SystemPromptEdit\x12\x0e\n" +
+	"\x02id\x18\x01 \x01(\tR\x02id\x12\x16\n" +
+	"\x06target\x18\x02 \x01(\tR\x06target\x12\x12\n" +
+	"\x04mode\x18\x03 \x01(\tR\x04mode\x12\x12\n" +
+	"\x04text\x18\x04 \x01(\tR\x04text\x12,\n" +
+	"\x05patch\x18\x05 \x03(\v2\x16.agx.v1.SystemPromptOpR\x05patch\x12\x14\n" +
+	"\x05order\x18\x06 \x01(\x05R\x05order\x12\x17\n" +
+	"\aon_miss\x18\a \x01(\tR\x06onMiss\"\xa2\x01\n" +
+	"\x0eSystemPromptOp\x12\x0e\n" +
+	"\x02op\x18\x01 \x01(\tR\x02op\x12\x18\n" +
+	"\aheading\x18\x02 \x01(\tR\aheading\x12\x14\n" +
+	"\x05match\x18\x03 \x01(\tR\x05match\x12\x12\n" +
+	"\x04with\x18\x04 \x01(\tR\x04with\x12\x10\n" +
+	"\x03all\x18\x05 \x01(\bR\x03all\x12\x16\n" +
+	"\x06anchor\x18\x06 \x01(\tR\x06anchor\x12\x12\n" +
+	"\x04text\x18\a \x01(\tR\x04text\"R\n" +
+	"\x1dPlanThreadSystemPromptRequest\x12\x1b\n" +
+	"\tlaunch_id\x18\x01 \x01(\tR\blaunchId\x12\x14\n" +
+	"\x05model\x18\x02 \x01(\tR\x05model\"\x8a\x01\n" +
+	"\x1ePlanThreadSystemPromptResponse\x12\x16\n" +
+	"\x06append\x18\x01 \x01(\tR\x06append\x12\x18\n" +
+	"\areplace\x18\x02 \x01(\tR\areplace\x12\x1a\n" +
+	"\breplaced\x18\x03 \x01(\bR\breplaced\x12\x1a\n" +
+	"\bwarnings\x18\x04 \x03(\tR\bwarnings2\xf4\a\n" +
 	"\x14ConfigurationService\x12d\n" +
 	"\x15GetLocalConfiguration\x12$.agx.v1.GetLocalConfigurationRequest\x1a%.agx.v1.GetLocalConfigurationResponse\x12[\n" +
 	"\x12ResolvePassthrough\x12!.agx.v1.ResolvePassthroughRequest\x1a\".agx.v1.ResolvePassthroughResponse\x12a\n" +
@@ -9213,7 +9610,7 @@ const file_agx_v1_agx_proto_rawDesc = "" +
 	"\rPreviewSource\x12\x1c.agx.v1.PreviewSourceRequest\x1a\x1d.agx.v1.PreviewSourceResponse\x12R\n" +
 	"\x0fReadPreviewFile\x12\x1e.agx.v1.ReadPreviewFileRequest\x1a\x1f.agx.v1.ReadPreviewFileResponse\x12O\n" +
 	"\x0eListSourceRefs\x12\x1d.agx.v1.ListSourceRefsRequest\x1a\x1e.agx.v1.ListSourceRefsResponse\x12L\n" +
-	"\rInspectSource\x12\x1c.agx.v1.InspectSourceRequest\x1a\x1d.agx.v1.InspectSourceResponse2\xff\x04\n" +
+	"\rInspectSource\x12\x1c.agx.v1.InspectSourceRequest\x1a\x1d.agx.v1.InspectSourceResponse2\xe8\x05\n" +
 	"\rLaunchService\x12I\n" +
 	"\fRecordLaunch\x12\x1b.agx.v1.RecordLaunchRequest\x1a\x1c.agx.v1.RecordLaunchResponse\x12L\n" +
 	"\rPrepareLaunch\x12\x1c.agx.v1.PrepareLaunchRequest\x1a\x1d.agx.v1.PrepareLaunchResponse\x12F\n" +
@@ -9222,7 +9619,8 @@ const file_agx_v1_agx_proto_rawDesc = "" +
 	"\fRevokeLaunch\x12\x1b.agx.v1.RevokeLaunchRequest\x1a\x1c.agx.v1.RevokeLaunchResponse\x12L\n" +
 	"\rResolveThread\x12\x1c.agx.v1.ResolveThreadRequest\x1a\x1d.agx.v1.ResolveThreadResponse\x12^\n" +
 	"\x13PrepareThreadLaunch\x12\".agx.v1.PrepareThreadLaunchRequest\x1a#.agx.v1.PrepareThreadLaunchResponse\x12I\n" +
-	"\fAttachLaunch\x12\x1b.agx.v1.AttachLaunchRequest\x1a\x1c.agx.v1.AttachLaunchResponse2\x92\x02\n" +
+	"\fAttachLaunch\x12\x1b.agx.v1.AttachLaunchRequest\x1a\x1c.agx.v1.AttachLaunchResponse\x12g\n" +
+	"\x16PlanThreadSystemPrompt\x12%.agx.v1.PlanThreadSystemPromptRequest\x1a&.agx.v1.PlanThreadSystemPromptResponse2\x92\x02\n" +
 	"\x0fResourceService\x12U\n" +
 	"\x10ResolveResources\x12\x1f.agx.v1.ResolveResourcesRequest\x1a .agx.v1.ResolveResourcesResponse\x12U\n" +
 	"\x10PrepareResources\x12\x1f.agx.v1.PrepareResourcesRequest\x1a .agx.v1.PrepareResourcesResponse\x12Q\n" +
@@ -9260,163 +9658,167 @@ func file_agx_v1_agx_proto_rawDescGZIP() []byte {
 }
 
 var file_agx_v1_agx_proto_enumTypes = make([]protoimpl.EnumInfo, 8)
-var file_agx_v1_agx_proto_msgTypes = make([]protoimpl.MessageInfo, 143)
+var file_agx_v1_agx_proto_msgTypes = make([]protoimpl.MessageInfo, 147)
 var file_agx_v1_agx_proto_goTypes = []any{
-	(Diagnostic_Severity)(0),              // 0: agx.v1.Diagnostic.Severity
-	(ResolutionStep_Change)(0),            // 1: agx.v1.ResolutionStep.Change
-	(Launch_Kind)(0),                      // 2: agx.v1.Launch.Kind
-	(Launch_State)(0),                     // 3: agx.v1.Launch.State
-	(McpRuntime_State)(0),                 // 4: agx.v1.McpRuntime.State
-	(McpTools_Load)(0),                    // 5: agx.v1.McpTools.Load
-	(LoginFinished_Outcome)(0),            // 6: agx.v1.LoginFinished.Outcome
-	(SecretStatus_State)(0),               // 7: agx.v1.SecretStatus.State
-	(*ResourceRef)(nil),                   // 8: agx.v1.ResourceRef
-	(*SourceLocation)(nil),                // 9: agx.v1.SourceLocation
-	(*Diagnostic)(nil),                    // 10: agx.v1.Diagnostic
-	(*ErrorDetail)(nil),                   // 11: agx.v1.ErrorDetail
-	(*Snapshot)(nil),                      // 12: agx.v1.Snapshot
-	(*ResolutionStep)(nil),                // 13: agx.v1.ResolutionStep
-	(*ResourceTrace)(nil),                 // 14: agx.v1.ResourceTrace
-	(*ValidateRequest)(nil),               // 15: agx.v1.ValidateRequest
-	(*ValidateResponse)(nil),              // 16: agx.v1.ValidateResponse
-	(*ResolveRequest)(nil),                // 17: agx.v1.ResolveRequest
-	(*ResolveResponse)(nil),               // 18: agx.v1.ResolveResponse
-	(*HarnessSetting)(nil),                // 19: agx.v1.HarnessSetting
-	(*GetConfigurationRequest)(nil),       // 20: agx.v1.GetConfigurationRequest
-	(*GetConfigurationResponse)(nil),      // 21: agx.v1.GetConfigurationResponse
-	(*ConfiguredHarness)(nil),             // 22: agx.v1.ConfiguredHarness
-	(*CompleteDirectoryRequest)(nil),      // 23: agx.v1.CompleteDirectoryRequest
-	(*CompleteDirectoryResponse)(nil),     // 24: agx.v1.CompleteDirectoryResponse
-	(*InstallRequest)(nil),                // 25: agx.v1.InstallRequest
-	(*InstallResponse)(nil),               // 26: agx.v1.InstallResponse
-	(*PackageProgress)(nil),               // 27: agx.v1.PackageProgress
-	(*PackageResult)(nil),                 // 28: agx.v1.PackageResult
-	(*PrepareLaunchRequest)(nil),          // 29: agx.v1.PrepareLaunchRequest
-	(*ResolveResourcesRequest)(nil),       // 30: agx.v1.ResolveResourcesRequest
-	(*ResolveResourcesResponse)(nil),      // 31: agx.v1.ResolveResourcesResponse
-	(*PrepareResourcesRequest)(nil),       // 32: agx.v1.PrepareResourcesRequest
-	(*PrepareResourcesResponse)(nil),      // 33: agx.v1.PrepareResourcesResponse
-	(*LeaseResources)(nil),                // 34: agx.v1.LeaseResources
-	(*WatchResourcesRequest)(nil),         // 35: agx.v1.WatchResourcesRequest
-	(*ResourceWatchInvalid)(nil),          // 36: agx.v1.ResourceWatchInvalid
-	(*WatchResourcesResponse)(nil),        // 37: agx.v1.WatchResourcesResponse
-	(*ResourceContent)(nil),               // 38: agx.v1.ResourceContent
-	(*SkillContent)(nil),                  // 39: agx.v1.SkillContent
-	(*ResourceFile)(nil),                  // 40: agx.v1.ResourceFile
-	(*McpEndpoint)(nil),                   // 41: agx.v1.McpEndpoint
-	(*PrepareLaunchResponse)(nil),         // 42: agx.v1.PrepareLaunchResponse
-	(*SpawnPlan)(nil),                     // 43: agx.v1.SpawnPlan
-	(*Launch)(nil),                        // 44: agx.v1.Launch
-	(*ResolveThreadRequest)(nil),          // 45: agx.v1.ResolveThreadRequest
-	(*ResolveThreadResponse)(nil),         // 46: agx.v1.ResolveThreadResponse
-	(*PrepareThreadLaunchRequest)(nil),    // 47: agx.v1.PrepareThreadLaunchRequest
-	(*PrepareThreadLaunchResponse)(nil),   // 48: agx.v1.PrepareThreadLaunchResponse
-	(*ThreadPlan)(nil),                    // 49: agx.v1.ThreadPlan
-	(*RenewLaunchRequest)(nil),            // 50: agx.v1.RenewLaunchRequest
-	(*RenewLaunchResponse)(nil),           // 51: agx.v1.RenewLaunchResponse
-	(*AttachLaunchRequest)(nil),           // 52: agx.v1.AttachLaunchRequest
-	(*AttachedThread)(nil),                // 53: agx.v1.AttachedThread
-	(*AttachLaunchResponse)(nil),          // 54: agx.v1.AttachLaunchResponse
-	(*FinishLaunchRequest)(nil),           // 55: agx.v1.FinishLaunchRequest
-	(*FinishLaunchResponse)(nil),          // 56: agx.v1.FinishLaunchResponse
-	(*RevokeLaunchRequest)(nil),           // 57: agx.v1.RevokeLaunchRequest
-	(*RevokeLaunchResponse)(nil),          // 58: agx.v1.RevokeLaunchResponse
-	(*McpRuntime)(nil),                    // 59: agx.v1.McpRuntime
-	(*RuntimeView)(nil),                   // 60: agx.v1.RuntimeView
-	(*GetRuntimeRequest)(nil),             // 61: agx.v1.GetRuntimeRequest
-	(*ListSessionsRequest)(nil),           // 62: agx.v1.ListSessionsRequest
-	(*StoredSession)(nil),                 // 63: agx.v1.StoredSession
-	(*SessionSource)(nil),                 // 64: agx.v1.SessionSource
-	(*ProviderSession)(nil),               // 65: agx.v1.ProviderSession
-	(*PublishSessionsRequest)(nil),        // 66: agx.v1.PublishSessionsRequest
-	(*PublishSessionsResponse)(nil),       // 67: agx.v1.PublishSessionsResponse
-	(*ConnectSessionSourceRequest)(nil),   // 68: agx.v1.ConnectSessionSourceRequest
-	(*ConnectSessionSourceResponse)(nil),  // 69: agx.v1.ConnectSessionSourceResponse
-	(*ListSessionsResponse)(nil),          // 70: agx.v1.ListSessionsResponse
-	(*GetRuntimeResponse)(nil),            // 71: agx.v1.GetRuntimeResponse
-	(*WatchRuntimeRequest)(nil),           // 72: agx.v1.WatchRuntimeRequest
-	(*WatchRuntimeResponse)(nil),          // 73: agx.v1.WatchRuntimeResponse
-	(*McpCallScope)(nil),                  // 74: agx.v1.McpCallScope
-	(*ListMcpProcessesRequest)(nil),       // 75: agx.v1.ListMcpProcessesRequest
-	(*ListMcpProcessesResponse)(nil),      // 76: agx.v1.ListMcpProcessesResponse
-	(*McpProcess)(nil),                    // 77: agx.v1.McpProcess
-	(*StopMcpProcessRequest)(nil),         // 78: agx.v1.StopMcpProcessRequest
-	(*StopMcpProcessResponse)(nil),        // 79: agx.v1.StopMcpProcessResponse
-	(*StopRequest)(nil),                   // 80: agx.v1.StopRequest
-	(*StopResponse)(nil),                  // 81: agx.v1.StopResponse
-	(*ListToolsRequest)(nil),              // 82: agx.v1.ListToolsRequest
-	(*ListToolsResponse)(nil),             // 83: agx.v1.ListToolsResponse
-	(*McpTools)(nil),                      // 84: agx.v1.McpTools
-	(*McpTool)(nil),                       // 85: agx.v1.McpTool
-	(*CallToolRequest)(nil),               // 86: agx.v1.CallToolRequest
-	(*CallToolResponse)(nil),              // 87: agx.v1.CallToolResponse
-	(*LoginRequest)(nil),                  // 88: agx.v1.LoginRequest
-	(*LoginResponse)(nil),                 // 89: agx.v1.LoginResponse
-	(*LoginStarted)(nil),                  // 90: agx.v1.LoginStarted
-	(*LoginFinished)(nil),                 // 91: agx.v1.LoginFinished
-	(*SetSecretRequest)(nil),              // 92: agx.v1.SetSecretRequest
-	(*SetSecretResponse)(nil),             // 93: agx.v1.SetSecretResponse
-	(*GetSecretStatusRequest)(nil),        // 94: agx.v1.GetSecretStatusRequest
-	(*GetSecretStatusResponse)(nil),       // 95: agx.v1.GetSecretStatusResponse
-	(*SecretStatus)(nil),                  // 96: agx.v1.SecretStatus
-	(*LogoutRequest)(nil),                 // 97: agx.v1.LogoutRequest
-	(*LogoutResponse)(nil),                // 98: agx.v1.LogoutResponse
-	(*RotateSecretRequest)(nil),           // 99: agx.v1.RotateSecretRequest
-	(*RotateSecretResponse)(nil),          // 100: agx.v1.RotateSecretResponse
-	(*Definition)(nil),                    // 101: agx.v1.Definition
-	(*ListDefinitionsRequest)(nil),        // 102: agx.v1.ListDefinitionsRequest
-	(*ListDefinitionsResponse)(nil),       // 103: agx.v1.ListDefinitionsResponse
-	(*GetSkillRequest)(nil),               // 104: agx.v1.GetSkillRequest
-	(*GetSkillResponse)(nil),              // 105: agx.v1.GetSkillResponse
-	(*ReadFileRequest)(nil),               // 106: agx.v1.ReadFileRequest
-	(*ReadFileResponse)(nil),              // 107: agx.v1.ReadFileResponse
-	(*ConfigChange)(nil),                  // 108: agx.v1.ConfigChange
-	(*DefineChange)(nil),                  // 109: agx.v1.DefineChange
-	(*UndefineChange)(nil),                // 110: agx.v1.UndefineChange
-	(*SelectionChange)(nil),               // 111: agx.v1.SelectionChange
-	(*WriteResourceFileRequest)(nil),      // 112: agx.v1.WriteResourceFileRequest
-	(*WriteResourceFileResponse)(nil),     // 113: agx.v1.WriteResourceFileResponse
-	(*PackageSource)(nil),                 // 114: agx.v1.PackageSource
-	(*UpdateConfigurationRequest)(nil),    // 115: agx.v1.UpdateConfigurationRequest
-	(*UpdateConfigurationResponse)(nil),   // 116: agx.v1.UpdateConfigurationResponse
-	(*ListSourceRefsRequest)(nil),         // 117: agx.v1.ListSourceRefsRequest
-	(*ListSourceRefsResponse)(nil),        // 118: agx.v1.ListSourceRefsResponse
-	(*SourceRef)(nil),                     // 119: agx.v1.SourceRef
-	(*InspectSourceRequest)(nil),          // 120: agx.v1.InspectSourceRequest
-	(*InspectSourceResponse)(nil),         // 121: agx.v1.InspectSourceResponse
-	(*PreviewSourceRequest)(nil),          // 122: agx.v1.PreviewSourceRequest
-	(*PreviewSourceResponse)(nil),         // 123: agx.v1.PreviewSourceResponse
-	(*PreviewSkill)(nil),                  // 124: agx.v1.PreviewSkill
-	(*ReadPreviewFileRequest)(nil),        // 125: agx.v1.ReadPreviewFileRequest
-	(*ReadPreviewFileResponse)(nil),       // 126: agx.v1.ReadPreviewFileResponse
-	(*GetLocalConfigurationRequest)(nil),  // 127: agx.v1.GetLocalConfigurationRequest
-	(*GetLocalConfigurationResponse)(nil), // 128: agx.v1.GetLocalConfigurationResponse
-	(*LocalPackageLock)(nil),              // 129: agx.v1.LocalPackageLock
-	(*ResolvePassthroughRequest)(nil),     // 130: agx.v1.ResolvePassthroughRequest
-	(*ResolvePassthroughResponse)(nil),    // 131: agx.v1.ResolvePassthroughResponse
-	(*ResolveClientCommandRequest)(nil),   // 132: agx.v1.ResolveClientCommandRequest
-	(*ResolveClientCommandResponse)(nil),  // 133: agx.v1.ResolveClientCommandResponse
-	(*RecordLaunchRequest)(nil),           // 134: agx.v1.RecordLaunchRequest
-	(*RecordLaunchResponse)(nil),          // 135: agx.v1.RecordLaunchResponse
-	nil,                                   // 136: agx.v1.PrepareLaunchRequest.EnvironmentInputsEntry
-	nil,                                   // 137: agx.v1.PrepareResourcesRequest.EnvironmentInputsEntry
-	nil,                                   // 138: agx.v1.WatchResourcesRequest.EnvironmentInputsEntry
-	nil,                                   // 139: agx.v1.SpawnPlan.EnvironmentOverridesEntry
-	nil,                                   // 140: agx.v1.PrepareThreadLaunchRequest.EnvironmentInputsEntry
-	nil,                                   // 141: agx.v1.AttachLaunchRequest.EnvironmentInputsEntry
-	nil,                                   // 142: agx.v1.AttachedThread.EnvironmentInputsEntry
-	nil,                                   // 143: agx.v1.ListSessionsRequest.StoresEntry
-	nil,                                   // 144: agx.v1.ListSessionsResponse.ErrorsEntry
-	nil,                                   // 145: agx.v1.McpCallScope.EnvironmentInputsEntry
-	nil,                                   // 146: agx.v1.GetLocalConfigurationResponse.PackagesEntry
-	nil,                                   // 147: agx.v1.ResolvePassthroughRequest.EnvironmentInputsEntry
-	nil,                                   // 148: agx.v1.ResolvePassthroughResponse.EnvironmentEntry
-	nil,                                   // 149: agx.v1.ResolveClientCommandRequest.EnvironmentInputsEntry
-	nil,                                   // 150: agx.v1.ResolveClientCommandResponse.EnvironmentEntry
-	(*timestamppb.Timestamp)(nil),         // 151: google.protobuf.Timestamp
-	(*durationpb.Duration)(nil),           // 152: google.protobuf.Duration
-	(*structpb.Value)(nil),                // 153: google.protobuf.Value
-	(*structpb.Struct)(nil),               // 154: google.protobuf.Struct
+	(Diagnostic_Severity)(0),               // 0: agx.v1.Diagnostic.Severity
+	(ResolutionStep_Change)(0),             // 1: agx.v1.ResolutionStep.Change
+	(Launch_Kind)(0),                       // 2: agx.v1.Launch.Kind
+	(Launch_State)(0),                      // 3: agx.v1.Launch.State
+	(McpRuntime_State)(0),                  // 4: agx.v1.McpRuntime.State
+	(McpTools_Load)(0),                     // 5: agx.v1.McpTools.Load
+	(LoginFinished_Outcome)(0),             // 6: agx.v1.LoginFinished.Outcome
+	(SecretStatus_State)(0),                // 7: agx.v1.SecretStatus.State
+	(*ResourceRef)(nil),                    // 8: agx.v1.ResourceRef
+	(*SourceLocation)(nil),                 // 9: agx.v1.SourceLocation
+	(*Diagnostic)(nil),                     // 10: agx.v1.Diagnostic
+	(*ErrorDetail)(nil),                    // 11: agx.v1.ErrorDetail
+	(*Snapshot)(nil),                       // 12: agx.v1.Snapshot
+	(*ResolutionStep)(nil),                 // 13: agx.v1.ResolutionStep
+	(*ResourceTrace)(nil),                  // 14: agx.v1.ResourceTrace
+	(*ValidateRequest)(nil),                // 15: agx.v1.ValidateRequest
+	(*ValidateResponse)(nil),               // 16: agx.v1.ValidateResponse
+	(*ResolveRequest)(nil),                 // 17: agx.v1.ResolveRequest
+	(*ResolveResponse)(nil),                // 18: agx.v1.ResolveResponse
+	(*HarnessSetting)(nil),                 // 19: agx.v1.HarnessSetting
+	(*GetConfigurationRequest)(nil),        // 20: agx.v1.GetConfigurationRequest
+	(*GetConfigurationResponse)(nil),       // 21: agx.v1.GetConfigurationResponse
+	(*ConfiguredHarness)(nil),              // 22: agx.v1.ConfiguredHarness
+	(*CompleteDirectoryRequest)(nil),       // 23: agx.v1.CompleteDirectoryRequest
+	(*CompleteDirectoryResponse)(nil),      // 24: agx.v1.CompleteDirectoryResponse
+	(*InstallRequest)(nil),                 // 25: agx.v1.InstallRequest
+	(*InstallResponse)(nil),                // 26: agx.v1.InstallResponse
+	(*PackageProgress)(nil),                // 27: agx.v1.PackageProgress
+	(*PackageResult)(nil),                  // 28: agx.v1.PackageResult
+	(*PrepareLaunchRequest)(nil),           // 29: agx.v1.PrepareLaunchRequest
+	(*ResolveResourcesRequest)(nil),        // 30: agx.v1.ResolveResourcesRequest
+	(*ResolveResourcesResponse)(nil),       // 31: agx.v1.ResolveResourcesResponse
+	(*PrepareResourcesRequest)(nil),        // 32: agx.v1.PrepareResourcesRequest
+	(*PrepareResourcesResponse)(nil),       // 33: agx.v1.PrepareResourcesResponse
+	(*LeaseResources)(nil),                 // 34: agx.v1.LeaseResources
+	(*WatchResourcesRequest)(nil),          // 35: agx.v1.WatchResourcesRequest
+	(*ResourceWatchInvalid)(nil),           // 36: agx.v1.ResourceWatchInvalid
+	(*WatchResourcesResponse)(nil),         // 37: agx.v1.WatchResourcesResponse
+	(*ResourceContent)(nil),                // 38: agx.v1.ResourceContent
+	(*SkillContent)(nil),                   // 39: agx.v1.SkillContent
+	(*ResourceFile)(nil),                   // 40: agx.v1.ResourceFile
+	(*McpEndpoint)(nil),                    // 41: agx.v1.McpEndpoint
+	(*PrepareLaunchResponse)(nil),          // 42: agx.v1.PrepareLaunchResponse
+	(*SpawnPlan)(nil),                      // 43: agx.v1.SpawnPlan
+	(*Launch)(nil),                         // 44: agx.v1.Launch
+	(*ResolveThreadRequest)(nil),           // 45: agx.v1.ResolveThreadRequest
+	(*ResolveThreadResponse)(nil),          // 46: agx.v1.ResolveThreadResponse
+	(*PrepareThreadLaunchRequest)(nil),     // 47: agx.v1.PrepareThreadLaunchRequest
+	(*PrepareThreadLaunchResponse)(nil),    // 48: agx.v1.PrepareThreadLaunchResponse
+	(*ThreadPlan)(nil),                     // 49: agx.v1.ThreadPlan
+	(*RenewLaunchRequest)(nil),             // 50: agx.v1.RenewLaunchRequest
+	(*RenewLaunchResponse)(nil),            // 51: agx.v1.RenewLaunchResponse
+	(*AttachLaunchRequest)(nil),            // 52: agx.v1.AttachLaunchRequest
+	(*AttachedThread)(nil),                 // 53: agx.v1.AttachedThread
+	(*AttachLaunchResponse)(nil),           // 54: agx.v1.AttachLaunchResponse
+	(*FinishLaunchRequest)(nil),            // 55: agx.v1.FinishLaunchRequest
+	(*FinishLaunchResponse)(nil),           // 56: agx.v1.FinishLaunchResponse
+	(*RevokeLaunchRequest)(nil),            // 57: agx.v1.RevokeLaunchRequest
+	(*RevokeLaunchResponse)(nil),           // 58: agx.v1.RevokeLaunchResponse
+	(*McpRuntime)(nil),                     // 59: agx.v1.McpRuntime
+	(*RuntimeView)(nil),                    // 60: agx.v1.RuntimeView
+	(*GetRuntimeRequest)(nil),              // 61: agx.v1.GetRuntimeRequest
+	(*ListSessionsRequest)(nil),            // 62: agx.v1.ListSessionsRequest
+	(*StoredSession)(nil),                  // 63: agx.v1.StoredSession
+	(*SessionSource)(nil),                  // 64: agx.v1.SessionSource
+	(*ProviderSession)(nil),                // 65: agx.v1.ProviderSession
+	(*PublishSessionsRequest)(nil),         // 66: agx.v1.PublishSessionsRequest
+	(*PublishSessionsResponse)(nil),        // 67: agx.v1.PublishSessionsResponse
+	(*ConnectSessionSourceRequest)(nil),    // 68: agx.v1.ConnectSessionSourceRequest
+	(*ConnectSessionSourceResponse)(nil),   // 69: agx.v1.ConnectSessionSourceResponse
+	(*ListSessionsResponse)(nil),           // 70: agx.v1.ListSessionsResponse
+	(*GetRuntimeResponse)(nil),             // 71: agx.v1.GetRuntimeResponse
+	(*WatchRuntimeRequest)(nil),            // 72: agx.v1.WatchRuntimeRequest
+	(*WatchRuntimeResponse)(nil),           // 73: agx.v1.WatchRuntimeResponse
+	(*McpCallScope)(nil),                   // 74: agx.v1.McpCallScope
+	(*ListMcpProcessesRequest)(nil),        // 75: agx.v1.ListMcpProcessesRequest
+	(*ListMcpProcessesResponse)(nil),       // 76: agx.v1.ListMcpProcessesResponse
+	(*McpProcess)(nil),                     // 77: agx.v1.McpProcess
+	(*StopMcpProcessRequest)(nil),          // 78: agx.v1.StopMcpProcessRequest
+	(*StopMcpProcessResponse)(nil),         // 79: agx.v1.StopMcpProcessResponse
+	(*StopRequest)(nil),                    // 80: agx.v1.StopRequest
+	(*StopResponse)(nil),                   // 81: agx.v1.StopResponse
+	(*ListToolsRequest)(nil),               // 82: agx.v1.ListToolsRequest
+	(*ListToolsResponse)(nil),              // 83: agx.v1.ListToolsResponse
+	(*McpTools)(nil),                       // 84: agx.v1.McpTools
+	(*McpTool)(nil),                        // 85: agx.v1.McpTool
+	(*CallToolRequest)(nil),                // 86: agx.v1.CallToolRequest
+	(*CallToolResponse)(nil),               // 87: agx.v1.CallToolResponse
+	(*LoginRequest)(nil),                   // 88: agx.v1.LoginRequest
+	(*LoginResponse)(nil),                  // 89: agx.v1.LoginResponse
+	(*LoginStarted)(nil),                   // 90: agx.v1.LoginStarted
+	(*LoginFinished)(nil),                  // 91: agx.v1.LoginFinished
+	(*SetSecretRequest)(nil),               // 92: agx.v1.SetSecretRequest
+	(*SetSecretResponse)(nil),              // 93: agx.v1.SetSecretResponse
+	(*GetSecretStatusRequest)(nil),         // 94: agx.v1.GetSecretStatusRequest
+	(*GetSecretStatusResponse)(nil),        // 95: agx.v1.GetSecretStatusResponse
+	(*SecretStatus)(nil),                   // 96: agx.v1.SecretStatus
+	(*LogoutRequest)(nil),                  // 97: agx.v1.LogoutRequest
+	(*LogoutResponse)(nil),                 // 98: agx.v1.LogoutResponse
+	(*RotateSecretRequest)(nil),            // 99: agx.v1.RotateSecretRequest
+	(*RotateSecretResponse)(nil),           // 100: agx.v1.RotateSecretResponse
+	(*Definition)(nil),                     // 101: agx.v1.Definition
+	(*ListDefinitionsRequest)(nil),         // 102: agx.v1.ListDefinitionsRequest
+	(*ListDefinitionsResponse)(nil),        // 103: agx.v1.ListDefinitionsResponse
+	(*GetSkillRequest)(nil),                // 104: agx.v1.GetSkillRequest
+	(*GetSkillResponse)(nil),               // 105: agx.v1.GetSkillResponse
+	(*ReadFileRequest)(nil),                // 106: agx.v1.ReadFileRequest
+	(*ReadFileResponse)(nil),               // 107: agx.v1.ReadFileResponse
+	(*ConfigChange)(nil),                   // 108: agx.v1.ConfigChange
+	(*DefineChange)(nil),                   // 109: agx.v1.DefineChange
+	(*UndefineChange)(nil),                 // 110: agx.v1.UndefineChange
+	(*SelectionChange)(nil),                // 111: agx.v1.SelectionChange
+	(*WriteResourceFileRequest)(nil),       // 112: agx.v1.WriteResourceFileRequest
+	(*WriteResourceFileResponse)(nil),      // 113: agx.v1.WriteResourceFileResponse
+	(*PackageSource)(nil),                  // 114: agx.v1.PackageSource
+	(*UpdateConfigurationRequest)(nil),     // 115: agx.v1.UpdateConfigurationRequest
+	(*UpdateConfigurationResponse)(nil),    // 116: agx.v1.UpdateConfigurationResponse
+	(*ListSourceRefsRequest)(nil),          // 117: agx.v1.ListSourceRefsRequest
+	(*ListSourceRefsResponse)(nil),         // 118: agx.v1.ListSourceRefsResponse
+	(*SourceRef)(nil),                      // 119: agx.v1.SourceRef
+	(*InspectSourceRequest)(nil),           // 120: agx.v1.InspectSourceRequest
+	(*InspectSourceResponse)(nil),          // 121: agx.v1.InspectSourceResponse
+	(*PreviewSourceRequest)(nil),           // 122: agx.v1.PreviewSourceRequest
+	(*PreviewSourceResponse)(nil),          // 123: agx.v1.PreviewSourceResponse
+	(*PreviewSkill)(nil),                   // 124: agx.v1.PreviewSkill
+	(*ReadPreviewFileRequest)(nil),         // 125: agx.v1.ReadPreviewFileRequest
+	(*ReadPreviewFileResponse)(nil),        // 126: agx.v1.ReadPreviewFileResponse
+	(*GetLocalConfigurationRequest)(nil),   // 127: agx.v1.GetLocalConfigurationRequest
+	(*GetLocalConfigurationResponse)(nil),  // 128: agx.v1.GetLocalConfigurationResponse
+	(*LocalPackageLock)(nil),               // 129: agx.v1.LocalPackageLock
+	(*ResolvePassthroughRequest)(nil),      // 130: agx.v1.ResolvePassthroughRequest
+	(*ResolvePassthroughResponse)(nil),     // 131: agx.v1.ResolvePassthroughResponse
+	(*ResolveClientCommandRequest)(nil),    // 132: agx.v1.ResolveClientCommandRequest
+	(*ResolveClientCommandResponse)(nil),   // 133: agx.v1.ResolveClientCommandResponse
+	(*RecordLaunchRequest)(nil),            // 134: agx.v1.RecordLaunchRequest
+	(*RecordLaunchResponse)(nil),           // 135: agx.v1.RecordLaunchResponse
+	(*SystemPromptEdit)(nil),               // 136: agx.v1.SystemPromptEdit
+	(*SystemPromptOp)(nil),                 // 137: agx.v1.SystemPromptOp
+	(*PlanThreadSystemPromptRequest)(nil),  // 138: agx.v1.PlanThreadSystemPromptRequest
+	(*PlanThreadSystemPromptResponse)(nil), // 139: agx.v1.PlanThreadSystemPromptResponse
+	nil,                                    // 140: agx.v1.PrepareLaunchRequest.EnvironmentInputsEntry
+	nil,                                    // 141: agx.v1.PrepareResourcesRequest.EnvironmentInputsEntry
+	nil,                                    // 142: agx.v1.WatchResourcesRequest.EnvironmentInputsEntry
+	nil,                                    // 143: agx.v1.SpawnPlan.EnvironmentOverridesEntry
+	nil,                                    // 144: agx.v1.PrepareThreadLaunchRequest.EnvironmentInputsEntry
+	nil,                                    // 145: agx.v1.AttachLaunchRequest.EnvironmentInputsEntry
+	nil,                                    // 146: agx.v1.AttachedThread.EnvironmentInputsEntry
+	nil,                                    // 147: agx.v1.ListSessionsRequest.StoresEntry
+	nil,                                    // 148: agx.v1.ListSessionsResponse.ErrorsEntry
+	nil,                                    // 149: agx.v1.McpCallScope.EnvironmentInputsEntry
+	nil,                                    // 150: agx.v1.GetLocalConfigurationResponse.PackagesEntry
+	nil,                                    // 151: agx.v1.ResolvePassthroughRequest.EnvironmentInputsEntry
+	nil,                                    // 152: agx.v1.ResolvePassthroughResponse.EnvironmentEntry
+	nil,                                    // 153: agx.v1.ResolveClientCommandRequest.EnvironmentInputsEntry
+	nil,                                    // 154: agx.v1.ResolveClientCommandResponse.EnvironmentEntry
+	(*timestamppb.Timestamp)(nil),          // 155: google.protobuf.Timestamp
+	(*durationpb.Duration)(nil),            // 156: google.protobuf.Duration
+	(*structpb.Value)(nil),                 // 157: google.protobuf.Value
+	(*structpb.Struct)(nil),                // 158: google.protobuf.Struct
 }
 var file_agx_v1_agx_proto_depIdxs = []int32{
 	0,   // 0: agx.v1.Diagnostic.severity:type_name -> agx.v1.Diagnostic.Severity
@@ -9437,192 +9839,198 @@ var file_agx_v1_agx_proto_depIdxs = []int32{
 	27,  // 15: agx.v1.InstallResponse.progress:type_name -> agx.v1.PackageProgress
 	28,  // 16: agx.v1.InstallResponse.result:type_name -> agx.v1.PackageResult
 	10,  // 17: agx.v1.InstallResponse.failure:type_name -> agx.v1.Diagnostic
-	136, // 18: agx.v1.PrepareLaunchRequest.environment_inputs:type_name -> agx.v1.PrepareLaunchRequest.EnvironmentInputsEntry
+	140, // 18: agx.v1.PrepareLaunchRequest.environment_inputs:type_name -> agx.v1.PrepareLaunchRequest.EnvironmentInputsEntry
 	12,  // 19: agx.v1.ResolveResourcesResponse.snapshot:type_name -> agx.v1.Snapshot
 	14,  // 20: agx.v1.ResolveResourcesResponse.traces:type_name -> agx.v1.ResourceTrace
 	10,  // 21: agx.v1.ResolveResourcesResponse.diagnostics:type_name -> agx.v1.Diagnostic
 	19,  // 22: agx.v1.ResolveResourcesResponse.settings:type_name -> agx.v1.HarnessSetting
-	137, // 23: agx.v1.PrepareResourcesRequest.environment_inputs:type_name -> agx.v1.PrepareResourcesRequest.EnvironmentInputsEntry
+	141, // 23: agx.v1.PrepareResourcesRequest.environment_inputs:type_name -> agx.v1.PrepareResourcesRequest.EnvironmentInputsEntry
 	44,  // 24: agx.v1.PrepareResourcesResponse.launch:type_name -> agx.v1.Launch
 	34,  // 25: agx.v1.PrepareResourcesResponse.resources:type_name -> agx.v1.LeaseResources
 	12,  // 26: agx.v1.LeaseResources.snapshot:type_name -> agx.v1.Snapshot
 	38,  // 27: agx.v1.LeaseResources.content:type_name -> agx.v1.ResourceContent
 	41,  // 28: agx.v1.LeaseResources.mcp:type_name -> agx.v1.McpEndpoint
 	19,  // 29: agx.v1.LeaseResources.settings:type_name -> agx.v1.HarnessSetting
-	138, // 30: agx.v1.WatchResourcesRequest.environment_inputs:type_name -> agx.v1.WatchResourcesRequest.EnvironmentInputsEntry
+	142, // 30: agx.v1.WatchResourcesRequest.environment_inputs:type_name -> agx.v1.WatchResourcesRequest.EnvironmentInputsEntry
 	10,  // 31: agx.v1.ResourceWatchInvalid.diagnostics:type_name -> agx.v1.Diagnostic
 	34,  // 32: agx.v1.WatchResourcesResponse.resources:type_name -> agx.v1.LeaseResources
 	36,  // 33: agx.v1.WatchResourcesResponse.invalid:type_name -> agx.v1.ResourceWatchInvalid
 	39,  // 34: agx.v1.ResourceContent.skills:type_name -> agx.v1.SkillContent
-	40,  // 35: agx.v1.SkillContent.files:type_name -> agx.v1.ResourceFile
-	44,  // 36: agx.v1.PrepareLaunchResponse.launch:type_name -> agx.v1.Launch
-	43,  // 37: agx.v1.PrepareLaunchResponse.spawn:type_name -> agx.v1.SpawnPlan
-	139, // 38: agx.v1.SpawnPlan.environment_overrides:type_name -> agx.v1.SpawnPlan.EnvironmentOverridesEntry
-	3,   // 39: agx.v1.Launch.state:type_name -> agx.v1.Launch.State
-	151, // 40: agx.v1.Launch.expires_at:type_name -> google.protobuf.Timestamp
-	2,   // 41: agx.v1.Launch.kind:type_name -> agx.v1.Launch.Kind
-	12,  // 42: agx.v1.ResolveThreadResponse.snapshot:type_name -> agx.v1.Snapshot
-	140, // 43: agx.v1.PrepareThreadLaunchRequest.environment_inputs:type_name -> agx.v1.PrepareThreadLaunchRequest.EnvironmentInputsEntry
-	44,  // 44: agx.v1.PrepareThreadLaunchResponse.launch:type_name -> agx.v1.Launch
-	49,  // 45: agx.v1.PrepareThreadLaunchResponse.thread:type_name -> agx.v1.ThreadPlan
-	151, // 46: agx.v1.RenewLaunchResponse.expires_at:type_name -> google.protobuf.Timestamp
-	44,  // 47: agx.v1.AttachLaunchRequest.launch:type_name -> agx.v1.Launch
-	141, // 48: agx.v1.AttachLaunchRequest.environment_inputs:type_name -> agx.v1.AttachLaunchRequest.EnvironmentInputsEntry
-	53,  // 49: agx.v1.AttachLaunchRequest.threads:type_name -> agx.v1.AttachedThread
-	44,  // 50: agx.v1.AttachedThread.launch:type_name -> agx.v1.Launch
-	142, // 51: agx.v1.AttachedThread.environment_inputs:type_name -> agx.v1.AttachedThread.EnvironmentInputsEntry
-	151, // 52: agx.v1.AttachLaunchResponse.expires_at:type_name -> google.protobuf.Timestamp
-	4,   // 53: agx.v1.McpRuntime.state:type_name -> agx.v1.McpRuntime.State
-	10,  // 54: agx.v1.McpRuntime.diagnostics:type_name -> agx.v1.Diagnostic
-	44,  // 55: agx.v1.RuntimeView.launches:type_name -> agx.v1.Launch
-	59,  // 56: agx.v1.RuntimeView.mcp_servers:type_name -> agx.v1.McpRuntime
-	10,  // 57: agx.v1.RuntimeView.diagnostics:type_name -> agx.v1.Diagnostic
-	143, // 58: agx.v1.ListSessionsRequest.stores:type_name -> agx.v1.ListSessionsRequest.StoresEntry
-	151, // 59: agx.v1.StoredSession.started_at:type_name -> google.protobuf.Timestamp
-	151, // 60: agx.v1.StoredSession.updated_at:type_name -> google.protobuf.Timestamp
-	151, // 61: agx.v1.ProviderSession.started_at:type_name -> google.protobuf.Timestamp
-	151, // 62: agx.v1.ProviderSession.updated_at:type_name -> google.protobuf.Timestamp
-	64,  // 63: agx.v1.PublishSessionsRequest.source:type_name -> agx.v1.SessionSource
-	65,  // 64: agx.v1.PublishSessionsRequest.sessions:type_name -> agx.v1.ProviderSession
-	64,  // 65: agx.v1.ConnectSessionSourceRequest.source:type_name -> agx.v1.SessionSource
-	63,  // 66: agx.v1.ListSessionsResponse.sessions:type_name -> agx.v1.StoredSession
-	144, // 67: agx.v1.ListSessionsResponse.errors:type_name -> agx.v1.ListSessionsResponse.ErrorsEntry
-	60,  // 68: agx.v1.GetRuntimeResponse.runtime:type_name -> agx.v1.RuntimeView
-	60,  // 69: agx.v1.WatchRuntimeResponse.runtime:type_name -> agx.v1.RuntimeView
-	145, // 70: agx.v1.McpCallScope.environment_inputs:type_name -> agx.v1.McpCallScope.EnvironmentInputsEntry
-	77,  // 71: agx.v1.ListMcpProcessesResponse.processes:type_name -> agx.v1.McpProcess
-	151, // 72: agx.v1.McpProcess.started_at:type_name -> google.protobuf.Timestamp
-	151, // 73: agx.v1.McpProcess.stops_at:type_name -> google.protobuf.Timestamp
-	152, // 74: agx.v1.StopRequest.grace:type_name -> google.protobuf.Duration
-	74,  // 75: agx.v1.ListToolsRequest.scope:type_name -> agx.v1.McpCallScope
-	84,  // 76: agx.v1.ListToolsResponse.servers:type_name -> agx.v1.McpTools
-	5,   // 77: agx.v1.McpTools.load:type_name -> agx.v1.McpTools.Load
-	4,   // 78: agx.v1.McpTools.state:type_name -> agx.v1.McpRuntime.State
-	85,  // 79: agx.v1.McpTools.tools:type_name -> agx.v1.McpTool
-	74,  // 80: agx.v1.CallToolRequest.scope:type_name -> agx.v1.McpCallScope
-	90,  // 81: agx.v1.LoginResponse.started:type_name -> agx.v1.LoginStarted
-	91,  // 82: agx.v1.LoginResponse.finished:type_name -> agx.v1.LoginFinished
-	151, // 83: agx.v1.LoginStarted.expires_at:type_name -> google.protobuf.Timestamp
-	6,   // 84: agx.v1.LoginFinished.outcome:type_name -> agx.v1.LoginFinished.Outcome
-	96,  // 85: agx.v1.GetSecretStatusResponse.statuses:type_name -> agx.v1.SecretStatus
-	7,   // 86: agx.v1.SecretStatus.state:type_name -> agx.v1.SecretStatus.State
-	151, // 87: agx.v1.SecretStatus.expires_at:type_name -> google.protobuf.Timestamp
-	10,  // 88: agx.v1.SecretStatus.diagnostics:type_name -> agx.v1.Diagnostic
-	151, // 89: agx.v1.RotateSecretResponse.expires_at:type_name -> google.protobuf.Timestamp
-	9,   // 90: agx.v1.Definition.source:type_name -> agx.v1.SourceLocation
-	153, // 91: agx.v1.Definition.value:type_name -> google.protobuf.Value
-	101, // 92: agx.v1.ListDefinitionsResponse.definitions:type_name -> agx.v1.Definition
-	101, // 93: agx.v1.GetSkillResponse.definition:type_name -> agx.v1.Definition
-	109, // 94: agx.v1.ConfigChange.define:type_name -> agx.v1.DefineChange
-	110, // 95: agx.v1.ConfigChange.undefine:type_name -> agx.v1.UndefineChange
-	111, // 96: agx.v1.ConfigChange.enable:type_name -> agx.v1.SelectionChange
-	111, // 97: agx.v1.ConfigChange.disable:type_name -> agx.v1.SelectionChange
-	114, // 98: agx.v1.ConfigChange.add_package:type_name -> agx.v1.PackageSource
-	153, // 99: agx.v1.DefineChange.value:type_name -> google.protobuf.Value
-	108, // 100: agx.v1.UpdateConfigurationRequest.changes:type_name -> agx.v1.ConfigChange
-	119, // 101: agx.v1.ListSourceRefsResponse.refs:type_name -> agx.v1.SourceRef
-	114, // 102: agx.v1.PreviewSourceResponse.package:type_name -> agx.v1.PackageSource
-	124, // 103: agx.v1.PreviewSourceResponse.skills:type_name -> agx.v1.PreviewSkill
-	154, // 104: agx.v1.GetLocalConfigurationResponse.document:type_name -> google.protobuf.Struct
-	146, // 105: agx.v1.GetLocalConfigurationResponse.packages:type_name -> agx.v1.GetLocalConfigurationResponse.PackagesEntry
-	147, // 106: agx.v1.ResolvePassthroughRequest.environment_inputs:type_name -> agx.v1.ResolvePassthroughRequest.EnvironmentInputsEntry
-	148, // 107: agx.v1.ResolvePassthroughResponse.environment:type_name -> agx.v1.ResolvePassthroughResponse.EnvironmentEntry
-	149, // 108: agx.v1.ResolveClientCommandRequest.environment_inputs:type_name -> agx.v1.ResolveClientCommandRequest.EnvironmentInputsEntry
-	150, // 109: agx.v1.ResolveClientCommandResponse.environment:type_name -> agx.v1.ResolveClientCommandResponse.EnvironmentEntry
-	151, // 110: agx.v1.RecordLaunchRequest.started_at:type_name -> google.protobuf.Timestamp
-	151, // 111: agx.v1.RecordLaunchRequest.finished_at:type_name -> google.protobuf.Timestamp
-	129, // 112: agx.v1.GetLocalConfigurationResponse.PackagesEntry.value:type_name -> agx.v1.LocalPackageLock
-	127, // 113: agx.v1.ConfigurationService.GetLocalConfiguration:input_type -> agx.v1.GetLocalConfigurationRequest
-	130, // 114: agx.v1.ConfigurationService.ResolvePassthrough:input_type -> agx.v1.ResolvePassthroughRequest
-	132, // 115: agx.v1.ConfigurationService.ResolveClientCommand:input_type -> agx.v1.ResolveClientCommandRequest
-	15,  // 116: agx.v1.ConfigurationService.Validate:input_type -> agx.v1.ValidateRequest
-	17,  // 117: agx.v1.ConfigurationService.Resolve:input_type -> agx.v1.ResolveRequest
-	20,  // 118: agx.v1.ConfigurationService.GetConfiguration:input_type -> agx.v1.GetConfigurationRequest
-	23,  // 119: agx.v1.ConfigurationService.CompleteDirectory:input_type -> agx.v1.CompleteDirectoryRequest
-	102, // 120: agx.v1.ConfigurationService.ListDefinitions:input_type -> agx.v1.ListDefinitionsRequest
-	104, // 121: agx.v1.ConfigurationService.GetSkill:input_type -> agx.v1.GetSkillRequest
-	106, // 122: agx.v1.ConfigurationService.ReadFile:input_type -> agx.v1.ReadFileRequest
-	112, // 123: agx.v1.ConfigurationService.WriteResourceFile:input_type -> agx.v1.WriteResourceFileRequest
-	115, // 124: agx.v1.ConfigurationService.UpdateConfiguration:input_type -> agx.v1.UpdateConfigurationRequest
-	25,  // 125: agx.v1.PackageService.Install:input_type -> agx.v1.InstallRequest
-	122, // 126: agx.v1.PackageService.PreviewSource:input_type -> agx.v1.PreviewSourceRequest
-	125, // 127: agx.v1.PackageService.ReadPreviewFile:input_type -> agx.v1.ReadPreviewFileRequest
-	117, // 128: agx.v1.PackageService.ListSourceRefs:input_type -> agx.v1.ListSourceRefsRequest
-	120, // 129: agx.v1.PackageService.InspectSource:input_type -> agx.v1.InspectSourceRequest
-	134, // 130: agx.v1.LaunchService.RecordLaunch:input_type -> agx.v1.RecordLaunchRequest
-	29,  // 131: agx.v1.LaunchService.PrepareLaunch:input_type -> agx.v1.PrepareLaunchRequest
-	50,  // 132: agx.v1.LaunchService.RenewLaunch:input_type -> agx.v1.RenewLaunchRequest
-	55,  // 133: agx.v1.LaunchService.FinishLaunch:input_type -> agx.v1.FinishLaunchRequest
-	57,  // 134: agx.v1.LaunchService.RevokeLaunch:input_type -> agx.v1.RevokeLaunchRequest
-	45,  // 135: agx.v1.LaunchService.ResolveThread:input_type -> agx.v1.ResolveThreadRequest
-	47,  // 136: agx.v1.LaunchService.PrepareThreadLaunch:input_type -> agx.v1.PrepareThreadLaunchRequest
-	52,  // 137: agx.v1.LaunchService.AttachLaunch:input_type -> agx.v1.AttachLaunchRequest
-	30,  // 138: agx.v1.ResourceService.ResolveResources:input_type -> agx.v1.ResolveResourcesRequest
-	32,  // 139: agx.v1.ResourceService.PrepareResources:input_type -> agx.v1.PrepareResourcesRequest
-	35,  // 140: agx.v1.ResourceService.WatchResources:input_type -> agx.v1.WatchResourcesRequest
-	66,  // 141: agx.v1.SessionProviderService.PublishSessions:input_type -> agx.v1.PublishSessionsRequest
-	68,  // 142: agx.v1.SessionProviderService.ConnectSessionSource:input_type -> agx.v1.ConnectSessionSourceRequest
-	61,  // 143: agx.v1.RuntimeService.GetRuntime:input_type -> agx.v1.GetRuntimeRequest
-	72,  // 144: agx.v1.RuntimeService.WatchRuntime:input_type -> agx.v1.WatchRuntimeRequest
-	62,  // 145: agx.v1.RuntimeService.ListSessions:input_type -> agx.v1.ListSessionsRequest
-	82,  // 146: agx.v1.RuntimeService.ListTools:input_type -> agx.v1.ListToolsRequest
-	86,  // 147: agx.v1.RuntimeService.CallTool:input_type -> agx.v1.CallToolRequest
-	75,  // 148: agx.v1.RuntimeService.ListMcpProcesses:input_type -> agx.v1.ListMcpProcessesRequest
-	78,  // 149: agx.v1.RuntimeService.StopMcpProcess:input_type -> agx.v1.StopMcpProcessRequest
-	80,  // 150: agx.v1.RuntimeService.Stop:input_type -> agx.v1.StopRequest
-	88,  // 151: agx.v1.SecretService.Login:input_type -> agx.v1.LoginRequest
-	92,  // 152: agx.v1.SecretService.SetSecret:input_type -> agx.v1.SetSecretRequest
-	94,  // 153: agx.v1.SecretService.GetSecretStatus:input_type -> agx.v1.GetSecretStatusRequest
-	97,  // 154: agx.v1.SecretService.Logout:input_type -> agx.v1.LogoutRequest
-	99,  // 155: agx.v1.SecretService.RotateSecret:input_type -> agx.v1.RotateSecretRequest
-	128, // 156: agx.v1.ConfigurationService.GetLocalConfiguration:output_type -> agx.v1.GetLocalConfigurationResponse
-	131, // 157: agx.v1.ConfigurationService.ResolvePassthrough:output_type -> agx.v1.ResolvePassthroughResponse
-	133, // 158: agx.v1.ConfigurationService.ResolveClientCommand:output_type -> agx.v1.ResolveClientCommandResponse
-	16,  // 159: agx.v1.ConfigurationService.Validate:output_type -> agx.v1.ValidateResponse
-	18,  // 160: agx.v1.ConfigurationService.Resolve:output_type -> agx.v1.ResolveResponse
-	21,  // 161: agx.v1.ConfigurationService.GetConfiguration:output_type -> agx.v1.GetConfigurationResponse
-	24,  // 162: agx.v1.ConfigurationService.CompleteDirectory:output_type -> agx.v1.CompleteDirectoryResponse
-	103, // 163: agx.v1.ConfigurationService.ListDefinitions:output_type -> agx.v1.ListDefinitionsResponse
-	105, // 164: agx.v1.ConfigurationService.GetSkill:output_type -> agx.v1.GetSkillResponse
-	107, // 165: agx.v1.ConfigurationService.ReadFile:output_type -> agx.v1.ReadFileResponse
-	113, // 166: agx.v1.ConfigurationService.WriteResourceFile:output_type -> agx.v1.WriteResourceFileResponse
-	116, // 167: agx.v1.ConfigurationService.UpdateConfiguration:output_type -> agx.v1.UpdateConfigurationResponse
-	26,  // 168: agx.v1.PackageService.Install:output_type -> agx.v1.InstallResponse
-	123, // 169: agx.v1.PackageService.PreviewSource:output_type -> agx.v1.PreviewSourceResponse
-	126, // 170: agx.v1.PackageService.ReadPreviewFile:output_type -> agx.v1.ReadPreviewFileResponse
-	118, // 171: agx.v1.PackageService.ListSourceRefs:output_type -> agx.v1.ListSourceRefsResponse
-	121, // 172: agx.v1.PackageService.InspectSource:output_type -> agx.v1.InspectSourceResponse
-	135, // 173: agx.v1.LaunchService.RecordLaunch:output_type -> agx.v1.RecordLaunchResponse
-	42,  // 174: agx.v1.LaunchService.PrepareLaunch:output_type -> agx.v1.PrepareLaunchResponse
-	51,  // 175: agx.v1.LaunchService.RenewLaunch:output_type -> agx.v1.RenewLaunchResponse
-	56,  // 176: agx.v1.LaunchService.FinishLaunch:output_type -> agx.v1.FinishLaunchResponse
-	58,  // 177: agx.v1.LaunchService.RevokeLaunch:output_type -> agx.v1.RevokeLaunchResponse
-	46,  // 178: agx.v1.LaunchService.ResolveThread:output_type -> agx.v1.ResolveThreadResponse
-	48,  // 179: agx.v1.LaunchService.PrepareThreadLaunch:output_type -> agx.v1.PrepareThreadLaunchResponse
-	54,  // 180: agx.v1.LaunchService.AttachLaunch:output_type -> agx.v1.AttachLaunchResponse
-	31,  // 181: agx.v1.ResourceService.ResolveResources:output_type -> agx.v1.ResolveResourcesResponse
-	33,  // 182: agx.v1.ResourceService.PrepareResources:output_type -> agx.v1.PrepareResourcesResponse
-	37,  // 183: agx.v1.ResourceService.WatchResources:output_type -> agx.v1.WatchResourcesResponse
-	67,  // 184: agx.v1.SessionProviderService.PublishSessions:output_type -> agx.v1.PublishSessionsResponse
-	69,  // 185: agx.v1.SessionProviderService.ConnectSessionSource:output_type -> agx.v1.ConnectSessionSourceResponse
-	71,  // 186: agx.v1.RuntimeService.GetRuntime:output_type -> agx.v1.GetRuntimeResponse
-	73,  // 187: agx.v1.RuntimeService.WatchRuntime:output_type -> agx.v1.WatchRuntimeResponse
-	70,  // 188: agx.v1.RuntimeService.ListSessions:output_type -> agx.v1.ListSessionsResponse
-	83,  // 189: agx.v1.RuntimeService.ListTools:output_type -> agx.v1.ListToolsResponse
-	87,  // 190: agx.v1.RuntimeService.CallTool:output_type -> agx.v1.CallToolResponse
-	76,  // 191: agx.v1.RuntimeService.ListMcpProcesses:output_type -> agx.v1.ListMcpProcessesResponse
-	79,  // 192: agx.v1.RuntimeService.StopMcpProcess:output_type -> agx.v1.StopMcpProcessResponse
-	81,  // 193: agx.v1.RuntimeService.Stop:output_type -> agx.v1.StopResponse
-	89,  // 194: agx.v1.SecretService.Login:output_type -> agx.v1.LoginResponse
-	93,  // 195: agx.v1.SecretService.SetSecret:output_type -> agx.v1.SetSecretResponse
-	95,  // 196: agx.v1.SecretService.GetSecretStatus:output_type -> agx.v1.GetSecretStatusResponse
-	98,  // 197: agx.v1.SecretService.Logout:output_type -> agx.v1.LogoutResponse
-	100, // 198: agx.v1.SecretService.RotateSecret:output_type -> agx.v1.RotateSecretResponse
-	156, // [156:199] is the sub-list for method output_type
-	113, // [113:156] is the sub-list for method input_type
-	113, // [113:113] is the sub-list for extension type_name
-	113, // [113:113] is the sub-list for extension extendee
-	0,   // [0:113] is the sub-list for field type_name
+	136, // 35: agx.v1.ResourceContent.system_prompts:type_name -> agx.v1.SystemPromptEdit
+	40,  // 36: agx.v1.SkillContent.files:type_name -> agx.v1.ResourceFile
+	44,  // 37: agx.v1.PrepareLaunchResponse.launch:type_name -> agx.v1.Launch
+	43,  // 38: agx.v1.PrepareLaunchResponse.spawn:type_name -> agx.v1.SpawnPlan
+	143, // 39: agx.v1.SpawnPlan.environment_overrides:type_name -> agx.v1.SpawnPlan.EnvironmentOverridesEntry
+	136, // 40: agx.v1.SpawnPlan.host_system_prompts:type_name -> agx.v1.SystemPromptEdit
+	3,   // 41: agx.v1.Launch.state:type_name -> agx.v1.Launch.State
+	155, // 42: agx.v1.Launch.expires_at:type_name -> google.protobuf.Timestamp
+	2,   // 43: agx.v1.Launch.kind:type_name -> agx.v1.Launch.Kind
+	12,  // 44: agx.v1.ResolveThreadResponse.snapshot:type_name -> agx.v1.Snapshot
+	144, // 45: agx.v1.PrepareThreadLaunchRequest.environment_inputs:type_name -> agx.v1.PrepareThreadLaunchRequest.EnvironmentInputsEntry
+	44,  // 46: agx.v1.PrepareThreadLaunchResponse.launch:type_name -> agx.v1.Launch
+	49,  // 47: agx.v1.PrepareThreadLaunchResponse.thread:type_name -> agx.v1.ThreadPlan
+	136, // 48: agx.v1.ThreadPlan.system_prompts:type_name -> agx.v1.SystemPromptEdit
+	155, // 49: agx.v1.RenewLaunchResponse.expires_at:type_name -> google.protobuf.Timestamp
+	44,  // 50: agx.v1.AttachLaunchRequest.launch:type_name -> agx.v1.Launch
+	145, // 51: agx.v1.AttachLaunchRequest.environment_inputs:type_name -> agx.v1.AttachLaunchRequest.EnvironmentInputsEntry
+	53,  // 52: agx.v1.AttachLaunchRequest.threads:type_name -> agx.v1.AttachedThread
+	44,  // 53: agx.v1.AttachedThread.launch:type_name -> agx.v1.Launch
+	146, // 54: agx.v1.AttachedThread.environment_inputs:type_name -> agx.v1.AttachedThread.EnvironmentInputsEntry
+	155, // 55: agx.v1.AttachLaunchResponse.expires_at:type_name -> google.protobuf.Timestamp
+	4,   // 56: agx.v1.McpRuntime.state:type_name -> agx.v1.McpRuntime.State
+	10,  // 57: agx.v1.McpRuntime.diagnostics:type_name -> agx.v1.Diagnostic
+	44,  // 58: agx.v1.RuntimeView.launches:type_name -> agx.v1.Launch
+	59,  // 59: agx.v1.RuntimeView.mcp_servers:type_name -> agx.v1.McpRuntime
+	10,  // 60: agx.v1.RuntimeView.diagnostics:type_name -> agx.v1.Diagnostic
+	147, // 61: agx.v1.ListSessionsRequest.stores:type_name -> agx.v1.ListSessionsRequest.StoresEntry
+	155, // 62: agx.v1.StoredSession.started_at:type_name -> google.protobuf.Timestamp
+	155, // 63: agx.v1.StoredSession.updated_at:type_name -> google.protobuf.Timestamp
+	155, // 64: agx.v1.ProviderSession.started_at:type_name -> google.protobuf.Timestamp
+	155, // 65: agx.v1.ProviderSession.updated_at:type_name -> google.protobuf.Timestamp
+	64,  // 66: agx.v1.PublishSessionsRequest.source:type_name -> agx.v1.SessionSource
+	65,  // 67: agx.v1.PublishSessionsRequest.sessions:type_name -> agx.v1.ProviderSession
+	64,  // 68: agx.v1.ConnectSessionSourceRequest.source:type_name -> agx.v1.SessionSource
+	63,  // 69: agx.v1.ListSessionsResponse.sessions:type_name -> agx.v1.StoredSession
+	148, // 70: agx.v1.ListSessionsResponse.errors:type_name -> agx.v1.ListSessionsResponse.ErrorsEntry
+	60,  // 71: agx.v1.GetRuntimeResponse.runtime:type_name -> agx.v1.RuntimeView
+	60,  // 72: agx.v1.WatchRuntimeResponse.runtime:type_name -> agx.v1.RuntimeView
+	149, // 73: agx.v1.McpCallScope.environment_inputs:type_name -> agx.v1.McpCallScope.EnvironmentInputsEntry
+	77,  // 74: agx.v1.ListMcpProcessesResponse.processes:type_name -> agx.v1.McpProcess
+	155, // 75: agx.v1.McpProcess.started_at:type_name -> google.protobuf.Timestamp
+	155, // 76: agx.v1.McpProcess.stops_at:type_name -> google.protobuf.Timestamp
+	156, // 77: agx.v1.StopRequest.grace:type_name -> google.protobuf.Duration
+	74,  // 78: agx.v1.ListToolsRequest.scope:type_name -> agx.v1.McpCallScope
+	84,  // 79: agx.v1.ListToolsResponse.servers:type_name -> agx.v1.McpTools
+	5,   // 80: agx.v1.McpTools.load:type_name -> agx.v1.McpTools.Load
+	4,   // 81: agx.v1.McpTools.state:type_name -> agx.v1.McpRuntime.State
+	85,  // 82: agx.v1.McpTools.tools:type_name -> agx.v1.McpTool
+	74,  // 83: agx.v1.CallToolRequest.scope:type_name -> agx.v1.McpCallScope
+	90,  // 84: agx.v1.LoginResponse.started:type_name -> agx.v1.LoginStarted
+	91,  // 85: agx.v1.LoginResponse.finished:type_name -> agx.v1.LoginFinished
+	155, // 86: agx.v1.LoginStarted.expires_at:type_name -> google.protobuf.Timestamp
+	6,   // 87: agx.v1.LoginFinished.outcome:type_name -> agx.v1.LoginFinished.Outcome
+	96,  // 88: agx.v1.GetSecretStatusResponse.statuses:type_name -> agx.v1.SecretStatus
+	7,   // 89: agx.v1.SecretStatus.state:type_name -> agx.v1.SecretStatus.State
+	155, // 90: agx.v1.SecretStatus.expires_at:type_name -> google.protobuf.Timestamp
+	10,  // 91: agx.v1.SecretStatus.diagnostics:type_name -> agx.v1.Diagnostic
+	155, // 92: agx.v1.RotateSecretResponse.expires_at:type_name -> google.protobuf.Timestamp
+	9,   // 93: agx.v1.Definition.source:type_name -> agx.v1.SourceLocation
+	157, // 94: agx.v1.Definition.value:type_name -> google.protobuf.Value
+	101, // 95: agx.v1.ListDefinitionsResponse.definitions:type_name -> agx.v1.Definition
+	101, // 96: agx.v1.GetSkillResponse.definition:type_name -> agx.v1.Definition
+	109, // 97: agx.v1.ConfigChange.define:type_name -> agx.v1.DefineChange
+	110, // 98: agx.v1.ConfigChange.undefine:type_name -> agx.v1.UndefineChange
+	111, // 99: agx.v1.ConfigChange.enable:type_name -> agx.v1.SelectionChange
+	111, // 100: agx.v1.ConfigChange.disable:type_name -> agx.v1.SelectionChange
+	114, // 101: agx.v1.ConfigChange.add_package:type_name -> agx.v1.PackageSource
+	157, // 102: agx.v1.DefineChange.value:type_name -> google.protobuf.Value
+	108, // 103: agx.v1.UpdateConfigurationRequest.changes:type_name -> agx.v1.ConfigChange
+	119, // 104: agx.v1.ListSourceRefsResponse.refs:type_name -> agx.v1.SourceRef
+	114, // 105: agx.v1.PreviewSourceResponse.package:type_name -> agx.v1.PackageSource
+	124, // 106: agx.v1.PreviewSourceResponse.skills:type_name -> agx.v1.PreviewSkill
+	158, // 107: agx.v1.GetLocalConfigurationResponse.document:type_name -> google.protobuf.Struct
+	150, // 108: agx.v1.GetLocalConfigurationResponse.packages:type_name -> agx.v1.GetLocalConfigurationResponse.PackagesEntry
+	151, // 109: agx.v1.ResolvePassthroughRequest.environment_inputs:type_name -> agx.v1.ResolvePassthroughRequest.EnvironmentInputsEntry
+	152, // 110: agx.v1.ResolvePassthroughResponse.environment:type_name -> agx.v1.ResolvePassthroughResponse.EnvironmentEntry
+	153, // 111: agx.v1.ResolveClientCommandRequest.environment_inputs:type_name -> agx.v1.ResolveClientCommandRequest.EnvironmentInputsEntry
+	154, // 112: agx.v1.ResolveClientCommandResponse.environment:type_name -> agx.v1.ResolveClientCommandResponse.EnvironmentEntry
+	155, // 113: agx.v1.RecordLaunchRequest.started_at:type_name -> google.protobuf.Timestamp
+	155, // 114: agx.v1.RecordLaunchRequest.finished_at:type_name -> google.protobuf.Timestamp
+	137, // 115: agx.v1.SystemPromptEdit.patch:type_name -> agx.v1.SystemPromptOp
+	129, // 116: agx.v1.GetLocalConfigurationResponse.PackagesEntry.value:type_name -> agx.v1.LocalPackageLock
+	127, // 117: agx.v1.ConfigurationService.GetLocalConfiguration:input_type -> agx.v1.GetLocalConfigurationRequest
+	130, // 118: agx.v1.ConfigurationService.ResolvePassthrough:input_type -> agx.v1.ResolvePassthroughRequest
+	132, // 119: agx.v1.ConfigurationService.ResolveClientCommand:input_type -> agx.v1.ResolveClientCommandRequest
+	15,  // 120: agx.v1.ConfigurationService.Validate:input_type -> agx.v1.ValidateRequest
+	17,  // 121: agx.v1.ConfigurationService.Resolve:input_type -> agx.v1.ResolveRequest
+	20,  // 122: agx.v1.ConfigurationService.GetConfiguration:input_type -> agx.v1.GetConfigurationRequest
+	23,  // 123: agx.v1.ConfigurationService.CompleteDirectory:input_type -> agx.v1.CompleteDirectoryRequest
+	102, // 124: agx.v1.ConfigurationService.ListDefinitions:input_type -> agx.v1.ListDefinitionsRequest
+	104, // 125: agx.v1.ConfigurationService.GetSkill:input_type -> agx.v1.GetSkillRequest
+	106, // 126: agx.v1.ConfigurationService.ReadFile:input_type -> agx.v1.ReadFileRequest
+	112, // 127: agx.v1.ConfigurationService.WriteResourceFile:input_type -> agx.v1.WriteResourceFileRequest
+	115, // 128: agx.v1.ConfigurationService.UpdateConfiguration:input_type -> agx.v1.UpdateConfigurationRequest
+	25,  // 129: agx.v1.PackageService.Install:input_type -> agx.v1.InstallRequest
+	122, // 130: agx.v1.PackageService.PreviewSource:input_type -> agx.v1.PreviewSourceRequest
+	125, // 131: agx.v1.PackageService.ReadPreviewFile:input_type -> agx.v1.ReadPreviewFileRequest
+	117, // 132: agx.v1.PackageService.ListSourceRefs:input_type -> agx.v1.ListSourceRefsRequest
+	120, // 133: agx.v1.PackageService.InspectSource:input_type -> agx.v1.InspectSourceRequest
+	134, // 134: agx.v1.LaunchService.RecordLaunch:input_type -> agx.v1.RecordLaunchRequest
+	29,  // 135: agx.v1.LaunchService.PrepareLaunch:input_type -> agx.v1.PrepareLaunchRequest
+	50,  // 136: agx.v1.LaunchService.RenewLaunch:input_type -> agx.v1.RenewLaunchRequest
+	55,  // 137: agx.v1.LaunchService.FinishLaunch:input_type -> agx.v1.FinishLaunchRequest
+	57,  // 138: agx.v1.LaunchService.RevokeLaunch:input_type -> agx.v1.RevokeLaunchRequest
+	45,  // 139: agx.v1.LaunchService.ResolveThread:input_type -> agx.v1.ResolveThreadRequest
+	47,  // 140: agx.v1.LaunchService.PrepareThreadLaunch:input_type -> agx.v1.PrepareThreadLaunchRequest
+	52,  // 141: agx.v1.LaunchService.AttachLaunch:input_type -> agx.v1.AttachLaunchRequest
+	138, // 142: agx.v1.LaunchService.PlanThreadSystemPrompt:input_type -> agx.v1.PlanThreadSystemPromptRequest
+	30,  // 143: agx.v1.ResourceService.ResolveResources:input_type -> agx.v1.ResolveResourcesRequest
+	32,  // 144: agx.v1.ResourceService.PrepareResources:input_type -> agx.v1.PrepareResourcesRequest
+	35,  // 145: agx.v1.ResourceService.WatchResources:input_type -> agx.v1.WatchResourcesRequest
+	66,  // 146: agx.v1.SessionProviderService.PublishSessions:input_type -> agx.v1.PublishSessionsRequest
+	68,  // 147: agx.v1.SessionProviderService.ConnectSessionSource:input_type -> agx.v1.ConnectSessionSourceRequest
+	61,  // 148: agx.v1.RuntimeService.GetRuntime:input_type -> agx.v1.GetRuntimeRequest
+	72,  // 149: agx.v1.RuntimeService.WatchRuntime:input_type -> agx.v1.WatchRuntimeRequest
+	62,  // 150: agx.v1.RuntimeService.ListSessions:input_type -> agx.v1.ListSessionsRequest
+	82,  // 151: agx.v1.RuntimeService.ListTools:input_type -> agx.v1.ListToolsRequest
+	86,  // 152: agx.v1.RuntimeService.CallTool:input_type -> agx.v1.CallToolRequest
+	75,  // 153: agx.v1.RuntimeService.ListMcpProcesses:input_type -> agx.v1.ListMcpProcessesRequest
+	78,  // 154: agx.v1.RuntimeService.StopMcpProcess:input_type -> agx.v1.StopMcpProcessRequest
+	80,  // 155: agx.v1.RuntimeService.Stop:input_type -> agx.v1.StopRequest
+	88,  // 156: agx.v1.SecretService.Login:input_type -> agx.v1.LoginRequest
+	92,  // 157: agx.v1.SecretService.SetSecret:input_type -> agx.v1.SetSecretRequest
+	94,  // 158: agx.v1.SecretService.GetSecretStatus:input_type -> agx.v1.GetSecretStatusRequest
+	97,  // 159: agx.v1.SecretService.Logout:input_type -> agx.v1.LogoutRequest
+	99,  // 160: agx.v1.SecretService.RotateSecret:input_type -> agx.v1.RotateSecretRequest
+	128, // 161: agx.v1.ConfigurationService.GetLocalConfiguration:output_type -> agx.v1.GetLocalConfigurationResponse
+	131, // 162: agx.v1.ConfigurationService.ResolvePassthrough:output_type -> agx.v1.ResolvePassthroughResponse
+	133, // 163: agx.v1.ConfigurationService.ResolveClientCommand:output_type -> agx.v1.ResolveClientCommandResponse
+	16,  // 164: agx.v1.ConfigurationService.Validate:output_type -> agx.v1.ValidateResponse
+	18,  // 165: agx.v1.ConfigurationService.Resolve:output_type -> agx.v1.ResolveResponse
+	21,  // 166: agx.v1.ConfigurationService.GetConfiguration:output_type -> agx.v1.GetConfigurationResponse
+	24,  // 167: agx.v1.ConfigurationService.CompleteDirectory:output_type -> agx.v1.CompleteDirectoryResponse
+	103, // 168: agx.v1.ConfigurationService.ListDefinitions:output_type -> agx.v1.ListDefinitionsResponse
+	105, // 169: agx.v1.ConfigurationService.GetSkill:output_type -> agx.v1.GetSkillResponse
+	107, // 170: agx.v1.ConfigurationService.ReadFile:output_type -> agx.v1.ReadFileResponse
+	113, // 171: agx.v1.ConfigurationService.WriteResourceFile:output_type -> agx.v1.WriteResourceFileResponse
+	116, // 172: agx.v1.ConfigurationService.UpdateConfiguration:output_type -> agx.v1.UpdateConfigurationResponse
+	26,  // 173: agx.v1.PackageService.Install:output_type -> agx.v1.InstallResponse
+	123, // 174: agx.v1.PackageService.PreviewSource:output_type -> agx.v1.PreviewSourceResponse
+	126, // 175: agx.v1.PackageService.ReadPreviewFile:output_type -> agx.v1.ReadPreviewFileResponse
+	118, // 176: agx.v1.PackageService.ListSourceRefs:output_type -> agx.v1.ListSourceRefsResponse
+	121, // 177: agx.v1.PackageService.InspectSource:output_type -> agx.v1.InspectSourceResponse
+	135, // 178: agx.v1.LaunchService.RecordLaunch:output_type -> agx.v1.RecordLaunchResponse
+	42,  // 179: agx.v1.LaunchService.PrepareLaunch:output_type -> agx.v1.PrepareLaunchResponse
+	51,  // 180: agx.v1.LaunchService.RenewLaunch:output_type -> agx.v1.RenewLaunchResponse
+	56,  // 181: agx.v1.LaunchService.FinishLaunch:output_type -> agx.v1.FinishLaunchResponse
+	58,  // 182: agx.v1.LaunchService.RevokeLaunch:output_type -> agx.v1.RevokeLaunchResponse
+	46,  // 183: agx.v1.LaunchService.ResolveThread:output_type -> agx.v1.ResolveThreadResponse
+	48,  // 184: agx.v1.LaunchService.PrepareThreadLaunch:output_type -> agx.v1.PrepareThreadLaunchResponse
+	54,  // 185: agx.v1.LaunchService.AttachLaunch:output_type -> agx.v1.AttachLaunchResponse
+	139, // 186: agx.v1.LaunchService.PlanThreadSystemPrompt:output_type -> agx.v1.PlanThreadSystemPromptResponse
+	31,  // 187: agx.v1.ResourceService.ResolveResources:output_type -> agx.v1.ResolveResourcesResponse
+	33,  // 188: agx.v1.ResourceService.PrepareResources:output_type -> agx.v1.PrepareResourcesResponse
+	37,  // 189: agx.v1.ResourceService.WatchResources:output_type -> agx.v1.WatchResourcesResponse
+	67,  // 190: agx.v1.SessionProviderService.PublishSessions:output_type -> agx.v1.PublishSessionsResponse
+	69,  // 191: agx.v1.SessionProviderService.ConnectSessionSource:output_type -> agx.v1.ConnectSessionSourceResponse
+	71,  // 192: agx.v1.RuntimeService.GetRuntime:output_type -> agx.v1.GetRuntimeResponse
+	73,  // 193: agx.v1.RuntimeService.WatchRuntime:output_type -> agx.v1.WatchRuntimeResponse
+	70,  // 194: agx.v1.RuntimeService.ListSessions:output_type -> agx.v1.ListSessionsResponse
+	83,  // 195: agx.v1.RuntimeService.ListTools:output_type -> agx.v1.ListToolsResponse
+	87,  // 196: agx.v1.RuntimeService.CallTool:output_type -> agx.v1.CallToolResponse
+	76,  // 197: agx.v1.RuntimeService.ListMcpProcesses:output_type -> agx.v1.ListMcpProcessesResponse
+	79,  // 198: agx.v1.RuntimeService.StopMcpProcess:output_type -> agx.v1.StopMcpProcessResponse
+	81,  // 199: agx.v1.RuntimeService.Stop:output_type -> agx.v1.StopResponse
+	89,  // 200: agx.v1.SecretService.Login:output_type -> agx.v1.LoginResponse
+	93,  // 201: agx.v1.SecretService.SetSecret:output_type -> agx.v1.SetSecretResponse
+	95,  // 202: agx.v1.SecretService.GetSecretStatus:output_type -> agx.v1.GetSecretStatusResponse
+	98,  // 203: agx.v1.SecretService.Logout:output_type -> agx.v1.LogoutResponse
+	100, // 204: agx.v1.SecretService.RotateSecret:output_type -> agx.v1.RotateSecretResponse
+	161, // [161:205] is the sub-list for method output_type
+	117, // [117:161] is the sub-list for method input_type
+	117, // [117:117] is the sub-list for extension type_name
+	117, // [117:117] is the sub-list for extension extendee
+	0,   // [0:117] is the sub-list for field type_name
 }
 
 func init() { file_agx_v1_agx_proto_init() }
@@ -9634,6 +10042,7 @@ func file_agx_v1_agx_proto_init() {
 		(*ResourceRef_SkillId)(nil),
 		(*ResourceRef_InstructionsId)(nil),
 		(*ResourceRef_McpId)(nil),
+		(*ResourceRef_SystemPromptId)(nil),
 	}
 	file_agx_v1_agx_proto_msgTypes[18].OneofWrappers = []any{
 		(*InstallResponse_Progress)(nil),
@@ -9668,7 +10077,7 @@ func file_agx_v1_agx_proto_init() {
 			GoPackagePath: reflect.TypeOf(x{}).PkgPath(),
 			RawDescriptor: unsafe.Slice(unsafe.StringData(file_agx_v1_agx_proto_rawDesc), len(file_agx_v1_agx_proto_rawDesc)),
 			NumEnums:      8,
-			NumMessages:   143,
+			NumMessages:   147,
 			NumExtensions: 0,
 			NumServices:   7,
 		},

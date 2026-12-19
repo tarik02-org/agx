@@ -30,6 +30,7 @@ import (
 	"github.com/tarik02-org/agx/internal/cli/ui"
 	"github.com/tarik02-org/agx/internal/config"
 	"github.com/tarik02-org/agx/internal/platform"
+	"github.com/tarik02-org/agx/internal/sysprompt"
 )
 
 // wrapperPID holds, in a harness's environment, the PID of the agx wrapper that started it. agx
@@ -421,7 +422,13 @@ func Run(
 		})
 	}
 	var connect streams
-	if prompt := p.Spawn.InitializeSystemPrompt; prompt != "" {
+	initialize := claude.Initialize{
+		Prompt: p.Spawn.InitializeSystemPrompt,
+		Host:   sysprompt.FromProto(p.Spawn.HostSystemPrompts),
+		Base:   p.Spawn.InitializeBaseSystemPrompt,
+		Warn:   func(message string) { ui.Diagnose(ui.Warn, "%s", message) },
+	}
+	if initialize.Prompt != "" || len(initialize.Host) > 0 || initialize.Base != "" {
 		connect = func(cmd *exec.Cmd) (func(), error) {
 			input, err := cmd.StdinPipe()
 			if err != nil {
@@ -430,7 +437,7 @@ func Run(
 			return func() {
 				go func() {
 					// The harness ends on its own when it stops reading; its input closing is all that matters.
-					_ = claude.RelayInput(input, os.Stdin, prompt)
+					_ = claude.RelayInput(input, os.Stdin, initialize)
 					_ = input.Close()
 				}()
 			}, nil

@@ -14,6 +14,7 @@ import (
 	"github.com/tarik02-org/agx/internal/adapters"
 	"github.com/tarik02-org/agx/internal/config"
 	"github.com/tarik02-org/agx/internal/securefs"
+	"github.com/tarik02-org/agx/internal/sysprompt"
 )
 
 // threadParent is a launch whose harness process serves many threads, with what preparing one
@@ -183,6 +184,7 @@ func (s *Server) PrepareThreadLaunch(
 			ConfigJson:      string(overrides),
 			Instructions:    plan.Instructions,
 			DisabledPlugins: plan.DisabledPlugins,
+			SystemPrompts:   sysprompt.ToProto(plan.SystemPrompts),
 		},
 		Warnings: plan.Warnings,
 		Grant:    grant,

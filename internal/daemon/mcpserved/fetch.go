@@ -5,6 +5,7 @@ package mcpserved
 import (
 	"context"
 	"errors"
+	"reflect"
 	"sync"
 	"time"
 
@@ -15,6 +16,7 @@ import (
 	"github.com/tarik02-org/agx/internal/mcpinstructions"
 	"github.com/tarik02-org/agx/internal/mcpruntime"
 	"github.com/tarik02-org/agx/internal/mcpskills"
+	"github.com/tarik02-org/agx/internal/mcpsysprompts"
 )
 
 const (
@@ -36,10 +38,11 @@ type Fetcher struct {
 	// fetched is told of each fetch that changed what launches take.
 	fetched func()
 	// uses lists what running launches use.
-	uses               func() []Use
-	skillFetches       fetches
-	instructionFetches fetches
-	watches            watches
+	uses                func() []Use
+	skillFetches        fetches
+	instructionFetches  fetches
+	systemPromptFetches fetches
+	watches             watches
 }
 
 // Use is a running launch's snapshot, endpoints and life.
@@ -100,7 +103,9 @@ func (f *Fetcher) With(
 	wait bool,
 ) *config.Snapshot {
 	skillServers, instructionServers := snapshot.MCPSkillServers(), snapshot.MCPInstructionsServers()
+	systemPromptServers := snapshot.MCPSystemPromptServers()
 	skills, instructions := mcpskills.NewStore(f.cache), mcpinstructions.NewStore(f.cache)
+	systemPrompts := mcpsysprompts.NewStore(f.cache)
 	waiting := []<-chan struct{}{}
 	definitions := map[config.ID]config.MCPServer{}
 	for _, id := range instructionServers {
@@ -140,6 +145,22 @@ func (f *Fetcher) With(
 			waiting = append(waiting, done)
 		}
 	}
+	for _, id := range systemPromptServers {
+		endpoint := endpoints[id]
+		definition, ok := definitions[id]
+		if !ok {
+			definition = skillDefinition(snapshot, id, endpoint)
+			definitions[id] = definition
+		}
+		entry, ok := systemPrompts.Load(id, definition)
+		if endpoint == nil || ok && time.Since(entry.Attempted) < mcpSkillsFresh {
+			continue
+		}
+		done, _ := f.fetchSystemPrompts(life, systemPrompts, id, definition, endpoint)
+		if wait && entry.Fetched.IsZero() {
+			waiting = append(waiting, done)
+		}
+	}
 	if len(waiting) > 0 {
 		deadline := time.NewTimer(mcpSkillsWait)
 		defer deadline.Stop()
@@ -171,6 +192,15 @@ func (f *Fetcher) With(
 			}
 		}
 		snapshot = mcpinstructions.With(snapshot, entries)
+	}
+	if len(systemPromptServers) > 0 {
+		entries := map[config.ID]mcpsysprompts.Entry{}
+		for _, id := range systemPromptServers {
+			if entry, ok := systemPrompts.Load(id, definitions[id]); ok && !entry.Fetched.IsZero() {
+				entries[id] = entry
+			}
+		}
+		snapshot = mcpsysprompts.With(snapshot, entries)
 	}
 	delivered := mcpinstructions.Delivered(snapshot)
 	for id, endpoint := range endpoints {
@@ -229,6 +259,32 @@ func (f *Fetcher) fetchInstructions(
 		saved, saveErr := store.Save(id, definition, text, err, needsLogin, time.Now())
 		// Only changed instructions need leases to take them.
 		if saveErr == nil && (saved.Instructions != previous.Instructions || saved.Error != previous.Error) {
+			f.fetched()
+		}
+	})
+}
+
+// fetchSystemPrompts is fetchSkills for the system prompt edits of server id.
+func (f *Fetcher) fetchSystemPrompts(
+	life context.Context,
+	store mcpsysprompts.Store,
+	id config.ID,
+	definition config.MCPServer,
+	endpoint *mcpruntime.Endpoint,
+) (done <-chan struct{}, started bool) {
+	return f.systemPromptFetches.start(config.Digest([]any{id, definition}), func() {
+		ctx, cancel := context.WithTimeout(life, mcpSkillsTimeout)
+		defer cancel()
+		client, closeClient := mcpclient.HTTPClient(endpoint)
+		edits, err := mcpsysprompts.Fetch(ctx, client, mcpclient.URL)
+		closeClient()
+		if life.Err() != nil {
+			return
+		}
+		needsLogin, err := fetchFailure(ctx, id, definition, endpoint, err)
+		previous, _ := store.Load(id, definition)
+		saved, saveErr := store.Save(id, definition, edits, err, needsLogin, time.Now())
+		if saveErr == nil && (!reflect.DeepEqual(saved.Edits, previous.Edits) || saved.Error != previous.Error) {
 			f.fetched()
 		}
 	})

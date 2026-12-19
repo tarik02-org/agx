@@ -22,6 +22,7 @@ import (
 	"github.com/tarik02-org/agx/internal/launchcontext"
 	"github.com/tarik02-org/agx/internal/mcpruntime"
 	"github.com/tarik02-org/agx/internal/securefs"
+	"github.com/tarik02-org/agx/internal/sysprompt"
 )
 
 func (s *Server) PrepareLaunch(
@@ -131,11 +132,13 @@ func (s *Server) PrepareLaunch(
 	response := &v1.PrepareLaunchResponse{
 		Launch: proto.Clone(view).(*v1.Launch),
 		Spawn: &v1.SpawnPlan{
-			Arguments:              plan.Arguments,
-			Directory:              plan.Directory,
-			EnvironmentOverrides:   plan.Environment,
-			UnsetEnvironment:       plan.Unset,
-			InitializeSystemPrompt: plan.InitializeSystemPrompt,
+			Arguments:                  plan.Arguments,
+			Directory:                  plan.Directory,
+			EnvironmentOverrides:       plan.Environment,
+			UnsetEnvironment:           plan.Unset,
+			InitializeSystemPrompt:     plan.InitializeSystemPrompt,
+			HostSystemPrompts:          sysprompt.ToProto(plan.HostSystemPrompts),
+			InitializeBaseSystemPrompt: plan.InitializeBaseSystemPrompt,
 		},
 		LifecycleToken:    lifecycle,
 		RenewAfterSeconds: uint32(b.config.Daemon.RenewSeconds),
@@ -145,6 +148,7 @@ func (s *Server) PrepareLaunch(
 		discard()
 		return nil, err
 	}
+	s.pushCaptured(launchCtx, snapshot, endpoints, plan.Captured)
 	return connect.NewResponse(response), nil
 }
 

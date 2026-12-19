@@ -8,6 +8,7 @@ import (
 	"testing"
 
 	"github.com/tarik02-org/agx/internal/adapters/relay/relaytest"
+	"github.com/tarik02-org/agx/internal/sysprompt"
 )
 
 // server is the MCP server a launch in directory gives its sessions.
@@ -314,4 +315,78 @@ func TestRelayRefusedSystemPrompt(t *testing.T) {
 		!strings.Contains(warnings[0], "refused the system prompt") {
 		t.Errorf("warnings = %q", warnings)
 	}
+}
+
+func TestRelaySystemPromptEdits(t *testing.T) {
+	if runtime.GOOS == "windows" {
+		t.Skip("the scripted protocol uses POSIX paths")
+	}
+	host := func(edits ...sysprompt.Edit) *relaytest.Host {
+		return &relaytest.Host{Instructions: func(string) string { return "AGX" }, SystemPrompts: edits}
+	}
+	hostPatch := sysprompt.Edit{ID: "h", Target: sysprompt.TargetHost, Mode: sysprompt.ModePatch, Patch: []sysprompt.Op{
+		{Op: sysprompt.OpReplace, Match: "chatty", With: "terse"},
+	}}
+	replace := sysprompt.Edit{ID: "r", Target: sysprompt.TargetBase, Mode: sysprompt.ModeReplace, Text: "Whole."}
+	appendNote := sysprompt.Edit{
+		ID:     "a",
+		Target: sysprompt.TargetBase,
+		Mode:   sysprompt.ModeAppend,
+		Text:   "Note.",
+		Order:  1,
+	}
+	prepend := sysprompt.Edit{ID: "p", Target: sysprompt.TargetBase, Mode: sysprompt.ModePrepend, Text: "First."}
+	override := `{"protocolVersion":1,"agentCapabilities":{"sessionCapabilities":{"systemPrompt":{"mode":{"override":{}}}}}}`
+	appendOnly := `{"protocolVersion":1,"agentCapabilities":{"sessionCapabilities":{"systemPrompt":{}}}}`
+
+	t.Run("host edits and a replacement the agent overrides with", func(t *testing.T) {
+		s := relaytest.Start(t, host(hostPatch, replace, appendNote), run)
+		initialize(s, override)
+		s.Expect(
+			s.Client(`{"jsonrpc":"2.0","id":1,"method":"session/new","params":{"cwd":"/a",`+
+				`"systemPrompt":{"mode":"append","content":[{"type":"text","text":"Be chatty."}]}}}`),
+			`{"jsonrpc":"2.0","id":1,"method":"session/new","params":{"cwd":"/a",`+
+				`"systemPrompt":{"mode":"override","content":[{"type":"text","text":"Whole.\n\nNote."},`+
+				`{"type":"text","text":"Be terse."},{"type":"text","text":"AGX"}]}}}`,
+		)
+		if w := s.Host.Warnings(); len(w) != 0 {
+			t.Errorf("warnings %q", w)
+		}
+	})
+
+	t.Run("an agent without override keeps its prompt and gets appends", func(t *testing.T) {
+		s := relaytest.Start(t, host(appendNote), run)
+		initialize(s, appendOnly)
+		s.Expect(
+			s.Client(`{"jsonrpc":"2.0","id":1,"method":"session/new","params":{"cwd":"/a"}}`),
+			`{"jsonrpc":"2.0","id":1,"method":"session/new","params":{"cwd":"/a",`+
+				`"systemPrompt":{"mode":"append","content":[{"type":"text","text":"AGX\n\nNote."}]}}}`,
+		)
+	})
+
+	t.Run("replacements, prepends and resumed sessions", func(t *testing.T) {
+		s := relaytest.Start(t, host(replace, prepend), run)
+		initialize(s, appendOnly)
+		s.Expect(
+			s.Client(`{"jsonrpc":"2.0","id":1,"method":"session/new","params":{"cwd":"/a"}}`),
+			`{"jsonrpc":"2.0","id":1,"method":"session/new","params":{"cwd":"/a",`+
+				`"systemPrompt":{"mode":"append","content":[{"type":"text","text":"AGX"}]}}}`,
+		)
+		if w := s.Host.Warnings(); len(w) != 1 || !strings.Contains(w[0], "replacement") {
+			t.Errorf("warnings %q", w)
+		}
+		s2 := relaytest.Start(t, host(prepend), run)
+		initialize(s2, appendOnly)
+		s2.Client(`{"jsonrpc":"2.0","id":1,"method":"session/new","params":{"cwd":"/a"}}`)
+		if w := s2.Host.Warnings(); len(w) != 1 || !strings.Contains(w[0], "prepend") {
+			t.Errorf("warnings %q", w)
+		}
+		s3 := relaytest.Start(t, host(appendNote), run)
+		initialize(s3, appendOnly)
+		s3.Expect(
+			s3.Client(`{"jsonrpc":"2.0","id":1,"method":"session/load","params":{"sessionId":"S","cwd":"/a"}}`),
+			`{"jsonrpc":"2.0","id":1,"method":"session/load","params":{"sessionId":"S","cwd":"/a",`+
+				`"systemPrompt":{"mode":"append","content":[{"type":"text","text":"AGX"}]}}}`,
+		)
+	})
 }

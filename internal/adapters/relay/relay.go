@@ -111,8 +111,10 @@ type Relay struct {
 	// dropped holds the relay's own request IDs that timed out; their late responses are dropped
 	// too, since the client never sent them.
 	dropped map[string]bool
-	next    int
-	closed  bool
+	// warned holds the warnings each launch gave, which it gives once.
+	warned map[*adapters.ThreadLaunch]map[string]bool
+	next   int
+	closed bool
 }
 
 // Run relays between client and server until the server's output ends, then ends every launch.
@@ -526,6 +528,9 @@ func (r *Relay) release(l *adapters.ThreadLaunch) {
 }
 
 func (r *Relay) finish(ctx context.Context, l *adapters.ThreadLaunch) {
+	r.mu.Lock()
+	delete(r.warned, l)
+	r.mu.Unlock()
 	launch := *l
 	r.work <- func() {
 		if err := r.Host.Finish(ctx, launch); err != nil {

@@ -33,7 +33,7 @@ type protocol struct{}
 
 func (protocol) Intercepts(method string) bool {
 	switch method {
-	case "thread/start", "thread/fork", "thread/resume", "turn/start", "skills/list":
+	case "thread/start", "thread/fork", "thread/resume", "turn/start", "turn/steer", "skills/list":
 		return true
 	}
 	return false
@@ -59,6 +59,8 @@ func (p protocol) Request(
 		return start(ctx, r, params, r.Directory(cwd, threadDirectory(ctx, r, resumed)), resumed)
 	case "turn/start":
 		return turn(ctx, r, params), nil
+	case "turn/steer":
+		return steer(r, params), nil
 	case "skills/list":
 		return false, skills(ctx, r, *params)
 	}
@@ -126,12 +128,19 @@ func start(
 		return false, nil
 	}
 	overrides(params, l)
-	if l.Instructions != "" && resumed == "" {
+	if resumed == "" {
 		instructions := l.Instructions
-		if theirs, ok := params.String("developerInstructions"); ok && theirs != "" {
-			instructions += "\n\n" + theirs
+		if relay.HasBaseEdits(l) {
+			instructions = joinText(instructions, base(ctx, r, params, l))
 		}
-		params.Set("developerInstructions", relay.Encode(instructions))
+		theirs, _ := params.String("developerInstructions")
+		if theirs != "" {
+			theirs = r.EditHost(l, theirs)
+		}
+		if instructions != "" || theirs != "" && relay.HasHostEdits(l) {
+			params.Set("developerInstructions", relay.Encode(joinText(instructions, theirs)))
+		}
+		editCollaboration(r, params, l)
 	}
 	return true, func(response relay.Response) relay.Answer {
 		id := resumed
@@ -155,13 +164,14 @@ func turn(ctx context.Context, r *relay.Relay, params *relay.Object) bool {
 	if !ok {
 		return false
 	}
+	edited := editTurn(r, params, t.Launch)
 	disabled := t.Disabled
 	if cwd, ok := params.String("cwd"); ok && cwd != "" {
 		if cwd = r.Directory(cwd, ""); cwd != t.Directory {
 			var err error
 			if disabled, err = r.Host.DisabledPlugins(ctx, cwd); err != nil {
 				r.Host.Warn(fmt.Sprintf("cannot select skills for %s: %v", cwd, err))
-				return false
+				return edited
 			}
 			r.Move(id, cwd, disabled)
 		}

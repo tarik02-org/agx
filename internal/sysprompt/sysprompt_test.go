@@ -77,7 +77,12 @@ func TestPlanBase(t *testing.T) {
 
 	t.Run("a patch applies to the default", func(t *testing.T) {
 		p, err := PlanBase([]Edit{
-			{ID: "p", Target: TargetBase, Mode: ModePatch, Patch: []Op{{Op: OpRemoveSection, Heading: "# Personality"}}},
+			{
+				ID:     "p",
+				Target: TargetBase,
+				Mode:   ModePatch,
+				Patch:  []Op{{Op: OpRemoveSection, Heading: "# Personality"}},
+			},
 			{ID: "q", Target: TargetBase, Mode: ModePrepend, Text: "First.", Order: 1},
 		}, def)
 		if err != nil || !p.Replaced || p.Replace != "First.\n\n# Default\nBe helpful.\n\n" {

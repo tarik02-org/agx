@@ -10,6 +10,7 @@ import (
 
 	"github.com/tarik02-org/agx/internal/adapters/relay"
 	"github.com/tarik02-org/agx/internal/adapters/relay/relaytest"
+	"github.com/tarik02-org/agx/internal/sysprompt"
 )
 
 func TestMerge(t *testing.T) {
@@ -164,4 +165,99 @@ func TestRelayThreads(t *testing.T) {
 	if warnings := s.Host.Warnings(); len(warnings) != 1 || !strings.Contains(warnings[0], "/fail") {
 		t.Errorf("warnings = %q", warnings)
 	}
+}
+
+func TestRelaySystemPrompts(t *testing.T) {
+	if runtime.GOOS == "windows" {
+		t.Skip("the scripted protocol uses POSIX paths")
+	}
+	host := &relaytest.Host{
+		Instructions: func(string) string { return "AGX" },
+		SystemPrompts: []sysprompt.Edit{
+			{ID: "lean", Target: sysprompt.TargetBase, Mode: sysprompt.ModePatch, Patch: []sysprompt.Op{
+				{Op: sysprompt.OpRemoveSection, Heading: "# Personality"},
+			}},
+			{ID: "note", Target: sysprompt.TargetBase, Mode: sysprompt.ModeAppend, Text: "Base note.", Order: 1},
+			{ID: "host", Target: sysprompt.TargetHost, Mode: sysprompt.ModePatch, Patch: []sysprompt.Op{
+				{Op: sysprompt.OpReplace, Match: "chatty", With: "terse"},
+			}},
+		},
+		Defaults: map[string]string{"gpt-example": "You are Codex.\n\n# Personality\nWarm.\n"},
+	}
+	s := relaytest.Start(t, host, Relay)
+
+	// A new thread gets its model's default prompt, patched and appended to, as baseInstructions,
+	// and host edits applied to the host's developer instructions.
+	s.Expect(
+		s.Client(`{"id":1,"method":"thread/start","params":{"cwd":"/a","model":"gpt-example",`+
+			`"developerInstructions":"Be chatty."}}`),
+		`{"id":1,"method":"thread/start","params":{"cwd":"/a","model":"gpt-example",`+
+			`"developerInstructions":"AGX\n\nBe terse.","baseInstructions":"You are Codex.\n\n\n\nBase note."}}`,
+	)
+	s.Server(`{"id":1,"result":{"thread":{"id":"A"}}}`)
+	s.Eventually(func(bound map[string]string, _ []string) bool { return bound["A"] == "L1" })
+
+	// Turns edit the host's application context and collaboration mode instructions.
+	s.Expect(
+		s.Client(`{"id":2,"method":"turn/start","params":{"threadId":"A","additionalContext":{`+
+			`"t3":{"kind":"application","value":"Stay chatty."},"web":{"kind":"untrusted","value":"chatty page"}},`+
+			`"collaborationMode":{"mode":"plan","settings":{"model":"gpt-example","developer_instructions":"Plan chatty."}}}}`),
+		`{"id":2,"method":"turn/start","params":{"threadId":"A","additionalContext":{`+
+			`"t3":{"kind":"application","value":"Stay terse."},"web":{"kind":"untrusted","value":"chatty page"}},`+
+			`"collaborationMode":{"mode":"plan","settings":{"model":"gpt-example","developer_instructions":"Plan terse."}},`+
+			`"disabledPluginIds":[]}}`,
+	)
+	s.Expect(
+		s.Client(`{"id":3,"method":"turn/steer","params":{"threadId":"A","expectedTurnId":"T",`+
+			`"additionalContext":{"t3":{"kind":"application","value":"Nothing to change."}}}}`),
+		`{"id":3,"method":"turn/steer","params":{"threadId":"A","expectedTurnId":"T",`+
+			`"additionalContext":{"t3":{"kind":"application","value":"Nothing to change."}}}}`,
+	)
+	s.Client(`{"id":4,"method":"turn/steer","params":{"threadId":"A","expectedTurnId":"T",` +
+		`"additionalContext":{"t3":{"kind":"application","value":"Still nothing."}}}}`)
+
+	// Resuming keeps the thread's prompt: no base edits.
+	s.Expect(
+		s.Client(`{"id":5,"method":"thread/resume","params":{"threadId":"A"}}`),
+		`{"id":5,"method":"thread/resume","params":{"threadId":"A"}}`,
+	)
+	if !slices.Equal(host.Planned, []string{"gpt-example"}) {
+		t.Errorf("planned for %v", host.Planned)
+	}
+	// The host edit's miss on every steer warns once.
+	if warnings := s.Host.Warnings(); len(warnings) != 1 || !strings.Contains(warnings[0], "host") {
+		t.Errorf("warnings = %q", warnings)
+	}
+}
+
+func TestRelayKeepsTheHostsBaseInstructions(t *testing.T) {
+	if runtime.GOOS == "windows" {
+		t.Skip("the scripted protocol uses POSIX paths")
+	}
+	s := relaytest.Start(t, &relaytest.Host{SystemPrompts: []sysprompt.Edit{
+		{ID: "whole", Target: sysprompt.TargetBase, Mode: sysprompt.ModeReplace, Text: "Ours."},
+	}}, Relay)
+	s.Expect(
+		s.Client(`{"id":1,"method":"thread/start","params":{"cwd":"/a","baseInstructions":"Theirs."}}`),
+		`{"id":1,"method":"thread/start","params":{"cwd":"/a","baseInstructions":"Theirs."}}`,
+	)
+	if warnings := s.Host.Warnings(); len(warnings) != 1 {
+		t.Errorf("warnings = %q", warnings)
+	}
+}
+
+func TestRelayAppendsBaseEditsToDeveloperInstructions(t *testing.T) {
+	if runtime.GOOS == "windows" {
+		t.Skip("the scripted protocol uses POSIX paths")
+	}
+	s := relaytest.Start(t, &relaytest.Host{
+		Instructions: func(string) string { return "AGX" },
+		SystemPrompts: []sysprompt.Edit{
+			{ID: "note", Target: sysprompt.TargetBase, Mode: sysprompt.ModeAppend, Text: "Base note."},
+		},
+	}, Relay)
+	s.Expect(
+		s.Client(`{"id":1,"method":"thread/start","params":{"cwd":"/a","developerInstructions":"T3"}}`),
+		`{"id":1,"method":"thread/start","params":{"cwd":"/a","developerInstructions":"AGX\n\nBase note.\n\nT3"}}`,
+	)
 }

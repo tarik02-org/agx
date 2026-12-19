@@ -144,10 +144,29 @@ func (a Adapter) Arguments(l adapters.Launch) ([]string, error) {
 		return nil, err
 	}
 	prefix := []string{}
+	instructions := o.instructions
+	if l.HasBaseEdits() {
+		base := a.basePlan(l)
+		// Codex has no native append to its base prompt: appends join the developer instructions.
+		if base.Append != "" {
+			instructions = strings.TrimLeft(strings.TrimRight(instructions, "\n")+"\n\n"+base.Append, "\n")
+		}
+		if base.Replaced {
+			path, err := l.WriteLaunchFile("model-instructions.md", base.Replace)
+			if err != nil {
+				return nil, err
+			}
+			value, err := tomlValue(path)
+			if err != nil {
+				return nil, err
+			}
+			prefix = append(prefix, "-c", "model_instructions_file="+value)
+		}
+	}
 	// Codex has no file-based developer instructions (model_instructions_file replaces the
 	// base prompt instead), so they travel in argv and replace a configured value.
-	if o.instructions != "" {
-		value, err := tomlValue(o.instructions)
+	if instructions != "" {
+		value, err := tomlValue(instructions)
 		if err != nil {
 			return nil, err
 		}

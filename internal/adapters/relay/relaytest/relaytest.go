@@ -15,6 +15,7 @@ import (
 	"time"
 
 	"github.com/tarik02-org/agx/internal/adapters"
+	"github.com/tarik02-org/agx/internal/sysprompt"
 )
 
 // Host hands out launches L1, L2, ... whose configuration Config builds for their directory;
@@ -23,6 +24,12 @@ type Host struct {
 	Config       func(directory, id string) string
 	Instructions func(directory string) string
 	Disabled     map[string][]string
+	// SystemPrompts gives each launch its system prompt edits.
+	SystemPrompts []sysprompt.Edit
+	// Defaults is the harness's default prompt by model, for base edits that need it.
+	Defaults map[string]string
+	// Planned records the models BasePrompt planned for, in order.
+	Planned []string
 
 	mu       sync.Mutex
 	next     int
@@ -46,6 +53,7 @@ func (h *Host) Prepare(_ context.Context, directory string) (adapters.ThreadLaun
 	if h.Instructions != nil {
 		l.Instructions = h.Instructions(directory)
 	}
+	l.SystemPrompts = h.SystemPrompts
 	return l, nil
 }
 
@@ -70,6 +78,27 @@ func (h *Host) Finish(_ context.Context, l adapters.ThreadLaunch) error {
 	defer h.mu.Unlock()
 	h.finished = append(h.finished, l.ID)
 	return nil
+}
+
+// BasePrompt plans l's base edits against Defaults[model], warning of misses.
+func (h *Host) BasePrompt(_ context.Context, l adapters.ThreadLaunch, model string) (sysprompt.Plan, error) {
+	h.mu.Lock()
+	h.Planned = append(h.Planned, model)
+	defaults := h.Defaults
+	h.mu.Unlock()
+	plan, err := sysprompt.PlanBase(l.SystemPrompts, func() (string, error) {
+		if text, ok := defaults[model]; ok {
+			return text, nil
+		}
+		return "", sysprompt.ErrNoDefault
+	})
+	for _, m := range plan.Misses {
+		h.Warn(m.String())
+	}
+	if err != nil {
+		h.Warn(err.Error())
+	}
+	return plan, nil
 }
 
 func (h *Host) Warn(message string) {
