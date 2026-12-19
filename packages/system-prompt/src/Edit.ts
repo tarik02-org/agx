@@ -103,7 +103,7 @@ const join = (a: string, b: string): string =>
   a === "" ? b : b === "" ? a : `${a.replace(/[\r\n]+$/, "")}\n\n${b.replace(/^[\r\n]+/, "")}`;
 
 /** The ASCII blanks around a line stripped, as Go's engine does: Unicode's notion of space differs between them. */
-const trim = (line: string): string => line.replace(/^[ \t\r\n]+|[ \t\r\n]+$/g, "");
+const trim = (line: string): string => line.replaceAll(/^[ \t\r\n]+|[ \t\r\n]+$/g, "");
 
 const patch = (text: string, edit: Edit): Applied => {
   const misses: Array<Miss> = [];
