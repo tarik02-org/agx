@@ -102,3 +102,14 @@ Harnesses cut long server instructions without telling the model, so agx hub kee
 The rest goes, in its usual order and under its name, into agx hub's `instructions` skill, served like any skill (the Skills extension, `hub_get_skill`, `hub_list_skills`) to that session only, and only while something overflows. The instructions then open with a pointer that lists what was deferred and tells the model to read it now with `hub_get_skill {"name":"instructions"}`. The name is agx hub's: a selected skill served under it is not served.
 
 A launcher that fetches agx hub's instructions and delivers them through the harness's own system prompt rather than MCP's `initialize` field may send `X-Agx-Instructions: full`. agx hub then skips the budget, returns every section in full, and omits the `instructions` overflow skill. Any other value is ignored.
+
+## System prompt edits
+
+A `system_prompt` resource edits the system prompt an agx launcher gives a harness: the harness's default prompt (`target: base`) or what a host application such as T3 Code adds to it (`host`), by appending, prepending, replacing or patching it ([ADR 0018](../adr/0018-system-prompt-edits.md)). Rules select it like any resource, but only agx launchers apply it: a harness connecting to agx hub itself cannot change its own prompt, so it never sees one, and edits never go into the server instructions.
+
+A launcher asks for them by sending `X-Agx-System-Prompts: 1` (any other value is ignored). Such a session gets, beside what every session gets:
+
+- the resource `agx-hub://system-prompts` (`application/json`), listed and readable: `{"edits": [...]}`, one entry per selected `system_prompt` resource with its `id`, `name`, `target`, `mode`, `text`, `patch`, `order` and `on_miss`, in snake_case like agx's configuration. A configuration or selection change sends `notifications/resources/list_changed`, and `notifications/resources/updated` for this URI to streams subscribed to it;
+- the tool `hub_put_system_prompt {harness, version, model, text}`, with which the launcher pushes a default prompt it captured (Claude Code's without its machine-specific sections, Codex's from its model catalog). agx hub keeps one per harness, version and model in the organization, a new push replacing the text, its SHA-256 and the time, and records the client it came through. Calls are audited like management changes.
+
+Members see the captured prompts in the web app (`GET /api/system-prompts/captured`, `GET /api/system-prompts/captured/<id>`) to preview edits against them; owners and admins delete them (`DELETE /api/system-prompts/captured/<id>`).
