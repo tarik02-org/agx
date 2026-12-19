@@ -18,6 +18,13 @@
           "type": "array",
           "description": "Instructions IDs, file paths, or inline instructions definitions."
         },
+        "system_prompts": {
+          "items": {
+            "$ref": "#/$defs/SystemPromptItem"
+          },
+          "type": "array",
+          "description": "System prompt edit IDs, or inline system prompt edit definitions with an id."
+        },
         "mcp": {
           "items": {
             "$ref": "#/$defs/MCPItem"
@@ -294,7 +301,8 @@
             "headers": false,
             "auth": false,
             "context": false,
-            "instructions": false
+            "instructions": false,
+            "system_prompts": false
           },
           "required": [
             "command"
@@ -371,6 +379,10 @@
           },
           "instructions": {
             "$ref": "#/$defs/MCPInstructions"
+          },
+          "system_prompts": {
+            "type": "boolean",
+            "description": "http: apply the system prompt edits the server serves as the resource agx-hub://system-prompts, as agx hub does, and push it the default prompts launches capture."
           }
         },
         "additionalProperties": false,
@@ -400,7 +412,8 @@
           "headers": false,
           "auth": false,
           "context": false,
-          "instructions": false
+          "instructions": false,
+          "system_prompts": false
         },
         "required": [
           "command"
@@ -473,6 +486,10 @@
         },
         "instructions": {
           "$ref": "#/$defs/MCPInstructions"
+        },
+        "system_prompts": {
+          "type": "boolean",
+          "description": "http: apply the system prompt edits the server serves as the resource agx-hub://system-prompts, as agx hub does, and push it the default prompts launches capture."
         },
         "override": {
           "type": "boolean",
@@ -970,6 +987,522 @@
       },
       "description": "A skill ID, a skill directory path, an inline skill definition, or \u003cserver\u003e/* for every skill an MCP server with skills: true serves."
     },
+    "SystemPrompt": {
+      "if": {
+        "properties": {
+          "mode": {
+            "const": "patch"
+          }
+        },
+        "required": [
+          "mode"
+        ]
+      },
+      "then": {
+        "properties": {
+          "text": false,
+          "path": false,
+          "git": false,
+          "ref": false,
+          "hash": false
+        },
+        "required": [
+          "patch"
+        ]
+      },
+      "else": {
+        "if": {
+          "required": [
+            "text"
+          ]
+        },
+        "then": {
+          "properties": {
+            "path": false,
+            "git": false,
+            "ref": false,
+            "hash": false
+          }
+        },
+        "else": {
+          "if": {
+            "required": [
+              "git"
+            ]
+          },
+          "else": {
+            "properties": {
+              "ref": false,
+              "hash": false
+            },
+            "required": [
+              "path"
+            ]
+          },
+          "required": [
+            "path"
+          ]
+        },
+        "properties": {
+          "patch": false
+        }
+      },
+      "properties": {
+        "target": {
+          "type": "string",
+          "enum": [
+            "base",
+            "host"
+          ],
+          "description": "base: the harness's own default prompt (default); host: the system prompt text a host application, such as an Agent SDK application, adds."
+        },
+        "mode": {
+          "type": "string",
+          "enum": [
+            "append",
+            "prepend",
+            "replace",
+            "patch"
+          ],
+          "description": "append (default), prepend, or replace the target with the text, or patch it."
+        },
+        "path": {
+          "type": "string",
+          "description": "append, prepend, replace: file holding the text, relative to this file; with git, relative to the checkout."
+        },
+        "git": {
+          "type": "string",
+          "description": "Git repository holding the resource, fetched like a package; path is then relative to the checkout."
+        },
+        "ref": {
+          "type": "string",
+          "description": "git: branch, tag, or commit, locked at install; a full 40-character commit pins the source without a lock entry."
+        },
+        "hash": {
+          "type": "string",
+          "pattern": "^[a-f0-9]{64}$",
+          "description": "git: content hash of the checkout, verified at install; pins the source without a lock entry."
+        },
+        "text": {
+          "type": "string",
+          "description": "append, prepend, replace: the text, written in configuration."
+        },
+        "patch": {
+          "items": {
+            "if": {
+              "properties": {
+                "op": {
+                  "const": "remove_section"
+                }
+              },
+              "required": [
+                "op"
+              ]
+            },
+            "then": {
+              "properties": {
+                "op": {
+                  "const": "remove_section"
+                },
+                "heading": {
+                  "type": "string",
+                  "pattern": "^\\s*#{1,6}([ \\t].*)?$",
+                  "description": "A Markdown heading line, such as ## Personality: removes it through the line before the next heading of its level or higher, outside code fences."
+                }
+              },
+              "additionalProperties": false,
+              "type": "object",
+              "required": [
+                "op",
+                "heading"
+              ]
+            },
+            "else": {
+              "if": {
+                "properties": {
+                  "op": {
+                    "const": "replace"
+                  }
+                },
+                "required": [
+                  "op"
+                ]
+              },
+              "then": {
+                "properties": {
+                  "op": {
+                    "const": "replace"
+                  },
+                  "match": {
+                    "type": "string",
+                    "minLength": 1,
+                    "description": "Literal text to find."
+                  },
+                  "with": {
+                    "type": "string",
+                    "description": "Its replacement; empty removes it."
+                  },
+                  "all": {
+                    "type": "boolean",
+                    "description": "Replace every occurrence, not just the first."
+                  }
+                },
+                "additionalProperties": false,
+                "type": "object",
+                "required": [
+                  "op",
+                  "match"
+                ]
+              },
+              "else": {
+                "if": {
+                  "properties": {
+                    "op": {
+                      "const": "insert_before"
+                    }
+                  },
+                  "required": [
+                    "op"
+                  ]
+                },
+                "then": {
+                  "properties": {
+                    "op": {
+                      "const": "insert_before"
+                    },
+                    "anchor": {
+                      "type": "string",
+                      "minLength": 1,
+                      "description": "Literal text to insert before, its first occurrence."
+                    },
+                    "text": {
+                      "type": "string",
+                      "description": "Text inserted exactly, with no separator added."
+                    }
+                  },
+                  "additionalProperties": false,
+                  "type": "object",
+                  "required": [
+                    "op",
+                    "anchor",
+                    "text"
+                  ]
+                },
+                "else": {
+                  "properties": {
+                    "op": {
+                      "const": "insert_after"
+                    },
+                    "anchor": {
+                      "type": "string",
+                      "minLength": 1,
+                      "description": "Literal text to insert after, its first occurrence."
+                    },
+                    "text": {
+                      "type": "string",
+                      "description": "Text inserted exactly, with no separator added."
+                    }
+                  },
+                  "additionalProperties": false,
+                  "type": "object",
+                  "required": [
+                    "op",
+                    "anchor",
+                    "text"
+                  ]
+                }
+              }
+            },
+            "description": "A literal patch operation: remove_section, replace, insert_before or insert_after."
+          },
+          "type": "array",
+          "minItems": 1,
+          "description": "patch: literal operations applied in order: remove_section, replace, insert_before, insert_after."
+        },
+        "order": {
+          "type": "integer",
+          "description": "Sorts the edits of one target, lower first, then by ID; defaults to 0."
+        },
+        "on_miss": {
+          "type": "string",
+          "enum": [
+            "warn",
+            "skip"
+          ],
+          "description": "patch: an operation that finds nothing warns and is skipped (warn, default), or leaves the whole edit out (skip)."
+        },
+        "override": {
+          "type": "boolean",
+          "description": "Replace an existing definition."
+        }
+      },
+      "additionalProperties": false,
+      "type": "object"
+    },
+    "SystemPromptItem": {
+      "if": {
+        "type": "string"
+      },
+      "then": {
+        "$ref": "#/$defs/ID"
+      },
+      "else": {
+        "if": {
+          "properties": {
+            "mode": {
+              "const": "patch"
+            }
+          },
+          "required": [
+            "mode"
+          ]
+        },
+        "then": {
+          "properties": {
+            "text": false,
+            "path": false,
+            "git": false,
+            "ref": false,
+            "hash": false
+          },
+          "required": [
+            "patch"
+          ]
+        },
+        "else": {
+          "if": {
+            "required": [
+              "text"
+            ]
+          },
+          "then": {
+            "properties": {
+              "path": false,
+              "git": false,
+              "ref": false,
+              "hash": false
+            }
+          },
+          "else": {
+            "if": {
+              "required": [
+                "git"
+              ]
+            },
+            "else": {
+              "properties": {
+                "ref": false,
+                "hash": false
+              },
+              "required": [
+                "path"
+              ]
+            },
+            "required": [
+              "path"
+            ]
+          },
+          "properties": {
+            "patch": false
+          }
+        },
+        "properties": {
+          "id": {
+            "$ref": "#/$defs/ID",
+            "description": "System prompt edit ID."
+          },
+          "target": {
+            "type": "string",
+            "enum": [
+              "base",
+              "host"
+            ],
+            "description": "base: the harness's own default prompt (default); host: the system prompt text a host application, such as an Agent SDK application, adds."
+          },
+          "mode": {
+            "type": "string",
+            "enum": [
+              "append",
+              "prepend",
+              "replace",
+              "patch"
+            ],
+            "description": "append (default), prepend, or replace the target with the text, or patch it."
+          },
+          "path": {
+            "type": "string",
+            "description": "append, prepend, replace: file holding the text, relative to this file; with git, relative to the checkout."
+          },
+          "git": {
+            "type": "string",
+            "description": "Git repository holding the resource, fetched like a package; path is then relative to the checkout."
+          },
+          "ref": {
+            "type": "string",
+            "description": "git: branch, tag, or commit, locked at install; a full 40-character commit pins the source without a lock entry."
+          },
+          "hash": {
+            "type": "string",
+            "pattern": "^[a-f0-9]{64}$",
+            "description": "git: content hash of the checkout, verified at install; pins the source without a lock entry."
+          },
+          "text": {
+            "type": "string",
+            "description": "append, prepend, replace: the text, written in configuration."
+          },
+          "patch": {
+            "items": {
+              "if": {
+                "properties": {
+                  "op": {
+                    "const": "remove_section"
+                  }
+                },
+                "required": [
+                  "op"
+                ]
+              },
+              "then": {
+                "properties": {
+                  "op": {
+                    "const": "remove_section"
+                  },
+                  "heading": {
+                    "type": "string",
+                    "pattern": "^\\s*#{1,6}([ \\t].*)?$",
+                    "description": "A Markdown heading line, such as ## Personality: removes it through the line before the next heading of its level or higher, outside code fences."
+                  }
+                },
+                "additionalProperties": false,
+                "type": "object",
+                "required": [
+                  "op",
+                  "heading"
+                ]
+              },
+              "else": {
+                "if": {
+                  "properties": {
+                    "op": {
+                      "const": "replace"
+                    }
+                  },
+                  "required": [
+                    "op"
+                  ]
+                },
+                "then": {
+                  "properties": {
+                    "op": {
+                      "const": "replace"
+                    },
+                    "match": {
+                      "type": "string",
+                      "minLength": 1,
+                      "description": "Literal text to find."
+                    },
+                    "with": {
+                      "type": "string",
+                      "description": "Its replacement; empty removes it."
+                    },
+                    "all": {
+                      "type": "boolean",
+                      "description": "Replace every occurrence, not just the first."
+                    }
+                  },
+                  "additionalProperties": false,
+                  "type": "object",
+                  "required": [
+                    "op",
+                    "match"
+                  ]
+                },
+                "else": {
+                  "if": {
+                    "properties": {
+                      "op": {
+                        "const": "insert_before"
+                      }
+                    },
+                    "required": [
+                      "op"
+                    ]
+                  },
+                  "then": {
+                    "properties": {
+                      "op": {
+                        "const": "insert_before"
+                      },
+                      "anchor": {
+                        "type": "string",
+                        "minLength": 1,
+                        "description": "Literal text to insert before, its first occurrence."
+                      },
+                      "text": {
+                        "type": "string",
+                        "description": "Text inserted exactly, with no separator added."
+                      }
+                    },
+                    "additionalProperties": false,
+                    "type": "object",
+                    "required": [
+                      "op",
+                      "anchor",
+                      "text"
+                    ]
+                  },
+                  "else": {
+                    "properties": {
+                      "op": {
+                        "const": "insert_after"
+                      },
+                      "anchor": {
+                        "type": "string",
+                        "minLength": 1,
+                        "description": "Literal text to insert after, its first occurrence."
+                      },
+                      "text": {
+                        "type": "string",
+                        "description": "Text inserted exactly, with no separator added."
+                      }
+                    },
+                    "additionalProperties": false,
+                    "type": "object",
+                    "required": [
+                      "op",
+                      "anchor",
+                      "text"
+                    ]
+                  }
+                }
+              },
+              "description": "A literal patch operation: remove_section, replace, insert_before or insert_after."
+            },
+            "type": "array",
+            "minItems": 1,
+            "description": "patch: literal operations applied in order: remove_section, replace, insert_before, insert_after."
+          },
+          "order": {
+            "type": "integer",
+            "description": "Sorts the edits of one target, lower first, then by ID; defaults to 0."
+          },
+          "on_miss": {
+            "type": "string",
+            "enum": [
+              "warn",
+              "skip"
+            ],
+            "description": "patch: an operation that finds nothing warns and is skipped (warn, default), or leaves the whole edit out (skip)."
+          }
+        },
+        "additionalProperties": false,
+        "type": "object",
+        "required": [
+          "id"
+        ]
+      },
+      "description": "A system prompt edit ID, or an inline system prompt edit definition with an id."
+    },
     "Value": {
       "type": "string",
       "description": "A literal string, or !env NAME, !file PATH, or !secret ID resolved at launch."
@@ -1005,6 +1538,16 @@
       },
       "type": "object",
       "description": "Instructions applied to launches: files, Git sources, or text."
+    },
+    "system_prompts": {
+      "additionalProperties": {
+        "$ref": "#/$defs/SystemPrompt"
+      },
+      "propertyNames": {
+        "pattern": "^[a-zA-Z0-9][a-zA-Z0-9._-]*(/[a-zA-Z0-9][a-zA-Z0-9._-]*)*$"
+      },
+      "type": "object",
+      "description": "Edits of harness system prompts: append to, prepend to, replace or patch the harness's default prompt or what a host adds to it."
     },
     "mcp": {
       "additionalProperties": {

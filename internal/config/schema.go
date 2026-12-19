@@ -8,6 +8,8 @@ import (
 	"strings"
 
 	"github.com/invopop/jsonschema"
+
+	"github.com/tarik02-org/agx/internal/sysprompt"
 )
 
 const schemaBase = "https://raw.githubusercontent.com/tarik02-org/agx/master/schema/"
@@ -45,7 +47,17 @@ var SchemaFiles = map[SchemaKind]string{
 }
 
 // sections lists the top-level fields of fragments.
-var sections = []string{"packages", "skills", "instructions", "mcp", "secrets", "bundles", "scopes", "harnesses"}
+var sections = []string{
+	"packages",
+	"skills",
+	"instructions",
+	"system_prompts",
+	"mcp",
+	"secrets",
+	"bundles",
+	"scopes",
+	"harnesses",
+}
 
 // manifestExcluded lists the fragment fields package manifests cannot declare.
 var manifestExcluded = []string{"scopes", "harnesses"}
@@ -61,6 +73,9 @@ func Schema(kind SchemaKind, builtins Builtins) ([]byte, error) {
 		Mapper: func(t reflect.Type) *jsonschema.Schema {
 			if t == reflect.TypeFor[Args]() {
 				return &jsonschema.Schema{Ref: "#/$defs/Args"}
+			}
+			if t == reflect.TypeFor[sysprompt.Op]() {
+				return opSchema()
 			}
 			return nil
 		},
@@ -130,7 +145,7 @@ func pruneDefinitions(root *jsonschema.Schema) {
 }
 
 func (Document) JSONSchemaExtend(s *jsonschema.Schema) {
-	for _, name := range []string{"packages", "skills", "instructions", "mcp", "secrets", "bundles"} {
+	for _, name := range []string{"packages", "skills", "instructions", "system_prompts", "mcp", "secrets", "bundles"} {
 		property, _ := s.Properties.Get(name)
 		property.PropertyNames = &jsonschema.Schema{Pattern: idPattern}
 	}
@@ -336,7 +351,7 @@ func mcpSchema(s *jsonschema.Schema) {
 	command.PrefixItems = []*jsonschema.Schema{{MinLength: ptr(uint64(1))}}
 	// Shared processes are for stdio; an HTTP server already serves many sessions.
 	http := forbid("command", "environment", "cwd", "share")
-	stdio := forbid("headers", "auth", "context", "instructions")
+	stdio := forbid("headers", "auth", "context", "instructions", "system_prompts")
 	stdio.Required = []string{"command"}
 	s.If, s.Then, s.Else = requires("url"), http, stdio
 }

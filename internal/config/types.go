@@ -15,6 +15,7 @@ import (
 	"time"
 
 	"github.com/tarik02-org/agx/internal/platform"
+	"github.com/tarik02-org/agx/internal/sysprompt"
 )
 
 type ID string
@@ -33,10 +34,14 @@ const (
 	KindSecrets      Kind = "secrets"
 	KindPackages     Kind = "packages"
 	KindHarnesses    Kind = "harnesses"
+	// KindSystemPrompts holds system prompt edits. YAML fragments and package manifests define
+	// and select them; local configuration does not store them, so Kinds and SelectionKinds,
+	// the kinds it stores, leave them out.
+	KindSystemPrompts Kind = "system_prompts"
 )
 
 var (
-	// Kinds lists every kind of definition.
+	// Kinds lists every kind of definition local configuration stores.
 	Kinds = []Kind{KindSkills, KindInstructions, KindMCPServers, KindSecrets, KindBundles, KindPackages, KindHarnesses}
 	// SelectionKinds are the kinds selection lists hold, in the order documents write them.
 	SelectionKinds = []Kind{KindSkills, KindInstructions, KindMCPServers, KindBundles}
@@ -44,13 +49,14 @@ var (
 
 // kindNames holds each kind's name in messages and the agx command managing it.
 var kindNames = map[Kind]struct{ label, command string }{
-	KindSkills:       {"skill", "skill"},
-	KindInstructions: {"instructions", "instructions"},
-	KindMCPServers:   {"MCP server", "mcp"},
-	KindBundles:      {"bundle", "bundles"},
-	KindSecrets:      {"secret", "secret"},
-	KindPackages:     {"package", "package"},
-	KindHarnesses:    {"harness", "harness"},
+	KindSkills:        {"skill", "skill"},
+	KindInstructions:  {"instructions", "instructions"},
+	KindMCPServers:    {"MCP server", "mcp"},
+	KindBundles:       {"bundle", "bundles"},
+	KindSecrets:       {"secret", "secret"},
+	KindPackages:      {"package", "package"},
+	KindHarnesses:     {"harness", "harness"},
+	KindSystemPrompts: {"system prompt", "system-prompt"},
 }
 
 // Label names the kind in messages.
@@ -162,6 +168,26 @@ type Instructions struct {
 	MCP ID `yaml:"-" json:"mcp,omitempty"`
 }
 
+// SystemPrompt is an edit of a harness's system prompt: text appended to, prepended to, or
+// replacing its target, from a file, a file from a Git source, or configuration; or a patch.
+type SystemPrompt struct {
+	Target    sysprompt.Target `yaml:"target"   json:"target"            jsonschema:"enum=base,enum=host"                              jsonschema_description:"base: the harness's own default prompt (default); host: the system prompt text a host application, such as an Agent SDK application, adds."`
+	Mode      sysprompt.Mode   `yaml:"mode"     json:"mode"              jsonschema:"enum=append,enum=prepend,enum=replace,enum=patch" jsonschema_description:"append (default), prepend, or replace the target with the text, or patch it."`
+	Path      string           `yaml:"path"     json:"path,omitempty"                                                                  jsonschema_description:"append, prepend, replace: file holding the text, relative to this file; with git, relative to the checkout."`
+	GitSource `yaml:",inline"`
+	Text      string           `yaml:"text"     json:"text,omitempty"                                                                  jsonschema_description:"append, prepend, replace: the text, written in configuration."`
+	Patch     []sysprompt.Op   `yaml:"patch"    json:"patch,omitempty"                                                                 jsonschema_description:"patch: literal operations applied in order: remove_section, replace, insert_before, insert_after."`
+	Order     int              `yaml:"order"    json:"order,omitempty"                                                                 jsonschema_description:"Sorts the edits of one target, lower first, then by ID; defaults to 0."`
+	OnMiss    sysprompt.OnMiss `yaml:"on_miss"  json:"on_miss,omitempty" jsonschema:"enum=warn,enum=skip"                              jsonschema_description:"patch: an operation that finds nothing warns and is skipped (warn, default), or leaves the whole edit out (skip)."`
+	Override  bool             `yaml:"override" json:"-"                                                                               jsonschema_description:"Replace an existing definition."`
+	Package   ID               `yaml:"-"        json:"package,omitempty"`
+	Inline    bool             `yaml:"-"        json:"-"`
+	Source    Source           `yaml:"-"        json:"source"`
+	// MCP names the MCP server that serves the edit, which a launch fetched; such edits are
+	// never part of loaded configuration.
+	MCP ID `yaml:"-" json:"mcp,omitempty"`
+}
+
 // MCPServer is an MCP server together with the account and settings used to reach it. Load is
 // LoadNative or LoadOnDemand once merged.
 type MCPServer struct {
@@ -180,9 +206,12 @@ type MCPServer struct {
 	Context     MCPContext       `yaml:"context"     json:"context,omitzero"      jsonschema_description:"http: launch context sent as request headers; none unless asked for."`
 	// Instructions is whether agx delivers the server's instructions itself.
 	Instructions MCPInstructions `yaml:"instructions" json:"instructions,omitzero"`
-	Override     bool            `yaml:"override"     json:"-"                     jsonschema_description:"Replace an existing definition."`
-	Inline       bool            `yaml:"-"            json:"-"`
-	Source       Source          `yaml:"-"            json:"source"`
+	// SystemPrompts is whether launches apply the system prompt edits the server serves and push
+	// it the default prompts they capture.
+	SystemPrompts bool   `yaml:"system_prompts" json:"system_prompts,omitempty" jsonschema_description:"http: apply the system prompt edits the server serves as the resource agx-hub://system-prompts, as agx hub does, and push it the default prompts launches capture."`
+	Override      bool   `yaml:"override"       json:"-"                        jsonschema_description:"Replace an existing definition."`
+	Inline        bool   `yaml:"-"              json:"-"`
+	Source        Source `yaml:"-"              json:"source"`
 }
 
 // Load modes of an MCP server: a native server is in the harness's tool list; an on-demand
@@ -277,18 +306,20 @@ type Secret struct {
 
 // Selection lists resources by ID once inline definitions are merged.
 type Selection struct {
-	Skills       []ID `json:"skills,omitempty"`
-	Instructions []ID `json:"instructions,omitempty"`
-	MCP          []ID `json:"mcp,omitempty"`
-	Bundles      []ID `json:"bundles,omitempty"`
+	Skills        []ID `json:"skills,omitempty"`
+	Instructions  []ID `json:"instructions,omitempty"`
+	SystemPrompts []ID `json:"system_prompts,omitempty"`
+	MCP           []ID `json:"mcp,omitempty"`
+	Bundles       []ID `json:"bundles,omitempty"`
 }
 
 // SelectionSpec is a selection as written: references, paths, and inline definitions.
 type SelectionSpec struct {
-	Skills       []SkillItem        `yaml:"skills"       jsonschema_description:"Skill IDs, skill directory paths, or inline skill definitions."`
-	Instructions []InstructionsItem `yaml:"instructions" jsonschema_description:"Instructions IDs, file paths, or inline instructions definitions."`
-	MCP          []MCPItem          `yaml:"mcp"          jsonschema_description:"MCP server IDs or inline MCP server definitions with an id."`
-	Bundles      []ID               `yaml:"bundles"      jsonschema_description:"Bundle IDs."`
+	Skills        []SkillItem        `yaml:"skills"         jsonschema_description:"Skill IDs, skill directory paths, or inline skill definitions."`
+	Instructions  []InstructionsItem `yaml:"instructions"   jsonschema_description:"Instructions IDs, file paths, or inline instructions definitions."`
+	SystemPrompts []SystemPromptItem `yaml:"system_prompts" jsonschema_description:"System prompt edit IDs, or inline system prompt edit definitions with an id."`
+	MCP           []MCPItem          `yaml:"mcp"            jsonschema_description:"MCP server IDs or inline MCP server definitions with an id."`
+	Bundles       []ID               `yaml:"bundles"        jsonschema_description:"Bundle IDs."`
 }
 
 type Bundle struct {
@@ -336,14 +367,15 @@ type RootFile struct {
 
 // Document is a configuration fragment, or a package manifest.
 type Document struct {
-	Packages     map[ID]Package      `yaml:"packages"     jsonschema_description:"Package sources by ID."`
-	Skills       map[ID]Skill        `yaml:"skills"       jsonschema_description:"Skills: directories containing SKILL.md, Git sources, or generated from content."`
-	Instructions map[ID]Instructions `yaml:"instructions" jsonschema_description:"Instructions applied to launches: files, Git sources, or text."`
-	MCP          map[ID]MCPServer    `yaml:"mcp"          jsonschema_description:"MCP servers with the account and settings used to reach them."`
-	Secrets      map[ID]Secret       `yaml:"secrets"      jsonschema_description:"How credentials are obtained."`
-	Bundles      map[ID]BundleSpec   `yaml:"bundles"      jsonschema_description:"Named selections of resources."`
-	Scopes       []ScopeSpec         `yaml:"scopes"       jsonschema_description:"Directory rules that add or remove resources."`
-	Harnesses    map[string]Harness  `yaml:"harnesses"    jsonschema_description:"Built-in harness customizations and new definitions."`
+	Packages      map[ID]Package      `yaml:"packages"       jsonschema_description:"Package sources by ID."`
+	Skills        map[ID]Skill        `yaml:"skills"         jsonschema_description:"Skills: directories containing SKILL.md, Git sources, or generated from content."`
+	Instructions  map[ID]Instructions `yaml:"instructions"   jsonschema_description:"Instructions applied to launches: files, Git sources, or text."`
+	SystemPrompts map[ID]SystemPrompt `yaml:"system_prompts" jsonschema_description:"Edits of harness system prompts: append to, prepend to, replace or patch the harness's default prompt or what a host adds to it."`
+	MCP           map[ID]MCPServer    `yaml:"mcp"            jsonschema_description:"MCP servers with the account and settings used to reach them."`
+	Secrets       map[ID]Secret       `yaml:"secrets"        jsonschema_description:"How credentials are obtained."`
+	Bundles       map[ID]BundleSpec   `yaml:"bundles"        jsonschema_description:"Named selections of resources."`
+	Scopes        []ScopeSpec         `yaml:"scopes"         jsonschema_description:"Directory rules that add or remove resources."`
+	Harnesses     map[string]Harness  `yaml:"harnesses"      jsonschema_description:"Built-in harness customizations and new definitions."`
 }
 
 type Config struct {
@@ -352,6 +384,7 @@ type Config struct {
 	Packages      map[ID]Package               `json:"packages"`
 	Skills        map[ID]Skill                 `json:"skills"`
 	Instructions  map[ID]Instructions          `json:"instructions"`
+	SystemPrompts map[ID]SystemPrompt          `json:"system_prompts"`
 	MCP           map[ID]MCPServer             `json:"mcp"`
 	Secrets       map[ID]Secret                `json:"secrets"`
 	Bundles       map[ID]Bundle                `json:"bundles"`
@@ -584,7 +617,9 @@ type Snapshot struct {
 	// SkillHashes holds the content hash of each selected skill as resolution found it.
 	SkillHashes       map[ID]string `json:"-"`
 	InstructionHashes map[ID]string `json:"-"`
-	Config            *Config       `json:"-"`
+	// SystemPromptHashes holds the digest of each selected system prompt edit's text.
+	SystemPromptHashes map[ID]string `json:"-"`
+	Config             *Config       `json:"-"`
 }
 
 func Digest(v any) string {
@@ -737,8 +772,11 @@ func (c *Config) ResolveContext(dir, harness string) (*Snapshot, error) {
 		}
 		if t.Selected {
 			s.Resources = append(s.Resources, r)
-			if r.Kind == "instructions" {
+			switch r.Kind {
+			case "instructions":
 				t.Order = c.instructionsOrder(r.ID)
+			case ResourceSystemPrompt:
+				t.Order = c.SystemPrompts[r.ID].Order
 			}
 		}
 		s.Traces = append(s.Traces, *t)
@@ -786,6 +824,7 @@ func (c *Config) ResolveContext(dir, harness string) (*Snapshot, error) {
 	content := []string{s.ID}
 	s.SkillHashes = map[ID]string{}
 	s.InstructionHashes = map[ID]string{}
+	s.SystemPromptHashes = map[ID]string{}
 	for _, r := range s.Resources {
 		switch r.Kind {
 		case "skill":
@@ -808,6 +847,15 @@ func (c *Config) ResolveContext(dir, harness string) (*Snapshot, error) {
 			}
 			hash := Digest(string(b))
 			s.InstructionHashes[r.ID] = hash
+			content = append(content, hash)
+		case ResourceSystemPrompt:
+			// The definition is in the snapshot ID; a file's text is content.
+			text, err := c.SystemPrompts[r.ID].Read()
+			if err != nil {
+				return nil, fmt.Errorf("system prompt %s: %w", r.ID, err)
+			}
+			hash := Digest(text)
+			s.SystemPromptHashes[r.ID] = hash
 			content = append(content, hash)
 		}
 	}
@@ -884,7 +932,12 @@ func (c *Config) expandSkipping(
 	for _, group := range []struct {
 		kind, label string
 		ids         []ID
-	}{{"skill", "skill", s.Skills}, {"instructions", "instructions", s.Instructions}, {"mcp", "MCP server", s.MCP}} {
+	}{
+		{"skill", "skill", s.Skills},
+		{"instructions", "instructions", s.Instructions},
+		{ResourceSystemPrompt, "system prompt", s.SystemPrompts},
+		{"mcp", "MCP server", s.MCP},
+	} {
 		for _, id := range group.ids {
 			exists := false
 			switch group.kind {
@@ -909,6 +962,8 @@ func (c *Config) expandSkipping(
 					return err
 				}
 				exists = mcpInstructions
+			case ResourceSystemPrompt:
+				_, exists = c.SystemPrompts[id]
 			case "mcp":
 				_, exists = c.MCP[id]
 			}
@@ -986,6 +1041,10 @@ func (c *Config) withoutPositions() *Config {
 	out.Instructions = stripPositions(
 		c.Instructions,
 		func(r Instructions) Instructions { r.Source = Source{Path: r.Source.Path}; return r },
+	)
+	out.SystemPrompts = stripPositions(
+		c.SystemPrompts,
+		func(r SystemPrompt) SystemPrompt { r.Source = Source{Path: r.Source.Path}; return r },
 	)
 	out.MCP = stripPositions(
 		c.MCP,

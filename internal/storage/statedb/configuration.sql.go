@@ -291,7 +291,7 @@ func (q *Queries) InsertLocalInstruction(ctx context.Context, arg InsertLocalIns
 }
 
 const insertLocalMCP = `-- name: InsertLocalMCP :exec
-INSERT INTO local_mcp(key, url, cwd, description, load, share_type, share_idle, skills, instructions, instructions_order, context_cwd, context_git_remote, context_launch, context_harness, context_tags, auth_kind, auth_value, inline_secret) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
+INSERT INTO local_mcp(key, url, cwd, description, load, share_type, share_idle, skills, instructions, instructions_order, system_prompts, context_cwd, context_git_remote, context_launch, context_harness, context_tags, auth_kind, auth_value, inline_secret) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
 `
 
 type InsertLocalMCPParams struct {
@@ -305,6 +305,7 @@ type InsertLocalMCPParams struct {
 	Skills            bool
 	Instructions      bool
 	InstructionsOrder int64
+	SystemPrompts     bool
 	ContextCwd        bool
 	ContextGitRemote  bool
 	ContextLaunch     bool
@@ -327,6 +328,7 @@ func (q *Queries) InsertLocalMCP(ctx context.Context, arg InsertLocalMCPParams) 
 		arg.Skills,
 		arg.Instructions,
 		arg.InstructionsOrder,
+		arg.SystemPrompts,
 		arg.ContextCwd,
 		arg.ContextGitRemote,
 		arg.ContextLaunch,
@@ -913,7 +915,7 @@ func (q *Queries) ListLocalInstructions(ctx context.Context) ([]LocalInstruction
 }
 
 const listLocalMCPs = `-- name: ListLocalMCPs :many
-SELECT "key", url, cwd, description, load, share_type, share_idle, skills, instructions, instructions_order, context_cwd, context_git_remote, context_launch, context_harness, context_tags, auth_kind, auth_value, inline_secret FROM local_mcp ORDER BY key
+SELECT "key", url, cwd, description, load, share_type, share_idle, skills, instructions, instructions_order, context_cwd, context_git_remote, context_launch, context_harness, context_tags, auth_kind, auth_value, inline_secret, system_prompts FROM local_mcp ORDER BY key
 `
 
 func (q *Queries) ListLocalMCPs(ctx context.Context) ([]LocalMcp, error) {
@@ -944,6 +946,7 @@ func (q *Queries) ListLocalMCPs(ctx context.Context) ([]LocalMcp, error) {
 			&i.AuthKind,
 			&i.AuthValue,
 			&i.InlineSecret,
+			&i.SystemPrompts,
 		); err != nil {
 			return nil, err
 		}

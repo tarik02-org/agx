@@ -36,6 +36,9 @@ func Write(ctx context.Context, db *sql.DB, local *config.Local) (int64, error) 
 	if previous.Revision != local.Revision {
 		return 0, config.ErrConflict
 	}
+	if err := unstored(local.Document); err != nil {
+		return 0, err
+	}
 	if err := q.EnsureConfigRevision(ctx); err != nil {
 		return 0, err
 	}
@@ -113,4 +116,35 @@ func Revision(db *sql.DB) string {
 		return "error:" + err.Error()
 	}
 	return fmt.Sprint(revision)
+}
+
+// errSystemPrompts refuses system prompt edits, which local configuration does not store.
+var errSystemPrompts = errors.New(
+	"local configuration cannot hold system prompt edits; define and select them in a YAML fragment",
+)
+
+// unstored finds what local configuration cannot store in a document: system prompt edits, as
+// definitions or in selection lists. An MCP server's system_prompts: true is stored.
+func unstored(v any) error {
+	switch v := v.(type) {
+	case map[string]any:
+		for key, value := range v {
+			if key == string(config.KindSystemPrompts) {
+				switch value.(type) {
+				case map[string]any, []any:
+					return errSystemPrompts
+				}
+			}
+			if err := unstored(value); err != nil {
+				return err
+			}
+		}
+	case []any:
+		for _, value := range v {
+			if err := unstored(value); err != nil {
+				return err
+			}
+		}
+	}
+	return nil
 }
