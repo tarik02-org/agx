@@ -8,14 +8,26 @@ type SystemPart = SessionRequest["system"][number];
 /** Marks the parts agx's base edits added or changed, so a request they were applied to is not edited twice. */
 export const editedKey = "agx.systemPrompt";
 
-/** An edit as the daemon describes it, as `agx-system-prompt` applies it. */
-export const toEdit = (edit: SystemPromptEdit): Edit.Edit => ({
+/** An edit with the index each operation of its patch had as the daemon described it. */
+export interface PluginEdit extends Edit.Edit {
+  readonly opIndices?: ReadonlyArray<number> | undefined;
+}
+
+const known = (op: SystemPromptEdit["patch"][number]): boolean =>
+  ["remove_section", "replace", "insert_before", "insert_after"].includes(op.op);
+
+/**
+ * An edit as the daemon describes it, as `agx-system-prompt` applies it. Operations this plugin does not know are left
+ * out; misses keep naming operations by their place in the daemon's patch.
+ */
+export const toEdit = (edit: SystemPromptEdit): PluginEdit => ({
   id: edit.id,
   target: edit.target,
   mode: edit.mode,
   text: edit.text,
   order: edit.order,
   on_miss: edit.onMiss === "skip" ? "skip" : "warn",
+  opIndices: edit.patch.flatMap((op, index) => (known(op) ? [index] : [])),
   patch: edit.patch.flatMap((op): ReadonlyArray<Edit.Op> => {
     switch (op.op) {
       case "remove_section":
@@ -45,10 +57,11 @@ const marked = (text: string): SystemPart => ({
  */
 export const applyBase = (
   system: Array<SystemPart>,
-  edits: ReadonlyArray<Edit.Edit>,
+  edits: ReadonlyArray<PluginEdit>,
   skip: (part: SystemPart) => boolean,
 ): ReadonlyArray<Edit.Miss> => {
   const base = Edit.forTarget(edits, "base");
+  const opIndices = new Map(edits.map((edit) => [edit.id, edit.opIndices]));
   if (base.length === 0 || system.some((part) => part.metadata?.[editedKey] === true)) {
     return [];
   }
@@ -89,7 +102,14 @@ export const applyBase = (
           const reason =
             Edit.apply("", [{ ...edit, patch: [op], on_miss: "warn" }]).misses[0]?.reason ??
             "found nothing";
-          return [{ edit: edit.id, op: index, skipped: edit.on_miss === "skip", reason }];
+          return [
+            {
+              edit: edit.id,
+              op: opIndices.get(edit.id)?.[index] ?? index,
+              skipped: edit.on_miss === "skip",
+              reason,
+            },
+          ];
         });
         misses.push(...missed);
         if (edit.on_miss !== "skip" || missed.length === 0) {

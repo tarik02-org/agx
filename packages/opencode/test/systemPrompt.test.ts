@@ -3,7 +3,7 @@ import { test } from "node:test";
 
 import type * as Edit from "agx-system-prompt/Edit";
 
-import { applyBase, editedKey } from "../src/systemPrompt.ts";
+import { applyBase, editedKey, toEdit } from "../src/systemPrompt.ts";
 
 type Part = { type: "text"; text: string; metadata?: Record<string, unknown> };
 
@@ -90,4 +90,22 @@ await test("a request already edited is left alone", () => {
   const { texts } = run(parts, edits);
   assert.equal(texts.filter((text) => text === "Appended.").length, 1);
   assert.ok(parts.some((part) => part.metadata?.[editedKey] === true));
+});
+
+await test("misses name operations by their place in the daemon's patch", () => {
+  const edit = toEdit({
+    id: "lean",
+    target: "base",
+    mode: "patch",
+    text: "",
+    order: 0,
+    onMiss: "warn",
+    patch: [
+      { op: "regex", heading: "", match: "", with: "", all: false, anchor: "", text: "" },
+      { op: "replace", heading: "", match: "absent", with: "x", all: false, anchor: "", text: "" },
+    ],
+  });
+  const { misses } = run(opencode(), [edit]);
+  assert.equal(misses.length, 1);
+  assert.equal(misses[0]?.op, 1);
 });
