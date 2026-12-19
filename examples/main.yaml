@@ -21,6 +21,18 @@ scopes:
 #   codex:
 #     executable: /absolute/path/to/native/executable
 
+# System prompt edits append to, prepend to, replace, or patch a harness's own prompt:
+# system_prompts:
+#   lean-codex:
+#     mode: patch
+#     patch:
+#       - {op: remove_section, heading: "# Personality"}
+# and select them like instructions, here only for Codex:
+# harnesses:
+#   codex:
+#     add:
+#       system_prompts: [lean-codex]
+
 # HTTP MCP servers log in with OAuth on demand (agx secret login <id>) unless auth
 # says otherwise. Other credentials are secrets injected at launch with !secret;
 # !env and !file also work.

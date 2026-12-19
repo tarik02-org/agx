@@ -512,6 +512,32 @@ When agx delivers a server's instructions:
 - selecting the server selects `<server>/instructions` automatically, and scope
   rules can exclude it with `remove: {instructions: [<server>/instructions]}`.
 
+## Server system prompts
+
+An HTTP server that serves [system prompt edits](configuration.md#system-prompts),
+as agx hub does, sets `system_prompts: true`:
+
+```yaml
+mcp:
+  hub:
+    url: https://hub.example.com/mcp
+    system_prompts: true
+```
+
+Each launch selecting the server then applies the edits it serves beside the
+configured ones, under the IDs `<server>/<id>`:
+
+- agx reads them through the launch's endpoint, as the resource
+  `agx-hub://system-prompts`, in a session that sends `X-Agx-System-Prompts: 1`;
+  harness sessions do not send it, so the resource stays out of their lists;
+- they are cached per server definition (with any launch context headers),
+  refreshed in the background after five minutes and when the server announces
+  `resources/list_changed`, and a launch waits up to five seconds for a server
+  never read before;
+- a launch that captures a harness's default prompt pushes it to the server
+  with the tool `hub_put_system_prompt` (harness, version, model and text), in
+  the background, so agx hub can preview edits against it.
+
 ## Code mode
 
 When a task chains several calls or filters large results, a script is cheaper
@@ -565,19 +591,21 @@ mcp:
       API_TOKEN: !secret fs-token
 ```
 
-| Field         | Applies to | Meaning                                                                                                                                     |
-| ------------- | ---------- | ------------------------------------------------------------------------------------------------------------------------------------------- |
-| `url`         | remote     | the server's MCP endpoint                                                                                                                   |
-| `headers`     | remote     | extra HTTP headers; values may use `!secret`, `!env`, `!file`                                                                               |
-| `auth`        | remote     | credentials, see above                                                                                                                      |
-| `context`     | remote     | launch context sent as headers: see [Launch context](#launch-context)                                                                       |
-| `command`     | local      | the program and its arguments                                                                                                               |
-| `cwd`         | local      | working directory; relative to the configuration file                                                                                       |
-| `environment` | local      | environment variables; values may use `!secret`, `!env`, `!file`                                                                            |
-| `description` | both       | what the server offers, shown by `agx mcp tools`                                                                                            |
-| `load`        | both       | `native` (default): in the harness's tool list; `on_demand`: reached with `agx mcp call` only                                               |
-| `share`       | local      | `none` (default), `directory`, `repo`, or `global`, or `{type, idle}`: see [Sharing a local server](#sharing-a-local-server)                |
-| `skills`      | both       | `true`: deploy the skills the server serves as native skills, see [Skills from MCP servers](skills-and-packages.md#skills-from-mcp-servers) |
+| Field            | Applies to | Meaning                                                                                                                                     |
+| ---------------- | ---------- | ------------------------------------------------------------------------------------------------------------------------------------------- |
+| `url`            | remote     | the server's MCP endpoint                                                                                                                   |
+| `headers`        | remote     | extra HTTP headers; values may use `!secret`, `!env`, `!file`                                                                               |
+| `auth`           | remote     | credentials, see above                                                                                                                      |
+| `context`        | remote     | launch context sent as headers: see [Launch context](#launch-context)                                                                       |
+| `command`        | local      | the program and its arguments                                                                                                               |
+| `cwd`            | local      | working directory; relative to the configuration file                                                                                       |
+| `environment`    | local      | environment variables; values may use `!secret`, `!env`, `!file`                                                                            |
+| `description`    | both       | what the server offers, shown by `agx mcp tools`                                                                                            |
+| `load`           | both       | `native` (default): in the harness's tool list; `on_demand`: reached with `agx mcp call` only                                               |
+| `share`          | local      | `none` (default), `directory`, `repo`, or `global`, or `{type, idle}`: see [Sharing a local server](#sharing-a-local-server)                |
+| `skills`         | both       | `true`: deploy the skills the server serves as native skills, see [Skills from MCP servers](skills-and-packages.md#skills-from-mcp-servers) |
+| `instructions`   | remote     | `true` or `{order}`: deliver the server's instructions, see [Server instructions](#server-instructions)                                     |
+| `system_prompts` | remote     | `true`: apply the system prompt edits the server serves, see [Server system prompts](#server-system-prompts)                                |
 
 A server has either `url` or `command`. agx manages the `Authorization`,
 `Cookie`, `Host`, and `Mcp-Session-Id` headers itself.
