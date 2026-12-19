@@ -716,6 +716,9 @@ importers:
       agx-client:
         specifier: workspace:^
         version: link:../client
+      agx-system-prompt:
+        specifier: workspace:^
+        version: link:../system-prompt
       yaml:
         specifier: 'catalog:'
         version: 2.9.1

@@ -12,6 +12,7 @@ import { acquireLease } from "./lease.ts";
 import { runtime } from "./runtime.ts";
 import { Options } from "./schema.ts";
 import { registerSessions } from "./sessions.ts";
+import { applyBase, toEdit } from "./systemPrompt.ts";
 
 const decodeOptions = Schema.decodeUnknownEffect(Options);
 
@@ -53,10 +54,23 @@ const register = Effect.fn("register")(function* (ctx: Context) {
       });
     }
   });
+  const warnedMisses = new Set<string>();
   const instructions = Effect.fn("instructions")(
     function* (event: SessionRequest) {
       yield* lease.ensure;
       const text = lease.current().resources.content.instructions;
+      const misses = applyBase(
+        event.system,
+        lease.current().resources.content.systemPrompts.map(toEdit),
+        (part) => part.metadata?.["agx.instructions"] === true,
+      );
+      for (const miss of misses) {
+        const message = `system prompt ${miss.edit}${miss.skipped ? " left out" : ""}: operation ${miss.op + 1} ${miss.reason}`;
+        if (!warnedMisses.has(message)) {
+          warnedMisses.add(message);
+          yield* Effect.logWarning(message);
+        }
+      }
       event.system = event.system.filter((part) => part.metadata?.["agx.instructions"] !== true);
       if (text !== "") {
         event.system.push({ type: "text", text, metadata: { "agx.instructions": true } });

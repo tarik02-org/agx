@@ -60,9 +60,34 @@ export const LeaseEnvelope = Schema.Struct({
   lifecycleToken: LifecycleToken,
 });
 
+export const SystemPromptEdit = Schema.Struct({
+  id: Schema.String,
+  target: Schema.Literals(["base", "host"]),
+  mode: Schema.Literals(["append", "prepend", "replace", "patch"]),
+  text: Schema.String,
+  patch: Schema.Array(
+    Schema.Struct({
+      op: Schema.String,
+      heading: Schema.String,
+      match: Schema.String,
+      with: Schema.String,
+      all: Schema.Boolean,
+      anchor: Schema.String,
+      text: Schema.String,
+    }),
+  ),
+  order: Schema.Number,
+  onMiss: Schema.String,
+});
+export type SystemPromptEdit = typeof SystemPromptEdit.Type;
+
 export const LeaseResources = Schema.Struct({
   snapshot: Snapshot,
-  content: Schema.Struct({ skills: Schema.Array(SkillTree), instructions: Schema.String }),
+  content: Schema.Struct({
+    skills: Schema.Array(SkillTree),
+    instructions: Schema.String,
+    systemPrompts: Schema.Array(SystemPromptEdit),
+  }),
   mcp: Schema.Array(Schema.Struct({ id: Schema.NonEmptyString, url: Schema.URLFromString })),
   mcpRevision: Schema.NonEmptyString,
   settings: Schema.Array(Schema.Struct({ path: Schema.Array(Schema.String) })),
