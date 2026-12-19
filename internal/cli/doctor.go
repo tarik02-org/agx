@@ -1,7 +1,6 @@
 package cli
 
 import (
-	"bytes"
 	"cmp"
 	"context"
 	"errors"
@@ -14,7 +13,6 @@ import (
 	"os"
 	"os/exec"
 	"path/filepath"
-	"regexp"
 	"slices"
 	"strings"
 	"sync"
@@ -32,6 +30,7 @@ import (
 	"github.com/tarik02-org/agx/internal/config"
 	"github.com/tarik02-org/agx/internal/control"
 	"github.com/tarik02-org/agx/internal/platform"
+	"github.com/tarik02-org/agx/internal/promptcapture"
 	"github.com/tarik02-org/agx/internal/shims"
 )
 
@@ -311,24 +310,15 @@ func packageChecks(read, c *config.Config, loadErr error, files string) (*config
 	return read, false, []check{configRow}
 }
 
-// harnessVersion runs executable --version and returns its standard output, or its standard
-// error when only that names a version: some Pi releases print the bare version there.
+// harnessVersion runs executable --version as captures of default prompts do.
 func harnessVersion(ctx context.Context, executable string) (string, error) {
 	ctx, cancel := context.WithTimeout(ctx, doctorVersionTimeout)
 	defer cancel()
-	var stdout, stderr bytes.Buffer
-	cmd := exec.CommandContext(ctx, executable, "--version")
-	cmd.Stdout, cmd.Stderr = &stdout, &stderr
-	err := cmd.Run()
-	if !versionPattern.Match(stdout.Bytes()) && versionPattern.Match(stderr.Bytes()) {
-		return stderr.String(), err
-	}
-	return stdout.String(), err
+	return promptcapture.VersionOutput(ctx, executable, nil)
 }
 
-// versionPattern finds a version in --version output, bare (0.73.1) or within text
-// (codex-cli 0.162.1, v1.2.3).
-var versionPattern = regexp.MustCompile(`\d+\.\d+\.\d+`)
+// versionPattern finds a version in --version output.
+var versionPattern = promptcapture.VersionPattern
 
 // harnessCheck judges a built-in harness by its executable and --version output. A harness that
 // is missing is only a warning unless an executable was configured for it; one older than the
