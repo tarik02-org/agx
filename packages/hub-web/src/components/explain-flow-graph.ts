@@ -171,6 +171,13 @@ const resourcePreview = (
       const tpl = spec.template.trim().replaceAll(/\n{3,}/g, "\n\n");
       return tpl !== "" ? { text: tpl } : {};
     },
+    SystemPrompt: (spec) => {
+      if (desc !== "") {
+        return { text: desc };
+      }
+      const content = spec.content.trim().replaceAll(/\n{3,}/g, "\n\n");
+      return content !== "" ? { text: content } : { text: `${spec.target} · ${spec.mode}`, mono: true };
+    },
   });
 };
 
@@ -179,6 +186,7 @@ const kindRank: Readonly<Record<Resource.ResourceKind, number>> = {
   instructions: 1,
   skill: 2,
   prompt: 3,
+  system_prompt: 4,
 };
 
 const kindShort: Readonly<Record<Resource.ResourceKind, string>> = {
@@ -186,6 +194,7 @@ const kindShort: Readonly<Record<Resource.ResourceKind, string>> = {
   skill: "skill",
   instructions: "instructions",
   prompt: "prompt",
+  system_prompt: "system prompt",
 };
 
 const edgePriority: Readonly<Record<FlowEdgeKind, number>> = {

@@ -44,6 +44,7 @@ import {
   Plug,
   ShieldAlert,
   SlidersHorizontal,
+  SquareTerminal,
   Sparkles,
   Tag,
   X,
@@ -104,13 +105,20 @@ type FlowCardRFNode = Node<FlowCardNodeData, "flowCard">;
 type ColumnHeaderRFNode = Node<ColumnHeaderNodeData, "columnHeader">;
 type CanvasRFNode = FlowCardRFNode | ColumnHeaderRFNode;
 
-const kindOrder: ReadonlyArray<Resource.ResourceKind> = ["mcp_server", "skill", "instructions", "prompt"];
+const kindOrder: ReadonlyArray<Resource.ResourceKind> = [
+  "mcp_server",
+  "skill",
+  "instructions",
+  "system_prompt",
+  "prompt",
+];
 
 const kindHeadings: Readonly<Record<Resource.ResourceKind, string>> = {
   mcp_server: "MCP servers",
   skill: "Skills",
   instructions: "Instructions",
   prompt: "Prompts",
+  system_prompt: "System prompts",
 };
 
 const columnTitles: Readonly<Record<FlowColumn, string>> = {
@@ -165,6 +173,7 @@ function NodeIcon({ node }: { readonly node: FlowNode }) {
       Match.when("mcp_server", () => <Plug className={iconClass} />),
       Match.when("instructions", () => <FileText className={iconClass} />),
       Match.when("prompt", () => <MessageSquare className={iconClass} />),
+      Match.when("system_prompt", () => <SquareTerminal className={iconClass} />),
       Match.when("skill", () => <Sparkles className={iconClass} />),
       Match.exhaustive,
     );
@@ -1787,6 +1796,25 @@ function ResourceContentPreview({ resource }: { readonly resource: Resource.Reso
         </div>
       );
     },
+    SystemPrompt: (spec) => (
+      <div className="grid gap-1.5">
+        {description === "" ? null : (
+          <p className="whitespace-pre-wrap text-xs leading-relaxed text-muted-foreground">{description}</p>
+        )}
+        <span className="font-medium text-muted-foreground">
+          {spec.target === "base" ? "Harness default prompt" : "Host application's additions"} · {spec.mode}
+        </span>
+        {spec.mode === "patch" ? (
+          <span className="text-xs text-foreground/90">
+            {spec.patch.length} {spec.patch.length === 1 ? "operation" : "operations"}
+          </span>
+        ) : spec.content.trim() === "" ? null : (
+          <div className="max-h-48 overflow-y-auto whitespace-pre-wrap rounded-lg border bg-muted/20 p-2.5 text-xs leading-relaxed text-foreground/90">
+            {spec.content.trim()}
+          </div>
+        )}
+      </div>
+    ),
   });
 
   if (detail === null) {

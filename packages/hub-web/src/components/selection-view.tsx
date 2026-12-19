@@ -119,7 +119,7 @@ const ofKind = (entries: ReadonlyArray<Selection.Entry>, kind: Resource.Resource
   entries.filter((entry) => Resource.kindOf(entry.resource.spec) === kind);
 
 /**
- * Where an instructions resource goes in the served document: by its `order` once resources have one, then by ID
+ * Where an instructions resource (or a system prompt edit) goes among its kind: by its `order` once resources have one, then by ID
  * (the selection's own order).
  */
 const decodeOrder = Schema.decodeUnknownOption(Schema.Struct({ order: Schema.Finite }));
@@ -149,6 +149,9 @@ export function SelectionView({
     (a, b) => orderOf(a.resource) - orderOf(b.resource) || a.resource.id.localeCompare(b.resource.id),
   );
   const prompts = ofKind(selection.selected, "prompt");
+  const systemPrompts = ofKind(selection.selected, "system_prompt").toSorted(
+    (a, b) => orderOf(a.resource) - orderOf(b.resource) || a.resource.id.localeCompare(b.resource.id),
+  );
   return (
     <div className="grid grid-cols-[minmax(0,1fr)] gap-6">
       <div className="flex flex-wrap items-center gap-2 text-sm">
@@ -171,7 +174,7 @@ export function SelectionView({
         )}
         <span className="ml-auto text-xs text-muted-foreground">
           {servers.length} servers · {skills.length} skills · {instructions.length} instructions · {prompts.length}{" "}
-          prompts
+          prompts{systemPrompts.length === 0 ? "" : ` · ${systemPrompts.length} system prompt edits`}
         </span>
       </div>
       {selection.issues.length === 0 ? null : (
@@ -229,6 +232,26 @@ export function SelectionView({
           <Card className="gap-0 divide-y divide-dashed py-0">
             {instructions.map((entry) => (
               <InstructionsBlock key={entry.resource.id} entry={entry} names={names} control={control} />
+            ))}
+          </Card>
+        </Section>
+      )}
+      {systemPrompts.length === 0 ? null : (
+        <Section title="System prompt edits" count={`${systemPrompts.length}, applied by agx launchers in this order`}>
+          <Card className="gap-0 divide-y py-0">
+            {systemPrompts.map((entry) => (
+              <Row
+                key={entry.resource.id}
+                entry={entry}
+                state="on"
+                names={names}
+                control={control}
+                detail={
+                  Resource.ResourceSpec.guards.SystemPrompt(entry.resource.spec)
+                    ? `${entry.resource.spec.target} · ${entry.resource.spec.mode}`
+                    : undefined
+                }
+              />
             ))}
           </Card>
         </Section>

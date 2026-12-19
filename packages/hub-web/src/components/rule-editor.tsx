@@ -172,6 +172,11 @@ const kindChoices: Readonly<
   mcp_server: { label: "MCP", search: "Search MCP servers", empty: "No MCP server matches." },
   instructions: { label: "Instructions", search: "Search instructions", empty: "No instructions match." },
   prompt: { label: "Prompts", search: "Search prompts", empty: "No prompt matches." },
+  system_prompt: {
+    label: "System prompts",
+    search: "Search system prompt edits",
+    empty: "No system prompt edit matches.",
+  },
   bundle: { label: "Bundles", search: "Search bundles", empty: "No bundle matches." },
   label: { label: "Labels", search: "Search resource labels", empty: "No label matches." },
   missing: { label: "Missing", search: "Search", empty: "Gone, or not yours to see." },
