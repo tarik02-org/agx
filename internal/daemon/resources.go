@@ -17,6 +17,7 @@ import (
 	"github.com/tarik02-org/agx/internal/platform"
 	"github.com/tarik02-org/agx/internal/resources"
 	"github.com/tarik02-org/agx/internal/securefs"
+	"github.com/tarik02-org/agx/internal/sysprompt"
 )
 
 func (s *Server) resourceSnapshot(directory, harness string) (*config.Snapshot, error) {
@@ -222,13 +223,16 @@ func (s *Server) leaseResources(
 		settings = append(settings, append(slices.Clone(setting.Path), setting.ValueJson))
 	}
 	return out, config.Digest([]any{
-		skills, content.Instructions, out.McpRevision, out.Mcp, settings,
+		skills, content.Instructions, content.SystemPrompts, out.McpRevision, out.Mcp, settings,
 		snapshot.RequiredEnvironment, snapshot.Missing,
 	})
 }
 
 func resourceContent(content resources.Set) *v1.ResourceContent {
-	result := &v1.ResourceContent{Instructions: content.Instructions}
+	result := &v1.ResourceContent{
+		Instructions:  content.Instructions,
+		SystemPrompts: sysprompt.ToProto(content.SystemPrompts),
+	}
 	for _, skill := range content.Skills {
 		item := &v1.SkillContent{
 			Id: skill.ID, Name: skill.Name, Digest: skill.Digest, Directories: skill.Content.Directories,

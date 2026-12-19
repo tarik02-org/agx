@@ -63,6 +63,8 @@ symlinks and Windows shim targets) or at `AGX_DAEMON` ([ADR 0008](adr/0008-clien
 | `internal/configedit`    | Semantic edits of local configuration, staged and validated before the daemon commits them.                                                                      |
 | `internal/packages`      | Install, update, and inspect Git packages into the content-addressed cache.                                                                                      |
 | `internal/resources`     | Portable content (skill trees with digests, instruction text) for resource leases.                                                                               |
+| `internal/sysprompt`     | System prompt edits: ordering, applying patches, planning base edits through a harness's own mechanisms.                                                         |
+| `internal/promptcapture` | Capture harness default system prompts (Claude Code through a stub API, Codex from its model catalog) and cache them.                                            |
 | `internal/launchcontext` | The launch context HTTP MCP servers can ask for, and its headers.                                                                                                |
 
 ### MCP
@@ -73,6 +75,7 @@ symlinks and Windows shim targets) or at `AGX_DAEMON` ([ADR 0008](adr/0008-clien
 | `internal/auth`            | Secret resolution (`command`, `keychain`, `oauth`, `sops`), OAuth login, refresh, and the callback.                          |
 | `internal/mcpskills`       | Fetch skills over the MCP Skills extension, check them, keep them in the cache, listen for changes.                          |
 | `internal/mcpinstructions` | Fetch and cache the instructions of servers whose instructions agx delivers.                                                 |
+| `internal/mcpsysprompts`   | Fetch and cache the system prompt edits servers with `system_prompts: true` serve; push them captured defaults.              |
 | `internal/mcptools`        | Describe tools: signatures, TypeScript declarations, argument coercion, the generated client.                                |
 
 ### Harnesses

@@ -1,5 +1,6 @@
 import * as Schema from "effect/Schema";
 import * as Session from "./Session.ts";
+import * as SystemPrompt from "./SystemPrompt.ts";
 import * as Team from "./Team.ts";
 
 /** A stable, human-chosen identifier, unique per organization: lowercase letters, digits and dashes. */
@@ -468,6 +469,11 @@ export const ResourceSpec = Schema.TaggedUnion({
     content: Schema.String.check(Schema.isMaxLength(200_000)),
     order: InstructionsOrder,
   },
+  /**
+   * An edit of the system prompt agx launchers give a harness: its default prompt (`base`) or what a host application
+   * adds (`host`). Harnesses connecting without agx do not get it (`SystemPrompt`).
+   */
+  SystemPrompt: SystemPrompt.specFields,
   Prompt: {
     arguments: Schema.Array(PromptArgument),
     template: Schema.String.check(Schema.isMaxLength(200_000)),
@@ -483,6 +489,7 @@ export const mcpServerSpecOf = (spec: ResourceSpec): McpServerSpec | undefined =
     McpServer: (server) => server,
     Skill: () => undefined,
     Instructions: () => undefined,
+    SystemPrompt: () => undefined,
     Prompt: () => undefined,
   });
 
@@ -492,6 +499,7 @@ export const skillSpecOf = (spec: ResourceSpec): SkillSpec | undefined =>
     McpServer: () => undefined,
     Skill: (skill) => skill,
     Instructions: () => undefined,
+    SystemPrompt: () => undefined,
     Prompt: () => undefined,
   });
 
@@ -501,6 +509,7 @@ export const toolPolicyOf = (spec: ResourceSpec): McpServerPolicy =>
     McpServer: (server) => server.policy,
     Skill: () => defaultPolicy,
     Instructions: () => defaultPolicy,
+    SystemPrompt: () => defaultPolicy,
     Prompt: () => defaultPolicy,
   });
 
@@ -510,6 +519,7 @@ export const instructionsOrderOf = (spec: ResourceSpec): number =>
     McpServer: () => defaultInstructionsOrder,
     Skill: () => defaultInstructionsOrder,
     Instructions: (instructions) => instructions.order,
+    SystemPrompt: () => defaultInstructionsOrder,
     Prompt: () => defaultInstructionsOrder,
   });
 
@@ -519,6 +529,7 @@ export const instructionsContentOf = (spec: ResourceSpec): string =>
     McpServer: () => "",
     Skill: () => "",
     Instructions: (instructions) => instructions.content,
+    SystemPrompt: () => "",
     Prompt: () => "",
   });
 
@@ -579,6 +590,7 @@ export const autoLabels = (spec: ResourceSpec, source: SourceRef | null): Readon
           ? [`source:${source.id}`]
           : [labelOf(`repo:${repositoryPath(source.repositoryUrl)}`)],
     Instructions: () => [],
+    SystemPrompt: () => [],
     Prompt: () => [],
   });
   return own.filter(isLabel);
@@ -588,7 +600,7 @@ export const autoLabels = (spec: ResourceSpec, source: SourceRef | null): Readon
  * What a resource is, as a value (stored, filtered by, reported): lowercase like every enum agx hub keeps. The
  * `ResourceSpec` variant of each is its `_tag`, a type name (`kindOf`).
  */
-export const ResourceKind = Schema.Literals(["mcp_server", "skill", "instructions", "prompt"]);
+export const ResourceKind = Schema.Literals(["mcp_server", "skill", "instructions", "prompt", "system_prompt"]);
 export type ResourceKind = typeof ResourceKind.Type;
 
 const kinds: Readonly<Record<ResourceSpec["_tag"], ResourceKind>> = {
@@ -596,6 +608,7 @@ const kinds: Readonly<Record<ResourceSpec["_tag"], ResourceKind>> = {
   Skill: "skill",
   Instructions: "instructions",
   Prompt: "prompt",
+  SystemPrompt: "system_prompt",
 };
 
 /** The kind of a resource with this spec. */

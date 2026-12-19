@@ -91,7 +91,7 @@ scopes:
 ```
 
 - Top-level sections (`instructions`, `skills`, `mcp`, `secrets`, `bundles`,
-  `packages`, `harnesses`) define things by ID.
+  `packages`, `harnesses`, `system_prompts`) define things by ID.
 - `scopes` decide where they are used. Each rule adds or removes resources for
   a directory and everything below it; a rule without `directory` applies
   everywhere.
@@ -217,6 +217,64 @@ scopes:
 
 Removing a bundle removes everything in it, even items another bundle also
 added.
+
+## System prompts
+
+Instructions only add to a harness's system prompt. A system prompt edit can
+also prepend to it, replace it, or patch it: remove a section of the harness's
+own prompt, or reword what a host application such as T3 Code adds to it.
+
+```yaml
+system_prompts:
+  lean-codex:
+    target: base # base (default) or host
+    mode: patch # append (default), prepend, replace, or patch
+    patch:
+      - { op: remove_section, heading: "# Personality" }
+      - { op: replace, match: "Be warm.", with: "Be direct.", all: true }
+      - { op: insert_after, anchor: "# Tools", text: "\nPrefer rg over grep." }
+    order: 0
+    on_miss: warn # warn (default) or skip
+  house-style:
+    mode: append
+    path: ./house-style.md # or text:, or git: like instructions
+
+harnesses:
+  codex:
+    add:
+      system_prompts: [lean-codex]
+
+scopes:
+  - add:
+      system_prompts: [house-style]
+```
+
+- `target: base` edits the harness's own default prompt; `target: host` edits
+  the text a host adds to it (see [System prompt edits](harnesses.md#system-prompt-edits)
+  for what that is per harness).
+- `append`, `prepend`, and `replace` take `text`, `path`, or a Git source, like
+  instructions. `patch` takes a list of literal, line-oriented operations:
+  `remove_section` (a Markdown heading line through the next heading of its
+  level or higher, outside code fences), `replace` (`match`, `with`, `all`),
+  and `insert_before` / `insert_after` (`anchor`, `text`). Matching is exact
+  text, never a regular expression.
+- Edits of one target apply in `order`, then by ID. Append and prepend join
+  with a blank line; a replace discards what came before it.
+- An operation that finds nothing is a miss. `on_miss: warn` skips the
+  operation and warns once per launch or thread; `skip` leaves the whole edit
+  out.
+- System prompt edits are selected like instructions, by ID or inline with an
+  `id`, in scopes, bundles, and harness definitions, and `agx explain` lists
+  them. Local configuration (`agx` commands and the `update_configuration`
+  tool) does not store them: define and select them in YAML.
+
+Base edits that only append use the harness's own append. A replace needs
+nothing else. Prepends and patches need the harness's default prompt, which
+agx reads once per harness version and model and keeps in its cache: Claude
+Code's by running it once against a local stub of its API, Codex's from its
+model catalog (`codex debug models`). `agx system-prompt show <harness>`
+prints it, and `--edited` prints what the directory's edits make of it. When
+the default cannot be read, only the appends apply and the launch warns.
 
 ## The root file and fragments
 

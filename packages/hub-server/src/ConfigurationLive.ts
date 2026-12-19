@@ -842,7 +842,7 @@ export const makeConfiguration = Effect.fn("makeConfiguration")(function* () {
         return yield* new Session.InvalidRequest({ message: "Only an MCP server has a tool policy to tighten" });
       }
     }
-    for (const { target } of Rule.targetsOf(targets)) {
+    for (const { list, target } of Rule.targetsOf(targets)) {
       yield* Bundle.Item.match(target, {
         Resource: ({ resourceId, connection }) =>
           Effect.gen(function* () {
@@ -860,6 +860,14 @@ export const makeConfiguration = Effect.fn("makeConfiguration")(function* () {
             }
             if (connection !== undefined && !Resource.ResourceSpec.guards.McpServer(resource.spec)) {
               return yield* new Session.InvalidRequest({ message: "Only an MCP server is used with a connection" });
+            }
+            // Bundles and labels may still reach one in `offer`; the selection ignores that (`SelectionEngine.offerable`).
+            if (Rule.actionOf[list] === "request" && !SelectionEngine.offerable(resource.spec)) {
+              return yield* new Session.InvalidRequest({
+                message:
+                  `${resourceId} is a system prompt edit, which agx launchers apply before the harness starts: ` +
+                  "turn it on or off, never offer it on request",
+              });
             }
           }),
         Bundle: ({ bundleId }) =>

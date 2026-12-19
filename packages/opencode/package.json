@@ -21,6 +21,7 @@
   "dependencies": {
     "@connectrpc/connect": "catalog:",
     "agx-client": "workspace:^",
+    "agx-system-prompt": "workspace:^",
     "yaml": "catalog:"
   },
   "devDependencies": {

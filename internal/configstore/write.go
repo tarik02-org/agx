@@ -262,6 +262,7 @@ func writeLocalMCP(ctx context.Context, q *statedb.Queries, key string, m map[st
 			Skills:            localFlag(m, "skills"),
 			Instructions:      instructions,
 			InstructionsOrder: instructionsOrder,
+			SystemPrompts:     localFlag(m, "system_prompts"),
 			ContextCwd:        localFlag(launchContext, "cwd"),
 			ContextGitRemote:  localFlag(launchContext, "git_remote"),
 			ContextLaunch:     localFlag(launchContext, "launch"),

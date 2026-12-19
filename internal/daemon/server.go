@@ -19,6 +19,8 @@ import (
 	"sync"
 	"time"
 
+	"golang.org/x/sync/singleflight"
+
 	"connectrpc.com/connect"
 	"github.com/gofrs/flock"
 
@@ -71,9 +73,12 @@ type launch struct {
 	agx     http.Handler
 	agxOnce sync.Once
 	// target is the harness process a launch started; its thread launches share it.
-	target  adapters.Target
-	ended   time.Time
-	created time.Time
+	target adapters.Target
+	// settings are the definition's native settings the process runs with, the caller's layered over
+	// them; its thread launches share them.
+	settings map[string]any
+	ended    time.Time
+	created  time.Time
 	// lease is how long a renewal extends the launch.
 	lease time.Duration
 	// threadServer marks a harness process serving many threads; its launch has no endpoints.
@@ -94,7 +99,9 @@ type launch struct {
 }
 
 type Server struct {
-	mu        sync.Mutex
+	mu sync.Mutex
+	// prompts runs one capture or push of a captured default prompt at a time per key.
+	prompts   singleflight.Group
 	reloadMu  sync.Mutex
 	paths     platform.Paths
 	adapters  adapters.Registry

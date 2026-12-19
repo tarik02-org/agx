@@ -454,6 +454,9 @@ importers:
 
   packages/hub-domain:
     dependencies:
+      agx-system-prompt:
+        specifier: workspace:^
+        version: link:../system-prompt
       effect:
         specifier: 'catalog:'
         version: 4.2.1
@@ -640,6 +643,9 @@ importers:
       '@xyflow/react':
         specifier: 'catalog:'
         version: 13.1.0(@types/react-dom@19.3.0(@types/react@19.3.3))(@types/react@19.3.3)(react-dom@19.3.1(react@19.3.1))(react@19.3.1)(use-sync-external-store@1.7.0(react@19.3.1))
+      agx-system-prompt:
+        specifier: workspace:^
+        version: link:../system-prompt
       better-auth:
         specifier: 'catalog:'
         version: 1.7.28(@tanstack/react-start@1.169.7(@types/node@24.19.4)(@types/react@19.3.3)(jiti@2.7.0)(react-dom@19.3.1(react@19.3.1))(react@19.3.1)(rolldown@1.3.4)(typescript@7.0.2)(yaml@2.9.1))(react-dom@19.3.1(react@19.3.1))(react@19.3.1)(vitest@5.1.1)
@@ -710,6 +716,9 @@ importers:
       agx-client:
         specifier: workspace:^
         version: link:../client
+      agx-system-prompt:
+        specifier: workspace:^
+        version: link:../system-prompt
       yaml:
         specifier: 'catalog:'
         version: 2.9.1
@@ -763,6 +772,18 @@ importers:
       '@types/node':
         specifier: 'catalog:'
         version: 24.19.4
+      vite-plus:
+        specifier: 'catalog:'
+        version: 1.8.0(@types/node@24.19.4)(@vitest/ui@5.1.1)(jiti@2.7.0)(typescript@7.0.2)(yaml@2.9.1)
+
+  packages/system-prompt:
+    devDependencies:
+      '@effect/vitest':
+        specifier: 'catalog:'
+        version: 4.2.1(effect@4.2.1)(vitest@5.1.1)
+      effect:
+        specifier: 'catalog:'
+        version: 4.2.1
       vite-plus:
         specifier: 'catalog:'
         version: 1.8.0(@types/node@24.19.4)(@vitest/ui@5.1.1)(jiti@2.7.0)(typescript@7.0.2)(yaml@2.9.1)

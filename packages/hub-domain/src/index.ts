@@ -14,6 +14,7 @@ export * as Selection from "./Selection.ts";
 export * as ServerProbe from "./ServerProbe.ts";
 export * as Session from "./Session.ts";
 export * as Skill from "./Skill.ts";
+export * as SystemPrompt from "./SystemPrompt.ts";
 export * as Team from "./Team.ts";
 export * as Approval from "./Approval.ts";
 export * as Audit from "./Audit.ts";

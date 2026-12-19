@@ -33,6 +33,15 @@ supporting scripts, references, and assets.
 
 **Instructions**: Guidance applied to a launch without requiring skill invocation.
 
+**System prompt edit**: A definition under `system_prompts` that appends to,
+prepends to, replaces, or patches a harness's default system prompt (its _base_)
+or the text a host application adds to it (its _host_ text). Selected like
+instructions.
+
+**Captured default**: A harness's own default system prompt for one version and
+model, which agx reads once and caches so that patches and prepends can apply to
+it. _Avoid_: base prompt dump.
+
 **Package**: A versioned distribution unit containing skills, instructions,
 MCP definitions, or bundle definitions.
 

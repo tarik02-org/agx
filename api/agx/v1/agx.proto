@@ -64,6 +64,9 @@ service LaunchService {
   // so the launch serves again under its ID and grant: after a restart, an upgrade, or a crash.
   // Attaching a launch the daemon holds changes nothing; a revoked launch cannot come back.
   rpc AttachLaunch(AttachLaunchRequest) returns (AttachLaunchResponse);
+  // Plans the base system prompt edits of a thread launch for the thread's model, once its
+  // request names it, capturing the harness's default prompt when the edits need it.
+  rpc PlanThreadSystemPrompt(PlanThreadSystemPromptRequest) returns (PlanThreadSystemPromptResponse);
 }
 
 // Configuration consumption does not require a process launched by agx or a shared filesystem.
@@ -125,6 +128,7 @@ message ResourceRef {
     string skill_id = 1;
     string instructions_id = 2;
     string mcp_id = 3;
+    string system_prompt_id = 4;
   }
 }
 
@@ -347,6 +351,8 @@ message WatchResourcesResponse {
 message ResourceContent {
   repeated SkillContent skills = 1;
   string instructions = 2;
+  // The selected system prompt edits, which an integration that sees the finished prompt applies.
+  repeated SystemPromptEdit system_prompts = 3;
 }
 message SkillContent {
   string id = 1;
@@ -386,6 +392,12 @@ message SpawnPlan {
   // Prepended to the appendSystemPrompt of the first initialize request the harness reads from
   // stream-json standard input, which replaces the flag-given append. Empty leaves input untouched.
   string initialize_system_prompt = 5;
+  // Edit the string appendSystemPrompt and systemPrompt of that initialize request, each on its
+  // own, before initialize_system_prompt is prepended.
+  repeated SystemPromptEdit host_system_prompts = 6;
+  // Becomes that request's systemPrompt when it sends none: the base prompt the launch's edits
+  // made. Empty when they replace nothing.
+  string initialize_base_system_prompt = 7;
 }
 
 message Launch {
@@ -452,6 +464,8 @@ message ThreadPlan {
   string instructions = 2;
   // Native plugin IDs the thread keeps disabled.
   repeated string disabled_plugins = 3;
+  // The thread's system prompt edits, which the relay applies.
+  repeated SystemPromptEdit system_prompts = 4;
 }
 
 // Renew/finish use lifecycle authorization metadata, not management/MCP grants.
@@ -1032,3 +1046,43 @@ message RecordLaunchRequest {
   bool exact = 9;
 }
 message RecordLaunchResponse {}
+
+// A system prompt edit: text appended to, prepended to, or replacing its target, or a patch.
+message SystemPromptEdit {
+  string id = 1;
+  // base: the harness's default prompt; host: what a host application adds to it.
+  string target = 2;
+  // append, prepend, replace, or patch.
+  string mode = 3;
+  string text = 4;
+  repeated SystemPromptOp patch = 5;
+  int32 order = 6;
+  // warn or skip.
+  string on_miss = 7;
+}
+// A literal patch operation: remove_section, replace, insert_before, or insert_after.
+message SystemPromptOp {
+  string op = 1;
+  string heading = 2;
+  string match = 3;
+  string with = 4;
+  bool all = 5;
+  string anchor = 6;
+  string text = 7;
+}
+
+message PlanThreadSystemPromptRequest {
+  // The thread launch.
+  string launch_id = 1;
+  // The thread's model; empty for the harness's default.
+  string model = 2;
+}
+message PlanThreadSystemPromptResponse {
+  // Text for the harness's native append, when every base edit appends.
+  string append = 1;
+  // The whole base prompt, when replaced is set.
+  string replace = 2;
+  bool replaced = 3;
+  // Misses and a default prompt that could not be read.
+  repeated string warnings = 4;
+}

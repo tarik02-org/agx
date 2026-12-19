@@ -20,10 +20,18 @@ export const rowKinds: ReadonlyArray<TargetKind> = [
   "mcp_server",
   "instructions",
   "prompt",
+  "system_prompt",
   "bundle",
   "label",
   "missing",
 ];
+
+/**
+ * What a row of `kind` may do. System prompt edits are on or off: agx launchers apply them as a launch starts, so
+ * there is nothing for a harness to ask for, and agx hub never makes them requestable.
+ */
+export const verbsFor = (kind: TargetKind): ReadonlyArray<Rule.List> =>
+  kind === "system_prompt" ? Rule.lists.filter((verb) => verb !== "offer") : Rule.lists;
 
 /** The row a new action starts as. */
 export const newRow = (): Row => ({ verb: "on", kind: "skill", targets: [] });

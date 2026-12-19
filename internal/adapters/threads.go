@@ -5,6 +5,7 @@ import (
 	"io"
 
 	"github.com/tarik02-org/agx/internal/config"
+	"github.com/tarik02-org/agx/internal/sysprompt"
 )
 
 // Threads is implemented by adapters whose harness can serve many threads from one process,
@@ -32,7 +33,9 @@ type ThreadPlan struct {
 	Instructions string
 	// DisabledPlugins lists native plugin IDs the thread keeps disabled.
 	DisabledPlugins []string
-	Warnings        []string
+	// SystemPrompts are the thread's system prompt edits, which the relay applies.
+	SystemPrompts []sysprompt.Edit
+	Warnings      []string
 }
 
 // Stream is one side of a relayed protocol.
@@ -49,6 +52,8 @@ type ThreadLaunch struct {
 	Config          []byte
 	Instructions    string
 	DisabledPlugins []string
+	// SystemPrompts are the thread's system prompt edits.
+	SystemPrompts []sysprompt.Edit
 }
 
 // ThreadHost prepares and ends thread launches under the process's launch.
@@ -61,6 +66,10 @@ type ThreadHost interface {
 	Bind(ctx context.Context, launch ThreadLaunch, thread string) error
 	// Finish ends a launch once its thread closed or failed to start.
 	Finish(ctx context.Context, launch ThreadLaunch) error
+	// BasePrompt plans the base edits of launch for a thread of model, "" for the harness's
+	// default, reading the harness's default prompt when the edits need it. Its warnings, misses
+	// included, reach the host through Warn.
+	BasePrompt(ctx context.Context, launch ThreadLaunch, model string) (sysprompt.Plan, error)
 	// Warn reports a problem the relay proceeds despite.
 	Warn(message string)
 }
@@ -73,13 +82,17 @@ func BuildThread(ctx context.Context, a Launcher, t Threads, l Launch, grant str
 	if err != nil {
 		return ThreadPlan{}, err
 	}
+	if l.SystemPrompts, err = l.Snapshot.SystemPromptEdits(); err != nil {
+		return ThreadPlan{}, err
+	}
 	var collected Plan
-	l.plan = &collected
+	l.plan, l.ctx = &collected, ctx
 	var plan ThreadPlan
 	err = withInstallation(ctx, a, l, func(l Launch) (err error) {
 		plan, err = t.ThreadPlan(l, grant)
 		return err
 	})
+	plan.SystemPrompts = l.SystemPrompts
 	plan.Warnings = append(collected.Warnings, plan.Warnings...)
 	return plan, err
 }

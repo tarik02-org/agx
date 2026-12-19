@@ -12,6 +12,7 @@ export type Prefix =
   | "ofl_" // an upstream OAuth sign-in, as its `state`
   | "rul_" // a rule
   | "sec_" // a secret request
+  | "spc_" // a captured default system prompt
   | "tok_" // an API token
   | "upl_" // a streamed blob upload
   | "wch_"; // a background call watch

@@ -368,6 +368,8 @@ func (s *Server) agxResource(ctx context.Context, l *launch, in resourceInput) (
 		definition = c.Packages[id]
 	case config.KindHarnesses:
 		definition = c.Harnesses[in.ID]
+	case config.KindSystemPrompts:
+		definition = c.SystemPrompts[id]
 	case config.KindSecrets:
 		secret := c.Secrets[id]
 		return map[string]any{

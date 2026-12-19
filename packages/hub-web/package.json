@@ -46,6 +46,7 @@
     "@tanstack/react-router": "catalog:",
     "@tanstack/react-start": "catalog:",
     "@xyflow/react": "catalog:",
+    "agx-system-prompt": "workspace:^",
     "better-auth": "catalog:",
     "class-variance-authority": "catalog:",
     "cn": "catalog:",

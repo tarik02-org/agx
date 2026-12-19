@@ -198,6 +198,8 @@ func resolveMessage(s *config.Snapshot) *v1.ResolveResponse {
 			out.Resource = &v1.ResourceRef_InstructionsId{InstructionsId: string(r.ID)}
 		case "mcp":
 			out.Resource = &v1.ResourceRef_McpId{McpId: string(r.ID)}
+		case config.ResourceSystemPrompt:
+			out.Resource = &v1.ResourceRef_SystemPromptId{SystemPromptId: string(r.ID)}
 		}
 		return out
 	}

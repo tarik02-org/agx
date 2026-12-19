@@ -151,6 +151,7 @@ func (s *Server) attachProcess(ctx context.Context, msg *v1.AttachLaunchRequest)
 		}
 		l.target = adapters.NewTarget(b.harness, args, env, msg.NativeArguments, lookup)
 		l.target.Resolved = msg.Executable
+		l.settings = adapters.MergedSettings(b.adapter, b.harness, msg.NativeArguments, b.snapshot.Directory)
 	} else {
 		l.endpoints, _ = s.endpoints(l.ctx, view.Id, b.snapshot, inputs, b.snapshot.Directory)
 	}
@@ -247,7 +248,7 @@ func (s *Server) newLaunch(view *v1.Launch, b launchBasis, grant, lifecycle stri
 		threadServer: b.threadServer,
 	}
 	if parent != nil {
-		l.lifecycle, l.lease, l.target = parent.lifecycle, parent.lease, parent.target
+		l.lifecycle, l.lease, l.target, l.settings = parent.lifecycle, parent.lease, parent.target, parent.settings
 		if view.SessionId == "" {
 			l.view.State = v1.Launch_STATE_PREPARED
 		}

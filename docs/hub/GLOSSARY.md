@@ -28,7 +28,12 @@
 
 **Role**: What a member may do: `owner`, `admin` or `member`. Owners and admins change the organization's configuration and its members; admins cannot invite, change or remove owners, and the organization keeps at least one owner. Every member approves their own agents' calls.
 
-**Resource**: An MCP server, skill, instructions or prompt (kind `mcp_server`, `skill`, `instructions`, `prompt`) defined in agx hub: the organization's, or a member's personal one that only they get until an owner or admin shares it.
+**Resource**: An MCP server, skill, instructions, prompt or system prompt edit (kind `mcp_server`, `skill`, `instructions`, `prompt`, `system_prompt`) defined in agx hub: the organization's, or a member's personal one that only they get until an owner or admin shares it.
+
+**System prompt edit**: A resource (kind `system_prompt`) that appends to, prepends to, replaces or patches the system prompt an agx launcher gives a harness: the harness's default prompt (target `base`) or what a host application adds (`host`). Selected by rules like any resource, but served only to agx launchers (`X-Agx-System-Prompts: 1`) as `agx-hub://system-prompts`, never as server instructions. A patch's operations match text literally; one that finds nothing is a miss (`on_miss`: `warn` or `skip`).
+_Avoid_: System prompt (for the resource), prompt override
+
+**Captured default prompt**: The default system prompt of one harness version with one model, as an agx launcher captured it without machine-specific sections and pushed it with `hub_put_system_prompt`. One per harness, version and model in an organization, the latest push winning; the web app previews system prompt edits against it.
 
 **Upstream server**: An external MCP server agx hub connects to on a user's or team's behalf.
 _Avoid_: Backend, provider

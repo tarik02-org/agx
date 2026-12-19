@@ -12,6 +12,8 @@
     { "path": "packages/hub-web" },
     { "path": "packages/hub-web/test" },
     { "path": "packages/release" },
-    { "path": "packages/release/test" }
+    { "path": "packages/release/test" },
+    { "path": "packages/system-prompt" },
+    { "path": "packages/system-prompt/test" }
   ]
 }

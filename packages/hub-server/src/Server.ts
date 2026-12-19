@@ -33,6 +33,8 @@ import * as SkillsHandlers from "./SkillsHandlers.ts";
 import { SkillsServingLive } from "./SkillsServingLive.ts";
 import * as SkillUpdater from "./SkillUpdater.ts";
 import * as SystemHandlers from "./SystemHandlers.ts";
+import * as SystemPromptHandlers from "./SystemPromptHandlers.ts";
+import { SystemPromptsLive } from "./SystemPromptsLive.ts";
 import { ApprovalsLive } from "./ApprovalsLive.ts";
 import { AuditLogLive } from "./AuditLogLive.ts";
 import { BackgroundCallsLive } from "./BackgroundCallsLive.ts";
@@ -57,6 +59,7 @@ import { McpContextStoreLive } from "./McpContextStoreLive.ts";
 import { ResourceStoreLive } from "./ResourceStoreLive.ts";
 import { BundleStoreLive } from "./BundleStoreLive.ts";
 import { ContextStoreLive } from "./ContextStoreLive.ts";
+import { CapturedPromptStoreLive } from "./CapturedPromptStoreLive.ts";
 import { RuleStoreLive } from "./RuleStoreLive.ts";
 import { ConfigRevisionStoreLive } from "./ConfigRevisionStoreLive.ts";
 import { EventLogStoreLive } from "./EventLogStoreLive.ts";
@@ -81,6 +84,7 @@ export const layerServicesWith = <E, R>(networkGuard: Layer.Layer<NetworkGuard.N
         AuditLogLive,
         SkillsServingLive,
         LocalSkillsLive,
+        SystemPromptsLive,
       ),
     ),
     Layer.provideMerge(SkillSourcesLive),
@@ -107,6 +111,7 @@ export const layerServicesWith = <E, R>(networkGuard: Layer.Layer<NetworkGuard.N
         ResourceStoreLive,
         BundleStoreLive,
         ContextStoreLive,
+        CapturedPromptStoreLive,
         RuleStoreLive,
         ConfigRevisionStoreLive,
         EventLogStoreLive,
@@ -125,6 +130,7 @@ const layerApi = HttpApiBuilder.layer(HubApi.HubApi, { openapiPath: "/api/openap
     ConfigurationHandlers.layer,
     UpstreamHandlers.layer,
     SkillsHandlers.layer,
+    SystemPromptHandlers.layer,
   ]),
   Layer.provide(AuthenticationLive),
 );

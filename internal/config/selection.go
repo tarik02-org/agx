@@ -95,6 +95,13 @@ func (m *merger) selection(spec SelectionSpec) (Selection, error) {
 		}
 		out.Instructions = append(out.Instructions, id)
 	}
+	for _, entry := range spec.SystemPrompts {
+		id, err := m.systemPromptItem(entry)
+		if err != nil {
+			return out, err
+		}
+		out.SystemPrompts = append(out.SystemPrompts, id)
+	}
 	for _, entry := range spec.MCP {
 		id, err := m.mcpItem(entry)
 		if err != nil {

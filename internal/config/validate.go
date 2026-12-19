@@ -35,6 +35,12 @@ func (c *Config) Validate() error {
 			return errorAt(r.Source, "instructions %s: %w", id, err)
 		}
 	}
+	for _, id := range sortedKeys(c.SystemPrompts) {
+		p := c.SystemPrompts[id]
+		if err := p.validate(); err != nil {
+			return errorAt(p.Source, "system prompt %s: %w", id, err)
+		}
+	}
 	for id, secret := range c.Secrets {
 		label := "secret " + string(id)
 		if secret.Owner != "" {
@@ -141,6 +147,9 @@ func (c *Config) Validate() error {
 				)
 			}
 		}
+		if server.SystemPrompts && server.Transport != "http" {
+			return errorAt(at, "MCP server %s: system_prompts applies to http servers only", id)
+		}
 		for name := range server.Headers {
 			switch strings.ToLower(name) {
 			case "authorization", "proxy-authorization", "cookie", "host", "mcp-session-id":
@@ -160,6 +169,8 @@ func (c *Config) Validate() error {
 				return errorAt(at, "MCP server %s: header %s is sent by agx; use context", id, name)
 			case "x-agx-instructions":
 				return errorAt(at, "MCP server %s: header %s is managed by agx; use instructions", id, name)
+			case "x-agx-system-prompts":
+				return errorAt(at, "MCP server %s: header %s is managed by agx; use system_prompts", id, name)
 			}
 		}
 		if ref := server.Auth.Secret; ref != "" {

@@ -16,6 +16,7 @@ import (
 	"github.com/tarik02-org/agx/internal/adapters"
 	"github.com/tarik02-org/agx/internal/cli/daemonclient"
 	"github.com/tarik02-org/agx/internal/cli/ui"
+	"github.com/tarik02-org/agx/internal/sysprompt"
 )
 
 // threadHost prepares the thread launches of a harness process serving many threads, under
@@ -115,6 +116,7 @@ func (h *threadHost) prepare(
 		Config:          []byte(p.Thread.ConfigJson),
 		Instructions:    p.Thread.Instructions,
 		DisabledPlugins: p.Thread.DisabledPlugins,
+		SystemPrompts:   sysprompt.FromProto(p.Thread.SystemPrompts),
 	}, nil
 }
 
@@ -196,3 +198,30 @@ func (h *threadHost) Finish(ctx context.Context, launch adapters.ThreadLaunch) e
 }
 
 func (h *threadHost) Warn(message string) { ui.Diagnose(ui.Warn, "%s", message) }
+
+func (h *threadHost) BasePrompt(
+	ctx context.Context,
+	launch adapters.ThreadLaunch,
+	model string,
+) (sysprompt.Plan, error) {
+	ctx, cancel := context.WithTimeout(ctx, daemonclient.LaunchTimeout)
+	defer cancel()
+	var planned *v1.PlanThreadSystemPromptResponse
+	err := h.lease.call(func(c *daemonclient.Client) error {
+		response, err := c.Launches.PlanThreadSystemPrompt(
+			ctx,
+			connect.NewRequest(&v1.PlanThreadSystemPromptRequest{LaunchId: launch.ID, Model: model}),
+		)
+		if err == nil {
+			planned = response.Msg
+		}
+		return err
+	})
+	if err != nil {
+		return sysprompt.Plan{}, err
+	}
+	for _, warning := range planned.Warnings {
+		h.Warn(warning)
+	}
+	return sysprompt.Plan{Append: planned.Append, Replace: planned.Replace, Replaced: planned.Replaced}, nil
+}

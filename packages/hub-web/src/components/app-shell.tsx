@@ -20,6 +20,7 @@ import {
   Settings,
   ShieldCheck,
   SlidersHorizontal,
+  SquareTerminal,
   Sun,
   Sparkles,
   Users,
@@ -59,6 +60,7 @@ type NavPath =
   | "/skills"
   | "/instructions"
   | "/prompts"
+  | "/system-prompts"
   | "/bundles"
   | "/connections"
   | "/approvals"
@@ -94,6 +96,7 @@ const navFor = (
       { to: "/skills", label: "Skills", icon: Sparkles },
       { to: "/instructions", label: "Instructions", icon: ScrollText },
       { to: "/prompts", label: "Prompts", icon: MessageSquareText },
+      { to: "/system-prompts", label: "System prompts", icon: SquareTerminal },
       ...(teamMode || hasBundles ? [{ to: "/bundles" as const, label: "Bundles", icon: Package }] : []),
     ],
   },

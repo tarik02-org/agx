@@ -12,5 +12,5 @@
     "types": ["vite-plus/client"]
   },
   "include": ["src"],
-  "references": [{ "path": "../hub-domain" }]
+  "references": [{ "path": "../hub-domain" }, { "path": "../system-prompt" }]
 }

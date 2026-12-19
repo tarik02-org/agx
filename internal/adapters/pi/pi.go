@@ -109,6 +109,11 @@ func (Adapter) Arguments(l adapters.Launch) ([]string, error) {
 	if len(l.Instructions) > 0 {
 		prefix = append(prefix, "--append-system-prompt", l.InstructionsFile())
 	}
+	edits, err := systemPrompts(l)
+	if err != nil {
+		return nil, err
+	}
+	prefix = append(prefix, edits...)
 	if servers := l.HTTPServers(); len(servers) > 0 {
 		b, err := json.Marshal(servers)
 		if err != nil {

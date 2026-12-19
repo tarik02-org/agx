@@ -1,0 +1,9 @@
+{
+  // No dependencies, no DOM, no node: agx hub and the OpenCode plugin both bundle it.
+  "extends": "../../tsconfig.hub.json",
+  "compilerOptions": {
+    "outDir": "build/dts",
+    "rootDir": "src"
+  },
+  "include": ["src"]
+}

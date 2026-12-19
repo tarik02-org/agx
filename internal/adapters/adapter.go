@@ -14,6 +14,7 @@ import (
 	"strings"
 
 	"github.com/tarik02-org/agx/internal/config"
+	"github.com/tarik02-org/agx/internal/sysprompt"
 )
 
 const (
@@ -156,6 +157,10 @@ type Launch struct {
 	// Uninstalled marks a launch whose native installation was skipped; Arguments must leave out
 	// what needs it.
 	Uninstalled bool
+	// SystemPrompts are the launch's system prompt edits, served ones included.
+	SystemPrompts []sysprompt.Edit
+	// Settings are the definition's native settings as the launch delivers them.
+	Settings map[string]any
 	// Native holds the caller's native arguments, which follow the returned ones; Arguments reads
 	// them to adapt to the invocation and never repeats them.
 	Native []string
@@ -163,6 +168,8 @@ type Launch struct {
 	// and native arguments, keeping the caller's Lookup; a thread launch takes its process's.
 	Target Target
 	plan   *Plan
+	// ctx is the context of the request preparing the launch.
+	ctx context.Context
 }
 
 // Target is a harness process as native installation sees it: a harness definition, with the
@@ -336,6 +343,15 @@ type Plan struct {
 	// request on the harness's standard input, which replaces the flag-given append; empty leaves
 	// the input untouched.
 	InitializeSystemPrompt string
+	// HostSystemPrompts edit the string appendSystemPrompt and systemPrompt of that initialize
+	// request, each on its own, before InitializeSystemPrompt is prepended.
+	HostSystemPrompts []sysprompt.Edit
+	// InitializeBaseSystemPrompt becomes that request's systemPrompt when it sends none, the
+	// base prompt the launch's edits made; empty when they replace nothing.
+	InitializeBaseSystemPrompt string
+	// NativeSettings are the definition's settings with those the native arguments give layered
+	// over them.
+	NativeSettings map[string]any
 }
 
 // Endpoint is a native MCP server of a launch; on-demand servers have none in the harness.
@@ -521,6 +537,9 @@ func Build(
 	if err != nil {
 		return Plan{}, err
 	}
+	if l.SystemPrompts, err = l.Snapshot.SystemPromptEdits(); err != nil {
+		return Plan{}, err
+	}
 	settings := []string{}
 	if s, ok := a.(SettingsAdapter); ok && len(h.Settings) > 0 {
 		merged := h.Settings
@@ -532,14 +551,16 @@ func Build(
 		if settings, err = s.SettingsArguments(merged, l.LaunchDirectory()); err != nil {
 			return Plan{}, fmt.Errorf("harness %s settings: %w", h.Name, err)
 		}
+		l.Settings = merged
 	}
+	plan.NativeSettings = l.Settings
 	l.Native = args
 	plan.Settings = settings
 	plan.Native = args
 	resolved := l.Target.Resolved
 	l.Target = NewTarget(h, append(slices.Clone(settings), harnessArgs...), harnessEnv, args, l.Target.Lookup)
 	l.Target.Resolved = resolved
-	l.plan = &plan
+	l.plan, l.ctx = &plan, ctx
 	var prefix []string
 	if err := withInstallation(ctx, a, l, func(l Launch) (err error) {
 		prefix, err = a.Arguments(l)
