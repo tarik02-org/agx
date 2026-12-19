@@ -3,9 +3,14 @@ package daemon
 import (
 	"fmt"
 	"net/http/httptest"
+	"os"
+	"path/filepath"
+	"runtime"
 	"testing"
 	"time"
 
+	"github.com/tarik02-org/agx/internal/adapters"
+	codexadapter "github.com/tarik02-org/agx/internal/adapters/codex"
 	"github.com/tarik02-org/agx/internal/config"
 	"github.com/tarik02-org/agx/internal/daemon/mcpclient"
 	"github.com/tarik02-org/agx/internal/mcpskills/mcpskillstest"
@@ -56,20 +61,57 @@ scopes:
 		t.Fatalf("edits %+v", edits)
 	}
 
-	s.pushCaptured(t.Context(), with, endpoints, []promptcapture.Captured{{
-		Key:  promptcapture.Key{Harness: "codex", Version: "0.175.0", Model: "gpt-example"},
-		Text: "You are Codex.",
-	}})
-	pushed := func() bool {
+	if runtime.GOOS == "windows" {
+		return
+	}
+	// A codex launch selecting the server gives it the cached defaults of codex and its own,
+	// which it captures for the purpose, once each.
+	codex := filepath.Join(dir, "bin", "codex")
+	writeFile(t, codex, `#!/bin/sh
+case "$*" in
+  --version) echo 'codex-cli 0.175.0' ;;
+  *"debug models"*) printf '%s' '{"models":[{"slug":"gpt-example","model_messages":{"instructions_template":"You are Codex."}}]}' ;;
+esac
+`)
+	if err := os.Chmod(codex, 0o755); err != nil {
+		t.Fatal(err)
+	}
+	store := promptcapture.NewStore(s.paths.Cache)
+	older := promptcapture.Key{Harness: "codex", Version: "0.170.0", Model: "gpt-example"}
+	if err := store.Save(promptcapture.Captured{Key: older, Text: "Older.", Captured: time.Now()}); err != nil {
+		t.Fatal(err)
+	}
+	s.ctx = t.Context()
+	adapter := codexadapter.Adapter{}
+	launch := adapters.Launch{
+		Snapshot: with,
+		Cache:    s.paths.Cache,
+		Target:   adapters.Target{Executable: codex, Arguments: []string{"-m", "gpt-example"}},
+	}
+	calls := func() int {
 		fake.Lock()
 		defer fake.Unlock()
-		return len(fake.Calls) == 1
+		return len(fake.Calls)
 	}
-	deadline := time.Now().Add(5 * time.Second)
-	for !pushed() {
+	deadline := time.Now().Add(10 * time.Second)
+	s.syncSystemPrompts(with, endpoints, adapter, launch, "")
+	for calls() < 2 {
 		if time.Now().After(deadline) {
-			t.Fatal("the captured prompt was not pushed")
+			t.Fatalf("pushed %d prompts", calls())
 		}
 		time.Sleep(10 * time.Millisecond)
+	}
+	if len(store.List("codex")) != 2 {
+		t.Fatalf("cached %+v", store.List("codex"))
+	}
+	for _, c := range store.List("codex") {
+		if len(c.Pushed) != 1 {
+			t.Fatalf("pushed to %v", c.Pushed)
+		}
+	}
+	s.syncSystemPrompts(with, endpoints, adapter, launch, "")
+	time.Sleep(200 * time.Millisecond)
+	if calls() != 2 {
+		t.Fatalf("pushed again: %d", calls())
 	}
 }

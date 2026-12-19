@@ -18,9 +18,10 @@ import (
 )
 
 // claudeEnvironment is what a capture sets for Claude Code, over the launch's environment: its
-// API at the stub, a dummy key, and a configuration directory of its own, so it reads none of
-// the user's memory, settings or credentials.
+// API at the stub, reached without a proxy, a dummy key, and a configuration directory of its
+// own, so it reads none of the user's memory, settings or credentials.
 var claudeEnvironment = []string{
+	"HTTP_PROXY", "HTTPS_PROXY", "ALL_PROXY", "NO_PROXY",
 	"ANTHROPIC_BASE_URL", "ANTHROPIC_API_KEY", "CLAUDE_CONFIG_DIR", "DISABLE_TELEMETRY", "DISABLE_AUTOUPDATER",
 	"ANTHROPIC_AUTH_TOKEN", "CLAUDE_CODE_OAUTH_TOKEN", "CLAUDE_CODE_USE_BEDROCK", "CLAUDE_CODE_USE_VERTEX",
 	"CLAUDE_CODE_USE_FOUNDRY",
@@ -80,6 +81,9 @@ func Claude(ctx context.Context, run Run, model string) (Captured, error) {
 		"CLAUDE_CONFIG_DIR="+home,
 		"DISABLE_TELEMETRY=1",
 		"DISABLE_AUTOUPDATER=1",
+		// The stub is local: a proxy would only stall the request.
+		"NO_PROXY=127.0.0.1,localhost,::1",
+		"no_proxy=127.0.0.1,localhost,::1",
 	)
 	cmd.Stdin = nil
 	var stderr bytes.Buffer

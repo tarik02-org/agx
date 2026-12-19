@@ -5,6 +5,7 @@ package claude
 import (
 	"cmp"
 	"encoding/json"
+	"os"
 	"path/filepath"
 	"strings"
 
@@ -165,13 +166,41 @@ func (Adapter) Arguments(l adapters.Launch) ([]string, error) {
 	return prefix, nil
 }
 
-// model is the model a launch names: its last --model, else its settings' model; "" for Claude
-// Code's default.
+// model is the model a launch runs: its last --model, else its definition's settings model,
+// else ANTHROPIC_MODEL, else the model of Claude Code's settings files: the launch directory's
+// .claude/settings.local.json, then its .claude/settings.json, then the user's settings.json in
+// CLAUDE_CONFIG_DIR or ~/.claude. "" for Claude Code's default.
 func model(l adapters.Launch) string {
 	if m := adapters.FlagValue(l.Target.Arguments, "--model"); m != "" {
 		return m
 	}
-	return l.SettingString("model")
+	if m := l.SettingString("model"); m != "" {
+		return m
+	}
+	if m, ok := l.Target.Getenv("ANTHROPIC_MODEL"); ok && m != "" {
+		return m
+	}
+	files := []string{}
+	if l.Snapshot != nil {
+		files = append(files,
+			filepath.Join(l.Snapshot.Directory, ".claude", "settings.local.json"),
+			filepath.Join(l.Snapshot.Directory, ".claude", "settings.json"),
+		)
+	}
+	if dir, ok := l.Target.Getenv("CLAUDE_CONFIG_DIR"); ok && dir != "" {
+		files = append(files, filepath.Join(dir, "settings.json"))
+	} else if home, err := os.UserHomeDir(); err == nil {
+		files = append(files, filepath.Join(home, ".claude", "settings.json"))
+	}
+	for _, file := range files {
+		var settings struct {
+			Model string `json:"model"`
+		}
+		if b, err := os.ReadFile(file); err == nil && json.Unmarshal(b, &settings) == nil && settings.Model != "" {
+			return settings.Model
+		}
+	}
+	return ""
 }
 
 // PromptDefaults captures Claude Code's default prompt by running it against a stub of its API.

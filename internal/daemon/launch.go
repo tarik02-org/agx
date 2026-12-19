@@ -123,6 +123,7 @@ func (s *Server) PrepareLaunch(
 		endpoints:    endpoints,
 		snapshot:     snapshot,
 		target:       target,
+		settings:     plan.NativeSettings,
 		inputs:       inputs,
 		created:      time.Now(),
 		lease:        time.Duration(b.config.Daemon.LeaseSeconds) * time.Second,
@@ -148,7 +149,9 @@ func (s *Server) PrepareLaunch(
 		discard()
 		return nil, err
 	}
-	s.pushCaptured(launchCtx, snapshot, endpoints, plan.Captured)
+	s.syncSystemPrompts(snapshot, endpoints, adapter, adapters.Launch{
+		Snapshot: snapshot, Cache: s.paths.Cache, ID: id, Target: target, Settings: plan.NativeSettings,
+	}, "")
 	return connect.NewResponse(response), nil
 }
 

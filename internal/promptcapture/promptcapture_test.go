@@ -4,6 +4,7 @@ import (
 	"bytes"
 	"context"
 	"encoding/json"
+	"errors"
 	"fmt"
 	"net/http"
 	"os"
@@ -46,6 +47,8 @@ func fakeClaude() int {
 		"key":    os.Getenv("ANTHROPIC_API_KEY"),
 		"config": os.Getenv("CLAUDE_CONFIG_DIR"),
 		"oauth":  os.Getenv("CLAUDE_CODE_OAUTH_TOKEN"),
+		"proxy":  os.Getenv("HTTP_PROXY") + os.Getenv("http_proxy"),
+		"bypass": os.Getenv("NO_PROXY"),
 	})
 	_ = os.WriteFile(os.Getenv("AGX_FAKE_RECORD"), record, 0o600)
 	body, _ := json.Marshal(map[string]any{
@@ -96,7 +99,9 @@ func fake(t *testing.T, harness string) (promptcapture.Run, string) {
 	}
 	record := t.TempDir() + "/record.json"
 	env := append(os.Environ(), "AGX_FAKE_HARNESS="+harness, "AGX_FAKE_RECORD="+record,
-		"ANTHROPIC_API_KEY=real-key", "CLAUDE_CODE_OAUTH_TOKEN=real-token")
+		"ANTHROPIC_API_KEY=real-key", "CLAUDE_CODE_OAUTH_TOKEN=real-token",
+		// An unreachable proxy the capture must not use for its local stub.
+		"HTTP_PROXY=http://127.0.0.1:1", "http_proxy=http://127.0.0.1:1")
 	return promptcapture.Run{Executable: executable, Env: env}, record
 }
 
@@ -116,11 +121,15 @@ func TestClaudeCapturesTheMainBlock(t *testing.T) {
 	var ran struct {
 		Args               []string
 		Key, Config, OAuth string
+		Proxy, Bypass      string
 	}
 	_ = json.Unmarshal(b, &ran)
 	if !slices.Contains(ran.Args, "--exclude-dynamic-system-prompt-sections") ||
 		!slices.Contains(ran.Args, "-p") || !slices.Contains(ran.Args, "claude-example") {
 		t.Fatalf("arguments %v", ran.Args)
+	}
+	if ran.Proxy != "" || !strings.Contains(ran.Bypass, "127.0.0.1") {
+		t.Fatalf("the capture reaches its stub through a proxy: %+v", ran)
 	}
 	if ran.Key != "dummy" || ran.OAuth != "" || ran.Config == "" {
 		t.Fatalf("the capture runs without the user's credentials or configuration: %+v", ran)
@@ -154,14 +163,14 @@ func TestClaudeRequestWithStringSystem(t *testing.T) {
 
 func TestCodexReadsTheModelCatalog(t *testing.T) {
 	run, _ := fake(t, "codex")
-	text, err := promptcapture.Codex(t.Context(), run, "gpt-example")
+	text, err := promptcapture.Codex(t.Context(), run, "gpt-example", "")
 	if err != nil || text != "You are Codex.\n\n# Personality\nWarm.\n" {
 		t.Fatalf("instructions %q, %v", text, err)
 	}
-	if text, err := promptcapture.Codex(t.Context(), run, "gpt-legacy"); err != nil || text != "Legacy only." {
+	if text, err := promptcapture.Codex(t.Context(), run, "gpt-legacy", ""); err != nil || text != "Legacy only." {
 		t.Fatalf("legacy base instructions %q, %v", text, err)
 	}
-	if _, err := promptcapture.Codex(t.Context(), run, "gpt-missing"); err == nil {
+	if _, err := promptcapture.Codex(t.Context(), run, "gpt-missing", ""); err == nil {
 		t.Fatal("an unknown model has instructions")
 	}
 }
@@ -177,21 +186,71 @@ func TestVersion(t *testing.T) {
 func TestStore(t *testing.T) {
 	store := promptcapture.NewStore(t.TempDir())
 	key := promptcapture.Key{Harness: "claude", Version: "2.1.353", Model: promptcapture.DefaultModel}
-	if _, ok := store.Load(key); ok {
+	if _, ok := store.Load(key, 0); ok {
 		t.Fatal("empty store has a prompt")
 	}
 	if err := store.Save(promptcapture.Captured{Key: key, Text: "Prompt.", Captured: time.Now()}); err != nil {
 		t.Fatal(err)
 	}
-	if c, ok := store.Load(key); !ok || c.Text != "Prompt." {
+	if c, ok := store.Load(key, 0); !ok || c.Text != "Prompt." {
 		t.Fatalf("loaded %+v", c)
 	}
 	other := key
 	other.Version = "2.1.354"
-	if _, ok := store.Load(other); ok {
+	if _, ok := store.Load(other, 0); ok {
 		t.Fatal("another version shares the prompt")
 	}
 	if got := store.List("claude"); len(got) != 1 {
 		t.Fatalf("listed %+v", got)
+	}
+}
+
+// catalog is `codex debug models` output whose template has a personality section.
+const catalog = `{"models":[{"slug":"gpt-example","model_messages":{` +
+	`"instructions_template":"You are Codex.\n\n# Personality\nWarm.\n\n## Tone\nKind.\n\n# Tools\nUse rg.\n",` +
+	`"instructions_variables":{"personality_default":"ignored"}}}]}`
+
+func TestCodexInstructionsFollowThePersonality(t *testing.T) {
+	text, err := promptcapture.CodexInstructions([]byte(catalog), "gpt-example", "")
+	if err != nil || text != "You are Codex.\n\n# Personality\nWarm.\n\n## Tone\nKind.\n\n# Tools\nUse rg.\n" {
+		t.Fatalf("default personality %q, %v", text, err)
+	}
+	text, err = promptcapture.CodexInstructions([]byte(catalog), "gpt-example", "none")
+	if err != nil || text != "You are Codex.\n\n# Tools\nUse rg.\n" {
+		t.Fatalf("personality none %q, %v", text, err)
+	}
+	text, _ = promptcapture.CodexInstructions([]byte(catalog), "gpt-example", "pragmatic")
+	if !strings.Contains(text, "# Personality") {
+		t.Fatalf("personality pragmatic %q", text)
+	}
+}
+
+func TestStoreFailuresAndAge(t *testing.T) {
+	store := promptcapture.NewStore(t.TempDir())
+	key := promptcapture.Key{Harness: "codex", Version: "0.175.0", Model: "gpt-example", Context: "home"}
+	now := time.Now()
+	if err := store.SaveFailure(key, errors.New("no catalog"), now); err != nil {
+		t.Fatal(err)
+	}
+	if reason, ok := store.Failed(key, now.Add(time.Minute)); !ok || reason != "no catalog" {
+		t.Fatalf("failure %q, %v", reason, ok)
+	}
+	if _, ok := store.Failed(key, now.Add(11*time.Minute)); ok {
+		t.Fatal("an old failure holds captures back")
+	}
+	if err := store.Save(promptcapture.Captured{Key: key, Text: "P.", Captured: now.Add(-25 * time.Hour)}); err != nil {
+		t.Fatal(err)
+	}
+	if _, ok := store.Failed(key, now); ok {
+		t.Fatal("a capture keeps the failure")
+	}
+	if _, ok := store.Load(key, 24*time.Hour); ok {
+		t.Fatal("an entry older than its age limit loads")
+	}
+	if err := store.MarkPushed(key, "hub"); err != nil {
+		t.Fatal(err)
+	}
+	if c, _ := store.Load(key, 0); !slices.Equal(c.Pushed, []string{"hub"}) {
+		t.Fatalf("pushed %v", c.Pushed)
 	}
 }

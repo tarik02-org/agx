@@ -14,6 +14,7 @@ import (
 	"github.com/tarik02-org/agx/internal/mcpinstructions"
 	"github.com/tarik02-org/agx/internal/mcpskills"
 	"github.com/tarik02-org/agx/internal/mcpsysprompts"
+	"github.com/tarik02-org/agx/internal/promptcapture"
 )
 
 // sweep removes the launch files, older than started, of launches the daemon does not hold.
@@ -59,6 +60,7 @@ func (s *Server) cleanCache(now time.Time) {
 	mcpskills.NewStore(s.paths.Cache).RemoveUnused(now)
 	mcpinstructions.NewStore(s.paths.Cache).RemoveUnused(now)
 	mcpsysprompts.NewStore(s.paths.Cache).RemoveUnused(now)
+	promptcapture.NewStore(s.paths.Cache).RemoveUnused(now)
 	for sub, prefixes := range cacheLeftovers {
 		dir := filepath.Join(s.paths.Cache, sub)
 		entries, err := os.ReadDir(dir)

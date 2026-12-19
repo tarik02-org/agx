@@ -11,6 +11,7 @@ import (
 	"strings"
 	"time"
 
+	"github.com/tarik02-org/agx/internal/config"
 	"github.com/tarik02-org/agx/internal/promptcapture"
 	"github.com/tarik02-org/agx/internal/sysprompt"
 )
@@ -29,48 +30,94 @@ type PromptDefaults struct {
 	Capture Capture
 	// Model is the model the launch runs; "" for the harness's default.
 	Model string
+	// Context digests what else picks the prompt (promptcapture.Key.Context).
+	Context string
+	// MaxAge is how long a captured prompt holds, 0 for as long as the harness's version: a
+	// prompt read from a catalog the harness refreshes goes stale.
+	MaxAge time.Duration
 }
 
-// Default returns the default prompt for model ("" or promptcapture.DefaultModel when the launch
-// names none), capturing it into the launch's cache when it holds none for the harness's
-// version. A capture is reported to l's plan, which the daemon pushes to MCP servers taking
-// them.
-func (l Launch) Default(d PromptDefaults, model string) (string, error) {
-	if d.Capture == nil {
-		return "", sysprompt.ErrNoDefault
-	}
-	if model == "" {
-		model = promptcapture.DefaultModel
-	}
-	ctx, cancel := context.WithTimeout(context.Background(), promptcapture.Timeout)
-	defer cancel()
+// Key is the cache key of the prompt d reads, for the harness's version.
+func (d PromptDefaults) Key(ctx context.Context) (promptcapture.Key, error) {
 	version, err := promptcapture.Version(ctx, d.Run.Executable, d.Run.Env)
 	if err != nil {
-		return "", err
+		return promptcapture.Key{}, err
 	}
-	key := promptcapture.Key{Harness: d.Builtin, Version: version, Model: model}
-	store := promptcapture.NewStore(l.Cache)
-	if c, ok := store.Load(key); ok {
-		return c.Text, nil
+	return promptcapture.Key{
+		Harness: d.Builtin,
+		Version: version,
+		Model:   cmp.Or(d.Model, promptcapture.DefaultModel),
+		Context: d.Context,
+	}, nil
+}
+
+// ReadDefault returns the default prompt d reads from the cache under cache, or captures it
+// there: unless refresh, when a capture failed recently it fails without trying again. fresh
+// reports a capture.
+func ReadDefault(
+	ctx context.Context,
+	cache string,
+	d PromptDefaults,
+	refresh bool,
+) (c promptcapture.Captured, fresh bool, err error) {
+	if d.Capture == nil {
+		return c, false, sysprompt.ErrNoDefault
 	}
-	captured, err := d.Capture(ctx, d.Run, model)
+	ctx, cancel := context.WithTimeout(ctx, promptcapture.Timeout)
+	defer cancel()
+	key, err := d.Key(ctx)
 	if err != nil {
-		return "", err
+		return c, false, err
+	}
+	store := promptcapture.NewStore(cache)
+	if !refresh {
+		if c, ok := store.Load(key, d.MaxAge); ok {
+			return c, false, nil
+		}
+		if reason, ok := store.Failed(key, time.Now()); ok {
+			return c, false, fmt.Errorf("capturing it failed less than ten minutes ago: %s", reason)
+		}
+	}
+	captured, err := d.Capture(ctx, d.Run, key.Model)
+	if err != nil {
+		_ = store.SaveFailure(key, err, time.Now())
+		return c, false, err
 	}
 	captured.Key, captured.Captured = key, time.Now()
 	if err := store.Save(captured); err != nil {
+		return c, false, err
+	}
+	return captured, true, nil
+}
+
+// Default returns the default prompt d reads for the launch, capturing it into the launch's cache
+// when it holds none. A capture whose request names another model than the launch asked for warns.
+func (l Launch) Default(d PromptDefaults) (string, error) {
+	c, fresh, err := ReadDefault(l.Context(), l.Cache, d, false)
+	if err != nil {
 		return "", err
 	}
-	if l.plan != nil {
-		l.plan.Captured = append(l.plan.Captured, captured)
+	if fresh && d.Model != "" && c.Sent != "" && !strings.Contains(c.Sent, d.Model) {
+		l.Warn(fmt.Sprintf(
+			"%s was asked for model %s but sent %s; its captured default prompt may be another model's",
+			d.Builtin, d.Model, c.Sent,
+		))
 	}
-	return captured.Text, nil
+	return c.Text, nil
+}
+
+// Context is the context of the request preparing the launch.
+func (l Launch) Context() context.Context {
+	if l.ctx == nil {
+		return context.Background()
+	}
+	return l.ctx
 }
 
 // BasePlan plans the launch's base edits (sysprompt.PlanBase), reading the default prompt
 // through d when the edits need it, and warns of each miss and of a default it could not read.
 func (l Launch) BasePlan(d PromptDefaults) sysprompt.Plan {
-	plan, err := sysprompt.PlanBase(l.SystemPrompts, func() (string, error) { return l.Default(d, d.Model) })
+	plan, err := sysprompt.PlanBase(l.SystemPrompts, func() (string, error) { return l.Default(d) })
 	if err != nil {
 		reason := err.Error()
 		if errors.Is(err, sysprompt.ErrNoDefault) {
@@ -124,14 +171,23 @@ type PromptDefaulter interface {
 	PromptDefaults(l Launch, requested string) PromptDefaults
 }
 
+// BasePlanner is a PromptDefaulter with its own rules for when base edits apply.
+type BasePlanner interface {
+	// PlanBase plans l's base edits for requested, "" for the model l names.
+	PlanBase(l Launch, requested string) sysprompt.Plan
+}
+
 // ThreadBasePlan plans the base edits of a thread launch l for model, as a relay asks once the
 // thread's model is known; it returns the warnings and the captures the plan made.
-func ThreadBasePlan(a Launcher, l Launch, model string) (sysprompt.Plan, Plan, error) {
+func ThreadBasePlan(ctx context.Context, a Launcher, l Launch, model string) (sysprompt.Plan, Plan, error) {
 	var collected Plan
-	l.plan = &collected
+	l.plan, l.ctx = &collected, ctx
 	var err error
 	if l.SystemPrompts, err = l.Snapshot.SystemPromptEdits(); err != nil {
 		return sysprompt.Plan{}, collected, err
+	}
+	if p, ok := a.(BasePlanner); ok {
+		return p.PlanBase(l, model), collected, nil
 	}
 	d := PromptDefaults{Model: model}
 	if p, ok := a.(PromptDefaulter); ok {
@@ -181,4 +237,15 @@ func (l Launch) EditInitialize(host []sysprompt.Edit, base string) {
 		l.plan.HostSystemPrompts = host
 		l.plan.InitializeBaseSystemPrompt = base
 	}
+}
+
+// MergedSettings are definition h's settings with those native gives layered over them, as a
+// launch of a and its thread launches run with; h's own when a merges none.
+func MergedSettings(a Launcher, h config.ResolvedHarness, native []string, directory string) map[string]any {
+	if m, ok := a.(NativeSettingsMerger); ok && len(h.Settings) > 0 {
+		if merged, _, err := m.MergeNativeSettings(h.Settings, native, directory); err == nil {
+			return merged
+		}
+	}
+	return h.Settings
 }

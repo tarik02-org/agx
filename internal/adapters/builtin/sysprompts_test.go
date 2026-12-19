@@ -20,7 +20,7 @@ const (
 	fakeCodex  = `#!/bin/sh
 case "$*" in
   --version) echo 'codex-cli 0.175.0' ;;
-  *"debug models"*) printf '%s' '{"models":[{"slug":"gpt-example","model_messages":{"instructions_template":"You are Codex.\n\n# Personality\nWarm.\n"}}]}' ;;
+  *"debug models"*) echo "$*" >> "$0.log"; printf '%s' '{"models":[{"slug":"gpt-example","model_messages":{"instructions_template":"You are Codex.\n\n# Personality\nWarm.\n"}},{"slug":"gpt-other","model_messages":{"instructions_template":"You are Other.\n\n# Personality\nCool.\n\n# Tools\nUse rg.\n"}}]}' ;;
   *) exit 1 ;;
 esac
 `
@@ -222,17 +222,16 @@ func TestBuildCodexSystemPrompts(t *testing.T) {
 		if got := f.launchFile(t, "model-instructions.md"); got != "You are Codex.\n\n" {
 			t.Errorf("replacement %q", got)
 		}
-		if len(plan.Captured) != 1 || plan.Captured[0].Key != (promptcapture.Key{
-			Harness: "codex", Version: "0.175.0", Model: "gpt-example",
-		}) {
-			t.Errorf("captured %+v", plan.Captured)
-		}
-		if _, ok := promptcapture.NewStore(f.cache).Load(plan.Captured[0].Key); !ok {
-			t.Error("the capture is not cached")
+		cached := promptcapture.NewStore(f.cache).List("codex")
+		if len(cached) != 1 || cached[0].Model != "gpt-example" || cached[0].Version != "0.175.0" {
+			t.Errorf("cached %+v", cached)
 		}
 		// The next launch reads the cache.
-		if plan, err = f.build(t, "codex", "-m", "gpt-example", "exec", "hi"); err != nil || len(plan.Captured) != 0 {
-			t.Errorf("captured again: %+v, %v", plan.Captured, err)
+		if _, err = f.build(t, "codex", "-m", "gpt-example", "exec", "hi"); err != nil {
+			t.Fatal(err)
+		}
+		if runs := f.catalogReads(t); len(runs) != 1 {
+			t.Errorf("catalog reads %q", runs)
 		}
 	})
 
@@ -278,5 +277,166 @@ func TestBuildPiSystemPrompts(t *testing.T) {
 	}
 	if after(plan.Arguments, "--system-prompt") == "" || f.launchFile(t, "system-prompt.md") != "Whole." {
 		t.Errorf("arguments %q", plan.Arguments)
+	}
+}
+
+// catalogReads lists the arguments of each `codex debug models` the fake ran.
+func (f promptFixture) catalogReads(t *testing.T) []string {
+	t.Helper()
+	b, err := os.ReadFile(filepath.Join(f.dir, "bin", "codex.log"))
+	if os.IsNotExist(err) {
+		return nil
+	}
+	if err != nil {
+		t.Fatal(err)
+	}
+	return strings.Split(strings.TrimSpace(string(b)), "\n")
+}
+
+func (f promptFixture) codexConfig(t *testing.T, content string) {
+	t.Helper()
+	write(t, filepath.Join(f.dir, "codex-home", "config.toml"), content)
+}
+
+const lean = `  lean:
+    mode: patch
+    patch: [{op: remove_section, heading: "# Tools"}]
+`
+
+func TestBuildCodexSystemPromptsFollowItsConfiguration(t *testing.T) {
+	t.Run("exec resume keeps the base prompt", func(t *testing.T) {
+		f := newPromptFixture(t, edits("  whole: {mode: replace, text: Whole.}\n", "whole"))
+		for _, native := range [][]string{{"exec", "resume", "--last"}, {"e", "resume", "--last"}, {"-m", "x", "exec", "--json", "resume"}} {
+			plan, err := f.build(t, "codex", native...)
+			if err != nil {
+				t.Fatal(err)
+			}
+			for _, arg := range plan.Arguments {
+				if strings.HasPrefix(arg, "model_instructions_file=") {
+					t.Errorf("%q: arguments %q", native, plan.Arguments)
+				}
+			}
+		}
+	})
+
+	t.Run("the profile picks the model and reaches the catalog", func(t *testing.T) {
+		f := newPromptFixture(t, edits(lean, "lean"))
+		f.codexConfig(t, "model = \"gpt-example\"\n[profiles.work]\nmodel = \"gpt-other\"\npersonality = \"none\"\n")
+		if _, err := f.build(t, "codex", "-p", "work", "exec", "hi"); err != nil {
+			t.Fatal(err)
+		}
+		if got := f.launchFile(t, "model-instructions.md"); got != "You are Other.\n\n" {
+			t.Errorf("replacement %q: the profile's model, without its personality section", got)
+		}
+		if runs := f.catalogReads(t); len(runs) != 1 || !strings.Contains(runs[0], "--config=profile='work'") {
+			t.Errorf("catalog reads %q", runs)
+		}
+	})
+
+	t.Run("the top-level profile counts too", func(t *testing.T) {
+		f := newPromptFixture(t, edits(lean, "lean"))
+		f.codexConfig(t, "profile = \"work\"\n[profiles.work]\nmodel = \"gpt-other\"\n")
+		if _, err := f.build(t, "codex", "exec", "hi"); err != nil {
+			t.Fatal(err)
+		}
+		if got := f.launchFile(t, "model-instructions.md"); got != "You are Other.\n\n# Personality\nCool.\n\n" {
+			t.Errorf("replacement %q", got)
+		}
+	})
+
+	t.Run("a configured model_instructions_file wins", func(t *testing.T) {
+		f := newPromptFixture(t, edits(lean, "lean"))
+		f.codexConfig(t, "model = \"gpt-other\"\n[profiles.work]\nmodel_instructions_file = \"/work/acme/prompt.md\"\n")
+		plan, err := f.build(t, "codex", "-p", "work", "exec", "hi")
+		if err != nil {
+			t.Fatal(err)
+		}
+		for _, arg := range plan.Arguments {
+			if strings.HasPrefix(arg, "model_instructions_file=") {
+				t.Errorf("arguments %q", plan.Arguments)
+			}
+		}
+		if len(plan.Warnings) != 1 || !strings.Contains(plan.Warnings[0], "model_instructions_file") {
+			t.Errorf("warnings %q", plan.Warnings)
+		}
+	})
+
+	t.Run("a failed capture is not tried again at once", func(t *testing.T) {
+		f := newPromptFixture(t, edits(lean, "lean"))
+		for range 2 {
+			plan, err := f.build(t, "codex", "-m", "gpt-missing", "exec", "hi")
+			if err != nil {
+				t.Fatal(err)
+			}
+			if len(plan.Warnings) != 1 {
+				t.Errorf("warnings %q", plan.Warnings)
+			}
+		}
+		if runs := f.catalogReads(t); len(runs) != 1 {
+			t.Errorf("catalog reads %q", runs)
+		}
+	})
+}
+
+func TestBuildClaudeSystemPromptModel(t *testing.T) {
+	patchTone := `  lean:
+    mode: patch
+    patch: [{op: replace, match: chatty, with: terse}]
+`
+	cases := []struct {
+		name, want string
+		setup      func(f promptFixture)
+		native     []string
+	}{
+		{"--model wins", "flag-model", func(f promptFixture) {
+			t.Setenv("ANTHROPIC_MODEL", "env-model")
+		}, []string{"--model", "flag-model", "-p", "hi"}},
+		{"ANTHROPIC_MODEL", "env-model", func(f promptFixture) {
+			t.Setenv("ANTHROPIC_MODEL", "env-model")
+			write(t, filepath.Join(f.work, ".claude", "settings.json"), `{"model":"project-model"}`)
+		}, []string{"-p", "hi"}},
+		{"the project's local settings", "local-model", func(f promptFixture) {
+			write(t, filepath.Join(f.work, ".claude", "settings.json"), `{"model":"project-model"}`)
+			write(t, filepath.Join(f.work, ".claude", "settings.local.json"), `{"model":"local-model"}`)
+		}, []string{"-p", "hi"}},
+		{"the user's settings", "user-model", func(f promptFixture) {
+			dir := filepath.Join(f.dir, "claude-config")
+			write(t, filepath.Join(dir, "settings.json"), `{"model":"user-model"}`)
+			t.Setenv("CLAUDE_CONFIG_DIR", dir)
+		}, []string{"-p", "hi"}},
+	}
+	for _, c := range cases {
+		t.Run(c.name, func(t *testing.T) {
+			t.Setenv("ANTHROPIC_MODEL", "")
+			t.Setenv("CLAUDE_CONFIG_DIR", filepath.Join(t.TempDir(), "none"))
+			f := newPromptFixture(t, edits(patchTone, "lean"))
+			c.setup(f)
+			key := promptcapture.Key{Harness: "claude", Version: "2.1.353", Model: c.want}
+			if err := promptcapture.NewStore(f.cache).
+				Save(promptcapture.Captured{Key: key, Text: "Be chatty."}); err != nil {
+				t.Fatal(err)
+			}
+			plan, err := f.build(t, "claude", c.native...)
+			if err != nil {
+				t.Fatal(err)
+			}
+			if got := f.launchFile(t, "system-prompt.md"); got != "Be terse." {
+				t.Errorf("replacement %q, warnings %q", got, plan.Warnings)
+			}
+		})
+	}
+}
+
+func TestBuildPiKeepsItsOwnSystemPrompt(t *testing.T) {
+	f := newPromptFixture(t, edits("  note: {text: Note.}\n", "note"))
+	plan, err := f.build(t, "pi", "--system-prompt", "Mine.", "-p", "hi")
+	if err != nil {
+		t.Fatal(err)
+	}
+	if slices.Contains(plan.Arguments, filepath.Join(f.cache, "launches", "L", "append-system-prompt.md")) {
+		t.Errorf("arguments %q", plan.Arguments)
+	}
+	if len(plan.Warnings) != 1 || !strings.Contains(plan.Warnings[0], "system prompt itself") {
+		t.Errorf("warnings %q", plan.Warnings)
 	}
 }

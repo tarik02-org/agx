@@ -24,6 +24,10 @@ func systemPrompts(l adapters.Launch) ([]string, error) {
 	if len(base) == 0 {
 		return nil, nil
 	}
+	if adapters.HasFlag(l.Target.Arguments, "--system-prompt") {
+		l.Warn("the launch sets Pi's system prompt itself; base system prompt edits do not apply")
+		return nil, nil
+	}
 	kept := slices.DeleteFunc(slices.Clone(base), func(e sysprompt.Edit) bool {
 		if e.Mode == sysprompt.ModePatch {
 			l.Warn(

@@ -14,7 +14,6 @@ import (
 	"strings"
 
 	"github.com/tarik02-org/agx/internal/config"
-	"github.com/tarik02-org/agx/internal/promptcapture"
 	"github.com/tarik02-org/agx/internal/sysprompt"
 )
 
@@ -169,6 +168,8 @@ type Launch struct {
 	// and native arguments, keeping the caller's Lookup; a thread launch takes its process's.
 	Target Target
 	plan   *Plan
+	// ctx is the context of the request preparing the launch.
+	ctx context.Context
 }
 
 // Target is a harness process as native installation sees it: a harness definition, with the
@@ -348,8 +349,9 @@ type Plan struct {
 	// InitializeBaseSystemPrompt becomes that request's systemPrompt when it sends none, the
 	// base prompt the launch's edits made; empty when they replace nothing.
 	InitializeBaseSystemPrompt string
-	// Captured are the default prompts the launch captured, for MCP servers that take them.
-	Captured []promptcapture.Captured
+	// NativeSettings are the definition's settings with those the native arguments give layered
+	// over them.
+	NativeSettings map[string]any
 }
 
 // Endpoint is a native MCP server of a launch; on-demand servers have none in the harness.
@@ -551,13 +553,14 @@ func Build(
 		}
 		l.Settings = merged
 	}
+	plan.NativeSettings = l.Settings
 	l.Native = args
 	plan.Settings = settings
 	plan.Native = args
 	resolved := l.Target.Resolved
 	l.Target = NewTarget(h, append(slices.Clone(settings), harnessArgs...), harnessEnv, args, l.Target.Lookup)
 	l.Target.Resolved = resolved
-	l.plan = &plan
+	l.plan, l.ctx = &plan, ctx
 	var prefix []string
 	if err := withInstallation(ctx, a, l, func(l Launch) (err error) {
 		prefix, err = a.Arguments(l)

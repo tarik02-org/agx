@@ -19,36 +19,85 @@ import (
 // pushTimeout bounds pushing one captured prompt to one server.
 const pushTimeout = 30 * time.Second
 
-// pushCaptured sends the default prompts a launch captured to its MCP servers with
-// system_prompts: true, through the launch's endpoints, in the background and at most once each.
-// A failed push changes nothing for the launch.
-func (s *Server) pushCaptured(
-	life context.Context,
+// syncSystemPrompts gives the MCP servers with system_prompts: true that a launch selects the
+// default prompts of its harness, in the background and under the daemon's life: it captures the
+// launch's own (for model, "" for the one it names) when the cache has none, so agx hub can
+// preview edits against it even when no edit needs it, then pushes each cached prompt of the
+// harness that a server has not taken yet. Only harnesses agx can capture take part.
+func (s *Server) syncSystemPrompts(
 	snapshot *config.Snapshot,
 	endpoints map[config.ID]*mcpruntime.Endpoint,
-	captured []promptcapture.Captured,
+	adapter adapters.Launcher,
+	l adapters.Launch,
+	model string,
 ) {
-	if len(captured) == 0 {
+	servers := map[config.ID]*mcpruntime.Endpoint{}
+	for _, id := range snapshot.MCPSystemPromptServers() {
+		if endpoint := endpoints[id]; endpoint != nil {
+			servers[id] = endpoint
+		}
+	}
+	defaulter, ok := adapter.(adapters.PromptDefaulter)
+	if len(servers) == 0 || !ok {
 		return
 	}
-	for _, id := range snapshot.MCPSystemPromptServers() {
-		endpoint := endpoints[id]
-		if endpoint == nil {
-			continue
-		}
-		go func() {
-			for _, c := range captured {
-				ctx, cancel := context.WithTimeout(life, pushTimeout)
-				client, closeClient := mcpclient.HTTPClient(endpoint)
-				err := mcpsysprompts.Push(ctx, client, mcpclient.URL, c)
-				closeClient()
-				cancel()
-				if err != nil && life.Err() == nil {
-					slog.Warn("cannot push a captured system prompt", "server", id, "harness", c.Harness, "error", err)
-				}
-			}
-		}()
+	d := defaulter.PromptDefaults(l, model)
+	if d.Capture == nil {
+		return
 	}
+	cache := s.paths.Cache
+	go func() {
+		ctx := s.ctx
+		_, _, _ = s.prompts.Do(
+			"capture\x00"+config.Digest([]any{d.Builtin, d.Model, d.Context, d.Run}),
+			func() (any, error) {
+				_, _, err := adapters.ReadDefault(ctx, cache, d, false)
+				return nil, err
+			},
+		)
+		store := promptcapture.NewStore(cache)
+		for _, c := range store.List(d.Builtin) {
+			for id, endpoint := range servers {
+				server := serverDigest(id, snapshot.Config.MCP[id])
+				if containsString(c.Pushed, server) {
+					continue
+				}
+				_, _, _ = s.prompts.Do("push\x00"+config.Digest([]any{c.Key, server}), func() (any, error) {
+					if latest, ok := store.Load(c.Key, 0); ok && containsString(latest.Pushed, server) {
+						return nil, nil
+					}
+					pushCtx, cancel := context.WithTimeout(ctx, pushTimeout)
+					defer cancel()
+					client, closeClient := mcpclient.HTTPClient(endpoint)
+					defer closeClient()
+					if err := mcpsysprompts.Push(pushCtx, client, mcpclient.URL, c); err != nil {
+						if ctx.Err() == nil {
+							slog.Warn("cannot push a captured system prompt",
+								"server", id, "harness", c.Harness, "error", err)
+						}
+						return nil, err
+					}
+					return nil, store.MarkPushed(c.Key, server)
+				})
+			}
+		}
+	}()
+}
+
+// serverDigest names an MCP server definition in the record of the servers that took a
+// captured prompt, without its position in the configuration.
+func serverDigest(id config.ID, definition config.MCPServer) string {
+	definition.Source = config.Source{}
+	return config.Digest([]any{id, definition})[:32]
+}
+
+func containsString(values []string, value string) bool {
+	for _, v := range values {
+		if v == value {
+			return true
+		}
+	}
+	return false
 }
 
 func (s *Server) PlanThreadSystemPrompt(
@@ -60,14 +109,14 @@ func (s *Server) PlanThreadSystemPrompt(
 	var (
 		snapshot  *config.Snapshot
 		target    adapters.Target
+		settings  map[string]any
 		endpoints map[config.ID]*mcpruntime.Endpoint
 		harness   string
-		life      context.Context
 		thread    bool
 		id        string
 	)
 	if l != nil {
-		snapshot, target, endpoints, harness, life = l.snapshot, l.target, l.endpoints, l.view.Harness, l.ctx
+		snapshot, target, settings, endpoints, harness = l.snapshot, l.target, l.settings, l.endpoints, l.view.Harness
 		id = l.view.Id
 		thread = l.view.ParentLaunchId != "" && active(l.view.State)
 	}
@@ -90,15 +139,12 @@ func (s *Server) PlanThreadSystemPrompt(
 	if !ok {
 		return nil, rpcError(connect.CodeFailedPrecondition, "harness "+h.Builtin+" has no process launcher")
 	}
-	plan, collected, err := adapters.ThreadBasePlan(
-		adapter,
-		adapters.Launch{Snapshot: snapshot, Cache: s.paths.Cache, ID: id, Target: target, Settings: h.Settings},
-		req.Msg.Model,
-	)
+	launch := adapters.Launch{Snapshot: snapshot, Cache: s.paths.Cache, ID: id, Target: target, Settings: settings}
+	plan, collected, err := adapters.ThreadBasePlan(ctx, adapter, launch, req.Msg.Model)
 	if err != nil {
 		return nil, rpcError(connect.CodeFailedPrecondition, err.Error())
 	}
-	s.pushCaptured(life, snapshot, endpoints, collected.Captured)
+	s.syncSystemPrompts(snapshot, endpoints, adapter, launch, req.Msg.Model)
 	return connect.NewResponse(&v1.PlanThreadSystemPromptResponse{
 		Append:   plan.Append,
 		Replace:  plan.Replace,

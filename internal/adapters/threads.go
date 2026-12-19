@@ -86,7 +86,7 @@ func BuildThread(ctx context.Context, a Launcher, t Threads, l Launch, grant str
 		return ThreadPlan{}, err
 	}
 	var collected Plan
-	l.plan = &collected
+	l.plan, l.ctx = &collected, ctx
 	var plan ThreadPlan
 	err = withInstallation(ctx, a, l, func(l Launch) (err error) {
 		plan, err = t.ThreadPlan(l, grant)

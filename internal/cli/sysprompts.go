@@ -1,11 +1,9 @@
 package cli
 
 import (
-	"errors"
 	"fmt"
 	"io"
 	"os"
-	"time"
 
 	"github.com/spf13/cobra"
 
@@ -14,7 +12,6 @@ import (
 	"github.com/tarik02-org/agx/internal/config"
 	"github.com/tarik02-org/agx/internal/mcpskills"
 	"github.com/tarik02-org/agx/internal/mcpsysprompts"
-	"github.com/tarik02-org/agx/internal/promptcapture"
 	"github.com/tarik02-org/agx/internal/sysprompt"
 )
 
@@ -103,28 +100,11 @@ func systemPromptCommand(a *app) *cobra.Command {
 
 // defaultPrompt reads the default prompt d names from the cache, or captures it.
 func defaultPrompt(cmd *cobra.Command, cache string, d adapters.PromptDefaults, refresh bool) (string, error) {
-	model := d.Model
-	if model == "" {
-		model = promptcapture.DefaultModel
-	}
-	version, err := promptcapture.Version(cmd.Context(), d.Run.Executable, d.Run.Env)
+	c, _, err := adapters.ReadDefault(cmd.Context(), cache, d, refresh)
 	if err != nil {
-		return "", err
+		return "", fmt.Errorf("reading %s's default prompt: %w", d.Builtin, err)
 	}
-	key := promptcapture.Key{Harness: d.Builtin, Version: version, Model: model}
-	store := promptcapture.NewStore(cache)
-	if c, ok := store.Load(key); ok && !refresh {
-		return c.Text, nil
-	}
-	captured, err := d.Capture(cmd.Context(), d.Run, model)
-	if err != nil {
-		return "", errors.Join(fmt.Errorf("capturing %s %s's default prompt", d.Builtin, version), err)
-	}
-	captured.Key, captured.Captured = key, time.Now()
-	if err := store.Save(captured); err != nil {
-		return "", err
-	}
-	return captured.Text, nil
+	return c.Text, nil
 }
 
 // withServedEdits adds the edits the snapshot's servers served its last launches, as cached.
