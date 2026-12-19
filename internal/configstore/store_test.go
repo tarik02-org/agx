@@ -5,6 +5,7 @@ import (
 	"errors"
 	"os"
 	"path/filepath"
+	"strings"
 	"testing"
 
 	"github.com/tarik02-org/agx/internal/adapters/builtin"
@@ -229,9 +230,42 @@ func TestLocalConfigurationRefusesSystemPrompts(t *testing.T) {
 			if err := json.Unmarshal([]byte(document), &local.Document); err != nil {
 				t.Fatal(err)
 			}
-			if _, err := configstore.Write(t.Context(), state, local); err == nil {
-				t.Fatal("stored system prompt edits")
+			if _, err := configstore.Write(
+				t.Context(),
+				state,
+				local,
+			); err == nil ||
+				!strings.Contains(err.Error(), "system prompt") {
+				t.Fatalf("stored system prompt edits: %v", err)
 			}
 		})
+	}
+}
+
+func TestLocalConfigurationStoresOtherSystemPromptsKeys(t *testing.T) {
+	state := storagetest.State(t, filepath.Join(t.TempDir(), "state"))
+	local := config.EmptyLocal()
+	document := `{"skills":{"guide":{"name":"guide","description":"A guide","content":"Body.",` +
+		`"frontmatter":{"system_prompts":["kept"]}}},` +
+		`"harnesses":{"work":{"base":"codex","settings":{"system_prompts":{"x":1}}}}}`
+	if err := json.Unmarshal([]byte(document), &local.Document); err != nil {
+		t.Fatal(err)
+	}
+	if _, err := configstore.Write(t.Context(), state, local); err != nil {
+		t.Fatalf("refused a key only named like system prompt edits: %v", err)
+	}
+	state = storagetest.State(t, filepath.Join(t.TempDir(), "state"))
+	harness := `{"harnesses":{"work":{"base":"codex","add":{"system_prompts":["lean"]}}}}`
+	local = config.EmptyLocal()
+	if err := json.Unmarshal([]byte(harness), &local.Document); err != nil {
+		t.Fatal(err)
+	}
+	if _, err := configstore.Write(
+		t.Context(),
+		state,
+		local,
+	); err == nil ||
+		!strings.Contains(err.Error(), "system prompt") {
+		t.Fatalf("stored a harness selection of system prompt edits: %v", err)
 	}
 }

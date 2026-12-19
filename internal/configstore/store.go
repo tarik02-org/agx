@@ -124,26 +124,30 @@ var errSystemPrompts = errors.New(
 )
 
 // unstored finds what local configuration cannot store in a document: system prompt edits, as
-// definitions or in selection lists. An MCP server's system_prompts: true is stored.
-func unstored(v any) error {
-	switch v := v.(type) {
-	case map[string]any:
-		for key, value := range v {
-			if key == string(config.KindSystemPrompts) {
-				switch value.(type) {
-				case map[string]any, []any:
-					return errSystemPrompts
-				}
-			}
-			if err := unstored(value); err != nil {
-				return err
-			}
+// top-level definitions or in the selections of scopes, bundles and harness definitions.
+func unstored(document map[string]any) error {
+	if _, ok := document[string(config.KindSystemPrompts)]; ok {
+		return errSystemPrompts
+	}
+	selects := func(selection any) bool {
+		_, ok := localObject(selection)[string(config.KindSystemPrompts)]
+		return ok
+	}
+	for _, scope := range localArray(document["scopes"]) {
+		s := localObject(scope)
+		if selects(s["add"]) || selects(s["remove"]) {
+			return errSystemPrompts
 		}
-	case []any:
-		for _, value := range v {
-			if err := unstored(value); err != nil {
-				return err
-			}
+	}
+	for _, bundle := range localObject(document["bundles"]) {
+		if selects(bundle) {
+			return errSystemPrompts
+		}
+	}
+	for _, harness := range localObject(document["harnesses"]) {
+		h := localObject(harness)
+		if selects(h["add"]) || selects(h["remove"]) {
+			return errSystemPrompts
 		}
 	}
 	return nil
