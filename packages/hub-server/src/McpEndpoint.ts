@@ -15,6 +15,7 @@ import * as HttpRouter from "effect/http/HttpRouter";
 import * as HttpServerRequest from "effect/http/HttpServerRequest";
 import * as HttpServerResponse from "effect/http/HttpServerResponse";
 import * as AccessGrants from "./AccessGrants.ts";
+import * as AuditLog from "./AuditLog.ts";
 import * as Auth from "./Auth.ts";
 import * as AuthConfig from "./AuthConfig.ts";
 import * as BackgroundCallTools from "./BackgroundCallTools.ts";
@@ -30,6 +31,8 @@ import * as SelectionEngine from "./SelectionEngine.ts";
 import * as ServerConfig from "./ServerConfig.ts";
 import * as ServerInstructions from "./ServerInstructions.ts";
 import * as SkillsServing from "./SkillsServing.ts";
+import * as SystemPromptServing from "./SystemPromptServing.ts";
+import * as SystemPrompts from "./SystemPrompts.ts";
 import * as UpstreamTools from "./UpstreamTools.ts";
 import * as UpstreamServing from "./UpstreamServing.ts";
 import * as Unexpected from "./Unexpected.ts";
@@ -262,6 +265,7 @@ const summarize = (entry: Selection.Entry, selection: Selection.Selection): Reso
     Skill: (skill): ResourceSummary => ({ ...base, served_name: Resource.servedNameOf(skill) }),
     Instructions: ({ order }): ResourceSummary => ({ ...base, order }),
     Prompt: (): ResourceSummary => base,
+    SystemPrompt: ({ order }): ResourceSummary => ({ ...base, order }),
   });
   if (entry.connections.length > 0) {
     summary.connections = entry.connections;
@@ -317,6 +321,8 @@ export const instructionsOf = (selection: Selection.Selection): ReadonlyArray<Se
         McpServer: () => [],
         Skill: () => [],
         Prompt: () => [],
+        // agx launchers apply these to the harness's own prompt (`SystemPromptServing`); never server instructions.
+        SystemPrompt: () => [],
       }),
     )
     .toSorted(
@@ -450,6 +456,8 @@ export const routes = HttpRouter.use((router) =>
     const management = yield* McpManagement.McpManagement;
     const accessGrants = yield* AccessGrants.AccessGrants;
     const backgroundCalls = yield* BackgroundCalls.BackgroundCalls;
+    const systemPrompts = yield* SystemPrompts.SystemPrompts;
+    const auditLog = yield* AuditLog.AuditLog;
     const { instructionsBudget } = yield* ServerConfig.ServerConfig;
     // One notifier per context key, so changes reach only the streams of the connections they concern; events from
     // any replica arrive through the bus (see `McpChanges`).
@@ -669,8 +677,23 @@ export const routes = HttpRouter.use((router) =>
           tool.name === "hub_search_tools" ? wrapHub("hub", tool) : tool,
         );
 
+        // Only agx launchers apply system prompt edits and push captured defaults; harnesses never see either.
+        const launcher = SystemPromptServing.isLauncher(request.headers);
+        const systemPromptResources = launcher ? [yield* SystemPromptServing.resourcesOf(selection)] : [];
+        const rawSystemPromptTools =
+          launcher && principal.organization !== null
+            ? [
+                SystemPromptServing.putTool(systemPrompts, auditLog, {
+                  principal,
+                  by: { organizationId: principal.organization.id, clientId: principal.client.id },
+                  agent,
+                }),
+              ]
+            : [];
+        const systemPromptTools = rawSystemPromptTools.map((tool) => wrapHub("hub", tool));
+
         const hubTools = new Map<string, BackgroundCallTools.HubToolEntry>();
-        for (const tool of [whoamiBound, getContext, setContext, ...skills.tools]) {
+        for (const tool of [whoamiBound, getContext, setContext, ...skills.tools, ...rawSystemPromptTools]) {
           hubTools.set(tool.name, { tool, kind: "hub" });
         }
         for (const tool of rawManagementTools) {
@@ -711,9 +734,10 @@ export const routes = HttpRouter.use((router) =>
               ...requestTools,
               ...wrappedUpstreamTools,
               ...wrappedSkillsTools,
+              ...systemPromptTools,
             ],
             prompts: [PromptServing.promptsOf(selection), upstream.prompts],
-            resources: [upstream.resources],
+            resources: [...systemPromptResources, upstream.resources],
             instructions: instructions.text,
             skills: skills.skills,
             notifier,

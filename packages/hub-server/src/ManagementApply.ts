@@ -413,8 +413,13 @@ export const apply = (context: ManagementTool.Context): McpServer.Tool<never> =>
       "(from hub_list or hub_get) so the batch fails when someone changed agx hub since you looked. Deleting a " +
       "resource or bundle and dropping a connection ask the user first. Ops:\n" +
       "- create_resource {id, name, description?, spec, labels?, organization?, enable?: me|client|none}; spec is " +
-      '{"_tag":"Instructions","content":"…","order":500}, {"_tag":"Prompt","arguments":[],"template":"…"} or ' +
-      '{"_tag":"Skill","source_id":"…","skill_name":"…","served_name":"…"}; add MCP servers with hub_add_mcp_server\n' +
+      '{"_tag":"Instructions","content":"…","order":500}, {"_tag":"Prompt","arguments":[],"template":"…"}, ' +
+      '{"_tag":"Skill","source_id":"…","skill_name":"…","served_name":"…"} or a system prompt edit agx launchers ' +
+      'apply to the harness\'s own prompt, {"_tag":"SystemPrompt","target":"base|host","mode":"append|prepend|' +
+      'replace|patch","content":"…","patch":[{"op":"remove_section","heading":"## Personality"},' +
+      '{"op":"replace","match":"…","with":"…","all":false},{"op":"insert_before|insert_after","anchor":"…",' +
+      '"text":"…"}],"order":500,"on_miss":"warn|skip"} (content for append/prepend/replace, patch for patch); ' +
+      "add MCP servers with hub_add_mcp_server\n" +
       "- update_resource {id, name?, description?, spec?, labels?}\n" +
       "- delete_resource {id} · label {id, add?, remove?}\n" +
       "- create_context {id, name, description?, clauses: [{signals?, path?, git_remote?}], personal?} · " +

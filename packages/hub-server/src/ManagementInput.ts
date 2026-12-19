@@ -61,6 +61,7 @@ export const ListKind = Schema.Literals([
   "skill",
   "instructions",
   "prompt",
+  "system_prompt",
   "bundle",
   "context",
   "rule",
@@ -77,6 +78,7 @@ export const resourceKinds: Partial<Record<ListKind, Resource.ResourceKind>> = {
   skill: "skill",
   instructions: "instructions",
   prompt: "prompt",
+  system_prompt: "system_prompt",
 };
 
 export const ListParameters = Schema.Struct({

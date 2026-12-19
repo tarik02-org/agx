@@ -82,7 +82,13 @@ export const contextSignals = (
     ...given,
   );
 
-const kindOrder: Record<Resource.ResourceKind, number> = { mcp_server: 0, skill: 1, instructions: 2, prompt: 3 };
+const kindOrder: Record<Resource.ResourceKind, number> = {
+  mcp_server: 0,
+  skill: 1,
+  instructions: 2,
+  prompt: 3,
+  system_prompt: 4,
+};
 const tierOrder: Record<Rule.OwnerKind, number> = { org: 0, team: 1, user: 2 };
 const actionPhase: Record<Rule.Action, number> = { add: 0, request: 1, remove: 2 };
 
