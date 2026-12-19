@@ -41,7 +41,7 @@ func TestSharedCases(t *testing.T) {
 			}
 			for i, m := range misses {
 				w := c.Misses[i]
-				if m.Edit != w.Edit || m.Op != w.Op || m.Skipped != w.Skipped {
+				if m != w {
 					t.Fatalf("miss %d: %+v, want %+v", i, m, w)
 				}
 			}

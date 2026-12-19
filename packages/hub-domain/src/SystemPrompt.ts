@@ -26,7 +26,7 @@ export const Op = Schema.Union([
   Schema.Struct({
     op: Schema.Literal("remove_section"),
     heading: Schema.String.check(
-      Schema.isPattern(/^\s*#{1,6}([ \t].*)?$/, { message: "Name a Markdown heading line, such as ## Personality" }),
+      Schema.isPattern(/^[ \t]*#{1,6}([ \t].*)?$/, { message: "Name a Markdown heading line, such as ## Personality" }),
     ),
   }),
   Schema.Struct({

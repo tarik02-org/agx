@@ -9,7 +9,7 @@ interface Case {
   readonly text: string;
   readonly edits: ReadonlyArray<Edit.Edit>;
   readonly result: string;
-  readonly misses: ReadonlyArray<{ readonly edit: string; readonly op: number; readonly skipped: boolean }>;
+  readonly misses: ReadonlyArray<Edit.Miss>;
 }
 
 // The cases agx's internal/sysprompt passes too, so agx and agx hub patch alike.
@@ -21,7 +21,7 @@ describe("Edit.apply", () => {
     it(c.name, () => {
       const applied = Edit.apply(c.text, Edit.forTarget(c.edits, c.target ?? "base"));
       expect(applied.text).toBe(c.result);
-      expect(applied.misses.map(({ edit, op, skipped }) => ({ edit, op, skipped }))).toEqual(c.misses);
+      expect(applied.misses).toEqual(c.misses);
     });
   }
 });

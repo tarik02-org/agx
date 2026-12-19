@@ -72,7 +72,7 @@ type Op struct {
 func (o Op) Validate() error {
 	switch o.Op {
 	case OpRemoveSection:
-		if level(strings.TrimSpace(o.Heading)) == 0 {
+		if level(trim(o.Heading)) == 0 {
 			return fmt.Errorf("remove_section: heading %q is not a Markdown heading", o.Heading)
 		}
 	case OpReplace:
@@ -160,6 +160,7 @@ func Apply(text string, edits []Edit) (string, []Miss) {
 	return text, misses
 }
 
+// join puts one blank line between a and b, whatever line breaks they end or start with.
 func join(a, b string) string {
 	switch {
 	case a == "":
@@ -167,8 +168,12 @@ func join(a, b string) string {
 	case b == "":
 		return a
 	}
-	return a + "\n\n" + b
+	return strings.TrimRight(a, "\r\n") + "\n\n" + strings.TrimLeft(b, "\r\n")
 }
+
+// trim strips the ASCII blanks around a line, as packages/system-prompt does: Unicode's
+// notion of space differs between Go and JavaScript.
+func trim(line string) string { return strings.Trim(line, " \t\r\n") }
 
 func patch(text string, e Edit) (string, []Miss) {
 	misses := []Miss{}
@@ -186,18 +191,18 @@ func patch(text string, e Edit) (string, []Miss) {
 func reason(o Op) string {
 	switch o.Op {
 	case OpRemoveSection:
-		return fmt.Sprintf("found no heading %q", strings.TrimSpace(o.Heading))
+		return fmt.Sprintf("found no heading \"%s\"", trim(o.Heading))
 	case OpReplace:
-		return fmt.Sprintf("found no %q", o.Match)
+		return fmt.Sprintf("found no \"%s\"", o.Match)
 	default:
-		return fmt.Sprintf("found no anchor %q", o.Anchor)
+		return fmt.Sprintf("found no anchor \"%s\"", o.Anchor)
 	}
 }
 
 func apply(text string, o Op) (string, bool) {
 	switch o.Op {
 	case OpRemoveSection:
-		return removeSection(text, strings.TrimSpace(o.Heading))
+		return removeSection(text, trim(o.Heading))
 	case OpReplace:
 		if !strings.Contains(text, o.Match) {
 			return text, false
@@ -277,7 +282,7 @@ func removeSection(text, heading string) (string, bool) {
 	start, end := -1, len(lines)
 	fence := ""
 	for i, line := range lines {
-		trimmed := strings.TrimSpace(line)
+		trimmed := trim(line)
 		if f := fenceOf(trimmed); f != "" {
 			switch {
 			case fence == "":

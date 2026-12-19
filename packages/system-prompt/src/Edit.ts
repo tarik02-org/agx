@@ -86,7 +86,7 @@ export const apply = (text: string, edits: ReadonlyArray<Edit>): Applied => {
 export const invalid = (op: Op): string | undefined => {
   switch (op.op) {
     case "remove_section":
-      return level(op.heading.trim()) === 0 ? `heading "${op.heading}" is not a Markdown heading` : undefined;
+      return level(trim(op.heading)) === 0 ? `heading "${op.heading}" is not a Markdown heading` : undefined;
     case "replace":
       return op.match === "" ? "match is empty" : undefined;
     case "insert_before":
@@ -98,7 +98,12 @@ export const invalid = (op: Op): string | undefined => {
 // Code unit order, as Go's strings.Compare orders the same IDs (ASCII).
 const compare = (a: string, b: string): number => (a < b ? -1 : a > b ? 1 : 0);
 
-const join = (a: string, b: string): string => (a === "" ? b : b === "" ? a : `${a}\n\n${b}`);
+/** One blank line between `a` and `b`, whatever line breaks they end or start with. */
+const join = (a: string, b: string): string =>
+  a === "" ? b : b === "" ? a : `${a.replace(/[\r\n]+$/, "")}\n\n${b.replace(/^[\r\n]+/, "")}`;
+
+/** The ASCII blanks around a line stripped, as Go's engine does: Unicode's notion of space differs between them. */
+const trim = (line: string): string => line.replace(/^[ \t\r\n]+|[ \t\r\n]+$/g, "");
 
 const patch = (text: string, edit: Edit): Applied => {
   const misses: Array<Miss> = [];
@@ -117,7 +122,7 @@ const patch = (text: string, edit: Edit): Applied => {
 const reason = (op: Op): string => {
   switch (op.op) {
     case "remove_section":
-      return `found no heading "${op.heading.trim()}"`;
+      return `found no heading "${trim(op.heading)}"`;
     case "replace":
       return `found no "${op.match}"`;
     case "insert_before":
@@ -129,7 +134,7 @@ const reason = (op: Op): string => {
 const applyOp = (text: string, op: Op): string | undefined => {
   switch (op.op) {
     case "remove_section":
-      return removeSection(text, op.heading.trim());
+      return removeSection(text, trim(op.heading));
     case "replace":
       if (!text.includes(op.match)) {
         return undefined;
@@ -154,7 +159,7 @@ const removeSection = (text: string, heading: string): string | undefined => {
   let end = lines.length;
   let fence = "";
   for (const [index, line] of lines.entries()) {
-    const trimmed = line.trim();
+    const trimmed = trim(line);
     const found = fenceOf(trimmed);
     if (found !== "") {
       if (fence === "") {

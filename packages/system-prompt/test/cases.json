@@ -3,8 +3,18 @@
     "name": "append and prepend join with a blank line",
     "text": "Base.",
     "edits": [
-      { "id": "a", "target": "base", "mode": "append", "text": "After." },
-      { "id": "b", "target": "base", "mode": "prepend", "text": "Before." }
+      {
+        "id": "a",
+        "target": "base",
+        "mode": "append",
+        "text": "After."
+      },
+      {
+        "id": "b",
+        "target": "base",
+        "mode": "prepend",
+        "text": "Before."
+      }
     ],
     "result": "Before.\n\nBase.\n\nAfter.",
     "misses": []
@@ -13,7 +23,14 @@
     "name": "append to empty text adds no separator",
     "target": "host",
     "text": "",
-    "edits": [{ "id": "a", "target": "host", "mode": "append", "text": "Only." }],
+    "edits": [
+      {
+        "id": "a",
+        "target": "host",
+        "mode": "append",
+        "text": "Only."
+      }
+    ],
     "result": "Only.",
     "misses": []
   },
@@ -21,9 +38,24 @@
     "name": "replace drops what came before it",
     "text": "Base.",
     "edits": [
-      { "id": "a", "target": "base", "mode": "append", "text": "Lost." },
-      { "id": "b", "target": "base", "mode": "replace", "text": "Mine." },
-      { "id": "c", "target": "base", "mode": "append", "text": "Kept." }
+      {
+        "id": "a",
+        "target": "base",
+        "mode": "append",
+        "text": "Lost."
+      },
+      {
+        "id": "b",
+        "target": "base",
+        "mode": "replace",
+        "text": "Mine."
+      },
+      {
+        "id": "c",
+        "target": "base",
+        "mode": "append",
+        "text": "Kept."
+      }
     ],
     "result": "Mine.\n\nKept.",
     "misses": []
@@ -32,7 +64,17 @@
     "name": "remove_section stops at the next heading of its level",
     "text": "# Intro\nHello.\n\n## Personality\nBe warm.\n\n### Tone\nSoft.\n\n## Tools\nUse them.\n",
     "edits": [
-      { "id": "p", "target": "base", "mode": "patch", "patch": [{ "op": "remove_section", "heading": "## Personality" }] }
+      {
+        "id": "p",
+        "target": "base",
+        "mode": "patch",
+        "patch": [
+          {
+            "op": "remove_section",
+            "heading": "## Personality"
+          }
+        ]
+      }
     ],
     "result": "# Intro\nHello.\n\n## Tools\nUse them.\n",
     "misses": []
@@ -40,21 +82,57 @@
   {
     "name": "remove_section runs to the end without a later heading",
     "text": "# A\nOne.\n\n# B\nTwo.\n",
-    "edits": [{ "id": "p", "target": "base", "mode": "patch", "patch": [{ "op": "remove_section", "heading": "# B" }] }],
+    "edits": [
+      {
+        "id": "p",
+        "target": "base",
+        "mode": "patch",
+        "patch": [
+          {
+            "op": "remove_section",
+            "heading": "# B"
+          }
+        ]
+      }
+    ],
     "result": "# A\nOne.\n\n",
     "misses": []
   },
   {
     "name": "remove_section ignores headings inside code fences",
     "text": "# A\n```markdown\n# Not a heading\n```\nStill A.\n# B\nTwo.\n",
-    "edits": [{ "id": "p", "target": "base", "mode": "patch", "patch": [{ "op": "remove_section", "heading": "# A" }] }],
+    "edits": [
+      {
+        "id": "p",
+        "target": "base",
+        "mode": "patch",
+        "patch": [
+          {
+            "op": "remove_section",
+            "heading": "# A"
+          }
+        ]
+      }
+    ],
     "result": "# B\nTwo.\n",
     "misses": []
   },
   {
     "name": "remove_section matches the heading line with surrounding spaces trimmed",
     "text": "Intro.\n  # Gone  \nBody.\n",
-    "edits": [{ "id": "p", "target": "base", "mode": "patch", "patch": [{ "op": "remove_section", "heading": "# Gone" }] }],
+    "edits": [
+      {
+        "id": "p",
+        "target": "base",
+        "mode": "patch",
+        "patch": [
+          {
+            "op": "remove_section",
+            "heading": "# Gone"
+          }
+        ]
+      }
+    ],
     "result": "Intro.\n",
     "misses": []
   },
@@ -62,8 +140,31 @@
     "name": "replace changes the first occurrence unless all",
     "text": "x x x",
     "edits": [
-      { "id": "one", "target": "base", "mode": "patch", "patch": [{ "op": "replace", "match": "x", "with": "y" }] },
-      { "id": "two", "target": "base", "mode": "patch", "patch": [{ "op": "replace", "match": "x", "with": "z", "all": true }] }
+      {
+        "id": "one",
+        "target": "base",
+        "mode": "patch",
+        "patch": [
+          {
+            "op": "replace",
+            "match": "x",
+            "with": "y"
+          }
+        ]
+      },
+      {
+        "id": "two",
+        "target": "base",
+        "mode": "patch",
+        "patch": [
+          {
+            "op": "replace",
+            "match": "x",
+            "with": "z",
+            "all": true
+          }
+        ]
+      }
     ],
     "result": "y z z",
     "misses": []
@@ -77,8 +178,16 @@
         "target": "base",
         "mode": "patch",
         "patch": [
-          { "op": "insert_before", "anchor": "two", "text": "and " },
-          { "op": "insert_after", "anchor": "one", "text": "," }
+          {
+            "op": "insert_before",
+            "anchor": "two",
+            "text": "and "
+          },
+          {
+            "op": "insert_after",
+            "anchor": "one",
+            "text": ","
+          }
         ]
       }
     ],
@@ -95,13 +204,28 @@
         "mode": "patch",
         "on_miss": "warn",
         "patch": [
-          { "op": "replace", "match": "absent", "with": "x" },
-          { "op": "replace", "match": "keep", "with": "kept" }
+          {
+            "op": "replace",
+            "match": "absent",
+            "with": "x"
+          },
+          {
+            "op": "replace",
+            "match": "keep",
+            "with": "kept"
+          }
         ]
       }
     ],
     "result": "kept this",
-    "misses": [{ "edit": "p", "op": 0, "skipped": false }]
+    "misses": [
+      {
+        "edit": "p",
+        "op": 0,
+        "skipped": false,
+        "reason": "found no \"absent\""
+      }
+    ]
   },
   {
     "name": "skip leaves the whole edit out on a miss",
@@ -113,13 +237,28 @@
         "mode": "patch",
         "on_miss": "skip",
         "patch": [
-          { "op": "replace", "match": "keep", "with": "kept" },
-          { "op": "insert_after", "anchor": "absent", "text": "x" }
+          {
+            "op": "replace",
+            "match": "keep",
+            "with": "kept"
+          },
+          {
+            "op": "insert_after",
+            "anchor": "absent",
+            "text": "x"
+          }
         ]
       }
     ],
     "result": "keep this",
-    "misses": [{ "edit": "p", "op": 1, "skipped": true }]
+    "misses": [
+      {
+        "edit": "p",
+        "op": 1,
+        "skipped": true,
+        "reason": "found no anchor \"absent\""
+      }
+    ]
   },
   {
     "name": "operations see the result of earlier ones",
@@ -130,8 +269,16 @@
         "target": "base",
         "mode": "patch",
         "patch": [
-          { "op": "replace", "match": "a", "with": "b" },
-          { "op": "replace", "match": "b", "with": "c" }
+          {
+            "op": "replace",
+            "match": "a",
+            "with": "b"
+          },
+          {
+            "op": "replace",
+            "match": "b",
+            "with": "c"
+          }
         ]
       }
     ],
@@ -142,12 +289,184 @@
     "name": "edits apply by order, then id, and only for their target",
     "text": "",
     "edits": [
-      { "id": "b", "target": "base", "mode": "append", "text": "B", "order": 1 },
-      { "id": "a", "target": "base", "mode": "append", "text": "A", "order": 1 },
-      { "id": "c", "target": "base", "mode": "append", "text": "C" },
-      { "id": "h", "target": "host", "mode": "append", "text": "host only" }
+      {
+        "id": "b",
+        "target": "base",
+        "mode": "append",
+        "text": "B",
+        "order": 1
+      },
+      {
+        "id": "a",
+        "target": "base",
+        "mode": "append",
+        "text": "A",
+        "order": 1
+      },
+      {
+        "id": "c",
+        "target": "base",
+        "mode": "append",
+        "text": "C"
+      },
+      {
+        "id": "h",
+        "target": "host",
+        "mode": "append",
+        "text": "host only"
+      }
     ],
     "result": "C\n\nA\n\nB",
     "misses": []
+  },
+  {
+    "name": "append joins with one blank line whatever line breaks the texts carry",
+    "text": "Base.\n\n\n",
+    "edits": [
+      {
+        "id": "a",
+        "target": "base",
+        "mode": "append",
+        "text": "\nAfter.\n"
+      }
+    ],
+    "result": "Base.\n\nAfter.\n",
+    "misses": []
+  },
+  {
+    "name": "prepend to empty text adds no separator",
+    "text": "",
+    "edits": [
+      {
+        "id": "a",
+        "target": "base",
+        "mode": "prepend",
+        "text": "Only."
+      }
+    ],
+    "result": "Only.",
+    "misses": []
+  },
+  {
+    "name": "replace inserts its text literally, dollar signs included",
+    "text": "price: X",
+    "edits": [
+      {
+        "id": "p",
+        "target": "base",
+        "mode": "patch",
+        "patch": [
+          {
+            "op": "replace",
+            "match": "X",
+            "with": "$& $1 $$"
+          }
+        ]
+      }
+    ],
+    "result": "price: $& $1 $$",
+    "misses": []
+  },
+  {
+    "name": "remove_section handles tilde fences and a longer closing fence",
+    "text": "# A\n~~~\n# hidden\n~~~~\n# B\nTwo.\n",
+    "edits": [
+      {
+        "id": "p",
+        "target": "base",
+        "mode": "patch",
+        "patch": [
+          {
+            "op": "remove_section",
+            "heading": "# A"
+          }
+        ]
+      }
+    ],
+    "result": "# B\nTwo.\n",
+    "misses": []
+  },
+  {
+    "name": "a fence line with an info string does not close a fence",
+    "text": "# A\n```\n```js\n# hidden\n```\n# B\n",
+    "edits": [
+      {
+        "id": "p",
+        "target": "base",
+        "mode": "patch",
+        "patch": [
+          {
+            "op": "remove_section",
+            "heading": "# A"
+          }
+        ]
+      }
+    ],
+    "result": "# B\n",
+    "misses": []
+  },
+  {
+    "name": "remove_section works on CRLF lines",
+    "text": "# A\r\nOne.\r\n# B\r\nTwo.\r\n",
+    "edits": [
+      {
+        "id": "p",
+        "target": "base",
+        "mode": "patch",
+        "patch": [
+          {
+            "op": "remove_section",
+            "heading": "# A"
+          }
+        ]
+      }
+    ],
+    "result": "# B\r\nTwo.\r\n",
+    "misses": []
+  },
+  {
+    "name": "seven hashes or no space after them is not a heading",
+    "text": "# A\n####### deep\n#tag\nStill A.\n# B\n",
+    "edits": [
+      {
+        "id": "p",
+        "target": "base",
+        "mode": "patch",
+        "patch": [
+          {
+            "op": "remove_section",
+            "heading": "# A"
+          }
+        ]
+      }
+    ],
+    "result": "# B\n",
+    "misses": []
+  },
+  {
+    "name": "a heading only matches outside code fences",
+    "text": "```\n# A\n```\nBody.\n",
+    "edits": [
+      {
+        "id": "p",
+        "target": "base",
+        "mode": "patch",
+        "patch": [
+          {
+            "op": "remove_section",
+            "heading": "# A"
+          }
+        ]
+      }
+    ],
+    "result": "```\n# A\n```\nBody.\n",
+    "misses": [
+      {
+        "edit": "p",
+        "op": 0,
+        "skipped": false,
+        "reason": "found no heading \"# A\""
+      }
+    ]
   }
 ]

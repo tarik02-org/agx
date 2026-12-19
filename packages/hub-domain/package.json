@@ -32,9 +32,9 @@
     "./package.json": "./package.json"
   },
   "dependencies": {
+    "agx-system-prompt": "workspace:^",
     "effect": "catalog:",
-    "yaml": "catalog:",
-    "agx-system-prompt": "workspace:^"
+    "yaml": "catalog:"
   },
   "devDependencies": {
     "@effect/vitest": "catalog:",
