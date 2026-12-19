@@ -1,10 +1,12 @@
 /**
- * Adding and editing one kind of resource on its own page: instructions, a prompt, or a skill from a source. The kind
+ * Adding and editing one kind of resource on its own page: instructions, a system prompt edit, a prompt, or a skill
+ * from a source. The kind
  * is decided before the page opens, so the form only has that kind's fields. What you add is yours and on for you;
  * sharing it is a later step on its page.
  */
 import * as Resource from "@agx-hub/domain/Resource";
 import type * as Rule from "@agx-hub/domain/Rule";
+import type { AnyFieldApi } from "@tanstack/react-form";
 import { useMutation, useQuery } from "@tanstack/react-query";
 import * as Match from "effect/Match";
 import * as Schema from "effect/Schema";
@@ -27,13 +29,16 @@ import {
   useFieldError,
 } from "#/components/form.tsx";
 import { skillLabel } from "#/components/skill-name.tsx";
+import * as Edits from "#/components/system-prompt-edit.ts";
+import { SystemPromptPreview } from "#/components/system-prompt-preview.tsx";
+import type { PreviewSearch } from "#/components/system-prompt-preview.tsx";
 import { originLine } from "#/components/skills.tsx";
 import { tagSuggestions } from "#/components/tags.tsx";
 import { Button } from "#/components/ui/button.tsx";
 import { Input } from "#/components/ui/input.tsx";
 import { Switch } from "#/components/ui/switch.tsx";
 
-export type EditorKind = "Instructions" | "Prompt" | "Skill";
+export type EditorKind = "Instructions" | "Prompt" | "Skill" | "SystemPrompt";
 
 const isSlug = Schema.is(Resource.Slug);
 const isSkillName = Schema.is(Resource.SkillName);
@@ -56,6 +61,11 @@ const EditorValues = Schema.Struct({
   sourceId: Schema.String,
   skillName: Schema.String,
   servedName: Schema.String,
+  // A system prompt edit's own fields; it shares `content` and `order` with instructions.
+  target: Edits.fields.target,
+  mode: Edits.fields.mode,
+  patch: Edits.fields.patch,
+  onMiss: Edits.fields.onMiss,
 });
 type EditorValues = typeof EditorValues.Type;
 
@@ -83,6 +93,7 @@ const rulesFor = (kind: EditorKind) =>
       kind !== "Prompt" || filled(argument.name),
       "Name the argument",
     ]),
+    ...(kind === "SystemPrompt" ? Edits.rules(value) : []),
   ]);
 
 const blank: EditorValues = {
@@ -98,6 +109,10 @@ const blank: EditorValues = {
   sourceId: "",
   skillName: "",
   servedName: "",
+  target: Edits.blank.target,
+  mode: Edits.blank.mode,
+  patch: [],
+  onMiss: Edits.blank.onMiss,
 };
 
 const valuesOf = (resource: Resource.Resource): EditorValues => {
@@ -122,6 +137,7 @@ const valuesOf = (resource: Resource.Resource): EditorValues => {
       order: String(instructions.order),
     }),
     Prompt: (prompt): EditorValues => ({ ...base, arguments: [...prompt.arguments], template: prompt.template }),
+    SystemPrompt: (edit): EditorValues => ({ ...base, ...Edits.valuesOf(edit) }),
   });
 };
 
@@ -147,15 +163,39 @@ const specOf = (kind: EditorKind, values: EditorValues): Resource.ResourceSpec =
         template: values.template,
       }),
     ),
+    Match.when("SystemPrompt", () => Resource.ResourceSpec.cases.SystemPrompt.make(Edits.specOf(values))),
     Match.exhaustive,
   );
 
 const serverFields = { ResourceIdTaken: "id" } as const;
 
+const targetChoices = (["base", "host"] as const).map((value) => ({ value, label: Edits.targetLabels[value] }));
+const modeChoices = (["append", "prepend", "replace", "patch"] as const).map((value) => ({
+  value,
+  label: Edits.modeLabels[value],
+  detail: Edits.modeDetails[value],
+}));
+const opChoices = (["remove_section", "replace", "insert_before", "insert_after"] as const).map((value) => ({
+  value,
+  label: Edits.opLabels[value],
+}));
+const onMissChoices = [
+  { value: "warn", label: "Skip it, apply the rest, and warn" },
+  { value: "skip", label: "Leave the whole edit out" },
+];
+
+const contentDescriptions: Readonly<Record<EditorValues["mode"], string>> = {
+  append: "Added after the prompt, with a blank line between.",
+  prepend: "Added before the prompt, with a blank line between.",
+  replace: "Replaces the prompt and the edits ordered before this one.",
+  patch: "",
+};
+
 const nouns: Readonly<Record<EditorKind, string>> = {
   Instructions: "the instructions",
   Prompt: "the prompt",
   Skill: "the skill",
+  SystemPrompt: "the system prompt edit",
 };
 
 /**
@@ -170,6 +210,7 @@ export function ResourceEditor({
   initial,
   turnOnWhen,
   actions,
+  preview,
 }: {
   readonly kind: EditorKind;
   readonly resource: Resource.Resource | undefined;
@@ -181,6 +222,8 @@ export function ResourceEditor({
   readonly turnOnWhen?: Rule.Conditions | undefined;
   /** Where the Save button goes instead of under the form; it submits the form by its ID from there. */
   readonly actions?: HTMLElement | null | undefined;
+  /** A system prompt edit's preview choices, kept in the page's search; no preview without them. */
+  readonly preview?: { readonly search: PreviewSearch; readonly onSearch: (patch: PreviewSearch) => void } | undefined;
 }) {
   const formId = useId();
   const resources = useQuery(Api.resources);
@@ -273,6 +316,217 @@ export function ResourceEditor({
               )}
             </form.AppField>
           </>
+        ) : null}
+
+        {kind === "SystemPrompt" ? (
+          <form.Subscribe selector={(state) => [state.values.target, state.values.mode] as const}>
+            {([target, mode]) => (
+              <>
+                <div className="grid gap-4 sm:grid-cols-[minmax(0,2fr)_minmax(0,1fr)_minmax(0,1fr)]">
+                  <form.AppField name="target">
+                    {(field) => (
+                      <field.SelectField
+                        label="Edits"
+                        disabled={!editable}
+                        options={targetChoices}
+                        description="The harness's own default prompt, or what a host application (T3 Code, an Agent SDK app) adds to it. agx's instructions come after either."
+                      />
+                    )}
+                  </form.AppField>
+                  <form.AppField name="mode">
+                    {(field) => <field.SelectField label="How" disabled={!editable} options={modeChoices} />}
+                  </form.AppField>
+                  <form.AppField name="order">
+                    {(field) => (
+                      <field.TextField
+                        label="Order"
+                        inputMode="numeric"
+                        description="Where this edit applies among the others of its target: lower first (default 500), then by ID."
+                      />
+                    )}
+                  </form.AppField>
+                </div>
+                {mode === "patch" ? (
+                  <>
+                    <form.Field name="patch" mode="array">
+                      {(field) => (
+                        <fieldset className="grid gap-2">
+                          <legend className="mb-2 text-sm font-medium">Operations</legend>
+                          <p className="-mt-1 text-xs text-muted-foreground">
+                            Applied in this order; each matches text exactly as written, case and spaces included.
+                          </p>
+                          {field.state.value.length === 0 ? (
+                            <p className="text-xs text-muted-foreground">No operations.</p>
+                          ) : null}
+                          {field.state.value.map((op, index) => (
+                            // Operations have no identity besides their place; reordering moves the values with it
+                            <div key={index} className="grid gap-3 rounded-lg border p-3">
+                              <div className="flex flex-wrap items-end gap-2">
+                                <span className="pb-1.5 font-mono text-xs text-muted-foreground tabular-nums">
+                                  {index + 1}.
+                                </span>
+                                <form.AppField name={`patch[${index}].op`}>
+                                  {(sub) => (
+                                    <sub.SelectField className="min-w-44" disabled={!editable} options={opChoices} />
+                                  )}
+                                </form.AppField>
+                                {editable ? (
+                                  <div className="ml-auto flex">
+                                    <Button
+                                      type="button"
+                                      size="icon-sm"
+                                      variant="ghost"
+                                      aria-label="Move up"
+                                      disabled={index === 0}
+                                      onClick={() => field.moveValue(index, index - 1)}
+                                    >
+                                      <ArrowUp />
+                                    </Button>
+                                    <Button
+                                      type="button"
+                                      size="icon-sm"
+                                      variant="ghost"
+                                      aria-label="Move down"
+                                      disabled={index === field.state.value.length - 1}
+                                      onClick={() => field.moveValue(index, index + 1)}
+                                    >
+                                      <ArrowDown />
+                                    </Button>
+                                    <Button
+                                      type="button"
+                                      size="icon-sm"
+                                      variant="ghost"
+                                      aria-label="Remove operation"
+                                      onClick={() => field.removeValue(index)}
+                                    >
+                                      <Trash2 />
+                                    </Button>
+                                  </div>
+                                ) : null}
+                              </div>
+                              {Match.value(op.op).pipe(
+                                Match.when("remove_section", () => (
+                                  <form.AppField name={`patch[${index}].heading`}>
+                                    {(sub) => (
+                                      <sub.TextField
+                                        label="Heading"
+                                        inputClassName="font-mono"
+                                        placeholder="## Personality"
+                                        description="The heading line, as written. The section goes through the line before the next heading of its level or higher, outside code blocks."
+                                      />
+                                    )}
+                                  </form.AppField>
+                                )),
+                                Match.when("replace", () => (
+                                  <>
+                                    <form.AppField name={`patch[${index}].match`}>
+                                      {(sub) => (
+                                        <sub.MarkdownField
+                                          label="Find"
+                                          readOnly={!editable}
+                                          editorClassName="[&_.cm-editor]:min-h-10"
+                                          placeholder="Text of the prompt, exactly"
+                                        />
+                                      )}
+                                    </form.AppField>
+                                    <form.AppField name={`patch[${index}].with`}>
+                                      {(sub) => (
+                                        <sub.MarkdownField
+                                          label="Replace with"
+                                          readOnly={!editable}
+                                          editorClassName="[&_.cm-editor]:min-h-10"
+                                          placeholder="Empty removes it"
+                                        />
+                                      )}
+                                    </form.AppField>
+                                    <form.AppField name={`patch[${index}].all`}>
+                                      {(sub) => (
+                                        <sub.SwitchField size="sm" label="Every occurrence, not only the first" />
+                                      )}
+                                    </form.AppField>
+                                  </>
+                                )),
+                                Match.whenOr("insert_before", "insert_after", (kind) => (
+                                  <>
+                                    <form.AppField name={`patch[${index}].anchor`}>
+                                      {(sub) => (
+                                        <sub.MarkdownField
+                                          label={kind === "insert_before" ? "Before" : "After"}
+                                          readOnly={!editable}
+                                          editorClassName="[&_.cm-editor]:min-h-10"
+                                          placeholder="Text of the prompt, exactly; its first occurrence"
+                                        />
+                                      )}
+                                    </form.AppField>
+                                    <form.AppField name={`patch[${index}].text`}>
+                                      {(sub) => (
+                                        <sub.MarkdownField
+                                          label="Insert"
+                                          readOnly={!editable}
+                                          editorClassName="[&_.cm-editor]:min-h-10"
+                                          description="Inserted exactly as written; add the line breaks it needs."
+                                        />
+                                      )}
+                                    </form.AppField>
+                                  </>
+                                )),
+                                Match.exhaustive,
+                              )}
+                            </div>
+                          ))}
+                          <PatchError field={field} />
+                          {editable ? (
+                            <Button
+                              type="button"
+                              variant="outline"
+                              size="sm"
+                              className="w-fit"
+                              onClick={() => field.pushValue(Edits.blankOp())}
+                            >
+                              <Plus />
+                              Add operation
+                            </Button>
+                          ) : null}
+                        </fieldset>
+                      )}
+                    </form.Field>
+                    <form.AppField name="onMiss">
+                      {(field) => (
+                        <field.SelectField
+                          label="When an operation finds nothing"
+                          className="sm:max-w-80"
+                          disabled={!editable}
+                          options={onMissChoices}
+                        />
+                      )}
+                    </form.AppField>
+                    {target === "base" ? (
+                      <p className="text-xs text-muted-foreground">
+                        Patching a harness&apos;s default prompt needs the default: agx captures it for each harness
+                        version and model, then gives the harness the patched prompt in its place.
+                      </p>
+                    ) : null}
+                  </>
+                ) : (
+                  <form.AppField name="content">
+                    {(field) => (
+                      <field.MarkdownField
+                        label={mode === "replace" ? "Replacement (Markdown)" : "Text (Markdown)"}
+                        readOnly={!editable}
+                        editorClassName="[&_.cm-editor]:min-h-48"
+                        placeholder={
+                          mode === "replace"
+                            ? "The whole prompt the harness gets instead…"
+                            : "What to add to the prompt…"
+                        }
+                        description={contentDescriptions[mode]}
+                      />
+                    )}
+                  </form.AppField>
+                )}
+              </>
+            )}
+          </form.Subscribe>
         ) : null}
 
         {kind === "Prompt" ? (
@@ -449,6 +703,18 @@ export function ResourceEditor({
           </form.AppField>
         ) : null}
       </fieldset>
+      {kind === "SystemPrompt" && preview !== undefined ? (
+        <form.Subscribe selector={(state) => state.values}>
+          {(values) => (
+            <SystemPromptPreview
+              resourceId={values.id}
+              values={values}
+              search={preview.search}
+              onSearch={preview.onSearch}
+            />
+          )}
+        </form.Subscribe>
+      ) : null}
       {editable ? (
         <form.AppForm>
           {/* Nothing to save until something changed; a new one can be added as it starts. */}
@@ -496,4 +762,10 @@ function ArgumentName() {
       />
     </FieldFrame>
   );
+}
+
+/** What is wrong with a patch's list as a whole (none yet, too many), under its operations. */
+function PatchError({ field }: { readonly field: AnyFieldApi }) {
+  const error = useFieldError(field);
+  return error === undefined ? null : <p className="text-xs text-destructive">{error}</p>;
 }

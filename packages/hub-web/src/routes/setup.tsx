@@ -6,7 +6,7 @@ import { useMutation, useQuery } from "@tanstack/react-query";
 import { createFileRoute } from "@tanstack/react-router";
 import * as Glob from "effect/Glob";
 import * as Schema from "effect/Schema";
-import { BookText, ChevronDown, Lock, MessageSquareText, PenLine, Plus, Server } from "lucide-react";
+import { BookText, ChevronDown, Lock, MessageSquareText, PenLine, Plus, Server, SquareTerminal } from "lucide-react";
 import { useEffect } from "react";
 import * as Api from "#/api/Api.ts";
 import * as Rules from "#/api/Rules.ts";
@@ -224,6 +224,11 @@ function Setup() {
                 </DropdownMenuItem>
                 <DropdownMenuItem onClick={() => void navigate({ to: "/prompts/new", search: { setup: fromHere } })}>
                   <MessageSquareText />A prompt
+                </DropdownMenuItem>
+                <DropdownMenuItem
+                  onClick={() => void navigate({ to: "/system-prompts/new", search: { setup: fromHere } })}
+                >
+                  <SquareTerminal />A system prompt edit
                 </DropdownMenuItem>
               </DropdownMenuGroup>
             </DropdownMenuContent>

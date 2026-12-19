@@ -39,3 +39,15 @@ export function InstructionDiff(props: ComponentProps<typeof LoadedInstructionDi
     </Suspense>
   );
 }
+
+const LoadedTextDiff = lazy(() =>
+  import("#/components/text-diff.tsx").then((module) => ({ default: module.TextDiff })),
+);
+
+export function TextDiff(props: ComponentProps<typeof LoadedTextDiff>) {
+  return (
+    <Suspense fallback={<Skeleton className="h-64 w-full" />}>
+      <LoadedTextDiff {...props} />
+    </Suspense>
+  );
+}

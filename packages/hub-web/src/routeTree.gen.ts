@@ -38,7 +38,11 @@ import { Route as ServersResourceIdRouteImport } from './routes/servers.$resourc
 import { Route as ServersNewRouteImport } from './routes/servers.new'
 import { Route as SkillsIndexRouteImport } from './routes/skills.index'
 import { Route as SkillsNewRouteImport } from './routes/skills.new'
+import { Route as SystemPromptsIndexRouteImport } from './routes/system-prompts.index'
+import { Route as SystemPromptsNewRouteImport } from './routes/system-prompts.new'
 import { Route as SkillsSourceIdIndexRouteImport } from './routes/skills.$sourceId.index'
+import { Route as SystemPromptsCapturedIndexRouteImport } from './routes/system-prompts.captured.index'
+import { Route as SystemPromptsCapturedCapturedIdRouteImport } from './routes/system-prompts.captured.$capturedId'
 import { Route as SkillsSourceIdSkillNameIndexRouteImport } from './routes/skills.$sourceId.$skillName.index'
 import { Route as SkillsSourceIdSkillNameEditRouteImport } from './routes/skills.$sourceId.$skillName.edit'
 
@@ -187,11 +191,33 @@ const SkillsNewRoute = SkillsNewRouteImport.update({
   path: '/skills/new',
   getParentRoute: () => rootRouteImport,
 } as any)
+const SystemPromptsIndexRoute = SystemPromptsIndexRouteImport.update({
+  id: '/system-prompts/',
+  path: '/system-prompts/',
+  getParentRoute: () => rootRouteImport,
+} as any)
+const SystemPromptsNewRoute = SystemPromptsNewRouteImport.update({
+  id: '/system-prompts/new',
+  path: '/system-prompts/new',
+  getParentRoute: () => rootRouteImport,
+} as any)
 const SkillsSourceIdIndexRoute = SkillsSourceIdIndexRouteImport.update({
   id: '/skills/$sourceId/',
   path: '/skills/$sourceId/',
   getParentRoute: () => rootRouteImport,
 } as any)
+const SystemPromptsCapturedIndexRoute =
+  SystemPromptsCapturedIndexRouteImport.update({
+    id: '/system-prompts/captured/',
+    path: '/system-prompts/captured/',
+    getParentRoute: () => rootRouteImport,
+  } as any)
+const SystemPromptsCapturedCapturedIdRoute =
+  SystemPromptsCapturedCapturedIdRouteImport.update({
+    id: '/system-prompts/captured/$capturedId',
+    path: '/system-prompts/captured/$capturedId',
+    getParentRoute: () => rootRouteImport,
+  } as any)
 const SkillsSourceIdSkillNameIndexRoute =
   SkillsSourceIdSkillNameIndexRouteImport.update({
     id: '/skills/$sourceId/$skillName/',
@@ -230,12 +256,16 @@ export interface FileRoutesByFullPath {
   '/servers/$resourceId': typeof ServersResourceIdRoute
   '/servers/new': typeof ServersNewRoute
   '/skills/new': typeof SkillsNewRoute
+  '/system-prompts/new': typeof SystemPromptsNewRoute
   '/bundles/': typeof BundlesIndexRoute
   '/instructions/': typeof InstructionsIndexRoute
   '/prompts/': typeof PromptsIndexRoute
   '/servers/': typeof ServersIndexRoute
   '/skills/': typeof SkillsIndexRoute
+  '/system-prompts/': typeof SystemPromptsIndexRoute
+  '/system-prompts/captured/$capturedId': typeof SystemPromptsCapturedCapturedIdRoute
   '/skills/$sourceId/': typeof SkillsSourceIdIndexRoute
+  '/system-prompts/captured/': typeof SystemPromptsCapturedIndexRoute
   '/skills/$sourceId/$skillName/edit': typeof SkillsSourceIdSkillNameEditRoute
   '/skills/$sourceId/$skillName/': typeof SkillsSourceIdSkillNameIndexRoute
 }
@@ -264,12 +294,16 @@ export interface FileRoutesByTo {
   '/servers/$resourceId': typeof ServersResourceIdRoute
   '/servers/new': typeof ServersNewRoute
   '/skills/new': typeof SkillsNewRoute
+  '/system-prompts/new': typeof SystemPromptsNewRoute
   '/bundles': typeof BundlesIndexRoute
   '/instructions': typeof InstructionsIndexRoute
   '/prompts': typeof PromptsIndexRoute
   '/servers': typeof ServersIndexRoute
   '/skills': typeof SkillsIndexRoute
+  '/system-prompts': typeof SystemPromptsIndexRoute
+  '/system-prompts/captured/$capturedId': typeof SystemPromptsCapturedCapturedIdRoute
   '/skills/$sourceId': typeof SkillsSourceIdIndexRoute
+  '/system-prompts/captured': typeof SystemPromptsCapturedIndexRoute
   '/skills/$sourceId/$skillName/edit': typeof SkillsSourceIdSkillNameEditRoute
   '/skills/$sourceId/$skillName': typeof SkillsSourceIdSkillNameIndexRoute
 }
@@ -299,12 +333,16 @@ export interface FileRoutesById {
   '/servers/$resourceId': typeof ServersResourceIdRoute
   '/servers/new': typeof ServersNewRoute
   '/skills/new': typeof SkillsNewRoute
+  '/system-prompts/new': typeof SystemPromptsNewRoute
   '/bundles/': typeof BundlesIndexRoute
   '/instructions/': typeof InstructionsIndexRoute
   '/prompts/': typeof PromptsIndexRoute
   '/servers/': typeof ServersIndexRoute
   '/skills/': typeof SkillsIndexRoute
+  '/system-prompts/': typeof SystemPromptsIndexRoute
+  '/system-prompts/captured/$capturedId': typeof SystemPromptsCapturedCapturedIdRoute
   '/skills/$sourceId/': typeof SkillsSourceIdIndexRoute
+  '/system-prompts/captured/': typeof SystemPromptsCapturedIndexRoute
   '/skills/$sourceId/$skillName/edit': typeof SkillsSourceIdSkillNameEditRoute
   '/skills/$sourceId/$skillName/': typeof SkillsSourceIdSkillNameIndexRoute
 }
@@ -335,12 +373,16 @@ export interface FileRouteTypes {
     | '/servers/$resourceId'
     | '/servers/new'
     | '/skills/new'
+    | '/system-prompts/new'
     | '/bundles/'
     | '/instructions/'
     | '/prompts/'
     | '/servers/'
     | '/skills/'
+    | '/system-prompts/'
+    | '/system-prompts/captured/$capturedId'
     | '/skills/$sourceId/'
+    | '/system-prompts/captured/'
     | '/skills/$sourceId/$skillName/edit'
     | '/skills/$sourceId/$skillName/'
   fileRoutesByTo: FileRoutesByTo
@@ -369,12 +411,16 @@ export interface FileRouteTypes {
     | '/servers/$resourceId'
     | '/servers/new'
     | '/skills/new'
+    | '/system-prompts/new'
     | '/bundles'
     | '/instructions'
     | '/prompts'
     | '/servers'
     | '/skills'
+    | '/system-prompts'
+    | '/system-prompts/captured/$capturedId'
     | '/skills/$sourceId'
+    | '/system-prompts/captured'
     | '/skills/$sourceId/$skillName/edit'
     | '/skills/$sourceId/$skillName'
   id:
@@ -403,12 +449,16 @@ export interface FileRouteTypes {
     | '/servers/$resourceId'
     | '/servers/new'
     | '/skills/new'
+    | '/system-prompts/new'
     | '/bundles/'
     | '/instructions/'
     | '/prompts/'
     | '/servers/'
     | '/skills/'
+    | '/system-prompts/'
+    | '/system-prompts/captured/$capturedId'
     | '/skills/$sourceId/'
+    | '/system-prompts/captured/'
     | '/skills/$sourceId/$skillName/edit'
     | '/skills/$sourceId/$skillName/'
   fileRoutesById: FileRoutesById
@@ -438,12 +488,16 @@ export interface RootRouteChildren {
   ServersResourceIdRoute: typeof ServersResourceIdRoute
   ServersNewRoute: typeof ServersNewRoute
   SkillsNewRoute: typeof SkillsNewRoute
+  SystemPromptsNewRoute: typeof SystemPromptsNewRoute
   BundlesIndexRoute: typeof BundlesIndexRoute
   InstructionsIndexRoute: typeof InstructionsIndexRoute
   PromptsIndexRoute: typeof PromptsIndexRoute
   ServersIndexRoute: typeof ServersIndexRoute
   SkillsIndexRoute: typeof SkillsIndexRoute
+  SystemPromptsIndexRoute: typeof SystemPromptsIndexRoute
+  SystemPromptsCapturedCapturedIdRoute: typeof SystemPromptsCapturedCapturedIdRoute
   SkillsSourceIdIndexRoute: typeof SkillsSourceIdIndexRoute
+  SystemPromptsCapturedIndexRoute: typeof SystemPromptsCapturedIndexRoute
   SkillsSourceIdSkillNameEditRoute: typeof SkillsSourceIdSkillNameEditRoute
   SkillsSourceIdSkillNameIndexRoute: typeof SkillsSourceIdSkillNameIndexRoute
 }
@@ -653,11 +707,39 @@ declare module '@tanstack/react-router' {
       preLoaderRoute: typeof SkillsNewRouteImport
       parentRoute: typeof rootRouteImport
     }
+    '/system-prompts/': {
+      id: '/system-prompts/'
+      path: '/system-prompts'
+      fullPath: '/system-prompts/'
+      preLoaderRoute: typeof SystemPromptsIndexRouteImport
+      parentRoute: typeof rootRouteImport
+    }
+    '/system-prompts/new': {
+      id: '/system-prompts/new'
+      path: '/system-prompts/new'
+      fullPath: '/system-prompts/new'
+      preLoaderRoute: typeof SystemPromptsNewRouteImport
+      parentRoute: typeof rootRouteImport
+    }
     '/skills/$sourceId/': {
       id: '/skills/$sourceId/'
       path: '/skills/$sourceId'
       fullPath: '/skills/$sourceId/'
       preLoaderRoute: typeof SkillsSourceIdIndexRouteImport
+      parentRoute: typeof rootRouteImport
+    }
+    '/system-prompts/captured/': {
+      id: '/system-prompts/captured/'
+      path: '/system-prompts/captured'
+      fullPath: '/system-prompts/captured/'
+      preLoaderRoute: typeof SystemPromptsCapturedIndexRouteImport
+      parentRoute: typeof rootRouteImport
+    }
+    '/system-prompts/captured/$capturedId': {
+      id: '/system-prompts/captured/$capturedId'
+      path: '/system-prompts/captured/$capturedId'
+      fullPath: '/system-prompts/captured/$capturedId'
+      preLoaderRoute: typeof SystemPromptsCapturedCapturedIdRouteImport
       parentRoute: typeof rootRouteImport
     }
     '/skills/$sourceId/$skillName/': {
@@ -702,12 +784,16 @@ const rootRouteChildren: RootRouteChildren = {
   ServersResourceIdRoute: ServersResourceIdRoute,
   ServersNewRoute: ServersNewRoute,
   SkillsNewRoute: SkillsNewRoute,
+  SystemPromptsNewRoute: SystemPromptsNewRoute,
   BundlesIndexRoute: BundlesIndexRoute,
   InstructionsIndexRoute: InstructionsIndexRoute,
   PromptsIndexRoute: PromptsIndexRoute,
   ServersIndexRoute: ServersIndexRoute,
   SkillsIndexRoute: SkillsIndexRoute,
+  SystemPromptsIndexRoute: SystemPromptsIndexRoute,
+  SystemPromptsCapturedCapturedIdRoute: SystemPromptsCapturedCapturedIdRoute,
   SkillsSourceIdIndexRoute: SkillsSourceIdIndexRoute,
+  SystemPromptsCapturedIndexRoute: SystemPromptsCapturedIndexRoute,
   SkillsSourceIdSkillNameEditRoute: SkillsSourceIdSkillNameEditRoute,
   SkillsSourceIdSkillNameIndexRoute: SkillsSourceIdSkillNameIndexRoute,
 }
