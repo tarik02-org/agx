@@ -107,9 +107,13 @@ A launcher that fetches agx hub's instructions and delivers them through the har
 
 A `system_prompt` resource edits the system prompt an agx launcher gives a harness: the harness's default prompt (`target: base`) or what a host application such as T3 Code adds to it (`host`), by appending, prepending, replacing or patching it ([ADR 0018](../adr/0018-system-prompt-edits.md)). Rules select it like any resource, but only agx launchers apply it: a harness connecting to agx hub itself cannot change its own prompt, so it never sees one, and edits never go into the server instructions.
 
+A rule turns an edit on or off, never offers it on request: the launcher applies it before the harness starts, so a grant mid-session could change nothing. A rule naming one in `offer` is refused; an `offer` that reaches one through a bundle or label is ignored, leaving the edit as the other rules leave it.
+
 A launcher asks for them by sending `X-Agx-System-Prompts: 1` (any other value is ignored). Such a session gets, beside what every session gets:
 
 - the resource `agx-hub://system-prompts` (`application/json`), listed and readable: `{"edits": [...]}`, one entry per selected `system_prompt` resource with its `id`, `name`, `target`, `mode`, `text`, `patch`, `order` and `on_miss`, in snake_case like agx's configuration. A configuration or selection change sends `notifications/resources/list_changed`, and `notifications/resources/updated` for this URI to streams subscribed to it;
 - the tool `hub_put_system_prompt {harness, version, model, text}`, with which the launcher pushes a default prompt it captured (Claude Code's without its machine-specific sections, Codex's from its model catalog). agx hub keeps one per harness, version and model in the organization, a new push replacing the text, its SHA-256 and the time, and records the client it came through. Calls are audited like management changes.
+
+Captured defaults are preview aids, nothing more. Any client of the organization may push one, whichever member's launcher it is, so agx hub trusts none of them: launches never read a default from agx hub (each launcher captures its own), and a push only changes what the web app previews against. Pushes are validated (a harness name as a slug, a version of up to 64 and a model of up to 128 characters, text of up to 400,000), and an organization keeps at most 200: a push beyond that deletes the one captured longest ago.
 
 Members see the captured prompts in the web app (`GET /api/system-prompts/captured`, `GET /api/system-prompts/captured/<id>`) to preview edits against them; owners and admins delete them (`DELETE /api/system-prompts/captured/<id>`).

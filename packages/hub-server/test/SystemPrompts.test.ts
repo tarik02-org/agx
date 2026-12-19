@@ -14,7 +14,9 @@ import * as FetchHttpClient from "effect/http/FetchHttpClient";
 import * as HttpClient from "effect/http/HttpClient";
 import * as HttpClientRequest from "effect/http/HttpClientRequest";
 import * as HttpApiClient from "effect/http-api/HttpApiClient";
+import { CapturedPromptStore } from "../src/CapturedPromptStore.ts";
 import * as Configuration from "../src/Configuration.ts";
+import { perOrganization } from "../src/SystemPromptsLive.ts";
 import * as TestServer from "./TestServer.ts";
 
 // SAFETY: test fixtures; the IDs are valid slugs.
@@ -259,6 +261,107 @@ describe("system prompt edits", () => {
         expect(listed.structuredContent).toMatchObject({
           items: [{ id: "no-personality", kind: "SystemPrompt", target: "base", mode: "patch", order: 10 }],
         });
+      }).pipe(Effect.scoped),
+    );
+
+    it.effect("evicts an organization's oldest captured prompts beyond its cap", () =>
+      Effect.gen(function* () {
+        const sql = yield* SqlClient.SqlClient;
+        const store = yield* CapturedPromptStore;
+        const owner = yield* TestServer.harness("sp-cap", {
+          organization: { id: "org-sp-cap", name: "Cap", role: "owner" },
+        });
+        const organizationId = owner.membership.id;
+        const other = yield* TestServer.harness("sp-cap-other");
+        const push = (organization: Session.OrganizationId, id: string, model: string, keep: number) =>
+          store.upsert(
+            {
+              organizationId: organization,
+              id: SystemPrompt.CapturedId.make(id),
+              harness: "codex",
+              version: "0.50.0",
+              model,
+              text: `Prompt for ${model}`,
+              digest: "0".repeat(64),
+              clientId: null,
+            },
+            keep,
+          );
+        yield* push(organizationId, "spc_a", "model-a", 3);
+        yield* push(organizationId, "spc_b", "model-b", 3);
+        yield* push(other.membership.id, "spc_x", "model-x", 3);
+        yield* sql`UPDATE captured_system_prompts SET captured_at = '2020-01-01' WHERE id = 'spc_a'`;
+        yield* sql`UPDATE captured_system_prompts SET captured_at = '2021-01-01' WHERE id IN ('spc_b', 'spc_x')`;
+
+        yield* push(organizationId, "spc_c", "model-c", 2);
+        expect((yield* store.list(organizationId)).map((entry) => entry.id)).toEqual(["spc_b", "spc_c"]);
+        // Pushing a kept key again refreshes it, so the other one is now the oldest.
+        yield* push(organizationId, "spc_new", "model-b", 1);
+        expect((yield* store.list(organizationId)).map((entry) => entry.id)).toEqual(["spc_b"]);
+        // Another organization's are never counted or evicted.
+        expect((yield* store.list(other.membership.id)).map((entry) => entry.id)).toEqual(["spc_x"]);
+        expect(perOrganization).toBe(200);
+      }),
+    );
+
+    it.effect("offers the put tool to no client outside an organization", () =>
+      Effect.gen(function* () {
+        const sql = yield* SqlClient.SqlClient;
+        // A client acts in the organization it was made in; once its user left, it acts in none.
+        const leaver = yield* TestServer.harness("sp-leaver");
+        yield* sql`DELETE FROM members WHERE user_id = ${leaver.userId}`;
+        const launcher = yield* session(leaver.secret, "codex", true);
+        expect((yield* launcher.callTool("hub_whoami")).structuredContent).toMatchObject({ organization: null });
+        expect((yield* launcher.listTools).map((tool) => tool.name)).not.toContain(SystemPrompt.putToolName);
+        expect(yield* servedEdits(launcher)).toEqual([]);
+      }).pipe(Effect.scoped),
+    );
+
+    it.effect("never offers a system prompt edit on request", () =>
+      Effect.gen(function* () {
+        const configuration = yield* Configuration.Configuration;
+        const owner = yield* TestServer.harness("sp-offer", {
+          organization: { id: "org-sp-offer", name: "Offer", role: "owner" },
+        });
+        const organizationId = owner.membership.id;
+        for (const id of ["kept-tone", "offered-tone"]) {
+          yield* TestServer.createResource(
+            organizationId,
+            { id: rid(id), name: id, description: "", spec: edit({ content: `Edit ${id}.` }), labels: ["tone"] },
+            null,
+          );
+        }
+
+        // Named in `offer`, it is refused.
+        const refused = yield* tagOf(
+          configuration.createRule(owner.membership, owner.userId, {
+            name: "Offer an edit",
+            owner: Rule.Owner.cases.Org.make({}),
+            offer: [Bundle.Item.cases.Resource.make({ resourceId: rid("offered-tone") })],
+            mode: "default",
+          }),
+        );
+        expect(refused).toBe("InvalidRequest");
+
+        // Reached through a label, the offer is ignored: one stays on, the other off, neither on request.
+        yield* configuration.createRule(owner.membership, owner.userId, {
+          name: "Tone on",
+          owner: Rule.Owner.cases.Org.make({}),
+          on: [Bundle.Item.cases.Resource.make({ resourceId: rid("kept-tone") })],
+          mode: "default",
+        });
+        yield* configuration.createRule(owner.membership, owner.userId, {
+          name: "Tone on request",
+          owner: Rule.Owner.cases.User.make({}),
+          offer: [Bundle.Item.cases.Label.make({ label: Resource.Label.make("tone") })],
+          mode: "default",
+        });
+        const launcher = yield* session(owner.secret, "codex", true);
+        expect((yield* servedEdits(launcher)).map((served) => served.id)).toEqual(["kept-tone"]);
+        const context = yield* launcher.callTool("hub_get_context");
+        expect(context.structuredContent).toMatchObject({ requestable: [] });
+        expect(launcher.instructions ?? "").not.toContain("available on request");
+        expect((yield* launcher.listTools).map((tool) => tool.name)).not.toContain("hub_request_access");
       }).pipe(Effect.scoped),
     );
   });

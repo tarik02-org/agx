@@ -10,6 +10,13 @@ import * as RandomId from "./RandomId.ts";
 import { SystemPrompts } from "./SystemPrompts.ts";
 import type { Capturer } from "./SystemPrompts.ts";
 
+/**
+ * How many captured prompts an organization keeps; a push beyond it deletes the oldest. Any client of the organization
+ * may push, so pushes are capped rather than trusted: each harness version and model needs one, and a few hundred
+ * cover every combination an organization runs.
+ */
+export const perOrganization = 200;
+
 export const makeSystemPrompts = Effect.fn("makeSystemPrompts")(function* () {
   const store = yield* CapturedPromptStore;
   const digest = yield* Digest.Digest;
@@ -20,16 +27,19 @@ export const makeSystemPrompts = Effect.fn("makeSystemPrompts")(function* () {
     const id = SystemPrompt.CapturedId.make(
       yield* RandomId.make("spc_").pipe(Effect.provideService(SecureRandom.SecureRandom, random)),
     );
-    return yield* store.upsert({
-      organizationId: by.organizationId,
-      id,
-      harness: input.harness,
-      version: input.version,
-      model: input.model,
-      text: input.text,
-      digest: hex,
-      clientId: by.clientId,
-    });
+    return yield* store.upsert(
+      {
+        organizationId: by.organizationId,
+        id,
+        harness: input.harness,
+        version: input.version,
+        model: input.model,
+        text: input.text,
+        digest: hex,
+        clientId: by.clientId,
+      },
+      perOrganization,
+    );
   });
 
   const list = Effect.fn("SystemPrompts.list")(function* (member: MemberAccess.Member) {

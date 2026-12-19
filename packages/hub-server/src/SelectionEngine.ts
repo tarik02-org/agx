@@ -89,6 +89,12 @@ const kindOrder: Record<Resource.ResourceKind, number> = {
   prompt: 3,
   system_prompt: 4,
 };
+/**
+ * Whether a rule may offer the resource on request. A system prompt edit may not: agx launchers apply it before the
+ * harness starts, so granting it mid-session could change nothing.
+ */
+export const offerable = (spec: Resource.ResourceSpec): boolean => !Resource.ResourceSpec.guards.SystemPrompt(spec);
+
 const tierOrder: Record<Rule.OwnerKind, number> = { org: 0, team: 1, user: 2 };
 const actionPhase: Record<Rule.Action, number> = { add: 0, request: 1, remove: 2 };
 
@@ -667,6 +673,11 @@ export const resolve = (input: Input): Selection.Selection => {
         issues.push(...expansion.issues);
         for (const { resourceId, connection, via, label } of expansion.reached) {
           const resource = resourcesById.get(resourceId);
+          // An offer reaching a kind that cannot be granted mid-session (through a bundle or label; rules refuse it
+          // by name) is ignored: the resource stays as the other rules leave it.
+          if (action === "request" && resource !== undefined && !offerable(resource.spec)) {
+            continue;
+          }
           const usesConnections = resource !== undefined && Resource.ResourceSpec.guards.McpServer(resource.spec);
           const listForResource = byResource.get(resourceId) ?? [];
           listForResource.push({

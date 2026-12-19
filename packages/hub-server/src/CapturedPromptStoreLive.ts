@@ -69,7 +69,7 @@ export const makeCapturedPromptStore = Effect.fn("makeCapturedPromptStore")(func
     return Option.map(yield* findOne(key), (row): SystemPrompt.Captured => ({ ...toSummary(row), text: row.text }));
   }, Database.failsAs("CapturedPromptStore.find"));
 
-  const upsert = Effect.fn("CapturedPromptStore.upsert")(function* (captured: NewCaptured) {
+  const upsertOne = Effect.fn("CapturedPromptStore.upsertOne")(function* (captured: NewCaptured, keep: number) {
     const [kept] = yield* decodeKept(
       yield* sql`
         INSERT INTO captured_system_prompts
@@ -78,12 +78,23 @@ export const makeCapturedPromptStore = Effect.fn("makeCapturedPromptStore")(func
                 ${captured.model}, ${captured.text}, ${captured.digest}, ${captured.clientId})
         ON CONFLICT ON CONSTRAINT captured_system_prompts_key DO UPDATE
         SET text = EXCLUDED.text, digest = EXCLUDED.digest, captured_at = now(),
-            captured_by_client_id = EXCLUDED.captured_by_client_id
+            captured_by_client_id = EXCLUDED.captured_by_client_id, updated_at = now()
         RETURNING id, harness, version, model, digest, length(text) AS length, captured_at
       `,
     );
+    yield* sql`
+      DELETE FROM captured_system_prompts
+      WHERE organization_id = ${captured.organizationId} AND id IN (
+        SELECT id FROM captured_system_prompts
+        WHERE organization_id = ${captured.organizationId} AND id <> ${kept.id}
+        ORDER BY captured_at DESC, id DESC
+        OFFSET ${Math.max(0, keep - 1)}
+      )
+    `;
     return toSummary(kept);
-  }, Database.failsAs("CapturedPromptStore.upsert"));
+  });
+  const upsert = (captured: NewCaptured, keep: number) =>
+    sql.withTransaction(upsertOne(captured, keep)).pipe(Database.failsAs("CapturedPromptStore.upsert"));
 
   const remove = Effect.fn("CapturedPromptStore.delete")(function* ({ organizationId, id }: CapturedKey) {
     const deleted = yield* decodeIds(

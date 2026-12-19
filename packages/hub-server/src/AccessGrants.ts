@@ -108,7 +108,9 @@ export const requestableOf = (
   selection: Selection.Selection,
 ): ReadonlyArray<{ readonly entry: Selection.Entry; readonly connections: ReadonlyArray<Resource.ConnectionName> }> =>
   [...selection.selected, ...selection.requestable].flatMap((entry) =>
-    entry.requestable.length === 0 ? [] : [{ entry, connections: entry.requestable }],
+    entry.requestable.length === 0 || !SelectionEngine.offerable(entry.resource.spec)
+      ? []
+      : [{ entry, connections: entry.requestable }],
   );
 
 /** The server instructions part that tells the harness what it may ask for; `undefined` when nothing is on request. */

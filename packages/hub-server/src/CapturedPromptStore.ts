@@ -40,9 +40,10 @@ export class CapturedPromptStore extends Context.Service<
     readonly find: (key: CapturedKey) => Effect.Effect<Option.Option<SystemPrompt.Captured>, Failure>;
     /**
      * Keeps a captured prompt, replacing the text, digest, client and time of the one with its harness, version and
-     * model, which keeps its ID. Answers what is kept.
+     * model, which keeps its ID; then deletes the organization's oldest (by capture time) beyond `keep`, never this
+     * one. Answers what is kept.
      */
-    readonly upsert: (captured: NewCaptured) => Effect.Effect<SystemPrompt.CapturedSummary, Failure>;
+    readonly upsert: (captured: NewCaptured, keep: number) => Effect.Effect<SystemPrompt.CapturedSummary, Failure>;
     /** `false` when there was no such prompt. */
     readonly delete: (key: CapturedKey) => Effect.Effect<boolean, Failure>;
   }
