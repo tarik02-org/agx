@@ -32,69 +32,109 @@ func base(ctx context.Context, r *relay.Relay, params *relay.Object, l *adapters
 	return plan.Append
 }
 
-// editCollaboration applies host edits to the developer instructions of a request's
-// collaboration mode, when it sets them as text.
-func editCollaboration(r *relay.Relay, params *relay.Object, l *adapters.ThreadLaunch) bool {
-	if !relay.HasHostEdits(l) {
-		return false
-	}
+// hostPiece is a piece of text a request adds to the system prompt, and how to put it back.
+type hostPiece struct {
+	text string
+	set  func(text string)
+}
+
+// collaborationPiece is the developer instructions of a request's collaboration mode, when it
+// sets them as text.
+func collaborationPiece(params *relay.Object) (hostPiece, bool) {
 	mode, ok := params.Object("collaborationMode")
 	if !ok {
-		return false
+		return hostPiece{}, false
 	}
 	settings, ok := mode.Object("settings")
 	if !ok {
-		return false
+		return hostPiece{}, false
 	}
 	theirs, ok := settings.String("developer_instructions")
 	if !ok || theirs == "" {
-		return false
+		return hostPiece{}, false
 	}
-	settings.Set("developer_instructions", relay.Encode(r.EditHost(l, theirs)))
-	mode.Set("settings", settings.Marshal())
-	params.Set("collaborationMode", mode.Marshal())
-	return true
+	return hostPiece{text: theirs, set: func(text string) {
+		settings.Set("developer_instructions", relay.Encode(text))
+		mode.Set("settings", settings.Marshal())
+		params.Set("collaborationMode", mode.Marshal())
+	}}, true
 }
 
-// editContext applies host edits to the value of each application entry of a turn's
-// additionalContext, which a host such as T3 Code adds to the conversation as its own guidance.
-func editContext(r *relay.Relay, params *relay.Object, l *adapters.ThreadLaunch) bool {
-	if !relay.HasHostEdits(l) {
-		return false
-	}
+// contextPieces are the values of the application entries of a turn's additionalContext, which a
+// host such as T3 Code adds to the conversation as its own guidance.
+func contextPieces(params *relay.Object) []hostPiece {
 	raw, ok := params.Get("additionalContext")
 	if !ok {
-		return false
+		return nil
 	}
 	entries, ok := relay.Parse(raw)
-	if !ok || len(entries) == 0 {
+	if !ok {
+		return nil
+	}
+	pieces := []hostPiece{}
+	for i, field := range entries {
+		entry, ok := relay.Parse(field.Value)
+		if kind, _ := entry.String("kind"); !ok || kind != "application" {
+			continue
+		}
+		text, ok := entry.String("value")
+		if !ok || text == "" {
+			continue
+		}
+		pieces = append(pieces, hostPiece{text: text, set: func(text string) {
+			entry.Set("value", relay.Encode(text))
+			entries[i].Value = entry.Marshal()
+			params.Set("additionalContext", entries.Marshal())
+		}})
+	}
+	return pieces
+}
+
+// editPieces applies the launch's host edits to pieces, the first of them primary when primary
+// is set, and puts back those that changed.
+func editPieces(r *relay.Relay, l *adapters.ThreadLaunch, pieces []hostPiece, primary bool) bool {
+	if !relay.HasHostEdits(l) || len(pieces) == 0 {
 		return false
 	}
-	changed := false
-	for i, field := range entries {
-		value := field.Value
-		entry, ok := relay.Parse(value)
-		if kind, _ := entry.String("kind"); ok && kind == "application" {
-			if text, ok := entry.String("value"); ok && text != "" {
-				entry.Set("value", relay.Encode(r.EditHost(l, text)))
-				entries[i].Value, changed = entry.Marshal(), true
-			}
-		}
+	texts := make([]string, len(pieces))
+	for i, p := range pieces {
+		texts[i] = p.text
 	}
-	if changed {
-		params.Set("additionalContext", entries.Marshal())
+	first := -1
+	if primary {
+		first = 0
+	}
+	changed := false
+	for i, text := range r.EditHost(l, texts, first) {
+		if text != pieces[i].text {
+			pieces[i].set(text)
+			changed = true
+		}
 	}
 	return changed
 }
 
-// editTurn applies host edits to a turn/start or turn/steer request of a known thread.
+// editHost applies host edits to a new thread's request: append, prepend and replace change its
+// developerInstructions, theirs, and patches also its collaboration mode's.
+func editHost(r *relay.Relay, params *relay.Object, l *adapters.ThreadLaunch, theirs *string) bool {
+	pieces := []hostPiece{{text: *theirs, set: func(text string) { *theirs = text }}}
+	if p, ok := collaborationPiece(params); ok {
+		pieces = append(pieces, p)
+	}
+	return editPieces(r, l, pieces, true)
+}
+
+// editTurn applies host edits (patches only: the turn has no primary piece) to a turn/start or
+// turn/steer request of a known thread.
 func editTurn(r *relay.Relay, params *relay.Object, l *adapters.ThreadLaunch) bool {
 	if l == nil {
 		return false
 	}
-	added := editContext(r, params, l)
-	mode := editCollaboration(r, params, l)
-	return added || mode
+	pieces := contextPieces(params)
+	if p, ok := collaborationPiece(params); ok {
+		pieces = append(pieces, p)
+	}
+	return editPieces(r, l, pieces, false)
 }
 
 // steer applies host edits to a turn/steer request's additional context.

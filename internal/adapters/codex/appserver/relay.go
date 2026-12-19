@@ -134,13 +134,10 @@ func start(
 			instructions = joinText(instructions, base(ctx, r, params, l))
 		}
 		theirs, _ := params.String("developerInstructions")
-		if theirs != "" {
-			theirs = r.EditHost(l, theirs)
-		}
-		if instructions != "" || theirs != "" && relay.HasHostEdits(l) {
+		edited := editHost(r, params, l, &theirs)
+		if instructions != "" || edited {
 			params.Set("developerInstructions", relay.Encode(joinText(instructions, theirs)))
 		}
-		editCollaboration(r, params, l)
 	}
 	return true, func(response relay.Response) relay.Answer {
 		id := resumed

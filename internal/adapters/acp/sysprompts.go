@@ -22,15 +22,22 @@ func editClientPrompt(r *relay.Relay, params *relay.Object, l *adapters.ThreadLa
 	if !ok {
 		return false
 	}
-	changed := false
+	// Append, prepend and replace change the first text block; patches every one.
+	indices, texts, blocks := []int{}, []string{}, []relay.Object{}
 	for i, raw := range content {
 		block, ok := relay.Parse(raw)
 		if kind, _ := block.String("type"); !ok || kind != "text" {
 			continue
 		}
 		if theirs, ok := block.String("text"); ok {
-			block.Set("text", relay.Encode(r.EditHost(l, theirs)))
-			content[i], changed = block.Marshal(), true
+			indices, texts, blocks = append(indices, i), append(texts, theirs), append(blocks, block)
+		}
+	}
+	changed := false
+	for j, text := range r.EditHost(l, texts, 0) {
+		if text != texts[j] {
+			blocks[j].Set("text", relay.Encode(text))
+			content[indices[j]], changed = blocks[j].Marshal(), true
 		}
 	}
 	if changed {

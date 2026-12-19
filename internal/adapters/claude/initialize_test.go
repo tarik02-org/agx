@@ -199,3 +199,51 @@ func TestRelayInputEditsSystemPrompts(t *testing.T) {
 		}
 	})
 }
+
+func TestRelayInputHostEditsChangeOnePiece(t *testing.T) {
+	edits := []sysprompt.Edit{
+		{ID: "note", Target: sysprompt.TargetHost, Mode: sysprompt.ModeAppend, Text: "Note."},
+		{ID: "fix", Target: sysprompt.TargetHost, Mode: sysprompt.ModePatch, Order: 1, Patch: []sysprompt.Op{
+			{Op: sysprompt.OpReplace, Match: "chatty", With: "terse", All: true},
+			{Op: sysprompt.OpReplace, Match: "only in the prompt", With: "x"},
+		}},
+	}
+	for _, tt := range []struct{ name, in, append, system string }{
+		{
+			"the append is the primary piece",
+			`,"appendSystemPrompt":"Append chatty.","systemPrompt":"Prompt chatty, only in the prompt."`,
+			"Append terse.\n\nNote.", "Prompt terse, x.",
+		},
+		{
+			"without an append, the prompt is",
+			`,"systemPrompt":"Prompt chatty, only in the prompt."`,
+			"", "Prompt terse, x.\n\nNote.",
+		},
+	} {
+		t.Run(tt.name, func(t *testing.T) {
+			var out bytes.Buffer
+			warnings := []string{}
+			in := `{"type":"control_request","request":{"subtype":"initialize"` + tt.in + `}}` + "\n"
+			init := claude.Initialize{Host: edits, Warn: func(m string) { warnings = append(warnings, m) }}
+			if err := claude.RelayInput(&out, strings.NewReader(in), init); err != nil {
+				t.Fatal(err)
+			}
+			var message struct {
+				Request map[string]any `json:"request"`
+			}
+			if err := json.Unmarshal(out.Bytes(), &message); err != nil {
+				t.Fatal(err)
+			}
+			if got, _ := message.Request["appendSystemPrompt"].(string); got != tt.append {
+				t.Errorf("append %q, want %q", got, tt.append)
+			}
+			if got := message.Request["systemPrompt"]; got != tt.system {
+				t.Errorf("prompt %q, want %q", got, tt.system)
+			}
+			// Each operation matched some piece.
+			if len(warnings) != 0 {
+				t.Errorf("warnings %q", warnings)
+			}
+		})
+	}
+}

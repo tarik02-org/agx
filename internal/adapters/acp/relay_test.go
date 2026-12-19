@@ -390,3 +390,22 @@ func TestRelaySystemPromptEdits(t *testing.T) {
 		)
 	})
 }
+
+func TestRelayHostEditsChangeTheFirstTextBlock(t *testing.T) {
+	if runtime.GOOS == "windows" {
+		t.Skip("the scripted protocol uses POSIX paths")
+	}
+	s := relaytest.Start(t, &relaytest.Host{SystemPrompts: []sysprompt.Edit{
+		{ID: "a", Target: sysprompt.TargetHost, Mode: sysprompt.ModeAppend, Text: "Note."},
+		{ID: "p", Target: sysprompt.TargetHost, Mode: sysprompt.ModePatch, Order: 1, Patch: []sysprompt.Op{
+			{Op: sysprompt.OpReplace, Match: "chatty", With: "terse", All: true},
+		}},
+	}}, run)
+	initialize(s, `{"protocolVersion":1,"agentCapabilities":{"sessionCapabilities":{"systemPrompt":{}}}}`)
+	s.Expect(
+		s.Client(`{"jsonrpc":"2.0","id":1,"method":"session/new","params":{"cwd":"/a","systemPrompt":{"mode":"append",`+
+			`"content":[{"type":"text","text":"One chatty."},{"type":"text","text":"Two chatty."}]}}}`),
+		`{"jsonrpc":"2.0","id":1,"method":"session/new","params":{"cwd":"/a","systemPrompt":{"mode":"append",`+
+			`"content":[{"type":"text","text":"One terse.\n\nNote."},{"type":"text","text":"Two terse."}]}}}`,
+	)
+}

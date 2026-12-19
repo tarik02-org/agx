@@ -87,40 +87,47 @@ func mergeInitialize(line []byte, init Initialize) ([]byte, bool) {
 		return line, true
 	}
 	changed := false
-	edit := func(text string) string {
-		if len(init.Host) == 0 {
-			return text
+	set := func(key, value string) {
+		if encoded, err := encode(value); err == nil {
+			request[key], changed = encoded, true
 		}
-		edited, misses := sysprompt.Apply(text, init.Host)
+	}
+	appended, hasAppend := text(request["appendSystemPrompt"])
+	theirAppend := appended
+	raw, present := request["systemPrompt"]
+	system, hasSystem := text(raw)
+	if len(init.Host) > 0 && (hasAppend || hasSystem) {
+		// Append, prepend and replace change the append when there is one, else the prompt.
+		pieces := []string{appended, system}
+		primary := 0
+		if !hasAppend {
+			primary = 1
+		}
+		edited, misses := sysprompt.ApplyPieces(pieces, primary, init.Host)
 		for _, m := range misses {
 			init.warn(m.String())
 		}
-		return edited
+		if hasAppend {
+			appended = edited[0]
+		}
+		if hasSystem && edited[1] != system {
+			set("systemPrompt", edited[1])
+		}
 	}
 	// Absent or not a string, the harness keeps the flag-given append, or rejects the request.
-	if theirs, ok := text(request["appendSystemPrompt"]); ok {
-		theirs = edit(theirs)
+	if hasAppend {
 		if init.Prompt != "" {
-			theirs = init.Prompt + "\n\n" + theirs
+			appended = init.Prompt + "\n\n" + appended
 		}
-		if encoded, err := encode(theirs); err == nil {
-			request["appendSystemPrompt"], changed = encoded, true
+		if appended != theirAppend {
+			set("appendSystemPrompt", appended)
 		}
 	}
-	raw, present := request["systemPrompt"]
-	if theirs, ok := text(raw); ok {
-		if init.Base != "" {
-			init.warn("the host sets Claude Code's system prompt itself; base system prompt edits do not apply")
-		}
-		if len(init.Host) > 0 {
-			if encoded, err := encode(edit(theirs)); err == nil {
-				request["systemPrompt"], changed = encoded, true
-			}
-		}
-	} else if (!present || isNull(raw)) && init.Base != "" {
-		if encoded, err := encode(init.Base); err == nil {
-			request["systemPrompt"], changed = encoded, true
-		}
+	switch {
+	case hasSystem && init.Base != "":
+		init.warn("the host sets Claude Code's system prompt itself; base system prompt edits do not apply")
+	case !hasSystem && (!present || isNull(raw)) && init.Base != "":
+		set("systemPrompt", init.Base)
 	}
 	if !changed {
 		return line, true
