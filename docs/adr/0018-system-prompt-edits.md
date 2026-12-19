@@ -43,7 +43,10 @@ through its extension); OpenCode's plugin edits the finished prompt itself.
 **The host target** is the text a host sends: the Agent SDK `initialize` `appendSystemPrompt` and a string
 `systemPrompt`; Codex app-server `developerInstructions` on `thread/start`/`thread/fork`, the `application`
 entries of `turn/start`/`turn/steer` `additionalContext`, and `collaborationMode.settings.developer_instructions`;
-an ACP client's `systemPrompt` text blocks. Each piece is edited on its own. agx's instructions are added after
+an ACP client's `systemPrompt` text blocks. Host append, prepend and replace change one piece: the Agent SDK
+`appendSystemPrompt` (else its string `systemPrompt`), Codex's `developerInstructions` on `thread/start`/`thread/fork`,
+an ACP client's first text block; patches apply to every piece, and an operation misses only when it matches no piece
+of the request (on a Codex thread, nor any piece before). agx's instructions are added after
 host edits.
 
 **Resumed threads keep their prompt.** History is history: agx does not re-send base edits on `thread/resume` or

@@ -396,27 +396,45 @@ through its own mechanisms:
 
 "Captured default" means agx reads the harness's default prompt for the
 launch's version and model, applies every base edit to it, and passes the
-result as a replacement. Claude Code's model is the launch's `--model` or
-`settings.model`, else its default; Codex's is `-m`, `-c model=…`
-(`settings.model` included), or `model` in `$CODEX_HOME/config.toml`, and a
-Codex launch naming no model warns and applies only the appends. A new
-harness version or model costs one capture, about a second for Claude Code.
+result as a replacement. Claude Code's model is the launch's `--model`, else
+the definition's `settings.model`, else `ANTHROPIC_MODEL`, else `model` in
+Claude Code's settings: the launch directory's `.claude/settings.local.json`,
+then `.claude/settings.json`, then `settings.json` in `CLAUDE_CONFIG_DIR` or
+`~/.claude`; else its default. A capture whose request names another model
+warns. Codex's model is `-m`, `-c model=…` (`settings.model` included), the
+profile's (`-p`, or `profile` in `$CODEX_HOME/config.toml`), or the top-level
+`model` there; a Codex launch naming no model warns and applies only the
+appends. Codex prompts are cached per home, profile, provider and
+personality, read again after a day (Codex refreshes its catalog), and
+rendered as Codex renders them: `personality = "none"` leaves out the
+`# Personality` section. A new harness version or model costs one capture,
+about a second for Claude Code; a capture that fails is not tried again for
+ten minutes. Captures reach the local stub without a proxy.
+
+Host append, prepend and replace change one piece of what a host adds: the
+Agent SDK `appendSystemPrompt` (when the request sends none, its string
+`systemPrompt`), Codex's `developerInstructions` on `thread/start` and
+`thread/fork`, and an ACP client's first text block. Patches apply to every
+piece, and an operation misses only when it matches no piece of the request;
+on a Codex thread, an operation that matched earlier in the thread never warns,
+and one that never matches warns once.
 
 - **Claude Code.** A replaced base prompt drops the memory and session
   guidance sections, which Claude Code adds only to its own prompt. Under the
-  Agent SDK, host edits apply to each piece before agx adds its instructions;
-  a base replacement becomes the request's `systemPrompt` when the host sends
-  none, and a host that sends its own string `systemPrompt` keeps it, with a
-  warning.
+  Agent SDK, host edits apply before agx adds its instructions; a base
+  replacement becomes the request's `systemPrompt` when the host sends none,
+  and a host that sends its own string `systemPrompt` keeps it, with a warning.
 - **Codex.** Codex has no append to its base prompt, so base appends join the
-  developer instructions after agx's instructions. A launch that sets
-  `model_instructions_file` itself, and a host that sends its own
-  `baseInstructions`, keep theirs, with a warning.
+  developer instructions after agx's instructions. A launch whose arguments or
+  `config.toml` (or profile) set `model_instructions_file`, and a host that
+  sends its own `baseInstructions`, keep theirs, with a warning.
+- **Pi.** A launch that sets `--system-prompt` itself keeps it, and its base
+  edits do not apply, with a warning.
 - **Resumed sessions keep their prompt.** agx applies no base edits to
-  `codex resume`, Codex app-server `thread/resume`, or ACP `session/load` and
-  `session/resume`. Claude Code records the prompt a session started with; set
-  its own `--system-prompt-snapshot off` in a definition's `args` for edits to
-  reach resumed sessions.
+  `codex resume` or `codex exec resume`, Codex app-server `thread/resume`, or
+  ACP `session/load` and `session/resume`. Claude Code records the prompt a
+  session started with; set its own `--system-prompt-snapshot off` in a
+  definition's `args` for edits to reach resumed sessions.
 
 ### Supported versions
 

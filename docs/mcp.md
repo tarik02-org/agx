@@ -536,7 +536,11 @@ configured ones, under the IDs `<server>/<id>`:
   never read before;
 - a launch that captures a harness's default prompt pushes it to the server
   with the tool `hub_put_system_prompt` (harness, version, model and text), in
-  the background, so agx hub can preview edits against it.
+  the background, so agx hub can preview edits against it. agx records which
+  servers took each cached prompt and pushes each server the ones it lacks; a
+  launch of Claude Code or Codex that selects the server captures its own
+  default in the background when the cache has none, so the server gets it
+  even when no edit needs it.
 
 ## Code mode
 
