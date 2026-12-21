@@ -6,6 +6,7 @@ import { SelectControl } from "#/components/choice.tsx";
 import { FieldTip } from "#/components/form.tsx";
 import { Field, FieldLabel } from "#/components/ui/field.tsx";
 import { Input } from "#/components/ui/input.tsx";
+import { TagInput } from "#/components/tag-input.tsx";
 
 /** OAuth settings as edited: the port as typed. */
 export const OAuthValuesSchema = Schema.Struct({
@@ -41,6 +42,14 @@ export const oauthSettingsOf = (values: OAuthValues): Resource.OAuthSettings => 
   loopbackPort: portOf(values.loopbackPort),
 });
 
+/** A scope token (RFC 6749 §3.3): printable ASCII except space, `"` and `\`. */
+const scopeToken = /^[\u0021\u0023-\u005B\u005D-\u007E]+$/;
+
+const scopesOf = (scopes: string): ReadonlyArray<string> => scopes.split(/\s+/).filter((scope) => scope !== "");
+
+// Offered even when the server does not advertise them: many providers issue a refresh token only for offline_access.
+const commonScopes = ["offline_access", "openid"];
+
 /**
  * The OAuth settings of a shared credential or of a server's personal sign-ins: client ID, scopes, where the provider
  * sends the user back, and the loopback port for that. `secret` is a client secret field shown after the client ID.
@@ -49,10 +58,13 @@ export function OAuthFields({
   values,
   onChange,
   secret,
+  suggestedScopes = [],
 }: {
   readonly values: OAuthValues;
   readonly onChange: (values: OAuthValues) => void;
   readonly secret?: ReactNode;
+  /** The scopes the authorization server advertises, when known. */
+  readonly suggestedScopes?: ReadonlyArray<string> | undefined;
 }) {
   const ids = { clientId: useId(), scopes: useId(), redirect: useId(), port: useId() };
   return (
@@ -70,12 +82,16 @@ export function OAuthFields({
       {secret}
       <Field className="gap-1.5">
         <FieldLabel htmlFor={ids.scopes}>Scopes</FieldLabel>
-        <Input
+        <TagInput
           id={ids.scopes}
-          className="font-mono"
-          placeholder="empty: what the server advertises"
-          value={values.scopes}
-          onChange={(event) => onChange({ ...values, scopes: event.target.value })}
+          noun="scope"
+          normalize={(typed) => typed.replaceAll(/\s/g, "")}
+          isValid={(token) => scopeToken.test(token)}
+          rules="A scope has no spaces, quotes or backslashes"
+          emptyHint="empty: what the server advertises"
+          value={scopesOf(values.scopes)}
+          suggestions={[...commonScopes, ...suggestedScopes]}
+          onChange={(scopes) => onChange({ ...values, scopes: scopes.join(" ") })}
         />
       </Field>
       <Field className="gap-1.5">

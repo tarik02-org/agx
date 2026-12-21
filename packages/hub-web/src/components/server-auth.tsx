@@ -223,6 +223,7 @@ function OAuthMethodCard({
       )}
       <OAuthFields
         values={method}
+        suggestedScopes={probe?.scopes}
         onChange={(values) => set(values)}
         secret={
           <Field className="gap-1.5">
