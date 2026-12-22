@@ -39,6 +39,7 @@ Open http://localhost:4380, choose **Continue with Mock OIDC** and sign in with 
 - [harnesses.md](harnesses.md): connecting a harness, clients, tool loading, context and context signals.
 - [upstream-servers.md](upstream-servers.md): auth methods, connections, OAuth, approvals, proxying, change notifications.
 - [skills.md](skills.md): skill sources, private repositories, local skills and forks, serving.
+- [memory.md](memory.md): the design of memory agents share across sessions and machines (not built yet).
 - [management.md](management.md): managing agx hub from an agent with the management tools.
 - [development.md](development.md): running locally, demo data, checks.
 - [design.md](design.md): how agx hub is put together, including how rules compute a selection.
