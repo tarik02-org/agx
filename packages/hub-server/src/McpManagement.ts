@@ -56,7 +56,9 @@ export class McpManagement extends Context.Service<
   {
     /** The management tools for a connection whose credential may manage agx hub, in an organization. */
     readonly toolsFor: (caller: Caller, options?: ToolsOptions) => ReadonlyArray<McpServer.Tool<never>>;
-    /** Executes a previously approved destructive management tool without prompting again. */
+    /** The memory tools (`MemoryTools`) for a connection where memory is on, whether or not it may manage agx hub. */
+    readonly memoryToolsFor: (caller: Caller, options?: ToolsOptions) => ReadonlyArray<McpServer.Tool<never>>;
+    /** Executes a previously approved call of a management or memory tool without prompting again. */
     readonly executeApproved: (
       caller: Caller,
       tool: string,

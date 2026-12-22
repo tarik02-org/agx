@@ -2,6 +2,7 @@ import * as Migrator from "effect/sql/Migrator";
 import Baseline from "./migrations/0001_Baseline.ts";
 import BackgroundCalls from "./migrations/0002_BackgroundCalls.ts";
 import ConfigModelV2 from "./migrations/0003_ConfigModelV2.ts";
+import Memory from "./migrations/0004_Memory.ts";
 
 /**
  * Every schema migration, keyed `<id>_<name>`. A static record instead of a directory scan, so the server bundles its
@@ -14,6 +15,7 @@ export const migrations = {
   "0001_Baseline": Baseline,
   "0002_BackgroundCalls": BackgroundCalls,
   "0003_ConfigModelV2": ConfigModelV2,
+  "0004_Memory": Memory,
 };
 
 export const loader: Migrator.Loader = Migrator.fromRecord(migrations);

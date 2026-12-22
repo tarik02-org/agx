@@ -69,6 +69,7 @@ export const explain = (context: ManagementTool.Context): McpServer.Tool<never> 
             Skill: (spec): Schema.JsonObject => ({ ...base, served_name: Resource.servedNameOf(spec) }),
             Instructions: ({ order }): Schema.JsonObject => ({ ...base, order }),
             Prompt: (): Schema.JsonObject => base,
+            Memory: (): Schema.JsonObject => base,
           });
         };
         const contextJson = yield* contextToJson(selectionContext);

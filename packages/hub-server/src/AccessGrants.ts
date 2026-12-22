@@ -131,4 +131,6 @@ export const instructionsOf = (selection: Selection.Selection): string | undefin
 };
 
 export const kindLabel = (kind: Resource.ResourceKind): string =>
-  ({ mcp_server: "MCP server", skill: "skill", instructions: "instructions", prompt: "prompt" })[kind];
+  ({ mcp_server: "MCP server", skill: "skill", instructions: "instructions", prompt: "prompt", memory: "memory" })[
+    kind
+  ];

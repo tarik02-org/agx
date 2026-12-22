@@ -4,6 +4,7 @@ export * as Client from "./Client.ts";
 export * as ContextSignal from "./ContextSignal.ts";
 export * as Credential from "./Credential.ts";
 export * as Harness from "./Harness.ts";
+export * as Memory from "./Memory.ts";
 export * as NamedContext from "./NamedContext.ts";
 export * as OAuthConsent from "./OAuthConsent.ts";
 export * as Organization from "./Organization.ts";

@@ -71,6 +71,7 @@ export const kindLabels: Readonly<Record<Resource.ResourceKind, string>> = {
   skill: "Skill",
   instructions: "Instructions",
   prompt: "Prompt",
+  memory: "Memory",
 };
 
 function KindBadge({ kind }: { readonly kind: Resource.ResourceKind }) {

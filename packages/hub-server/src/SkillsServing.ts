@@ -12,6 +12,13 @@ export interface Served {
   readonly tools: ReadonlyArray<McpServer.Tool<never>>;
 }
 
+/** A skill of agx hub's own, a `SKILL.md` alone. Its name is agx hub's: a selected skill served under it is not served. */
+export interface OwnSkill {
+  readonly name: string;
+  readonly description: string;
+  readonly skillMd: string;
+}
+
 /** The skills of a selection, ready to serve once the server instructions say what did not fit into them. */
 export interface Prepared {
   /** A line naming the skills, for the server instructions; the `hub_get_skill` tool's description says what each is for. */
@@ -62,13 +69,14 @@ export const getSkillDescription = (skills: ReadonlyArray<{ readonly name: strin
   return describe(cut >= 20 ? cut : 0);
 };
 
-/** Serves the skills of a connection's selection: their locked versions, from the blob store. */
+/** Serves the skills of a connection's selection, their locked versions from the blob store, and the given ones of agx hub's `own`. */
 export class SkillsServing extends Context.Service<
   SkillsServing,
   {
     readonly forSelection: (
       organizationId: Session.OrganizationId | null,
       selection: Selection.Selection,
+      own?: ReadonlyArray<OwnSkill>,
     ) => Effect.Effect<Prepared, SkillSources.Failure>;
   }
 >()("@agx-hub/server/SkillsServing") {}

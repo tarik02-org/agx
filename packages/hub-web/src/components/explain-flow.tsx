@@ -24,6 +24,7 @@ import type { Edge, Node, NodeProps } from "@xyflow/react";
 import "@xyflow/react/dist/style.css";
 import * as Match from "effect/Match";
 import {
+  Brain,
   ArrowRight,
   ChevronDown,
   ChevronRight,
@@ -104,13 +105,14 @@ type FlowCardRFNode = Node<FlowCardNodeData, "flowCard">;
 type ColumnHeaderRFNode = Node<ColumnHeaderNodeData, "columnHeader">;
 type CanvasRFNode = FlowCardRFNode | ColumnHeaderRFNode;
 
-const kindOrder: ReadonlyArray<Resource.ResourceKind> = ["mcp_server", "skill", "instructions", "prompt"];
+const kindOrder: ReadonlyArray<Resource.ResourceKind> = ["mcp_server", "skill", "instructions", "prompt", "memory"];
 
 const kindHeadings: Readonly<Record<Resource.ResourceKind, string>> = {
   mcp_server: "MCP servers",
   skill: "Skills",
   instructions: "Instructions",
   prompt: "Prompts",
+  memory: "Memory",
 };
 
 const columnTitles: Readonly<Record<FlowColumn, string>> = {
@@ -165,6 +167,7 @@ function NodeIcon({ node }: { readonly node: FlowNode }) {
       Match.when("mcp_server", () => <Plug className={iconClass} />),
       Match.when("instructions", () => <FileText className={iconClass} />),
       Match.when("prompt", () => <MessageSquare className={iconClass} />),
+      Match.when("memory", () => <Brain className={iconClass} />),
       Match.when("skill", () => <Sparkles className={iconClass} />),
       Match.exhaustive,
     );
@@ -1787,6 +1790,10 @@ function ResourceContentPreview({ resource }: { readonly resource: Resource.Reso
         </div>
       );
     },
+    Memory: () =>
+      description === "" ? null : (
+        <p className="whitespace-pre-wrap text-xs leading-relaxed text-muted-foreground">{description}</p>
+      ),
   });
 
   if (detail === null) {

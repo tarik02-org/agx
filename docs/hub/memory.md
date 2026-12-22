@@ -1,18 +1,16 @@
 # Memory
 
-Status: design, not built yet.
-
 Memory is what agents learn and keep between sessions: a person's preferences, corrections, facts about a project or a machine. agx hub keeps it, so every harness on every client reads and writes the same memory, scoped by the context the hub already knows. It is off until turned on.
 
-A **memory** is a short Markdown note with a name, a description and a scope. A session gets a **catalog**, one line per memory, and reads the notes it needs. **Dreaming** is an agent tidying the memories with a skill agx hub serves; in v1 a person starts it.
+A **memory** is a short Markdown note with a name, a description and a scope. A session gets a **catalog**, one line per memory, and reads the notes it needs. **Dreaming** is an agent tidying the memories with a skill agx hub serves; a person starts it.
 
-Not in v1: scheduled dreaming, mining transcripts (agx hub has none), memories shared with a team, semantic search, scopes below a repository, a model called by agx hub itself.
+Not there yet: memories shared with the organization ([below](#later-the-organizations-memories)), scheduled dreaming, mining transcripts (agx hub has none), semantic search, scopes below a repository, a model called by agx hub itself.
 
 ## Turning it on
 
 Memory is a resource of a new kind, `memory`, so rules, bundles, named contexts, `offer`, Explain and My setup work on it unchanged: on for one client, off in one repository, off in one harness.
 
-- An owner or admin sets it up on the Memory page. This creates the organization's one memory resource, `memory` unless they choose another ID (an MCP server may have that one already). Creating it turns it on for nobody; the page offers to turn it on for you.
+- An owner or admin sets it up on the Memory page. This creates the organization's one memory resource, `memory` unless they choose another ID (an MCP server may have that one already). The page turns it on for you in the same step; everyone else turns it on for themselves.
 - Where it is not selected, a session gets no memory tools, catalog or skill.
 - The resource holds only the switch. Memories belong to a person in an organization, so turning memory off, or deleting the resource, deletes none.
 
@@ -58,22 +56,22 @@ Memories are stored plain, like instructions, because search needs their text. T
 
 | Tool                | Purpose                                                                                                                                                                            |
 | ------------------- | ---------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
-| `hub_memory_search` | `query?`, `scope?`, `type?`, `cursor?`: memories by words, or all of them in catalog order without a query. Answers everything but bodies                                          |
+| `hub_memory_search` | `query?`, `scope?`, `type?`, `limit?`, `offset?`: memories by words, or all of them in catalog order without a query. Answers everything but bodies                                |
 | `hub_memory_get`    | `names` or `ids`: memories in full. A name in several matching scopes answers each. Counts as a read                                                                               |
 | `hub_memory_save`   | Creates a memory, or changes one given its `id` and `version`                                                                                                                      |
 | `hub_memory_delete` | Deletes one, given its `id` and `version`                                                                                                                                          |
-| `hub_memory_apply`  | `message` and up to 100 `changes` in one transaction: `create`, `update`, `move` (to another scope), `merge` (several into one) and `delete`. What dreaming and imports write with |
+| `hub_memory_apply`  | `message` and up to 100 `changes` in one transaction: `create`, `update` (another `scope` moves it), `merge` (several into one) and `delete`. What dreaming and imports write with |
 
 - **Stale writes fail.** A change names the `version` it was made from. If one is stale, the whole batch applies nothing and the answer names the stale memories.
 - **A taken name fails** with the memory that has it, so the agent updates that one instead of adding a duplicate.
-- **Search** is PostgreSQL full-text search with the `simple` configuration, since memories may be in any language. Name ranks over description over body; words match by prefix.
+- **Search** is PostgreSQL full-text search with the `simple` configuration, since memories may be in any language. A memory with any of the words matches, by the start of a word; the name counts more than the description, and that more than the body.
 - **When to save** is in the description of `hub_memory_save`: update rather than duplicate, use absolute dates, leave out what the repository records or only this conversation needs.
 
 ### What asks first
 
-Memories reach later sessions, so a web page or repository that misleads an agent could plant instructions. Two kinds of change take the `ask` path of [approvals](upstream-servers.md#approvals), answered `once` or `session`:
+Memories reach later sessions, so a web page or repository that misleads an agent could plant instructions. Two kinds of change ask the person first, once per call, as destructive [management](management.md#guarantees) changes do:
 
-- any write to `global`, including a move or merge into it;
+- any change that touches a `global` memory, including a move or merge into or out of `global`;
 - any deletion that is not a merge. A merge keeps the content, and history keeps the originals.
 
 Other writes apply at once. A batch with a change that asks waits as a whole. The Memory page never asks: there the person makes the change.
@@ -97,7 +95,7 @@ Read one with hub_memory_get before work it touches; save what later sessions ne
 - agx hub generates it from the descriptions, so unlike an index an agent maintains, it cannot drift.
 - It takes at most 1,500 characters, and at most three eighths of `AGX_HUB_INSTRUCTIONS_BUDGET`. With `X-Agx-Instructions: full` it may take 4,000.
 - `project` and `repo` together get half of the room, `machine` and `global` a quarter each; what one leaves goes to the others. Within a scope, pinned memories come first, then the most recently read or changed.
-- The number left out is always shown. With no memories yet, the section is only its two opening sentences.
+- The number left out is always shown. With no memories yet, the section is only its opening lines.
 - In `ServerInstructions` it ranks with the skills line: kept whole, never deferred. Instructions resources may therefore move to the `instructions` skill sooner.
 - Harnesses read server instructions once, when they connect. `hub_set_context` and `hub_get_context` therefore answer the catalog of the context too. A harness that sends no context gets `machine` and `global` memories until the agent calls `hub_set_context`.
 
@@ -123,12 +121,12 @@ Importing a harness's own memory needs no tool either: ask an agent to read thos
 
 Every change keeps the version before it, and changes made together share a batch with its message, client and harness. The Memory page shows both and can:
 
-- restore an earlier version of a memory, or a deleted one;
-- undo a batch. Memories changed again since are left as they are and listed.
+- restore an earlier version of a memory;
+- undo a batch, which also brings back what it deleted. Memories changed again since, or whose name or client is taken or gone, are left as they are.
 
 Deleted and merged memories and old versions are kept for `AGX_HUB_MEMORY_RETENTION` (90 days by default), then the cleanup worker removes them. This is an exception to [Deletion](design.md#deletion), because agents delete here, and a wrong merge may surface weeks later.
 
-Deleting a client deletes its `machine` and `project` memories for good; the confirmation says how many. Removing a member deletes all of theirs.
+Deleting a client deletes its `machine` and `project` memories for good. Removing a member deletes all of theirs.
 
 ## Memory page
 
@@ -139,27 +137,29 @@ Deleting a client deletes its `machine` and `project` memories for good; the con
 
 ## Implementation
 
-**Data.** One migration, with the next free number when it lands:
+**Data** (migration `0004_Memory`):
 
-- `memories`: organization, user, scope, `client_id`, `git_remote`, `path`, the fields above, `deleted_at`, `merged_into`. A check ties each scope to the columns it uses. The name is unique per person and scope among those not deleted.
-- `memory_versions`: a memory's earlier states, each with the batch that replaced it.
+- `memories`: organization, user, scope, `client_id`, `git_remote`, `path`, the fields above, `deleted_at`. A check ties each scope to the columns it uses. The name is unique per person and scope among those not deleted.
+- `memory_versions`: every version of a memory, the current one included, with the batch that made it.
 - `memory_batches`: message, client, harness, time. A single save or delete is a batch of one.
 - `resources_kind_check` allows `memory`, and a partial unique index allows one per organization.
 
 Memory writes do not bump the configuration revision: they are not configuration, and would make `hub_apply` batches stale.
 
-**Modules** in `hub-server`: `MemoryStore` (queries), `Memories` (scopes, permissions, batches, history), `MemoryTools`, `MemoryCatalog` (pure: memories and room to text) and `MemoryHandlers` (web app). `hub-domain` gets `Memory` and the new `ResourceSpec` case. `normalizeGitRemote` moves out of `SelectionEngine` so that both share it.
+**Modules** in `hub-server`: `MemoryStore` (queries), `Memories` (batches, history, what asks), `MemoryPlaces` (which scopes a session reaches), `MemoryTools`, `MemoryCatalog` (memories and room to text), `MemoryDream` (the skill) and `MemoryHandlers` (the web app). `hub-domain` has `Memory` and the `Memory` case of `ResourceSpec`.
 
 **Audit.** Memory calls that change something are logged like management calls, without arguments.
 
-**Order**, each step usable by itself:
+## Later: the organization's memories
 
-1. The resource kind, store, scopes, and the search, get, save and delete tools, with approvals.
-2. The catalog in the server instructions and in `hub_set_context`.
-3. `hub_memory_apply`, history, and the `memory-dream` skill.
-4. The Memory page, with undo.
+Planned for v1.1. Whose a memory is becomes a second dimension beside its scope: a person's, as now, or the organization's, for `global` and `repo` only, as clients belong to people.
 
-All four make v1. Tests cover what would hurt when wrong: which scopes a session reaches, what asks first, stale and failing batches applying nothing, undo, and the catalog's limits.
+- **Writing.** Agents never write them directly. A person or their agent proposes one of their memories; an owner or admin approves it on the Memory page, which makes a copy that names its author. Changes and deletions go the same way, so one misled agent cannot reach everyone.
+- **Reading.** They show in the catalog as `[org repo]` and `[org global]`, with room of their own so they cannot crowd out a person's. Both sides of a conflict are shown.
+- **Who sees them.** Every member. agx hub trusts the Git remote a session reports, so a repository's memories are no secret from members without access to it; the approval says so.
+- **Dreaming** may propose promotions and flag stale ones.
+
+Firm rules for everyone stay `instructions` resources, and what everyone in a repository needs belongs in its `AGENTS.md`.
 
 ## Rejected
 

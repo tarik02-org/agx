@@ -20,6 +20,7 @@ export const rowKinds: ReadonlyArray<TargetKind> = [
   "mcp_server",
   "instructions",
   "prompt",
+  "memory",
   "bundle",
   "label",
   "missing",

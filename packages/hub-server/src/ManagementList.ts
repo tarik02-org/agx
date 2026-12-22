@@ -44,6 +44,7 @@ const resourceSummary = (context: ManagementTool.Context, resource: Resource.Res
     }),
     Instructions: ({ order }): Schema.JsonObject => ({ ...base, order }),
     Prompt: (spec): Schema.JsonObject => ({ ...base, arguments: spec.arguments.map((arg) => arg.name) }),
+    Memory: (): Schema.JsonObject => base,
   });
 };
 

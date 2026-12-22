@@ -17,6 +17,9 @@ import { LocalSkillsLive } from "./LocalSkillsLive.ts";
 import { ClientsLive } from "./ClientsLive.ts";
 import { McpChangesLive } from "./McpChangesLive.ts";
 import { McpContextsLive } from "./McpContextsLive.ts";
+import * as MemoryHandlers from "./MemoryHandlers.ts";
+import { MemoriesLive } from "./MemoriesLive.ts";
+import { MemoryStoreLive } from "./MemoryStoreLive.ts";
 import * as McpEndpoint from "./McpEndpoint.ts";
 import * as McpManagementLiveModule from "./McpManagementLive.ts";
 import type * as NetworkGuard from "./NetworkGuard.ts";
@@ -81,6 +84,7 @@ export const layerServicesWith = <E, R>(networkGuard: Layer.Layer<NetworkGuard.N
         AuditLogLive,
         SkillsServingLive,
         LocalSkillsLive,
+        MemoriesLive,
       ),
     ),
     Layer.provideMerge(SkillSourcesLive),
@@ -104,6 +108,7 @@ export const layerServicesWith = <E, R>(networkGuard: Layer.Layer<NetworkGuard.N
         BackgroundCallStoreLive,
         ClientStoreLive,
         McpContextStoreLive,
+        MemoryStoreLive,
         ResourceStoreLive,
         BundleStoreLive,
         ContextStoreLive,
@@ -125,6 +130,7 @@ const layerApi = HttpApiBuilder.layer(HubApi.HubApi, { openapiPath: "/api/openap
     ConfigurationHandlers.layer,
     UpstreamHandlers.layer,
     SkillsHandlers.layer,
+    MemoryHandlers.layer,
   ]),
   Layer.provide(AuthenticationLive),
 );

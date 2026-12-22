@@ -472,6 +472,11 @@ export const ResourceSpec = Schema.TaggedUnion({
     arguments: Schema.Array(PromptArgument),
     template: Schema.String.check(Schema.isMaxLength(200_000)),
   },
+  /**
+   * The switch of agent memory (`Memory`): where it is on, sessions read and write their person's memories. An
+   * organization has at most one, and it holds nothing itself.
+   */
+  Memory: {},
 });
 export type ResourceSpec = typeof ResourceSpec.Type;
 export type McpServerSpec = typeof ResourceSpec.cases.McpServer.Type;
@@ -484,6 +489,7 @@ export const mcpServerSpecOf = (spec: ResourceSpec): McpServerSpec | undefined =
     Skill: () => undefined,
     Instructions: () => undefined,
     Prompt: () => undefined,
+    Memory: () => undefined,
   });
 
 /** The spec of a skill resource; other kinds have none. */
@@ -493,6 +499,7 @@ export const skillSpecOf = (spec: ResourceSpec): SkillSpec | undefined =>
     Skill: (skill) => skill,
     Instructions: () => undefined,
     Prompt: () => undefined,
+    Memory: () => undefined,
   });
 
 /** The tool policy a resource's own spec sets: an MCP server's; other kinds call no tools and have the default. */
@@ -502,6 +509,7 @@ export const toolPolicyOf = (spec: ResourceSpec): McpServerPolicy =>
     Skill: () => defaultPolicy,
     Instructions: () => defaultPolicy,
     Prompt: () => defaultPolicy,
+    Memory: () => defaultPolicy,
   });
 
 /** Where instructions go among the others they are joined with; other kinds sort as the default. */
@@ -511,6 +519,7 @@ export const instructionsOrderOf = (spec: ResourceSpec): number =>
     Skill: () => defaultInstructionsOrder,
     Instructions: (instructions) => instructions.order,
     Prompt: () => defaultInstructionsOrder,
+    Memory: () => defaultInstructionsOrder,
   });
 
 /** The Markdown instructions give harnesses; other kinds give none. */
@@ -520,6 +529,7 @@ export const instructionsContentOf = (spec: ResourceSpec): string =>
     Skill: () => "",
     Instructions: (instructions) => instructions.content,
     Prompt: () => "",
+    Memory: () => "",
   });
 
 /**
@@ -580,6 +590,7 @@ export const autoLabels = (spec: ResourceSpec, source: SourceRef | null): Readon
           : [labelOf(`repo:${repositoryPath(source.repositoryUrl)}`)],
     Instructions: () => [],
     Prompt: () => [],
+    Memory: () => [],
   });
   return own.filter(isLabel);
 };
@@ -588,7 +599,7 @@ export const autoLabels = (spec: ResourceSpec, source: SourceRef | null): Readon
  * What a resource is, as a value (stored, filtered by, reported): lowercase like every enum agx hub keeps. The
  * `ResourceSpec` variant of each is its `_tag`, a type name (`kindOf`).
  */
-export const ResourceKind = Schema.Literals(["mcp_server", "skill", "instructions", "prompt"]);
+export const ResourceKind = Schema.Literals(["mcp_server", "skill", "instructions", "prompt", "memory"]);
 export type ResourceKind = typeof ResourceKind.Type;
 
 const kinds: Readonly<Record<ResourceSpec["_tag"], ResourceKind>> = {
@@ -596,6 +607,7 @@ const kinds: Readonly<Record<ResourceSpec["_tag"], ResourceKind>> = {
   Skill: "skill",
   Instructions: "instructions",
   Prompt: "prompt",
+  Memory: "memory",
 };
 
 /** The kind of a resource with this spec. */
@@ -706,6 +718,17 @@ export class InstructionVersionNotFound extends Schema.TaggedError<InstructionVe
   { resourceId: Schema.String, version: Schema.Int },
   { httpApiStatus: 404 },
 ) {}
+
+/** The organization has its memory resource already. */
+export class MemoryResourceExists extends Schema.TaggedError<MemoryResourceExists>()(
+  "MemoryResourceExists",
+  { resourceId: Schema.String },
+  { httpApiStatus: 409 },
+) {
+  override get message(): string {
+    return `The organization has a memory resource already: ${this.resourceId}`;
+  }
+}
 
 export class ResourceIdTaken extends Schema.TaggedError<ResourceIdTaken>()(
   "ResourceIdTaken",

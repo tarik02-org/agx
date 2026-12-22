@@ -27,6 +27,7 @@ import * as EventBus from "./EventBus.ts";
 import * as HarnessAuth from "./HarnessAuth.ts";
 import * as McpContexts from "./McpContexts.ts";
 import * as McpManagement from "./McpManagement.ts";
+import * as MemoryTools from "./MemoryTools.ts";
 import * as SelectionEngine from "./SelectionEngine.ts";
 import * as Unexpected from "./Unexpected.ts";
 import * as UpstreamTools from "./UpstreamTools.ts";
@@ -163,7 +164,7 @@ export const makeBackgroundCallWorker = Effect.fn("makeBackgroundCallWorker")(fu
               "The user, organization membership, client, or session is no longer valid",
             );
           }
-          if (!client.value.manage) {
+          if (!client.value.manage && !MemoryTools.isMemoryTool(call.tool)) {
             return yield* McpError.toolError(call.tool, "This client no longer has permission to manage agx hub");
           }
           const kept = yield* contexts.get(key.value);

@@ -172,6 +172,7 @@ const kindChoices: Readonly<
   mcp_server: { label: "MCP", search: "Search MCP servers", empty: "No MCP server matches." },
   instructions: { label: "Instructions", search: "Search instructions", empty: "No instructions match." },
   prompt: { label: "Prompts", search: "Search prompts", empty: "No prompt matches." },
+  memory: { label: "Memory", search: "Search memory", empty: "Memory is not set up yet." },
   bundle: { label: "Bundles", search: "Search bundles", empty: "No bundle matches." },
   label: { label: "Labels", search: "Search resource labels", empty: "No label matches." },
   missing: { label: "Missing", search: "Search", empty: "Gone, or not yours to see." },

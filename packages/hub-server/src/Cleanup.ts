@@ -5,7 +5,7 @@
  *   (`secret_requests`) that expired or were used;
  * - approvals that can no longer let a call through (used, denied or expired) a day after that;
  * - rules past their `expiresAt` (time-limited grants), which no selection or listing counts any more, are deleted;
- * - the rules, personal resources and clients (with the credentials bound to them) of people no longer in the
+ * - the rules, personal resources, memories and clients (with the credentials bound to them) of people no longer in the
  *   organization are deleted: removing a member goes through Better Auth, on a connection of its own, before
  *   `Configuration.forgetMember`, so a failure between the two leaves them; so are rules left without a target;
  * - contexts of OAuth grants that no longer authenticate, without an unrevoked, unexpired access or refresh token
@@ -13,6 +13,7 @@
  *   revoked by Better Auth);
  * - the event bus's log past `EventBus.logRetention`;
  * - audit log entries (`audit_events`) older than the audit retention;
+ * - memories deleted, and versions of memories replaced, longer ago than the memory retention;
  * - blobs no skill version references, by mark and sweep: every manifest a `skill_versions` row names, and every
  *   file that manifest lists, is marked; an unmarked blob stored longer ago than the grace period is removed. A put of
  *   bytes the store has already renews their stored time (`BlobStore.touchAfter`), so a writer between its put and
@@ -37,6 +38,8 @@ export interface Options {
   readonly auditRetention: Duration.Duration;
   /** How long settled background call outcomes (and their watches) are kept. */
   readonly backgroundCallRetention: Duration.Duration;
+  /** How long deleted memories and replaced versions of memories are kept, and may be restored. */
+  readonly memoryRetention: Duration.Duration;
   /** How long an unreferenced blob is kept after it was stored (or last put again). */
   readonly blobGrace: Duration.Duration;
 }
@@ -44,6 +47,7 @@ export interface Options {
 export const defaults: Options = {
   auditRetention: Duration.days(90),
   backgroundCallRetention: Duration.days(7),
+  memoryRetention: Duration.days(90),
   blobGrace: Duration.days(1),
 };
 
@@ -54,11 +58,13 @@ export interface Report {
   readonly approvals: number;
   readonly backgroundCalls: number;
   readonly expiredRules: number;
-  /** Rules, personal resources and clients of people who left the organization, and rules left without a target. */
+  /** Rules, personal resources, memories and clients of people who left the organization, and rules left without a target. */
   readonly departed: number;
   readonly contexts: number;
   readonly busEvents: number;
   readonly auditEntries: number;
+  /** Deleted memories, and replaced versions of memories. */
+  readonly memories: number;
   readonly blobs: number;
   /** Why the blob sweep removed nothing this round, when it could not run; the rest of the round still commits. */
   readonly sweepFailure: string | null;
@@ -94,4 +100,9 @@ export const auditRetention = Config.Duration("AGX_HUB_AUDIT_RETENTION").pipe(
 /** How long settled background call outcomes are kept: `AGX_HUB_BACKGROUND_CALL_RETENTION`, by default 7 days. */
 export const backgroundCallRetention = Config.Duration("AGX_HUB_BACKGROUND_CALL_RETENTION").pipe(
   Config.withDefault(defaults.backgroundCallRetention),
+);
+
+/** How long deleted memories and replaced versions are kept: `AGX_HUB_MEMORY_RETENTION`, by default 90 days. */
+export const memoryRetention = Config.Duration("AGX_HUB_MEMORY_RETENTION").pipe(
+  Config.withDefault(defaults.memoryRetention),
 );

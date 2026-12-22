@@ -25,6 +25,10 @@ import * as HarnessAuth from "./HarnessAuth.ts";
 import * as McpChanges from "./McpChanges.ts";
 import * as McpContexts from "./McpContexts.ts";
 import * as McpManagement from "./McpManagement.ts";
+import * as Memories from "./Memories.ts";
+import * as MemoryCatalog from "./MemoryCatalog.ts";
+import * as MemoryDream from "./MemoryDream.ts";
+import * as MemoryTools from "./MemoryTools.ts";
 import * as PromptServing from "./PromptServing.ts";
 import * as SelectionEngine from "./SelectionEngine.ts";
 import * as ServerConfig from "./ServerConfig.ts";
@@ -232,6 +236,8 @@ const ContextSummary = Schema.Struct({
   issues: Schema.Array(IssueJson),
   /** The selected MCP servers: whether their tools are served, and what to do when they are not. */
   servers: Schema.Array(UpstreamServing.ServerReport),
+  /** Where memory is on: how to use it, and the memories that apply here, as the server instructions have them. */
+  memory: Schema.optionalKey(Schema.String),
 });
 type ContextSummary = typeof ContextSummary.Type;
 const contextSummaryResult = McpServer.jsonResult(ContextSummary);
@@ -262,6 +268,7 @@ const summarize = (entry: Selection.Entry, selection: Selection.Selection): Reso
     Skill: (skill): ResourceSummary => ({ ...base, served_name: Resource.servedNameOf(skill) }),
     Instructions: ({ order }): ResourceSummary => ({ ...base, order }),
     Prompt: (): ResourceSummary => base,
+    Memory: (): ResourceSummary => base,
   });
   if (entry.connections.length > 0) {
     summary.connections = entry.connections;
@@ -283,27 +290,31 @@ const summary = (
   headers: McpContexts.FromHeaders,
   harness: Harness.HarnessName | null,
   servers: ReadonlyArray<UpstreamServing.ServerReport>,
-): ContextSummary => ({
-  client: { id: principal.client.id, slug: principal.client.slug, name: principal.client.name },
-  launch: key.launch,
-  context: contextJson(selection.context),
-  harness,
-  signals: selection.signals,
-  request_signals: kept.signals,
-  headers: {
-    context: contextJson(headers.context),
-    signals: headers.signals,
-    harness: headers.harness,
-    harness_definition: headers.harnessDefinition,
-  },
-  tool_loading: principal.client.toolLoading,
-  teams: selection.teams,
-  selected: selection.selected.map((entry) => summarize(entry, selection)),
-  requestable: selection.requestable.map((entry) => summarize(entry, selection)),
-  excluded: selection.excluded.map((entry) => summarize(entry, selection)),
-  issues: selection.issues.map(issueJson),
-  servers,
-});
+  memory: string | undefined,
+): ContextSummary => {
+  const base = {
+    client: { id: principal.client.id, slug: principal.client.slug, name: principal.client.name },
+    launch: key.launch,
+    context: contextJson(selection.context),
+    harness,
+    signals: selection.signals,
+    request_signals: kept.signals,
+    headers: {
+      context: contextJson(headers.context),
+      signals: headers.signals,
+      harness: headers.harness,
+      harness_definition: headers.harnessDefinition,
+    },
+    tool_loading: principal.client.toolLoading,
+    teams: selection.teams,
+    selected: selection.selected.map((entry) => summarize(entry, selection)),
+    requestable: selection.requestable.map((entry) => summarize(entry, selection)),
+    excluded: selection.excluded.map((entry) => summarize(entry, selection)),
+    issues: selection.issues.map(issueJson),
+    servers,
+  };
+  return memory === undefined ? base : { ...base, memory };
+};
 
 const summaryResult = (value: ContextSummary) => contextSummaryResult(value).pipe(Unexpected.orDie);
 
@@ -317,6 +328,7 @@ export const instructionsOf = (selection: Selection.Selection): ReadonlyArray<Se
         McpServer: () => [],
         Skill: () => [],
         Prompt: () => [],
+        Memory: () => [],
       }),
     )
     .toSorted(
@@ -450,6 +462,7 @@ export const routes = HttpRouter.use((router) =>
     const management = yield* McpManagement.McpManagement;
     const accessGrants = yield* AccessGrants.AccessGrants;
     const backgroundCalls = yield* BackgroundCalls.BackgroundCalls;
+    const memories = yield* Memories.Memories;
     const { instructionsBudget } = yield* ServerConfig.ServerConfig;
     // One notifier per context key, so changes reach only the streams of the connections they concern; events from
     // any replica arrive through the bus (see `McpChanges`).
@@ -578,6 +591,18 @@ export const routes = HttpRouter.use((router) =>
           skills: servedSkills,
         });
 
+        const fullInstructions = McpContexts.wantsFullInstructions(request.headers);
+        /** The memory catalog in a selection's context; `undefined` where memory is off. */
+        const memoryIn = (found: Selection.Selection) =>
+          principal.organization === null || !MemoryTools.isOn(found)
+            ? Effect.undefined
+            : memories.catalog(
+                { organizationId: principal.organization.id, userId: principal.user.id },
+                { clientId: principal.client.id, context: found.context },
+                MemoryCatalog.limitFor(fullInstructions ? Number.POSITIVE_INFINITY : instructionsBudget),
+              );
+        const memory = yield* memoryIn(selection);
+
         const getContext = McpServer.tool({
           name: "hub_get_context",
           title: "Get context",
@@ -585,7 +610,8 @@ export const routes = HttpRouter.use((router) =>
             "Returns the context agx hub serves this connection for (client, the path and Git remote its launcher sent or hub_set_context set, and its context signals) and the resources selected for it, with why each is on or off.",
           annotations: { readOnlyHint: true, idempotentHint: true },
           parameters: Schema.Struct({}),
-          handler: () => summaryResult(summary(selection, principal, key, kept, headers, harness, upstream.servers)),
+          handler: () =>
+            summaryResult(summary(selection, principal, key, kept, headers, harness, upstream.servers, memory)),
         });
 
         const setContext = McpServer.tool({
@@ -606,13 +632,27 @@ export const routes = HttpRouter.use((router) =>
                 agent,
               });
               yield* events.publish(EventBus.Event.cases.ContextChanged.make({ context: key }));
-              return yield* summaryResult(summary(next, principal, key, now, headers, harness, nextUpstream.servers));
+              return yield* summaryResult(
+                summary(next, principal, key, now, headers, harness, nextUpstream.servers, yield* memoryIn(next)),
+              );
             }).pipe(Unexpected.orDie),
         });
 
-        const preparedSkills = yield* skillsServing.forSelection(principal.organization?.id ?? null, selection);
-        const managementCaller: McpManagement.Caller | null =
-          principal.client.manage && principal.organization !== null
+        const preparedSkills = yield* skillsServing.forSelection(
+          principal.organization?.id ?? null,
+          selection,
+          memory === undefined
+            ? []
+            : [
+                {
+                  name: MemoryDream.skillName,
+                  description: MemoryDream.skillDescription,
+                  skillMd: MemoryDream.skillMd,
+                },
+              ],
+        );
+        const caller: McpManagement.Caller | null =
+          principal.organization !== null
             ? {
                 principal,
                 member: { userId: principal.user.id, membership: principal.organization },
@@ -622,10 +662,19 @@ export const routes = HttpRouter.use((router) =>
                 headers,
               }
             : null;
+        const managementCaller = principal.client.manage ? caller : null;
         // Only a credential the user let manage agx hub gets the management tools, and only in an organization.
         const rawManagementTools = managementCaller !== null ? management.toolsFor(managementCaller) : [];
         const backgroundManagementByName = new Map(
           (managementCaller !== null ? management.toolsFor(managementCaller, { background: true }) : []).map((tool) => [
+            tool.name,
+            tool,
+          ]),
+        );
+        // Empty where memory is off.
+        const rawMemoryTools = caller === null ? [] : management.memoryToolsFor(caller);
+        const backgroundMemoryByName = new Map(
+          (caller === null ? [] : management.memoryToolsFor(caller, { background: true })).map((tool) => [
             tool.name,
             tool,
           ]),
@@ -640,12 +689,12 @@ export const routes = HttpRouter.use((router) =>
         const backgroundRequestTool = hasRequestAccess
           ? accessGrants.requestTool({ principal, member, key, selection, background: true })
           : undefined;
-        const fullInstructions = McpContexts.wantsFullInstructions(request.headers);
         const instructions = ServerInstructions.assemble(
           {
             instructions: instructionsOf(selection),
             onRequest: AccessGrants.instructionsOf(selection),
             skills: preparedSkills.line,
+            memory,
             management: rawManagementTools.length === 0 ? undefined : McpManagement.instructions,
           },
           fullInstructions ? Number.POSITIVE_INFINITY : instructionsBudget,
@@ -663,6 +712,7 @@ export const routes = HttpRouter.use((router) =>
         const wrappedGetContext = wrapHub("hub", getContext);
         const wrappedSetContext = wrapHub("hub", setContext);
         const managementTools = rawManagementTools.map((tool) => wrapHub("management", tool));
+        const memoryTools = rawMemoryTools.map((tool) => wrapHub("management", tool));
         const requestTools = rawRequestTools.map((tool) => wrapHub("access", tool));
         const wrappedSkillsTools = skills.tools.map((tool) => wrapHub("hub", tool));
         const wrappedUpstreamTools = upstream.tools.map((tool) =>
@@ -680,6 +730,13 @@ export const routes = HttpRouter.use((router) =>
               tool.name === "hub_apply" || tool.name === "hub_edit_skill"
                 ? backgroundManagementByName.get(tool.name)
                 : undefined,
+            kind: "management",
+          });
+        }
+        for (const tool of rawMemoryTools) {
+          hubTools.set(tool.name, {
+            tool,
+            backgroundTool: MemoryTools.mayAsk(tool.name) ? backgroundMemoryByName.get(tool.name) : undefined,
             kind: "management",
           });
         }
@@ -708,6 +765,7 @@ export const routes = HttpRouter.use((router) =>
               wrappedSetContext,
               ...callTools,
               ...managementTools,
+              ...memoryTools,
               ...requestTools,
               ...wrappedUpstreamTools,
               ...wrappedSkillsTools,

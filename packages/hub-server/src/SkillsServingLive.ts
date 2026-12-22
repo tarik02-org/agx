@@ -17,7 +17,7 @@ import * as ServerInstructions from "./ServerInstructions.ts";
 import * as SkillSources from "./SkillSources.ts";
 import * as Unexpected from "./Unexpected.ts";
 import { SkillsServing, getSkillDescription } from "./SkillsServing.ts";
-import type { Prepared, Served } from "./SkillsServing.ts";
+import type { OwnSkill, Prepared, Served } from "./SkillsServing.ts";
 
 const none: Served = { skills: undefined, tools: [] };
 
@@ -38,11 +38,11 @@ const servedAs = (skill: SkillSources.ServedSkill, name: string): ServedAs => ({
 });
 
 /** Names the skills where models read first, pointing to the catalog in the `hub_get_skill` tool's description. */
-export const instructionsOf = (skills: ReadonlyArray<ServedAs>): string =>
+export const instructionsOf = (names: ReadonlyArray<string>): string =>
   [
     "## Skills",
     "",
-    `agx hub serves the skills ${skills.map((skill) => skill.servedName).join(", ")}. When a task matches one, ` +
+    `agx hub serves the skills ${names.join(", ")}. When a task matches one, ` +
       "load it before starting with the hub_get_skill tool, whose description says what each is for, and follow it.",
   ].join("\n");
 
@@ -111,14 +111,29 @@ export const makeSkillsServing = Effect.fn("makeSkillsServing")(function* () {
     return Option.some(yield* written(renamed));
   });
 
-  /** The skills of `entries` (with whether each is renamed), and `overflow` as the instructions skill. */
+  /** The skills of `entries` (with whether each is renamed), agx hub's `own`, and `overflow` as the instructions skill. */
   const serve = Effect.fn("SkillsServing.serve")(function* (
     entries: ReadonlyArray<{ readonly skill: ServedAs; readonly aliased: boolean }>,
+    own: ReadonlyArray<OwnSkill>,
     overflow: string | undefined,
   ) {
     const served = entries.map((entry) => entry.skill);
-    const instructions = overflow === undefined ? undefined : yield* written(overflow);
-    if (served.length === 0 && instructions === undefined) {
+    const ownSkills = yield* Effect.forEach(
+      [
+        ...(overflow === undefined
+          ? []
+          : [
+              {
+                name: ServerInstructions.skillName,
+                description: ServerInstructions.skillDescription,
+                skillMd: overflow,
+              },
+            ]),
+        ...own,
+      ],
+      (skill) => Effect.map(written(skill.skillMd), (file) => ({ ...skill, file })),
+    );
+    if (served.length === 0 && ownSkills.length === 0) {
       return none;
     }
 
@@ -133,18 +148,12 @@ export const makeSkillsServing = Effect.fn("makeSkillsServing")(function* () {
 
     const byName = new Map(served.map((skill) => [skill.servedName, skill] as const));
     const listed: ReadonlyArray<Listed> = [
-      ...(instructions === undefined
-        ? []
-        : [
-            {
-              name: ServerInstructions.skillName,
-              description: ServerInstructions.skillDescription,
-              frontmatter: { name: ServerInstructions.skillName, description: ServerInstructions.skillDescription },
-              files: Effect.succeed([
-                { path: "SKILL.md", sha256: instructions.sha256, size: instructions.bytes.byteLength },
-              ]),
-            },
-          ]),
+      ...ownSkills.map(({ name, description, file }): Listed => ({
+        name,
+        description,
+        frontmatter: { name, description },
+        files: Effect.succeed([{ path: "SKILL.md", sha256: file.sha256, size: file.bytes.byteLength }]),
+      })),
       ...served.map((skill): Listed => ({
         name: skill.servedName,
         description: skill.description,
@@ -184,8 +193,9 @@ export const makeSkillsServing = Effect.fn("makeSkillsServing")(function* () {
         Option.isNone(file) ? Effect.succeedNone : sources.blob(BlobStore.BlobHash.make(file.value.hash)),
       );
     const read = (name: string, path: string): Effect.Effect<Option.Option<Uint8Array>, SkillSources.Failure> => {
-      if (instructions !== undefined && name === ServerInstructions.skillName) {
-        return path === "SKILL.md" ? Effect.succeedSome(instructions.bytes) : Effect.succeedNone;
+      const written = ownSkills.find((skill) => skill.name === name);
+      if (written !== undefined) {
+        return path === "SKILL.md" ? Effect.succeedSome(written.file.bytes) : Effect.succeedNone;
       }
       return path === "SKILL.md"
         ? Effect.flatMap(renamedOf(name), (skillMd) =>
@@ -221,9 +231,10 @@ export const makeSkillsServing = Effect.fn("makeSkillsServing")(function* () {
     const getSkill = McpServer.tool({
       name: "hub_get_skill",
       title: "Get skill",
-      description: getSkillDescription(
-        served.map((skill) => ({ name: skill.servedName, description: skill.description })),
-      ),
+      description: getSkillDescription([
+        ...served.map((skill) => ({ name: skill.servedName, description: skill.description })),
+        ...own,
+      ]),
       annotations: { readOnlyHint: true, idempotentHint: true },
       parameters: NameParameters,
       handler: ({ name }) =>
@@ -292,12 +303,14 @@ export const makeSkillsServing = Effect.fn("makeSkillsServing")(function* () {
   const forSelection = Effect.fn("SkillsServing.forSelection")(function* (
     organizationId: Session.OrganizationId | null,
     selection: Selection.Selection,
+    own: ReadonlyArray<OwnSkill> = [],
   ) {
     const names = SelectionEngine.servedSkillsOf(selection);
     const found = organizationId === null || names.length === 0 ? [] : yield* sources.served(organizationId, names);
-    // The instructions skill's name is agx hub's: a selected skill served under it would shadow it or be shadowed.
+    // The names of agx hub's own skills are its own: a selected skill served under one would shadow it or be shadowed.
+    const reserved = new Set([ServerInstructions.skillName, ...own.map((skill) => skill.name)]);
     const entries = names.flatMap((name) => {
-      if (name.servedName === ServerInstructions.skillName) {
+      if (reserved.has(name.servedName)) {
         return [];
       }
       const skill = found.find(
@@ -307,9 +320,10 @@ export const makeSkillsServing = Effect.fn("makeSkillsServing")(function* () {
         ? []
         : [{ skill: servedAs(skill, name.servedName), aliased: name.servedName !== name.skillName }];
     });
+    const listed = [...entries.map((entry) => entry.skill.servedName), ...own.map((skill) => skill.name)];
     const prepared: Prepared = {
-      line: entries.length === 0 ? undefined : instructionsOf(entries.map((entry) => entry.skill)),
-      serve: (overflow) => serve(entries, overflow),
+      line: listed.length === 0 ? undefined : instructionsOf(listed),
+      serve: (overflow) => serve(entries, own, overflow),
     };
     return prepared;
   });

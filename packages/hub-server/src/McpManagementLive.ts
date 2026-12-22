@@ -25,6 +25,8 @@ import * as ManagementList from "./ManagementList.ts";
 import * as ManagementServers from "./ManagementServers.ts";
 import * as ManagementSkills from "./ManagementSkills.ts";
 import type * as ManagementTool from "./ManagementTool.ts";
+import * as Memories from "./Memories.ts";
+import * as MemoryTools from "./MemoryTools.ts";
 import * as Organizations from "./Organizations.ts";
 import * as SecretRequests from "./SecretRequests.ts";
 import * as SkillSources from "./SkillSources.ts";
@@ -46,6 +48,17 @@ const backgroundToolCall: McpServer.ToolCall = {
   log: () => Effect.void,
 };
 
+const managementTools = (context: ManagementTool.Context): ReadonlyArray<McpServer.Tool<never>> => [
+  ManagementList.list(context),
+  ManagementList.get(context),
+  ManagementApply.apply(context),
+  ManagementServers.addServer(context),
+  ManagementConnect.connect(context),
+  ManagementSkills.importSkills(context),
+  ManagementSkills.editSkill(context),
+  ManagementExplain.explain(context),
+];
+
 export const makeMcpManagement = Effect.fn("makeMcpManagement")(function* () {
   const transactions = yield* Transactions.Transactions;
   const revisions = yield* ConfigRevisionStore;
@@ -59,6 +72,7 @@ export const makeMcpManagement = Effect.fn("makeMcpManagement")(function* () {
   const approvals = yield* Approvals.Approvals;
   const auditLog = yield* AuditLog.AuditLog;
   const organizations = yield* Organizations.Organizations;
+  const memories = yield* Memories.Memories;
   const events = yield* EventBus.EventBus;
   const backgroundCalls = yield* BackgroundCalls.BackgroundCalls;
   const authConfig = yield* AuthConfig.AuthConfig;
@@ -89,10 +103,10 @@ export const makeMcpManagement = Effect.fn("makeMcpManagement")(function* () {
         .pipe(Effect.catchCause((cause) => Effect.logWarning("Could not record a management call", cause))),
     );
 
-  const buildTools = (
+  const contextOf = (
     caller: Caller,
     options: { readonly background: boolean; readonly skipApproval: boolean },
-  ): ReadonlyArray<McpServer.Tool<never>> => {
+  ): ManagementTool.Context => {
     const { member, principal } = caller;
     const organizationId = member.membership.id;
     const author: Skill.VersionAuthor = { id: member.userId, name: principal.user.name };
@@ -129,7 +143,7 @@ export const makeMcpManagement = Effect.fn("makeMcpManagement")(function* () {
       tool,
     });
 
-    const context: ManagementTool.Context = {
+    return {
       transactions,
       configuration,
       credentials,
@@ -219,28 +233,24 @@ export const makeMcpManagement = Effect.fn("makeMcpManagement")(function* () {
               )
           : run,
     };
-
-    return [
-      ManagementList.list(context),
-      ManagementList.get(context),
-      ManagementApply.apply(context),
-      ManagementServers.addServer(context),
-      ManagementConnect.connect(context),
-      ManagementSkills.importSkills(context),
-      ManagementSkills.editSkill(context),
-      ManagementExplain.explain(context),
-    ];
   };
 
+  const memoryTools = (caller: Caller, context: ManagementTool.Context) =>
+    MemoryTools.isOn(caller.selection) ? MemoryTools.tools({ tool: context, memories, agent: caller.agent }) : [];
+
   const toolsFor = (caller: Caller, options?: ToolsOptions) =>
-    buildTools(caller, { background: options?.background === true, skipApproval: false });
+    managementTools(contextOf(caller, { background: options?.background === true, skipApproval: false }));
+
+  const memoryToolsFor = (caller: Caller, options?: ToolsOptions) =>
+    memoryTools(caller, contextOf(caller, { background: options?.background === true, skipApproval: false }));
 
   const executeApproved = Effect.fn("McpManagement.executeApproved")(function* (
     caller: Caller,
     toolName: string,
     args: McpSchema.ToolArguments,
   ) {
-    const tools = buildTools(caller, { background: true, skipApproval: true });
+    const context = contextOf(caller, { background: true, skipApproval: true });
+    const tools = MemoryTools.isMemoryTool(toolName) ? memoryTools(caller, context) : managementTools(context);
     const tool = tools.find((candidate) => candidate.name === toolName);
     if (tool === undefined) {
       return yield* McpError.toolError(toolName, `Management tool ${toolName} is not available`);
@@ -252,7 +262,7 @@ export const makeMcpManagement = Effect.fn("makeMcpManagement")(function* () {
     return answer;
   });
 
-  return McpManagement.of({ toolsFor, executeApproved });
+  return McpManagement.of({ toolsFor, memoryToolsFor, executeApproved });
 });
 
 export const McpManagementLive: Layer.Layer<
@@ -270,6 +280,7 @@ export const McpManagementLive: Layer.Layer<
   | Approvals.Approvals
   | AuditLog.AuditLog
   | Organizations.Organizations
+  | Memories.Memories
   | EventBus.EventBus
   | BackgroundCalls.BackgroundCalls
   | AuthConfig.AuthConfig

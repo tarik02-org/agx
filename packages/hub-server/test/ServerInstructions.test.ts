@@ -18,6 +18,7 @@ const parts = (
   onRequest: undefined,
   skills: undefined,
   management: undefined,
+  memory: undefined,
   ...rest,
 });
 

@@ -53,6 +53,7 @@ import * as BackgroundCallStore from "../src/BackgroundCallStore.ts";
 import * as BackgroundCallWorker from "../src/BackgroundCallWorker.ts";
 import { makeBackgroundCallWorker } from "../src/BackgroundCallWorkerLive.ts";
 import { BlobStoreLive } from "../src/BlobStoreLive.ts";
+import * as Cleanup from "../src/Cleanup.ts";
 import { makeCleanup } from "../src/CleanupLive.ts";
 import * as Configuration from "../src/Configuration.ts";
 import * as Database from "../src/Database.ts";
@@ -3389,6 +3390,7 @@ describe("background calls: leases, reliability, limits, restart recovery, and c
         yield* waitForCallStatus(client, freshCall, "completed");
 
         const cleanup = yield* makeCleanup({
+          ...Cleanup.defaults,
           auditRetention: Duration.days(90),
           backgroundCallRetention: Duration.days(7),
           blobGrace: Duration.days(1),

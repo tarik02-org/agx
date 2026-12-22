@@ -28,7 +28,7 @@
 
 **Role**: What a member may do: `owner`, `admin` or `member`. Owners and admins change the organization's configuration and its members; admins cannot invite, change or remove owners, and the organization keeps at least one owner. Every member approves their own agents' calls.
 
-**Resource**: An MCP server, skill, instructions or prompt (kind `mcp_server`, `skill`, `instructions`, `prompt`) defined in agx hub: the organization's, or a member's personal one that only they get until an owner or admin shares it.
+**Resource**: An MCP server, skill, instructions or prompt (kind `mcp_server`, `skill`, `instructions`, `prompt`), or the switch of agent memory (`memory`) defined in agx hub: the organization's, or a member's personal one that only they get until an owner or admin shares it.
 
 **Upstream server**: An external MCP server agx hub connects to on a user's or team's behalf.
 _Avoid_: Backend, provider
@@ -66,6 +66,14 @@ _Avoid_: Backend, provider
 **Configuration revision**: A per-organization counter every write to resources, bundles and rules bumps; `hub_apply` refuses a batch made against an older one.
 
 **Secret request**: A one-time link for a user to paste a token or headers for their connection in agx hub, so the secret never passes through their agent. Bound to the user and server; expires.
+
+**Memory**: A short Markdown note an agent (or the person) keeps for later sessions, private to its person. Its **scope** says where it applies: `project` (a directory on a client), `repo` (a Git remote), `machine` (a client) or `global`. Served where the organization's `memory` resource is on.
+
+**Memory catalog**: The section of the server instructions that lists the memories that apply to a session, a line each, within a limit.
+
+**Memory batch**: Changes to memories made together, with a message and what made them; undone as one.
+
+**Dreaming**: An agent tidying a person's memories with agx hub's `memory-dream` skill, when asked to.
 
 **Label**: A classifier on resources, given by people or automatically by agx hub (`host:`, `repo:`, `source:`). Lists filter by it; a rule, bundle, or tightening naming a label reaches every resource with it, including ones labeled later.
 

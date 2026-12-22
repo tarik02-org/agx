@@ -74,6 +74,13 @@ const bundleItemKinds: ReadonlyArray<{
     emptyLabel: "No prompt matches.",
   },
   {
+    kind: "memory",
+    label: "Memory",
+    addLabel: "Add memory",
+    searchLabel: "Search memory",
+    emptyLabel: "Memory is not set up yet.",
+  },
+  {
     kind: "bundle",
     label: "Bundles",
     addLabel: "Add bundle",
