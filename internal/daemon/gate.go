@@ -67,6 +67,7 @@ var startsWork = map[string]bool{
 	agxv1connect.LaunchServicePrepareLaunchProcedure:              true,
 	agxv1connect.LaunchServiceAttachLaunchProcedure:               true,
 	agxv1connect.LaunchServicePrepareThreadLaunchProcedure:        true,
+	agxv1connect.LaunchServicePlanThreadSystemPromptProcedure:     true,
 	agxv1connect.PackageServiceInstallProcedure:                   true,
 	agxv1connect.PackageServicePreviewSourceProcedure:             true,
 	agxv1connect.ConfigurationServiceUpdateConfigurationProcedure: true,

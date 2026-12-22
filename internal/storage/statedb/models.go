@@ -140,6 +140,7 @@ type LocalMcp struct {
 	AuthKind          string
 	AuthValue         string
 	InlineSecret      sql.NullString
+	SystemPrompts     bool
 }
 
 type LocalPackage struct {

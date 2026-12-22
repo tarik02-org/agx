@@ -1,0 +1,10 @@
+{
+  "extends": "../../../tsconfig.hub.json",
+  "compilerOptions": {
+    "outDir": "../build/dts/test",
+    "rootDir": ".",
+    "resolveJsonModule": true
+  },
+  "include": [".", "./cases.json"],
+  "references": [{ "path": ".." }]
+}

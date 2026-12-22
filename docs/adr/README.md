@@ -24,6 +24,7 @@ behind both. The code stays the source of truth for what agx does.
 | [0015](0015-session-mcp-and-on-demand-calls.md)             | Every launch gets a built-in agx MCP server; servers can be called on demand               |
 | [0016](0016-per-thread-launches-for-multi-session-hosts.md) | Multi-session hosts (Codex app-server, ACP agents) get a launch per thread                 |
 | [0017](0017-launcher-and-session-search.md)                 | Bare `agx` opens a launcher that searches the harnesses' own session stores                |
+| [0018](0018-system-prompt-edits.md)                         | System prompt edits append, prepend, replace or patch a captured default or a host's text  |
 
 This set replaces the earlier records (numbered 0000 to 0037), which recorded each step of the
 design as it happened. Git history keeps them.

@@ -4,6 +4,7 @@ import type * as SecretRequest from "@agx-hub/domain/SecretRequest";
 import type * as Selection from "@agx-hub/domain/Selection";
 import type * as Session from "@agx-hub/domain/Session";
 import type * as Skill from "@agx-hub/domain/Skill";
+import type * as SystemPrompt from "@agx-hub/domain/SystemPrompt";
 import type * as Audit from "@agx-hub/domain/Audit";
 import { infiniteQueryOptions, matchQuery, MutationCache, queryOptions } from "@tanstack/react-query";
 import type { Mutation, QueryClient, QueryKey } from "@tanstack/react-query";
@@ -62,6 +63,9 @@ export const keys = {
   auditFacets: ["audit", "facets"],
   secretRequest: (requestId: string) => ["secret-requests", requestId] as const,
   oauthClient: (oauthClientId: string) => ["oauth", "client", oauthClientId] as const,
+  /** The default system prompts agx launchers captured; one's text under it. */
+  capturedPrompts: ["system-prompts", "captured"],
+  capturedPrompt: (capturedId: SystemPrompt.CapturedId) => ["system-prompts", "captured", capturedId] as const,
 } as const;
 
 /** Where the mutation cache shows failures: the app's toasts. */
@@ -245,3 +249,22 @@ export const skillUpstream = (sourceId: Skill.SkillSourceId, skillName: string) 
 
 export const skillSource = (sourceId: Skill.SkillSourceId) =>
   options(keys.skillSource(sourceId), (client) => client.skills.get({ params: { sourceId } }));
+
+/** The default system prompts agx launchers captured, by harness, version and model. */
+export const capturedPrompts = options(keys.capturedPrompts, (client) => client.systemPrompts.captured());
+
+/** A captured default prompt with its text. A new capture of its harness version and model replaces it in place. */
+export const capturedPrompt = (capturedId: SystemPrompt.CapturedId) =>
+  options(keys.capturedPrompt(capturedId), (client) => client.systemPrompts.capturedText({ params: { capturedId } }));
+
+/**
+ * The text of the captured prompt `summary` lists, known by its digest: a new capture under the same ID has another
+ * digest, so this text never goes stale.
+ */
+export const capturedPromptText = (summary: Pick<SystemPrompt.CapturedSummary, "id" | "digest">) =>
+  queryOptions({
+    ...options([...keys.capturedPrompt(summary.id), summary.digest], (client) =>
+      client.systemPrompts.capturedText({ params: { capturedId: summary.id } }),
+    ),
+    staleTime: Number.POSITIVE_INFINITY,
+  });

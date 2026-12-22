@@ -72,6 +72,9 @@ func (s *Snapshot) Content() (resources.Set, error) {
 		return resources.Set{}, err
 	}
 	set := resources.Set{Instructions: string(text)}
+	if set.SystemPrompts, err = s.SystemPromptEdits(); err != nil {
+		return resources.Set{}, err
+	}
 	for _, r := range s.Resources {
 		if r.Kind != "skill" {
 			continue

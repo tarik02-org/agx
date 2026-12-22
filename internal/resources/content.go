@@ -5,6 +5,8 @@ import (
 	"crypto/sha256"
 	"encoding/hex"
 	"encoding/json"
+
+	"github.com/tarik02-org/agx/internal/sysprompt"
 )
 
 // File names a file within a resource, using a relative slash-separated path.
@@ -40,4 +42,6 @@ type Skill struct {
 type Set struct {
 	Skills       []Skill
 	Instructions string
+	// SystemPrompts are the selected system prompt edits, in no particular order.
+	SystemPrompts []sysprompt.Edit
 }

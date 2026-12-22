@@ -72,6 +72,8 @@ func definitionIDs(c *config.Config, kind config.Kind) []string {
 		ids = names(c.Packages)
 	case config.KindHarnesses:
 		ids = slices.Sorted(maps.Keys(c.Harnesses))
+	case config.KindSystemPrompts:
+		ids = names(c.SystemPrompts)
 	}
 	return slices.DeleteFunc(ids, func(id string) bool {
 		_, ok := configedit.Lookup(c, kind, id)

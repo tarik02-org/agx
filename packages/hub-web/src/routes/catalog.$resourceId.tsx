@@ -20,6 +20,8 @@ import type { EditorKind } from "#/components/resource-editor.tsx";
 import { useSearchDialogs } from "#/components/route-dialog.tsx";
 import { RuleSearch } from "#/components/rules.tsx";
 import { Sharing } from "#/components/sharing.tsx";
+import { PreviewSearch } from "#/components/system-prompt-preview.tsx";
+import { summaryOf } from "#/components/system-prompt-edit.ts";
 import { servedSkillName, SkillName } from "#/components/skill-name.tsx";
 import { MarkdownView } from "#/components/skills.tsx";
 import { TagBadges } from "#/components/tags.tsx";
@@ -53,6 +55,8 @@ const CatalogSearch = Schema.Struct({
   ...CatalogDialogs.fields,
   /** The rule dialog of the Sharing tab's assignments. */
   ...RuleSearch.fields,
+  /** A system prompt edit's preview. */
+  ...PreviewSearch.fields,
 });
 
 export const Route = createFileRoute("/catalog/$resourceId")({
@@ -67,6 +71,7 @@ const listOf = (kind: EditorKind) =>
     Match.when("Instructions", () => ({ to: "/instructions" as const, label: "Instructions" })),
     Match.when("Prompt", () => ({ to: "/prompts" as const, label: "Prompts" })),
     Match.when("Skill", () => ({ to: "/skills" as const, label: "Skills" })),
+    Match.when("SystemPrompt", () => ({ to: "/system-prompts" as const, label: "System prompts" })),
     Match.exhaustive,
   );
 
@@ -136,6 +141,9 @@ function CatalogResource({
           <span className="flex flex-wrap items-center gap-2">
             <Badge variant="secondary">{kindLabels[Resource.kindOf(resource.spec)]}</Badge>
             <span className="font-mono">{resource.id}</span>
+            {Resource.ResourceSpec.guards.SystemPrompt(resource.spec) ? (
+              <Badge variant="outline">{summaryOf(resource.spec)}</Badge>
+            ) : null}
             {served === undefined ? null : (
               <span>
                 served as <SkillName name={served} className="text-foreground" />
@@ -203,6 +211,10 @@ function CatalogResource({
                   editable={editable}
                   onSaved={() => undefined}
                   actions={actions}
+                  preview={{
+                    search: { captured: search.captured, others: search.others },
+                    onSearch: (patch) => void navigate({ search: (prev) => ({ ...prev, ...patch }), replace: true }),
+                  }}
                 />
               </CardContent>
             </Card>

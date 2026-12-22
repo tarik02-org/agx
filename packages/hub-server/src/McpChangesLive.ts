@@ -3,6 +3,7 @@ import * as Effect from "effect/Effect";
 import * as Layer from "effect/Layer";
 import * as PubSub from "effect/PubSub";
 import * as SynchronizedRef from "effect/SynchronizedRef";
+import * as SystemPrompt from "@agx-hub/domain/SystemPrompt";
 import type * as McpServer from "@agx-hub/mcp/McpServer";
 import { makeNotifier } from "@agx-hub/mcp/McpServerLive";
 import * as EventBus from "./EventBus.ts";
@@ -24,9 +25,18 @@ interface Entry {
  */
 const idleMillis = 10 * 60 * 1000;
 
-// Skills come from the same selection, so any of them may have changed too.
+// Skills and system prompt edits come from the same selection, so any of them may have changed too. `skillsChanged`
+// also sends `resources/list_changed`.
 const allLists = (notifier: McpServer.Notifier) =>
-  Effect.all([notifier.toolsChanged, notifier.promptsChanged, notifier.skillsChanged(undefined)], { discard: true });
+  Effect.all(
+    [
+      notifier.toolsChanged,
+      notifier.promptsChanged,
+      notifier.skillsChanged(undefined),
+      notifier.resourceUpdated(SystemPrompt.servedUri),
+    ],
+    { discard: true },
+  );
 
 const listOf = (notifier: McpServer.Notifier, list: EventBus.UpstreamList) =>
   ({ tools: notifier.toolsChanged, prompts: notifier.promptsChanged, resources: notifier.resourcesChanged })[list];

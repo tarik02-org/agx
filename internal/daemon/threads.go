@@ -14,16 +14,18 @@ import (
 	"github.com/tarik02-org/agx/internal/adapters"
 	"github.com/tarik02-org/agx/internal/config"
 	"github.com/tarik02-org/agx/internal/securefs"
+	"github.com/tarik02-org/agx/internal/sysprompt"
 )
 
 // threadParent is a launch whose harness process serves many threads, with what preparing one
 // of its threads needs.
 type threadParent struct {
-	launch  *launch
-	target  adapters.Target
-	config  *config.Config
-	adapter adapters.Launcher
-	threads adapters.Threads
+	launch   *launch
+	target   adapters.Target
+	settings map[string]any
+	config   *config.Config
+	adapter  adapters.Launcher
+	threads  adapters.Threads
 }
 
 func (s *Server) threadParent(id string) (threadParent, error) {
@@ -34,10 +36,11 @@ func (s *Server) threadParent(id string) (threadParent, error) {
 	s.mu.Lock()
 	l := s.launches[id]
 	var target adapters.Target
+	var settings map[string]any
 	running := false
 	if l != nil {
 		running = active(l.view.State) && l.view.ParentLaunchId == ""
-		target = l.target
+		target, settings = l.target, l.settings
 	}
 	s.mu.Unlock()
 	if l == nil {
@@ -64,7 +67,14 @@ func (s *Server) threadParent(id string) (threadParent, error) {
 	if !ok {
 		return threadParent{}, rpcError(connect.CodeFailedPrecondition, harness.Builtin+" serves no threads")
 	}
-	return threadParent{launch: l, target: target, config: c, adapter: adapter, threads: threads}, nil
+	return threadParent{
+		launch:   l,
+		target:   target,
+		settings: settings,
+		config:   c,
+		adapter:  adapter,
+		threads:  threads,
+	}, nil
 }
 
 func (s *Server) ResolveThread(
@@ -151,6 +161,7 @@ func (s *Server) PrepareThreadLaunch(
 			ID:        id,
 			Endpoints: nativeEndpoints,
 			Target:    p.target,
+			Settings:  p.settings,
 		},
 		grant,
 	)
@@ -183,6 +194,7 @@ func (s *Server) PrepareThreadLaunch(
 			ConfigJson:      string(overrides),
 			Instructions:    plan.Instructions,
 			DisabledPlugins: plan.DisabledPlugins,
+			SystemPrompts:   sysprompt.ToProto(plan.SystemPrompts),
 		},
 		Warnings: plan.Warnings,
 		Grant:    grant,
@@ -197,6 +209,7 @@ func (s *Server) PrepareThreadLaunch(
 		endpoints: endpoints,
 		snapshot:  snapshot,
 		target:    p.target,
+		settings:  p.settings,
 		inputs:    inputs,
 		created:   time.Now(),
 		lease:     p.launch.lease,
@@ -204,6 +217,9 @@ func (s *Server) PrepareThreadLaunch(
 		discard()
 		return nil, err
 	}
+	s.syncSystemPrompts(snapshot, endpoints, p.adapter, adapters.Launch{
+		Snapshot: snapshot, Cache: s.paths.Cache, ID: id, Target: p.target, Settings: p.settings,
+	}, "")
 	return connect.NewResponse(response), nil
 }
 

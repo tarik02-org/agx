@@ -16,6 +16,7 @@ import * as Selection from "./Selection.ts";
 import * as ServerProbe from "./ServerProbe.ts";
 import * as Session from "./Session.ts";
 import * as Skill from "./Skill.ts";
+import * as SystemPrompt from "./SystemPrompt.ts";
 import * as Team from "./Team.ts";
 import * as Approval from "./Approval.ts";
 import * as Audit from "./Audit.ts";
@@ -238,6 +239,29 @@ export const ResourcesGroup = HttpApiGroup.make("resources")
       payload: Resource.RollbackInstruction,
       success: Resource.Resource,
       error: [...configErrors, Resource.ResourceNotFound, Resource.InstructionVersionNotFound, Session.InvalidRequest],
+    }),
+  )
+  .middleware(Session.Authentication);
+
+/** The default system prompts agx launchers captured, to preview `SystemPrompt` resources against. */
+export const SystemPromptsGroup = HttpApiGroup.make("systemPrompts")
+  .add(
+    HttpApiEndpoint.get("captured", "/system-prompts/captured", {
+      success: Schema.Array(SystemPrompt.CapturedSummary),
+      error: Organization.NoOrganization,
+    }),
+  )
+  .add(
+    HttpApiEndpoint.get("capturedText", "/system-prompts/captured/:capturedId", {
+      params: { capturedId: SystemPrompt.CapturedId },
+      success: SystemPrompt.Captured,
+      error: [Organization.NoOrganization, SystemPrompt.CapturedNotFound],
+    }),
+  )
+  .add(
+    HttpApiEndpoint.delete("deleteCaptured", "/system-prompts/captured/:capturedId", {
+      params: { capturedId: SystemPrompt.CapturedId },
+      error: [...configErrors, SystemPrompt.CapturedNotFound],
     }),
   )
   .middleware(Session.Authentication);
@@ -814,6 +838,7 @@ export const HubApi = HttpApi.make("agx-hub")
   .add(InvitationsGroup)
   .add(OAuthGroup)
   .add(ResourcesGroup)
+  .add(SystemPromptsGroup)
   .add(BundlesGroup)
   .add(ContextsGroup)
   .add(RulesGroup)

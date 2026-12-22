@@ -100,6 +100,9 @@ func readLocalResources(ctx context.Context, q *statedb.Queries, defs map[string
 		if r.Skills {
 			m["skills"] = true
 		}
+		if r.SystemPrompts {
+			m["system_prompts"] = true
+		}
 		if r.Instructions {
 			if r.InstructionsOrder != 0 {
 				m["instructions"] = map[string]any{"order": int(r.InstructionsOrder)}

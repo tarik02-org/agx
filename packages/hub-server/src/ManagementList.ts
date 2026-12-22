@@ -44,6 +44,7 @@ const resourceSummary = (context: ManagementTool.Context, resource: Resource.Res
     }),
     Instructions: ({ order }): Schema.JsonObject => ({ ...base, order }),
     Prompt: (spec): Schema.JsonObject => ({ ...base, arguments: spec.arguments.map((arg) => arg.name) }),
+    SystemPrompt: ({ target, mode, order }): Schema.JsonObject => ({ ...base, target, mode, order }),
   });
 };
 
@@ -77,7 +78,8 @@ const listItems = Effect.fn("ManagementList.listItems")(function* (
     case "server":
     case "skill":
     case "instructions":
-    case "prompt": {
+    case "prompt":
+    case "system_prompt": {
       const want = ManagementInput.resourceKinds[kind];
       return (yield* configuration.visibleResources(member))
         .filter((resource) => want === undefined || Resource.kindOf(resource.spec) === want)

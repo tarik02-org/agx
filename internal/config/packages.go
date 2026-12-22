@@ -191,6 +191,17 @@ func (c *Config) addContent(id ID, dir string) error {
 		i.Path = path
 		c.Instructions[name] = i
 	}
+	for name, p := range c.SystemPrompts {
+		if p.Package != id {
+			continue
+		}
+		path, err := securefs.Contained(dir, filepath.FromSlash(p.Path))
+		if err != nil {
+			return errorAt(p.Source, "system prompt %s: %w", name, err)
+		}
+		p.Path = path
+		c.SystemPrompts[name] = p
+	}
 	return nil
 }
 

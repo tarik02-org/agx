@@ -57,6 +57,7 @@ func ParseLocal(root string, local *Local, builtins Builtins) (*Config, error) {
 		Packages:      map[ID]Package{},
 		Skills:        map[ID]Skill{},
 		Instructions:  map[ID]Instructions{},
+		SystemPrompts: map[ID]SystemPrompt{},
 		MCP:           map[ID]MCPServer{},
 		Secrets:       map[ID]Secret{},
 		Bundles:       map[ID]Bundle{},
@@ -272,6 +273,11 @@ func Load(root string, opts Options) (*Config, error) {
 	for name, i := range c.Instructions {
 		if _, ok := c.Missing[i.Package]; ok && i.Package != "" {
 			delete(c.Instructions, name)
+		}
+	}
+	for name, p := range c.SystemPrompts {
+		if _, ok := c.Missing[p.Package]; ok && p.Package != "" {
+			delete(c.SystemPrompts, name)
 		}
 	}
 	if err := c.Validate(); err != nil {

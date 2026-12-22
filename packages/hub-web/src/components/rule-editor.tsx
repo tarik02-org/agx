@@ -30,7 +30,7 @@ import type { Names } from "#/components/config.tsx";
 import { InfoTip } from "#/components/info-tip.tsx";
 import { ItemsField, targetKindOf } from "#/components/items-field.tsx";
 import type { TargetKind } from "#/components/items-field.tsx";
-import { conflictIn, listsOfRows, newRow, rowKinds, rowsOf } from "#/components/rule-rows.ts";
+import { conflictIn, listsOfRows, newRow, rowKinds, rowsOf, verbsFor } from "#/components/rule-rows.ts";
 import {
   filled,
   formSchema,
@@ -124,6 +124,14 @@ const RuleForm = formSchema(RuleValues.fields, (value) => [
       `Already in an ${verbs[0] ?? "other"} row`,
     ] as const;
   }),
+  ...value.rows.map(
+    (row, index) =>
+      [
+        ["rows", index, "targets"],
+        verbsFor(row.kind).includes(row.verb),
+        "System prompt edits are on or off; they cannot be offered on request",
+      ] as const,
+  ),
 ]);
 
 export interface RuleDefaults {
@@ -172,6 +180,11 @@ const kindChoices: Readonly<
   mcp_server: { label: "MCP", search: "Search MCP servers", empty: "No MCP server matches." },
   instructions: { label: "Instructions", search: "Search instructions", empty: "No instructions match." },
   prompt: { label: "Prompts", search: "Search prompts", empty: "No prompt matches." },
+  system_prompt: {
+    label: "System prompts",
+    search: "Search system prompt edits",
+    empty: "No system prompt edit matches.",
+  },
   bundle: { label: "Bundles", search: "Search bundles", empty: "No bundle matches." },
   label: { label: "Labels", search: "Search resource labels", empty: "No label matches." },
   missing: { label: "Missing", search: "Search", empty: "Gone, or not yours to see." },
@@ -498,6 +511,9 @@ function RuleEditorForm({
                             onKind={(kind) => {
                               form.setFieldValue(`rows[${index}].kind`, kind);
                               form.setFieldValue(`rows[${index}].targets`, []);
+                              if (!verbsFor(kind).includes(row.verb)) {
+                                form.setFieldValue(`rows[${index}].verb`, "on");
+                              }
                             }}
                             onRemove={() => rowsField.removeValue(index)}
                           >
@@ -578,7 +594,7 @@ function ActionRow({
         className="w-24"
         value={verb}
         onValueChange={(next) => onVerb(toVerb(next))}
-        options={Rule.lists.map((value) => ({ value, label: verbLabels[value] }))}
+        options={verbsFor(kind).map((value) => ({ value, label: verbLabels[value] }))}
       />
       <SelectControl
         aria-label="Kind of target"

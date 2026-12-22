@@ -45,6 +45,16 @@ const makeResource = (
     Match.when("prompt", () =>
       Resource.ResourceSpec.cases.Prompt.make({ arguments: [], template: opts.content ?? name }),
     ),
+    Match.when("system_prompt", () =>
+      Resource.ResourceSpec.cases.SystemPrompt.make({
+        target: "base",
+        mode: "append",
+        content: opts.content ?? name,
+        patch: [],
+        order: 500,
+        onMiss: "warn",
+      }),
+    ),
     Match.when("skill", () =>
       Resource.ResourceSpec.cases.Skill.make({
         sourceId: null,

@@ -76,12 +76,13 @@ const effectHouseRules = Object.fromEntries(
 // (AGENTS.md), the release tool imports none, the OpenCode plugin imports agx's client.
 const packageImports = {
   client: [],
-  "hub-domain": [],
+  "hub-domain": ["agx-system-prompt"],
   "hub-mcp": ["@agx-hub/domain"],
   "hub-server": ["@agx-hub/domain", "@agx-hub/mcp"],
-  "hub-web": ["@agx-hub/domain"],
-  opencode: ["agx-client"],
+  "hub-web": ["@agx-hub/domain", "agx-system-prompt"],
+  opencode: ["agx-client", "agx-system-prompt"],
   release: [],
+  "system-prompt": [],
 } satisfies Record<string, ReadonlyArray<string>>;
 const packageNames = {
   client: "agx-client",
@@ -91,6 +92,7 @@ const packageNames = {
   "hub-web": "@agx-hub/web",
   opencode: "agx-opencode",
   release: "agx-release",
+  "system-prompt": "agx-system-prompt",
 } satisfies Record<keyof typeof packageImports, string>;
 type PackageDirectory = keyof typeof packageImports;
 // SAFETY: the keys of the literal above.
@@ -228,7 +230,7 @@ export default defineConfig({
   },
   test: {
     // The OpenCode plugin's tests run on `node --test` against a built plugin (`pnpm test`).
-    projects: ["packages/hub-*", "packages/release"],
+    projects: ["packages/hub-*", "packages/release", "packages/system-prompt"],
     passWithNoTests: true,
   },
   lint: {
@@ -451,7 +453,7 @@ export default defineConfig({
     overrides: [
       {
         // The hub's and the release tool's code: wider lines, imports in the order written.
-        files: ["packages/hub-*/**", "packages/release/**"],
+        files: ["packages/hub-*/**", "packages/release/**", "packages/system-prompt/**"],
         options: { printWidth: 120, sortImports: false },
       },
     ],

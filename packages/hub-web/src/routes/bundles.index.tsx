@@ -164,6 +164,7 @@ const bundleGroupOrder: ReadonlyArray<{ readonly kind: TargetKind; readonly labe
   { kind: "skill", label: "Skills" },
   { kind: "instructions", label: "Instructions" },
   { kind: "prompt", label: "Prompts" },
+  { kind: "system_prompt", label: "System prompts" },
   { kind: "bundle", label: "Bundles" },
   { kind: "label", label: "Labels" },
   { kind: "missing", label: "Missing" },

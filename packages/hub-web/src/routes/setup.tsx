@@ -1,12 +1,13 @@
 import * as Bundle from "@agx-hub/domain/Bundle";
 import * as ContextSignal from "@agx-hub/domain/ContextSignal";
+import * as Resource from "@agx-hub/domain/Resource";
 import * as Rule from "@agx-hub/domain/Rule";
 import type * as Selection from "@agx-hub/domain/Selection";
 import { useMutation, useQuery } from "@tanstack/react-query";
 import { createFileRoute } from "@tanstack/react-router";
 import * as Glob from "effect/Glob";
 import * as Schema from "effect/Schema";
-import { BookText, ChevronDown, Lock, MessageSquareText, PenLine, Plus, Server } from "lucide-react";
+import { BookText, ChevronDown, Lock, MessageSquareText, PenLine, Plus, Server, SquareTerminal } from "lucide-react";
 import { useEffect } from "react";
 import * as Api from "#/api/Api.ts";
 import * as Rules from "#/api/Rules.ts";
@@ -225,6 +226,11 @@ function Setup() {
                 <DropdownMenuItem onClick={() => void navigate({ to: "/prompts/new", search: { setup: fromHere } })}>
                   <MessageSquareText />A prompt
                 </DropdownMenuItem>
+                <DropdownMenuItem
+                  onClick={() => void navigate({ to: "/system-prompts/new", search: { setup: fromHere } })}
+                >
+                  <SquareTerminal />A system prompt edit
+                </DropdownMenuItem>
               </DropdownMenuGroup>
             </DropdownMenuContent>
           </DropdownMenu>
@@ -346,7 +352,10 @@ function SetupSwitch({
           }
         }}
       >
-        {(["on", "request", "off"] as const).map((value) => (
+        {(Resource.ResourceSpec.guards.SystemPrompt(entry.resource.spec)
+          ? (["on", "off"] as const)
+          : (["on", "request", "off"] as const)
+        ).map((value) => (
           <ToggleGroupItem
             key={value}
             value={value}

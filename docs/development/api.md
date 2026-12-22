@@ -177,7 +177,10 @@ environment names, and the native plugins the thread keeps disabled
 `PrepareThreadLaunch` with the snapshot ID and declared inputs. That returns a
 thread launch with its own MCP endpoints and grant, and a `ThreadPlan`: native
 configuration overrides as JSON (sensitive, since the grant travels in MCP
-headers), instructions, and disabled plugins. A thread launch shares its
+headers), instructions, disabled plugins, and system prompt edits. Once a new
+thread's request names its model, the relay asks `PlanThreadSystemPrompt` for the
+thread launch's base edits planned for that model; the daemon reads the
+harness's default prompt when the edits need it. A thread launch shares its
 parent's lease and lifecycle token. Renewing it with `session_id` reports its
 thread and marks it running; it finishes with outcome `thread_closed`, and ends
 with its parent however the parent ends.

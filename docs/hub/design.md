@@ -35,11 +35,11 @@ flowchart LR
 
 Every **resource** goes through three layers: what it is, how agx hub reaches it, and who gets it where.
 
-| Layer         | Question                   | Lives in                                                                                                                                                                                                                                                                                                                                                                |
-| ------------- | -------------------------- | ----------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
-| Definition    | What is it?                | `Resource`: ID, kind (`mcp_server`, `skill`, `instructions`, `prompt`), the organization's or personal (`ownerId`; a `draft` goes to nobody), **labels** (people's plus agx hub's `host:`, `repo:`, `source:`), an MCP server's **tool policy** (default, MCP **annotations**, and per-tool/pattern overrides): the only place it is loosened, and its `block` is final |
-| Configuration | How does agx hub reach it? | An MCP server's **auth methods**; each user's **connections** (which account, nothing about access); shared **credentials** of the org or a team. A skill's **skill source**, its update policy and the credential it is fetched with                                                                                                                                   |
-| Inclusion     | Who gets it, and where?    | **Named contexts** (OR of match clauses), **named rules** (name, description, enabled, priority, kind, owner, optional context + inline conditions, mode, expiry, target lists `on` / `offer` / `off`, **tightenings**), **bundles** (org or personal), labels as targets, **cascade modes**; per session, **grants**                                                   |
+| Layer         | Question                   | Lives in                                                                                                                                                                                                                                                                                                                                                                                 |
+| ------------- | -------------------------- | ---------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| Definition    | What is it?                | `Resource`: ID, kind (`mcp_server`, `skill`, `instructions`, `prompt`, `system_prompt`), the organization's or personal (`ownerId`; a `draft` goes to nobody), **labels** (people's plus agx hub's `host:`, `repo:`, `source:`), an MCP server's **tool policy** (default, MCP **annotations**, and per-tool/pattern overrides): the only place it is loosened, and its `block` is final |
+| Configuration | How does agx hub reach it? | An MCP server's **auth methods**; each user's **connections** (which account, nothing about access); shared **credentials** of the org or a team. A skill's **skill source**, its update policy and the credential it is fetched with                                                                                                                                                    |
+| Inclusion     | Who gets it, and where?    | **Named contexts** (OR of match clauses), **named rules** (name, description, enabled, priority, kind, owner, optional context + inline conditions, mode, expiry, target lists `on` / `offer` / `off`, **tightenings**), **bundles** (org or personal), labels as targets, **cascade modes**; per session, **grants**                                                                    |
 
 ```mermaid
 erDiagram
@@ -87,6 +87,7 @@ flowchart TD
   H --> H2["Skills: by served name,<br/>name conflicts keep the more specific"]
   H --> H3["Instructions: by order (default 500), then ID;<br/>past the budget, the instructions skill"]
   H --> H4["Prompts: by resource ID"]
+  H --> H6["System prompt edits: only to agx launchers (X-Agx-System-Prompts: 1),<br/>as agx-hub://system-prompts"]
   H --> H5["On request: named in the server instructions,<br/>hub_request_access; hub_search_tools/hub_call_tool even for native"]
 ```
 
@@ -204,7 +205,7 @@ skill source (org's, or personal: ownerId)
 PostgreSQL holds everything (`packages/hub-server/src/migrations`: `0001_Baseline`, migration 1, describes every table; each later change is a file of its own). Better Auth keeps its own tables (users, sessions, accounts, organizations, members, invitations, teams, passkeys, second factors, the OAuth authorization server's clients, tokens and consents) and migrates them itself before the Effect migrations run (`AuthLive.migrate`).
 
 - **Naming.** Tables are plural snake_case, columns snake_case (`oauth_access_tokens.reference_id`), Better Auth's included: `Auth` maps its models and fields to these names.
-- **Keys.** Most rows have a generated ID: a four-character prefix naming what it is for (`apv_`, `cli_`, `crd_`, `ctx_`, `ofl_`, `rul_`, `sec_`, `tok_`, `upl_`) and 16 random bytes in base64url. Contexts are found by their real columns (user, client, credential kind, API token or OAuth client, launch), not by a key string.
+- **Keys.** Most rows have a generated ID: a four-character prefix naming what it is for (`apv_`, `cal_`, `cli_`, `crd_`, `ctx_`, `ofl_`, `rul_`, `sec_`, `spc_`, `tok_`, `upl_`, `wch_`) and 16 random bytes in base64url. Contexts are found by their real columns (user, client, credential kind, API token or OAuth client, launch), not by a key string.
 - **Values.** Enum values stored or sent are lowercase (`mcp_server`, `org`, `api_token`); a tagged union in the API keeps its PascalCase `_tag`, a type's name rather than a value. Resources, bundles and skill sources have the slug people chose, unique in the organization; what references one names it by `(organization_id, <parent>_id)`.
 - **`updated_at`.** Every table whose rows change has one, kept by a `BEFORE UPDATE` trigger (`set_updated_at`), not by the statements: Better Auth writes its tables without agx hub's code.
 

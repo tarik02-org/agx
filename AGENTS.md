@@ -10,6 +10,7 @@ Two products in one repository, released together under one version:
 The pnpm workspace is `packages/*`. A hub package's directory `hub-<name>` is the package `@agx-hub/<name>`.
 
 - `client` (`agx-client`), `opencode` (`agx-opencode`): agx's Effect client for the daemon and its OpenCode plugin. They use the `opencode` catalog: the Effect version OpenCode gives plugins (`pnpm-workspace.yaml`). [docs/development/opencode.md](docs/development/opencode.md).
+- `system-prompt` (`agx-system-prompt`): the system prompt edit engine (append, prepend, replace, patch), plain TypeScript with no dependencies, shared by `hub-domain`, `hub-web` and the OpenCode plugin. agx's `internal/sysprompt` applies the same rules; both pass `packages/system-prompt/test/cases.json`. [ADR 0018](docs/adr/0018-system-prompt-edits.md).
 - `release` (`agx-release`): the release tool every workflow runs (`node packages/release/src/main.ts --help`). It imports no other package. [docs/development/releasing.md](docs/development/releasing.md).
 - The hub, where dependencies point down; a package imports only from packages below it:
   1. `hub-server` — HTTP API handlers, the MCP endpoint, persistence (`Database`, `Encryption`, `BlobStore`) and workers. Node only at `src/main.ts`.

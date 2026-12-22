@@ -42,6 +42,9 @@ func Lookup(c *config.Config, kind config.Kind, id string) (Located, bool) {
 	case config.KindHarnesses:
 		d, ok := c.Harnesses[id]
 		return Located{Source: d.Source}, ok && d.Source.Path != ""
+	case config.KindSystemPrompts:
+		d, ok := c.SystemPrompts[key]
+		return Located{d.Source, d.Inline}, ok && d.MCP == ""
 	}
 	return Located{}, false
 }

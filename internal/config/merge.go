@@ -70,6 +70,16 @@ func (c *Config) merge(d Document, at positions, path, ns string, manifest bool)
 			return err
 		}
 	}
+	for _, id := range sortedKeys(d.SystemPrompts) {
+		if err := m.addSystemPrompt(
+			id,
+			d.SystemPrompts[id],
+			m.at.at(string(KindSystemPrompts), string(id)),
+			false,
+		); err != nil {
+			return err
+		}
+	}
 	for _, id := range sortedKeys(d.Secrets) {
 		secret := d.Secrets[id]
 		name := qualify(ns, id)

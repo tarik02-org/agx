@@ -38,6 +38,8 @@ type capabilities struct {
 	stdio bool
 	// systemPrompt says the agent accepts a client system prompt in append mode.
 	systemPrompt bool
+	// systemPromptOverride says it also accepts one in override mode, which replaces its own.
+	systemPromptOverride bool
 	// antigravityPrompt says the agent takes text to append to its system prompt in the session
 	// setup's _meta.antigravity.systemPrompt.append, Antigravity's extension, which it advertises
 	// in its capabilities' _meta instead of the standard systemPrompt.
@@ -60,10 +62,11 @@ var versions = map[int]version{
 			session, _ := agent.Object("sessionCapabilities")
 			// Every version 1 agent takes stdio MCP servers.
 			return capabilities{
-				http:              isTrue(mcp, "http"),
-				stdio:             true,
-				systemPrompt:      present(session, "systemPrompt"),
-				antigravityPrompt: antigravityPrompt(agent),
+				http:                 isTrue(mcp, "http"),
+				stdio:                true,
+				systemPrompt:         present(session, "systemPrompt"),
+				systemPromptOverride: overridable(session),
+				antigravityPrompt:    antigravityPrompt(agent),
 			}
 		},
 	},
@@ -82,13 +85,20 @@ var versions = map[int]version{
 			mcp, _ := session.Object("mcp")
 			all, _ := result.Object("capabilities")
 			return capabilities{
-				http:              present(mcp, "http"),
-				stdio:             present(mcp, "stdio"),
-				systemPrompt:      present(session, "systemPrompt"),
-				antigravityPrompt: antigravityPrompt(all),
+				http:                 present(mcp, "http"),
+				stdio:                present(mcp, "stdio"),
+				systemPrompt:         present(session, "systemPrompt"),
+				systemPromptOverride: overridable(session),
+				antigravityPrompt:    antigravityPrompt(all),
 			}
 		},
 	},
+}
+
+// overridable reads systemPrompt.mode.override among session capabilities.
+func overridable(session relay.Object) bool {
+	mode, _ := session.Path("systemPrompt", "mode")
+	return present(mode, "override")
 }
 
 // antigravityPrompt reads Antigravity's _meta.antigravity.systemPrompt.append capability.

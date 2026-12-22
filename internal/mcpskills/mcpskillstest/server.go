@@ -41,12 +41,21 @@ type Server struct {
 	JSON        bool
 	// Sessionless answers subscriptions/listen of the 2026-07-28 revision, and refuses the GET stream.
 	Sessionless bool
+	// SystemPrompts is the body of agx-hub://system-prompts, served to sessions sending
+	// X-Agx-System-Prompts: 1, as agx hub does; empty serves no such resource.
+	SystemPrompts string
+	// Calls records the arguments of each hub_put_system_prompt call such a session made.
+	Calls []json.RawMessage
 	// Lists counts skills/list requests.
 	Lists   atomic.Int32
 	streams map[chan []byte]struct{}
 }
 
 func New(skills ...Skill) *Server { return &Server{skills: skills} }
+
+// Lock and Unlock guard the fields a test reads while the server runs, such as Calls.
+func (s *Server) Lock()   { s.mu.Lock() }
+func (s *Server) Unlock() { s.mu.Unlock() }
 
 // SetSkills replaces what the server serves.
 func (s *Server) SetSkills(skills ...Skill) {
@@ -190,6 +199,9 @@ func (s *Server) handle(method string, params json.RawMessage, header http.Heade
 			URI string `json:"uri"`
 		}
 		_ = json.Unmarshal(params, &p)
+		if p.URI == "agx-hub://system-prompts" && s.SystemPrompts != "" && header.Get("X-Agx-System-Prompts") == "1" {
+			return map[string]any{"contents": []any{map[string]any{"uri": p.URI, "text": s.SystemPrompts}}}, nil
+		}
 		for _, skill := range s.skills {
 			if rel, ok := strings.CutPrefix(p.URI, "skill://"+skill.Dir+"/"); ok {
 				if content, ok := skill.Files[rel]; ok {
@@ -198,6 +210,17 @@ func (s *Server) handle(method string, params json.RawMessage, header http.Heade
 			}
 		}
 		return nil, map[string]any{"code": -32002, "message": "resource not found"}
+	case "tools/call":
+		var p struct {
+			Name      string          `json:"name"`
+			Arguments json.RawMessage `json:"arguments"`
+		}
+		_ = json.Unmarshal(params, &p)
+		if p.Name == "hub_put_system_prompt" && header.Get("X-Agx-System-Prompts") == "1" {
+			s.Calls = append(s.Calls, p.Arguments)
+			return map[string]any{"content": []any{map[string]any{"type": "text", "text": "ok"}}}, nil
+		}
+		return nil, map[string]any{"code": -32602, "message": "unknown tool"}
 	}
 	return nil, map[string]any{"code": -32601, "message": "method not found"}
 }

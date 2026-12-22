@@ -74,6 +74,13 @@ const bundleItemKinds: ReadonlyArray<{
     emptyLabel: "No prompt matches.",
   },
   {
+    kind: "system_prompt",
+    label: "System prompts",
+    addLabel: "Add system prompt edit",
+    searchLabel: "Search system prompt edits",
+    emptyLabel: "No system prompt edit matches.",
+  },
+  {
     kind: "bundle",
     label: "Bundles",
     addLabel: "Add bundle",

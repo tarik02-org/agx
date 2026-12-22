@@ -26,6 +26,7 @@ import { Card } from "#/components/ui/card.tsx";
 import { Collapsible, CollapsibleContent, CollapsibleTrigger } from "#/components/ui/collapsible.tsx";
 import { cn } from "cn";
 import { issueKey, issueText, Why, whyText } from "#/components/selection-why.tsx";
+import { modeLabels, targetLabels } from "#/components/system-prompt-edit.ts";
 import type { State } from "#/components/selection-why.tsx";
 
 /** Something to change a resource with, at the end of its row (My setup's switches). */
@@ -119,7 +120,7 @@ const ofKind = (entries: ReadonlyArray<Selection.Entry>, kind: Resource.Resource
   entries.filter((entry) => Resource.kindOf(entry.resource.spec) === kind);
 
 /**
- * Where an instructions resource goes in the served document: by its `order` once resources have one, then by ID
+ * Where an instructions resource (or a system prompt edit) goes among its kind: by its `order` once resources have one, then by ID
  * (the selection's own order).
  */
 const decodeOrder = Schema.decodeUnknownOption(Schema.Struct({ order: Schema.Finite }));
@@ -149,6 +150,9 @@ export function SelectionView({
     (a, b) => orderOf(a.resource) - orderOf(b.resource) || a.resource.id.localeCompare(b.resource.id),
   );
   const prompts = ofKind(selection.selected, "prompt");
+  const systemPrompts = ofKind(selection.selected, "system_prompt").toSorted(
+    (a, b) => orderOf(a.resource) - orderOf(b.resource) || a.resource.id.localeCompare(b.resource.id),
+  );
   return (
     <div className="grid grid-cols-[minmax(0,1fr)] gap-6">
       <div className="flex flex-wrap items-center gap-2 text-sm">
@@ -171,7 +175,7 @@ export function SelectionView({
         )}
         <span className="ml-auto text-xs text-muted-foreground">
           {servers.length} servers · {skills.length} skills · {instructions.length} instructions · {prompts.length}{" "}
-          prompts
+          prompts{systemPrompts.length === 0 ? "" : ` · ${systemPrompts.length} system prompt edits`}
         </span>
       </div>
       {selection.issues.length === 0 ? null : (
@@ -233,6 +237,36 @@ export function SelectionView({
           </Card>
         </Section>
       )}
+      {(["base", "host"] as const).map((target) => {
+        const edits = systemPrompts.filter(
+          (entry) =>
+            Resource.ResourceSpec.guards.SystemPrompt(entry.resource.spec) && entry.resource.spec.target === target,
+        );
+        return edits.length === 0 ? null : (
+          <Section
+            key={target}
+            title={`System prompt edits: ${targetLabels[target].toLowerCase()}`}
+            count={`${edits.length}, applied by agx launchers in this order`}
+          >
+            <Card className="gap-0 divide-y py-0">
+              {edits.map((entry) => (
+                <Row
+                  key={entry.resource.id}
+                  entry={entry}
+                  state="on"
+                  names={names}
+                  control={control}
+                  detail={
+                    Resource.ResourceSpec.guards.SystemPrompt(entry.resource.spec)
+                      ? modeLabels[entry.resource.spec.mode]
+                      : undefined
+                  }
+                />
+              ))}
+            </Card>
+          </Section>
+        );
+      })}
       {prompts.length === 0 ? null : (
         <Section title="Prompts" count={prompts.length}>
           <Card className="gap-0 divide-y py-0">

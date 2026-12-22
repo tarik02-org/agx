@@ -12,6 +12,7 @@ import (
 	"github.com/tarik02-org/agx/internal/mcpinstructions"
 	"github.com/tarik02-org/agx/internal/mcpruntime"
 	"github.com/tarik02-org/agx/internal/mcpskills"
+	"github.com/tarik02-org/agx/internal/mcpsysprompts"
 )
 
 const (
@@ -34,19 +35,20 @@ type watches struct {
 // skillWatch is a server definition a launch uses, as skillDefinition keys it, and that launch's
 // endpoint and life, together with which served content launches read from it.
 type skillWatch struct {
-	id           config.ID
-	definition   config.MCPServer
-	endpoint     *mcpruntime.Endpoint
-	life         context.Context
-	skills       bool
-	instructions bool
+	id            config.ID
+	definition    config.MCPServer
+	endpoint      *mcpruntime.Endpoint
+	life          context.Context
+	skills        bool
+	instructions  bool
+	systemPrompts bool
 }
 
 // targets lists, by the key their fetches use, the server definitions serving skills or
 // instructions that running launches use, each with an endpoint of one of those launches.
 func (f *Fetcher) targets() map[string]skillWatch {
 	targets := map[string]skillWatch{}
-	add := func(use Use, id config.ID, skills, instructions bool) {
+	add := func(use Use, id config.ID, skills, instructions, systemPrompts bool) {
 		endpoint := use.Endpoints[id]
 		if endpoint == nil {
 			return
@@ -60,14 +62,18 @@ func (f *Fetcher) targets() map[string]skillWatch {
 		target.life = use.Life
 		target.skills = target.skills || skills
 		target.instructions = target.instructions || instructions
+		target.systemPrompts = target.systemPrompts || systemPrompts
 		targets[key] = target
 	}
 	for _, use := range f.uses() {
 		for _, id := range use.Snapshot.MCPSkillServers() {
-			add(use, id, true, false)
+			add(use, id, true, false, false)
 		}
 		for _, id := range use.Snapshot.MCPInstructionsServers() {
-			add(use, id, false, true)
+			add(use, id, false, true, false)
+		}
+		for _, id := range use.Snapshot.MCPSystemPromptServers() {
+			add(use, id, false, false, true)
 		}
 	}
 	return targets
@@ -116,6 +122,7 @@ func (f *Fetcher) Stop() {
 func (f *Fetcher) watch(ctx context.Context, key string, id config.ID, definition config.MCPServer) {
 	store := mcpskills.NewStore(f.cache)
 	instructions := mcpinstructions.NewStore(f.cache)
+	systemPrompts := mcpsysprompts.NewStore(f.cache)
 	var mu sync.Mutex
 	var settle *time.Timer
 	defer func() {
@@ -136,6 +143,17 @@ func (f *Fetcher) watch(ctx context.Context, key string, id config.ID, definitio
 			go func() {
 				for {
 					done, started := f.fetchInstructions(target.life, instructions, id, definition, target.endpoint)
+					<-done
+					if started {
+						return
+					}
+				}
+			}()
+		}
+		if target.systemPrompts {
+			go func() {
+				for {
+					done, started := f.fetchSystemPrompts(target.life, systemPrompts, id, definition, target.endpoint)
 					<-done
 					if started {
 						return
@@ -181,7 +199,7 @@ func (f *Fetcher) watch(ctx context.Context, key string, id config.ID, definitio
 				streamed = true
 			},
 			Changed:            changed,
-			AllowWithoutSkills: target.instructions,
+			AllowWithoutSkills: target.instructions || target.systemPrompts,
 		}.Listen(ctx, client, mcpclient.URL)
 		closeClient()
 		wait := retry

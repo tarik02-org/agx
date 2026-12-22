@@ -153,11 +153,22 @@ func (p *protocol) open(
 		return false, nil
 	}
 	changed := p.addServers(r, params, l, v, caps)
+	p.mu.Lock()
+	systemPrompt := caps.systemPrompt && !p.rejected
+	p.mu.Unlock()
+	if editClientPrompt(r, params, l) {
+		changed = true
+	}
+	instructions, override := l.Instructions, ""
+	// A continued session keeps the prompt it has.
+	if opening != continued && relay.HasBaseEdits(l) {
+		instructions, override = baseEdits(r, params, l, instructions, systemPrompt && caps.systemPromptOverride)
+	}
 	// Without a system prompt, a new session reads the instructions in its first prompt; a forked
 	// or continued one has them in its history.
 	pending := ""
 	if opening == created {
-		pending = l.Instructions
+		pending = instructions
 	}
 	settle := func(response relay.Response, pending string) relay.Answer {
 		id := named
@@ -176,18 +187,15 @@ func (p *protocol) open(
 		}
 		return relay.Answer{}
 	}
-	p.mu.Lock()
-	systemPrompt := caps.systemPrompt && !p.rejected
-	p.mu.Unlock()
-	if l.Instructions != "" && !systemPrompt && caps.antigravityPrompt {
-		addAntigravityPrompt(params, l.Instructions)
+	if instructions != "" && !systemPrompt && caps.antigravityPrompt {
+		addAntigravityPrompt(params, instructions)
 		return true, func(response relay.Response) relay.Answer { return settle(response, "") }
 	}
-	if l.Instructions == "" || !systemPrompt {
+	if instructions == "" && override == "" || !systemPrompt {
 		return changed, func(response relay.Response) relay.Answer { return settle(response, pending) }
 	}
 	without := slices.Clone(*params)
-	addSystemPrompt(params, l.Instructions)
+	addSystemPrompt(params, instructions, override)
 	return true, func(response relay.Response) relay.Answer {
 		if !invalidParams(response) {
 			return settle(response, "")
@@ -319,14 +327,22 @@ func executable() (string, error) {
 }
 
 // addSystemPrompt appends instructions to the request's system prompt, keeping the client's
-// mode and content first, or asks for an append when the client sent none.
-func addSystemPrompt(params *relay.Object, instructions string) {
+// mode and content first, or asks for an append when the client sent none. A base replacement,
+// override, comes first and asks for an override.
+func addSystemPrompt(params *relay.Object, instructions, override string) {
 	prompt, ok := params.Object("systemPrompt")
 	if !ok {
 		prompt = relay.Object{{Key: "mode", Value: relay.Encode("append")}}
 	}
 	content, _ := prompt.Array("content")
-	prompt.Set("content", relay.EncodeArray(append(content, text(instructions))))
+	if override != "" {
+		prompt.Set("mode", relay.Encode("override"))
+		content = append([]json.RawMessage{text(override)}, content...)
+	}
+	if instructions != "" {
+		content = append(content, text(instructions))
+	}
+	prompt.Set("content", relay.EncodeArray(content))
 	params.Set("systemPrompt", prompt.Marshal())
 }
 

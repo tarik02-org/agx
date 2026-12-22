@@ -119,6 +119,9 @@ const (
 	// LaunchServiceAttachLaunchProcedure is the fully-qualified name of the LaunchService's
 	// AttachLaunch RPC.
 	LaunchServiceAttachLaunchProcedure = "/agx.v1.LaunchService/AttachLaunch"
+	// LaunchServicePlanThreadSystemPromptProcedure is the fully-qualified name of the LaunchService's
+	// PlanThreadSystemPrompt RPC.
+	LaunchServicePlanThreadSystemPromptProcedure = "/agx.v1.LaunchService/PlanThreadSystemPrompt"
 	// ResourceServiceResolveResourcesProcedure is the fully-qualified name of the ResourceService's
 	// ResolveResources RPC.
 	ResourceServiceResolveResourcesProcedure = "/agx.v1.ResourceService/ResolveResources"
@@ -749,6 +752,9 @@ type LaunchServiceClient interface {
 	// so the launch serves again under its ID and grant: after a restart, an upgrade, or a crash.
 	// Attaching a launch the daemon holds changes nothing; a revoked launch cannot come back.
 	AttachLaunch(context.Context, *connect.Request[v1.AttachLaunchRequest]) (*connect.Response[v1.AttachLaunchResponse], error)
+	// Plans the base system prompt edits of a thread launch for the thread's model, once its
+	// request names it, capturing the harness's default prompt when the edits need it.
+	PlanThreadSystemPrompt(context.Context, *connect.Request[v1.PlanThreadSystemPromptRequest]) (*connect.Response[v1.PlanThreadSystemPromptResponse], error)
 }
 
 // NewLaunchServiceClient constructs a client for the agx.v1.LaunchService service. By default, it
@@ -810,19 +816,26 @@ func NewLaunchServiceClient(httpClient connect.HTTPClient, baseURL string, opts 
 			connect.WithSchema(launchServiceMethods.ByName("AttachLaunch")),
 			connect.WithClientOptions(opts...),
 		),
+		planThreadSystemPrompt: connect.NewClient[v1.PlanThreadSystemPromptRequest, v1.PlanThreadSystemPromptResponse](
+			httpClient,
+			baseURL+LaunchServicePlanThreadSystemPromptProcedure,
+			connect.WithSchema(launchServiceMethods.ByName("PlanThreadSystemPrompt")),
+			connect.WithClientOptions(opts...),
+		),
 	}
 }
 
 // launchServiceClient implements LaunchServiceClient.
 type launchServiceClient struct {
-	recordLaunch        *connect.Client[v1.RecordLaunchRequest, v1.RecordLaunchResponse]
-	prepareLaunch       *connect.Client[v1.PrepareLaunchRequest, v1.PrepareLaunchResponse]
-	renewLaunch         *connect.Client[v1.RenewLaunchRequest, v1.RenewLaunchResponse]
-	finishLaunch        *connect.Client[v1.FinishLaunchRequest, v1.FinishLaunchResponse]
-	revokeLaunch        *connect.Client[v1.RevokeLaunchRequest, v1.RevokeLaunchResponse]
-	resolveThread       *connect.Client[v1.ResolveThreadRequest, v1.ResolveThreadResponse]
-	prepareThreadLaunch *connect.Client[v1.PrepareThreadLaunchRequest, v1.PrepareThreadLaunchResponse]
-	attachLaunch        *connect.Client[v1.AttachLaunchRequest, v1.AttachLaunchResponse]
+	recordLaunch           *connect.Client[v1.RecordLaunchRequest, v1.RecordLaunchResponse]
+	prepareLaunch          *connect.Client[v1.PrepareLaunchRequest, v1.PrepareLaunchResponse]
+	renewLaunch            *connect.Client[v1.RenewLaunchRequest, v1.RenewLaunchResponse]
+	finishLaunch           *connect.Client[v1.FinishLaunchRequest, v1.FinishLaunchResponse]
+	revokeLaunch           *connect.Client[v1.RevokeLaunchRequest, v1.RevokeLaunchResponse]
+	resolveThread          *connect.Client[v1.ResolveThreadRequest, v1.ResolveThreadResponse]
+	prepareThreadLaunch    *connect.Client[v1.PrepareThreadLaunchRequest, v1.PrepareThreadLaunchResponse]
+	attachLaunch           *connect.Client[v1.AttachLaunchRequest, v1.AttachLaunchResponse]
+	planThreadSystemPrompt *connect.Client[v1.PlanThreadSystemPromptRequest, v1.PlanThreadSystemPromptResponse]
 }
 
 // RecordLaunch calls agx.v1.LaunchService.RecordLaunch.
@@ -865,6 +878,11 @@ func (c *launchServiceClient) AttachLaunch(ctx context.Context, req *connect.Req
 	return c.attachLaunch.CallUnary(ctx, req)
 }
 
+// PlanThreadSystemPrompt calls agx.v1.LaunchService.PlanThreadSystemPrompt.
+func (c *launchServiceClient) PlanThreadSystemPrompt(ctx context.Context, req *connect.Request[v1.PlanThreadSystemPromptRequest]) (*connect.Response[v1.PlanThreadSystemPromptResponse], error) {
+	return c.planThreadSystemPrompt.CallUnary(ctx, req)
+}
+
 // LaunchServiceHandler is an implementation of the agx.v1.LaunchService service.
 type LaunchServiceHandler interface {
 	// Management-authorized, idempotent history reporting, independent of active leases.
@@ -882,6 +900,9 @@ type LaunchServiceHandler interface {
 	// so the launch serves again under its ID and grant: after a restart, an upgrade, or a crash.
 	// Attaching a launch the daemon holds changes nothing; a revoked launch cannot come back.
 	AttachLaunch(context.Context, *connect.Request[v1.AttachLaunchRequest]) (*connect.Response[v1.AttachLaunchResponse], error)
+	// Plans the base system prompt edits of a thread launch for the thread's model, once its
+	// request names it, capturing the harness's default prompt when the edits need it.
+	PlanThreadSystemPrompt(context.Context, *connect.Request[v1.PlanThreadSystemPromptRequest]) (*connect.Response[v1.PlanThreadSystemPromptResponse], error)
 }
 
 // NewLaunchServiceHandler builds an HTTP handler from the service implementation. It returns the
@@ -939,6 +960,12 @@ func NewLaunchServiceHandler(svc LaunchServiceHandler, opts ...connect.HandlerOp
 		connect.WithSchema(launchServiceMethods.ByName("AttachLaunch")),
 		connect.WithHandlerOptions(opts...),
 	)
+	launchServicePlanThreadSystemPromptHandler := connect.NewUnaryHandler(
+		LaunchServicePlanThreadSystemPromptProcedure,
+		svc.PlanThreadSystemPrompt,
+		connect.WithSchema(launchServiceMethods.ByName("PlanThreadSystemPrompt")),
+		connect.WithHandlerOptions(opts...),
+	)
 	return "/agx.v1.LaunchService/", http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
 		switch r.URL.Path {
 		case LaunchServiceRecordLaunchProcedure:
@@ -957,6 +984,8 @@ func NewLaunchServiceHandler(svc LaunchServiceHandler, opts ...connect.HandlerOp
 			launchServicePrepareThreadLaunchHandler.ServeHTTP(w, r)
 		case LaunchServiceAttachLaunchProcedure:
 			launchServiceAttachLaunchHandler.ServeHTTP(w, r)
+		case LaunchServicePlanThreadSystemPromptProcedure:
+			launchServicePlanThreadSystemPromptHandler.ServeHTTP(w, r)
 		default:
 			http.NotFound(w, r)
 		}
@@ -996,6 +1025,10 @@ func (UnimplementedLaunchServiceHandler) PrepareThreadLaunch(context.Context, *c
 
 func (UnimplementedLaunchServiceHandler) AttachLaunch(context.Context, *connect.Request[v1.AttachLaunchRequest]) (*connect.Response[v1.AttachLaunchResponse], error) {
 	return nil, connect.NewError(connect.CodeUnimplemented, errors.New("agx.v1.LaunchService.AttachLaunch is not implemented"))
+}
+
+func (UnimplementedLaunchServiceHandler) PlanThreadSystemPrompt(context.Context, *connect.Request[v1.PlanThreadSystemPromptRequest]) (*connect.Response[v1.PlanThreadSystemPromptResponse], error) {
+	return nil, connect.NewError(connect.CodeUnimplemented, errors.New("agx.v1.LaunchService.PlanThreadSystemPrompt is not implemented"))
 }
 
 // ResourceServiceClient is a client for the agx.v1.ResourceService service.

@@ -36,6 +36,9 @@ func Write(ctx context.Context, db *sql.DB, local *config.Local) (int64, error) 
 	if previous.Revision != local.Revision {
 		return 0, config.ErrConflict
 	}
+	if err := unstored(local.Document); err != nil {
+		return 0, err
+	}
 	if err := q.EnsureConfigRevision(ctx); err != nil {
 		return 0, err
 	}
@@ -113,4 +116,39 @@ func Revision(db *sql.DB) string {
 		return "error:" + err.Error()
 	}
 	return fmt.Sprint(revision)
+}
+
+// errSystemPrompts refuses system prompt edits, which local configuration does not store.
+var errSystemPrompts = errors.New(
+	"local configuration cannot hold system prompt edits; define and select them in a YAML fragment",
+)
+
+// unstored finds what local configuration cannot store in a document: system prompt edits, as
+// top-level definitions or in the selections of scopes, bundles and harness definitions.
+func unstored(document map[string]any) error {
+	if _, ok := document[string(config.KindSystemPrompts)]; ok {
+		return errSystemPrompts
+	}
+	selects := func(selection any) bool {
+		_, ok := localObject(selection)[string(config.KindSystemPrompts)]
+		return ok
+	}
+	for _, scope := range localArray(document["scopes"]) {
+		s := localObject(scope)
+		if selects(s["add"]) || selects(s["remove"]) {
+			return errSystemPrompts
+		}
+	}
+	for _, bundle := range localObject(document["bundles"]) {
+		if selects(bundle) {
+			return errSystemPrompts
+		}
+	}
+	for _, harness := range localObject(document["harnesses"]) {
+		h := localObject(harness)
+		if selects(h["add"]) || selects(h["remove"]) {
+			return errSystemPrompts
+		}
+	}
+	return nil
 }
