@@ -30,7 +30,7 @@ A private repository names a credential and is fetched over HTTP(S) only.
 Local sources keep their skills in agx hub instead of a repository.
 
 - Create a skill from the `SKILL.md` template, or fork any version of any source's skill into one, then edit its files in the browser.
-- Every save is a version (author, message, files in the blob store), checked with the same `SKILL.md` rules as an import.
+- Every save is a version (author, optional message, files in the blob store), checked with the same `SKILL.md` rules as an import.
 - History, comparing two versions and rolling back (a new version equal to an old one) work per skill.
 
 ### Forks

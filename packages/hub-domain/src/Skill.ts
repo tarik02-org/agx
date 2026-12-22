@@ -150,7 +150,7 @@ export type VersionAuthor = typeof VersionAuthor.Type;
 
 /**
  * Every skill version one commit of a source produced. A local source's commits are its saves: agx hub names them by a
- * SHA-256, and each records its author and message.
+ * SHA-256, and each records its author and, when given, a message.
  */
 export const SkillImport = Schema.Struct({
   commit: CommitSha,
@@ -159,7 +159,7 @@ export const SkillImport = Schema.Struct({
   importedAt: Schema.DateTimeUtcFromString,
   /** Who saved it; `null` for Git imports. */
   author: Schema.NullOr(VersionAuthor),
-  /** The save's message; `null` for Git imports. */
+  /** The save's message; `null` for a save without one and for Git imports. */
   message: Schema.NullOr(Schema.String),
   skills: Schema.Array(SkillVersion),
   problems: Schema.Array(ImportProblem),
@@ -375,7 +375,7 @@ export type DraftFile = typeof DraftFile.Type;
 export const SaveSkill = Schema.Struct({
   /** The commit whose version of the skill the edit started from; the save fails when the skill changed since. */
   baseCommit: CommitSha,
-  message: VersionMessage,
+  message: Schema.optional(VersionMessage),
   files: Schema.Array(DraftFile),
   /**
    * For a fork: the upstream commit whose changes this version takes in, which becomes its fork point. Left out, the

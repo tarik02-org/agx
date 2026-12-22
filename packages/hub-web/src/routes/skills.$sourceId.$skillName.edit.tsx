@@ -5,7 +5,7 @@ import * as Duration from "effect/Duration";
 import * as Effect from "effect/Effect";
 import * as Option from "effect/Option";
 import * as Schema from "effect/Schema";
-import { CircleAlert, GitCompare, GitMerge, History, RotateCcw, Save, Trash2, X } from "lucide-react";
+import { ChevronDown, CircleAlert, GitCompare, GitMerge, History, RotateCcw, Trash2, X } from "lucide-react";
 import { useEffect, useMemo, useRef, useState } from "react";
 import type { ReactNode } from "react";
 import type { GitStatus } from "@pierre/trees";
@@ -18,9 +18,9 @@ import * as Skills from "#/api/Skills.ts";
 import { ConfirmDialog } from "#/components/confirm.tsx";
 import { LoadAlert } from "#/components/errors.tsx";
 import { pathsOf, SkillFiles } from "#/components/skill-files.tsx";
-import { filled, formSchema, showOnField, submitHandler, useAppForm } from "#/components/form.tsx";
+import { formSchema, showOnField, submitHandler, useAppForm } from "#/components/form.tsx";
 import { formatDate, Loading, PageHeader, pageTitle } from "#/components/page.tsx";
-import { RouteDialog, useSearchDialogs } from "#/components/route-dialog.tsx";
+import { useSearchDialogs } from "#/components/route-dialog.tsx";
 import { LeaveGuard } from "#/components/leave-guard.tsx";
 import { SkillDiff } from "#/components/lazy-code.tsx";
 import { skillLabel } from "#/components/skill-name.tsx";
@@ -29,7 +29,7 @@ import { CommitLabel } from "#/components/skills.tsx";
 import { Alert, AlertDescription, AlertTitle } from "#/components/ui/alert.tsx";
 import { Badge } from "#/components/ui/badge.tsx";
 import { Button } from "#/components/ui/button.tsx";
-import { DialogBody, DialogHeader, DialogTitle } from "#/components/ui/dialog.tsx";
+import { Popover, PopoverContent, PopoverTitle, PopoverTrigger } from "#/components/ui/popover.tsx";
 import { Tabs, TabsList, TabsTrigger } from "#/components/ui/tabs.tsx";
 import { changesBetween, draftFilesOf, filesOf, rebased, takeAll, takeOne, withFile } from "#/lib/skill-files.ts";
 import type { Files } from "#/lib/skill-files.ts";
@@ -38,8 +38,6 @@ const View = Schema.Literals(["files", "changes", "upstream"]);
 const decodeView = Schema.decodeUnknownOption(View);
 
 const EditDialogs = Schema.Struct({
-  /** The save dialog is open. */
-  save: Schema.optional(Schema.Literal("version")),
   /** The confirmation of discarding every unsaved change is open. */
   discard: Schema.optional(Schema.Literal("changes")),
 });
@@ -416,16 +414,31 @@ function Editor({
               Close
             </Button>
           )}
-          <Button
-            disabled={!dirty}
-            onClick={() => {
-              checkSkillMd();
-              openDialog({ save: "version" });
+          <Popover
+            onOpenChange={(open) => {
+              if (open) {
+                checkSkillMd();
+              }
             }}
           >
-            <Save />
-            Save…
-          </Button>
+            <PopoverTrigger render={<Button disabled={!dirty} />}>
+              Save
+              <ChevronDown />
+            </PopoverTrigger>
+            <PopoverContent align="end" className="w-96 max-w-[calc(100vw-2rem)] p-4">
+              <SaveVersion
+                sourceId={sourceId}
+                skillName={skillName}
+                session={session}
+                problems={problems}
+                checking={validate.isPending}
+                onSaved={() => {
+                  saved.current = true;
+                  return draftsRuntime.runPromise(Drafts.discard(sourceId, skillName)).catch(() => undefined);
+                }}
+              />
+            </PopoverContent>
+          </Popover>
         </>,
       )}
       <div className="grid min-w-0 gap-4">
@@ -540,21 +553,6 @@ function Editor({
           </div>
         ) : null}
 
-        <RouteDialog value={search.save} onClose={closeDialog} className="sm:max-w-lg">
-          {() => (
-            <SaveVersion
-              sourceId={sourceId}
-              skillName={skillName}
-              session={session}
-              problems={problems}
-              checking={validate.isPending}
-              onSaved={() => {
-                saved.current = true;
-                return draftsRuntime.runPromise(Drafts.discard(sourceId, skillName)).catch(() => undefined);
-              }}
-            />
-          )}
-        </RouteDialog>
         <ConfirmDialog
           value={search.discard === "changes" && dirty ? session : undefined}
           onClose={closeDialog}
@@ -614,11 +612,9 @@ function ProblemsAlert({ problems }: { readonly problems: ReadonlyArray<string> 
   );
 }
 
-const SaveForm = formSchema({ message: Schema.String, markMerged: Schema.Boolean }, (value) => [
-  [["message"], filled(value.message), "Describe the change"],
-]);
+const SaveForm = formSchema({ message: Schema.String, markMerged: Schema.Boolean }, () => []);
 
-/** Saves the draft as a new version, with a message; for a fork, optionally recording the upstream taken. */
+/** Saves the draft as a new version, optionally with a message and, for a fork, the upstream taken. */
 function SaveVersion({
   sourceId,
   skillName,
@@ -639,15 +635,17 @@ function SaveVersion({
   const navigate = Route.useNavigate();
   const save = useMutation({
     meta: { error: { title: "Could not save" } },
-    mutationFn: (value: typeof SaveForm.Type) =>
-      runtime.runPromise(
+    mutationFn: (value: typeof SaveForm.Type) => {
+      const message = value.message.trim();
+      return runtime.runPromise(
         Skills.save(sourceId, skillName, {
           baseCommit: session.base.version.commit,
-          message: value.message.trim(),
+          message: message === "" ? undefined : message,
           files: draftFilesOf(session.draft),
           originCommit: value.markMerged && session.taken !== null ? session.taken : undefined,
         }),
-      ),
+      );
+    },
     // Not `meta.invalidates`: refreshing first would move the open editor's base under its draft before `onSaved`
     // lets go of it.
     onSuccess: () =>
@@ -663,34 +661,31 @@ function SaveVersion({
     onSubmit: ({ value, formApi }) => save.mutateAsync(value).then(() => undefined, showOnField(formApi, {})),
   });
   return (
-    <form className="contents" noValidate onSubmit={submitHandler(form)}>
-      <DialogHeader
-        actions={
-          <form.AppForm>
-            <form.SubmitButton pendingLabel="Saving…" disabled={checking || problems.length > 0}>
-              Save version
-            </form.SubmitButton>
-          </form.AppForm>
-        }
-      >
-        <DialogTitle>Save a new version</DialogTitle>
-      </DialogHeader>
-      <DialogBody>
-        {problems.length === 0 ? null : <ProblemsAlert problems={problems} />}
-        <form.AppField name="message">
-          {(field) => <field.TextField label="Message" placeholder="What changed, and why" maxLength={500} autoFocus />}
+    <form className="grid gap-4" noValidate onSubmit={submitHandler(form)}>
+      <PopoverTitle>Save a new version</PopoverTitle>
+      {problems.length === 0 ? null : <ProblemsAlert problems={problems} />}
+      <form.AppField name="message">
+        {(field) => <field.TextField label="Message" placeholder="What changed? (optional)" maxLength={500} />}
+      </form.AppField>
+      {session.taken === null ? null : (
+        <form.AppField name="markMerged">
+          {(field) => (
+            <field.SwitchField
+              label={`Record upstream ${session.taken?.slice(0, 12) ?? ""} as merged`}
+              description="The fork point moves there, so the fork shows upstream changed only when it moves again."
+            />
+          )}
         </form.AppField>
-        {session.taken === null ? null : (
-          <form.AppField name="markMerged">
-            {(field) => (
-              <field.SwitchField
-                label={`Record upstream ${session.taken?.slice(0, 12) ?? ""} as merged`}
-                description="The fork point moves there, so the fork shows upstream changed only when it moves again."
-              />
-            )}
-          </form.AppField>
-        )}
-      </DialogBody>
+      )}
+      <form.AppForm>
+        <form.SubmitButton
+          className="justify-self-end"
+          pendingLabel="Saving…"
+          disabled={checking || problems.length > 0}
+        >
+          Save version
+        </form.SubmitButton>
+      </form.AppForm>
     </form>
   );
 }

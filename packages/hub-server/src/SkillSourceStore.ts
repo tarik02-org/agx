@@ -95,7 +95,7 @@ export class SkillSourceStore extends Context.Service<
     ) => Effect.Effect<void, Database.DatabaseError>;
     /** Records a commit saved to a local source. */
     readonly insertLocalCommit: (
-      key: CommitKey & { readonly author: Skill.VersionAuthor; readonly message: string },
+      key: CommitKey & { readonly author: Skill.VersionAuthor; readonly message: string | null },
     ) => Effect.Effect<void, Database.DatabaseError>;
     readonly removeImport: (key: CommitKey) => Effect.Effect<void, Database.DatabaseError>;
     /** Holds the source's advisory lock until the transaction ends, waiting for it. */

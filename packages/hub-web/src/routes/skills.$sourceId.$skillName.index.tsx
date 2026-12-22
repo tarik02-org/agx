@@ -499,7 +499,7 @@ function HistoryView({
 
 const versionChoice = (entry: Skill.SkillHistoryEntry) => ({
   value: entry.commit,
-  label: `${entry.commit.slice(0, 12)} · ${entry.message ?? entry.resolvedRef}`,
+  label: `${entry.commit.slice(0, 12)} · ${entry.message ?? entry.author?.name ?? entry.resolvedRef}`,
   detail: formatDate(entry.at),
 });
 
