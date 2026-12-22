@@ -148,7 +148,6 @@ export function SecretForm({
             autoComplete="off"
             className="min-w-full flex-1 sm:min-w-48"
             inputClassName="font-mono"
-            description="Sent as Authorization: Bearer …; encrypted at rest and never shown again."
             autoFocus
           />
         )}
