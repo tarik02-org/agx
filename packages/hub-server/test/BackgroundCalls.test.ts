@@ -2246,10 +2246,23 @@ describe("background calls: leases, reliability, limits, restart recovery, and c
           )).structuredContent,
         );
 
-        // Drive through all 4 exponential settle retries (1s + 2s + 4s + 8s = 15s) plus past the 30s lease.
-        for (const step of ["1 second", "2 seconds", "4 seconds", "8 seconds", "35 seconds"] as const) {
+        // The call settles in a fiber of its own: each retry must be asleep before the clock moves past it.
+        const attempted = Effect.fnUntraced(function* (count: number) {
+          for (let poll = 0; poll < 500; poll++) {
+            if ((yield* Ref.get(settleAttempts)) >= count) {
+              return;
+            }
+            yield* pollPause;
+          }
+          return yield* Effect.die(`Expected ${count} settle attempts, got ${yield* Ref.get(settleAttempts)}`);
+        });
+        // Drive through all 4 exponential settle retries, then past the 30s lease.
+        yield* attempted(1);
+        for (const [index, step] of (["1 second", "2 seconds", "4 seconds", "8 seconds"] as const).entries()) {
           yield* TestClock.adjust(step);
+          yield* attempted(index + 2);
         }
+        yield* TestClock.adjust("35 seconds");
 
         // First sweep: settle attempt #6 still fails, so `failExpiredLeases` MUST exclude this call (never overwrite with "restarted").
         const firstSweep = yield* bg.sweepOnce;
