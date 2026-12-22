@@ -93,6 +93,7 @@ export function SecretForm({
   connection = defaultConnection,
   kind,
   onDone = () => undefined,
+  onCancel,
   submit,
   invalidates = [],
 }: {
@@ -100,6 +101,8 @@ export function SecretForm({
   readonly connection?: Resource.ConnectionName;
   readonly kind: "bearer" | "headers";
   readonly onDone?: (() => void) | undefined;
+  /** Shows a Cancel button beside the save. */
+  readonly onCancel?: (() => void) | undefined;
   readonly submit?: ((payload: Credential.PersonalSecretInput) => Promise<Credential.ServerConnections>) | undefined;
   /** What else the save changes, beyond the connections. */
   readonly invalidates?: ReadonlyArray<QueryKey> | undefined;
@@ -128,14 +131,22 @@ export function SecretForm({
         .mutateAsync(Credential.PersonalSecretInput.cases.Headers.make({ headers: headersOf(value.headers) }))
         .then(onDone, () => undefined),
   });
+  const cancel =
+    onCancel === undefined ? null : (
+      <Button type="button" variant="ghost" onClick={onCancel}>
+        Cancel
+      </Button>
+    );
   return kind === "bearer" ? (
-    <form className="grid gap-3" noValidate onSubmit={submitHandler(tokenForm)}>
+    <form className="flex max-w-2xl flex-wrap items-start gap-2 py-1" noValidate onSubmit={submitHandler(tokenForm)}>
       <tokenForm.AppField name="token">
         {(field) => (
           <field.TextField
-            label="Token"
+            aria-label="Token"
+            placeholder="Paste a token"
             type="password"
             autoComplete="off"
+            className="min-w-full flex-1 sm:min-w-48"
             inputClassName="font-mono"
             description="Sent as Authorization: Bearer …; encrypted at rest and never shown again."
             autoFocus
@@ -143,19 +154,19 @@ export function SecretForm({
         )}
       </tokenForm.AppField>
       <tokenForm.AppForm>
-        <tokenForm.SubmitButton className="w-fit" pendingLabel="Saving…">
-          Save token
-        </tokenForm.SubmitButton>
+        <tokenForm.SubmitButton pendingLabel="Saving…">Save token</tokenForm.SubmitButton>
       </tokenForm.AppForm>
+      {cancel}
     </form>
   ) : (
-    <form className="grid gap-3" noValidate onSubmit={submitHandler(headersForm)}>
+    <form className="grid max-w-2xl gap-3" noValidate onSubmit={submitHandler(headersForm)}>
       <headersForm.AppField name="headers">{() => <HeadersField />}</headersForm.AppField>
-      <headersForm.AppForm>
-        <headersForm.SubmitButton className="w-fit" pendingLabel="Saving…">
-          Save headers
-        </headersForm.SubmitButton>
-      </headersForm.AppForm>
+      <div className="flex gap-2">
+        <headersForm.AppForm>
+          <headersForm.SubmitButton pendingLabel="Saving…">Save headers</headersForm.SubmitButton>
+        </headersForm.AppForm>
+        {cancel}
+      </div>
     </form>
   );
 }
@@ -242,7 +253,8 @@ const signingIn = (signIn: SignIn, name: Resource.ConnectionName, method?: strin
 
 /**
  * The actions of the personal methods for the user's connection of `name` (made by its first sign-in or saved secret):
- * a sign-in button per OAuth method, an enter-or-replace toggle per secret method. Without a `name` yet (one being
+ * a sign-in button per OAuth method, an enter-or-replace button per secret method, gone while its form is open (the
+ * form has its own Cancel). Without a `name` yet (one being
  * typed), `choose` gives it, or nothing while it is not valid.
  */
 function MethodActions({
@@ -262,7 +274,7 @@ function MethodActions({
   readonly returnTo: string;
   readonly signIn: SignIn;
   readonly entering: "bearer" | "headers" | undefined;
-  readonly onEnter: (kind: "bearer" | "headers" | undefined) => void;
+  readonly onEnter: (kind: "bearer" | "headers") => void;
   readonly choose?: () => Resource.ConnectionName | undefined;
   readonly size?: "xs" | "sm";
 }) {
@@ -289,23 +301,23 @@ function MethodActions({
       );
     }
     const kind = method.kind;
-    const open = entering === kind;
+    if (entering === kind) {
+      return null;
+    }
     return (
       <Button
         key={method.key}
         type="button"
         size={size}
-        variant={connected || open ? "outline" : "default"}
+        variant={connected ? "outline" : "default"}
         onClick={() => {
-          if (open) {
-            onEnter(undefined);
-          } else if (name !== undefined || choose() !== undefined) {
+          if (name !== undefined || choose() !== undefined) {
             onEnter(kind);
           }
         }}
       >
         <KeyRound />
-        {open ? "Cancel" : current ? enterLabels[kind].replace : enterLabels[kind].enter}
+        {current ? enterLabels[kind].replace : enterLabels[kind].enter}
       </Button>
     );
   });
@@ -453,18 +465,13 @@ function ConnectionRow({
               size="xs"
             />
           )}
-          {connected && entering !== undefined ? (
-            <Button type="button" size="xs" variant="ghost" onClick={() => setEntering(undefined)}>
-              Cancel
-            </Button>
-          ) : null}
           <DropdownMenu>
             <DropdownMenuTrigger
               render={<Button size="icon-xs" variant="ghost" aria-label={`More for ${connection.name}`} />}
             >
               <MoreHorizontal />
             </DropdownMenuTrigger>
-            <DropdownMenuContent align="end">
+            <DropdownMenuContent align="end" className="w-auto min-w-40">
               {connected
                 ? server.methods.map((method) =>
                     method.kind === "oauth" ? (
@@ -515,6 +522,7 @@ function ConnectionRow({
           connection={connection.name}
           kind={entering}
           onDone={() => setEntering(undefined)}
+          onCancel={() => setEntering(undefined)}
         />
       )}
       {signingIn(signIn, connection.name) ? <SignInStatus signIn={signIn} /> : null}
@@ -624,7 +632,7 @@ function NewConnectionRow({
             choose={choose}
             size="xs"
           />
-          {onCancel === undefined ? null : (
+          {onCancel === undefined || entering !== undefined ? null : (
             <Button
               type="button"
               size="xs"
@@ -649,7 +657,12 @@ function NewConnectionRow({
         </p>
       ) : null}
       {name === undefined || entering === undefined ? null : (
-        <SecretForm resourceId={server.resourceId} connection={name} kind={entering} />
+        <SecretForm
+          resourceId={server.resourceId}
+          connection={name}
+          kind={entering}
+          onCancel={onCancel ?? (() => setEntering(undefined))}
+        />
       )}
       {name !== undefined && signingIn(signIn, name) ? <SignInStatus signIn={signIn} /> : null}
     </Row>
