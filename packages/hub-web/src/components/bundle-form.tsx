@@ -17,7 +17,7 @@ import { filled, formSchema, showOnField, submitHandler, useAppForm } from "#/co
 import { InfoTip } from "#/components/info-tip.tsx";
 import { ItemsField, targetKindOf } from "#/components/items-field.tsx";
 import type { TargetKind } from "#/components/items-field.tsx";
-import { DialogBody, DialogHeader, DialogTitle } from "#/components/ui/dialog.tsx";
+import { DialogBody, DialogCancel, DialogFooter, DialogHeader, DialogTitle } from "#/components/ui/dialog.tsx";
 
 const isSlug = Schema.is(Resource.Slug);
 
@@ -238,10 +238,14 @@ export function BundleForm({
 
   return inDialog ? (
     <form className="contents" noValidate onSubmit={submitHandler(form)}>
-      <DialogHeader actions={submit}>
+      <DialogHeader>
         <DialogTitle>{bundle === undefined ? "New bundle" : `Edit ${bundle.name}`}</DialogTitle>
       </DialogHeader>
       <DialogBody>{fields}</DialogBody>
+      <DialogFooter>
+        <DialogCancel />
+        {submit}
+      </DialogFooter>
     </form>
   ) : (
     <form className="grid gap-4" noValidate onSubmit={submitHandler(form)}>

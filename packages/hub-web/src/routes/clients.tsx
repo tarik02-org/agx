@@ -20,7 +20,14 @@ import { RouteDialog, useSearchDialogs } from "#/components/route-dialog.tsx";
 import { Badge } from "#/components/ui/badge.tsx";
 import { Button } from "#/components/ui/button.tsx";
 import { Card, CardContent, CardHeader, CardTitle } from "#/components/ui/card.tsx";
-import { DialogBody, DialogDescription, DialogHeader, DialogTitle } from "#/components/ui/dialog.tsx";
+import {
+  DialogBody,
+  DialogCancel,
+  DialogDescription,
+  DialogFooter,
+  DialogHeader,
+  DialogTitle,
+} from "#/components/ui/dialog.tsx";
 
 const ClientsSearch = Schema.Struct({
   /** The new-client dialog is open. */
@@ -366,13 +373,6 @@ function ClientSettings({ client, onSaved }: { readonly client: Client.Client | 
             ? "Where you run harnesses; add API tokens to it, or pick it when a harness signs in."
             : `Its slug stays client:${client.slug}, so rules naming it keep matching when you rename it.`
         }
-        actions={
-          <form.AppForm>
-            <form.SubmitButton pendingLabel={client === null ? "Adding…" : "Saving…"}>
-              {client === null ? "Add client" : "Save"}
-            </form.SubmitButton>
-          </form.AppForm>
-        }
       >
         <DialogTitle>{client === null ? "New client" : `Edit ${client.name}`}</DialogTitle>
       </DialogHeader>
@@ -400,6 +400,14 @@ function ClientSettings({ client, onSaved }: { readonly client: Client.Client | 
           {(field) => <field.SwitchField label="Let its harnesses manage agx hub" description={manageHint} />}
         </form.AppField>
       </DialogBody>
+      <DialogFooter>
+        <DialogCancel />
+        <form.AppForm>
+          <form.SubmitButton pendingLabel={client === null ? "Adding…" : "Saving…"}>
+            {client === null ? "Add client" : "Save"}
+          </form.SubmitButton>
+        </form.AppForm>
+      </DialogFooter>
     </form>
   );
 }
@@ -425,7 +433,7 @@ function NewToken({ client, onDone }: { readonly client: Client.Client; readonly
   if (create.data !== undefined) {
     return (
       <>
-        <DialogHeader actions={<Button onClick={onDone}>Done</Button>}>
+        <DialogHeader>
           <DialogTitle>{create.data.token.name}</DialogTitle>
           <DialogDescription>
             Copy the token now: it is shown only once. It acts as you, through {client.name}.
@@ -435,6 +443,9 @@ function NewToken({ client, onDone }: { readonly client: Client.Client; readonly
           <code className="rounded-lg bg-muted p-3 font-mono text-xs break-all select-all">{create.data.secret}</code>
           <CopyButton text={create.data.secret} />
         </DialogBody>
+        <DialogFooter>
+          <Button onClick={onDone}>Done</Button>
+        </DialogFooter>
       </>
     );
   }
@@ -442,11 +453,6 @@ function NewToken({ client, onDone }: { readonly client: Client.Client; readonly
     <form className="contents" noValidate onSubmit={submitHandler(form)}>
       <DialogHeader
         description={`For a harness on ${client.name} that cannot sign in with OAuth; it gets what ${client.name} is set up for.`}
-        actions={
-          <form.AppForm>
-            <form.SubmitButton pendingLabel="Creating…">Create token</form.SubmitButton>
-          </form.AppForm>
-        }
       >
         <DialogTitle>New API token</DialogTitle>
       </DialogHeader>
@@ -455,6 +461,12 @@ function NewToken({ client, onDone }: { readonly client: Client.Client; readonly
           {(field) => <field.TextField label="Name" placeholder="e.g. codex" maxLength={100} autoFocus />}
         </form.AppField>
       </DialogBody>
+      <DialogFooter>
+        <DialogCancel />
+        <form.AppForm>
+          <form.SubmitButton pendingLabel="Creating…">Create token</form.SubmitButton>
+        </form.AppForm>
+      </DialogFooter>
     </form>
   );
 }

@@ -28,7 +28,7 @@ import {
 } from "#/components/oauth-fields.tsx";
 import type { OAuthValues } from "#/components/oauth-fields.tsx";
 import { Alert, AlertDescription, AlertTitle } from "#/components/ui/alert.tsx";
-import { DialogBody, DialogHeader, DialogTitle } from "#/components/ui/dialog.tsx";
+import { DialogBody, DialogCancel, DialogFooter, DialogHeader, DialogTitle } from "#/components/ui/dialog.tsx";
 
 const kindOptions: ReadonlyArray<{ readonly value: Credential.CredentialKind; readonly label: string }> = [
   { value: "bearer", label: "Bearer token" },
@@ -215,16 +215,7 @@ export function SharedCredentialForm({
 
   return (
     <form className="contents" noValidate onSubmit={submitHandler(form)}>
-      <DialogHeader
-        description={description}
-        actions={
-          <form.AppForm>
-            <form.SubmitButton pendingLabel={editing ? "Saving…" : "Creating…"}>
-              {editing ? "Save" : "Create"}
-            </form.SubmitButton>
-          </form.AppForm>
-        }
-      >
+      <DialogHeader description={description}>
         <DialogTitle className="break-words">
           {credential === undefined
             ? personal
@@ -368,6 +359,14 @@ export function SharedCredentialForm({
           }
         </form.Subscribe>
       </DialogBody>
+      <DialogFooter>
+        <DialogCancel />
+        <form.AppForm>
+          <form.SubmitButton pendingLabel={editing ? "Saving…" : "Creating…"}>
+            {editing ? "Save" : "Create"}
+          </form.SubmitButton>
+        </form.AppForm>
+      </DialogFooter>
     </form>
   );
 }

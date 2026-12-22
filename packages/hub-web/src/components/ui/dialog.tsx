@@ -71,13 +71,10 @@ function DialogContent({
 
 function DialogHeader({
   className,
-  actions,
   description,
   children,
   ...props
 }: React.ComponentProps<"div"> & {
-  /** Primary form actions placed beside the close button in the sticky header. */
-  actions?: React.ReactNode;
   /** Explanatory copy tucked into an info icon beside the title, while remaining screen-reader accessible. */
   description?: React.ReactNode;
 }) {
@@ -95,30 +92,13 @@ function DialogHeader({
         <DialogDescription className="sr-only">{description}</DialogDescription>
       </>
     );
-  if (actions === undefined) {
-    return (
-      <div
-        data-slot="dialog-header"
-        className={cn("flex shrink-0 flex-col gap-2 px-4 pt-4 pr-12 pb-3", className)}
-        {...props}
-      >
-        {headerContent}
-      </div>
-    );
-  }
   return (
     <div
       data-slot="dialog-header"
-      className={cn(
-        "grid shrink-0 grid-cols-[minmax(0,1fr)_auto] items-center gap-x-3 gap-y-1.5 border-b px-4 py-3 pr-13 [&>[data-slot=dialog-description]]:col-span-2",
-        className,
-      )}
+      className={cn("flex shrink-0 flex-col gap-2 px-4 pt-4 pr-12 pb-3", className)}
       {...props}
     >
       {headerContent}
-      <div data-slot="dialog-header-actions" className="col-start-2 row-start-1 flex shrink-0 items-center gap-2">
-        {actions}
-      </div>
     </div>
   );
 }
@@ -160,6 +140,11 @@ function DialogFooter({
   );
 }
 
+/** The footer's way out of a form, before its main action: closes the dialog without saving. */
+function DialogCancel() {
+  return <DialogPrimitive.Close render={<Button type="button" variant="outline" />}>Cancel</DialogPrimitive.Close>;
+}
+
 function DialogTitle({ className, ...props }: DialogPrimitive.Title.Props) {
   return (
     <DialogPrimitive.Title
@@ -186,6 +171,7 @@ function DialogDescription({ className, ...props }: DialogPrimitive.Description.
 export {
   Dialog,
   DialogBody,
+  DialogCancel,
   DialogClose,
   DialogContent,
   DialogDescription,

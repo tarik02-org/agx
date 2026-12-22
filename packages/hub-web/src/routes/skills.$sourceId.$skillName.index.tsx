@@ -33,7 +33,7 @@ import {
 import { Badge } from "#/components/ui/badge.tsx";
 import { Button } from "#/components/ui/button.tsx";
 import { Card } from "#/components/ui/card.tsx";
-import { DialogBody, DialogHeader, DialogTitle } from "#/components/ui/dialog.tsx";
+import { DialogBody, DialogCancel, DialogFooter, DialogHeader, DialogTitle } from "#/components/ui/dialog.tsx";
 import { SelectControl } from "#/components/choice.tsx";
 import { Table, TableBody, TableCell, TableHead, TableHeader, TableRow } from "#/components/ui/table.tsx";
 import { Tabs, TabsList, TabsTrigger } from "#/components/ui/tabs.tsx";
@@ -673,11 +673,6 @@ function ForkFields({
             came from and shows when upstream changes.
           </>
         }
-        actions={
-          <form.AppForm>
-            <form.SubmitButton pendingLabel="Forking…">Fork</form.SubmitButton>
-          </form.AppForm>
-        }
       >
         <DialogTitle>Fork {skillLabel(skillName)}</DialogTitle>
       </DialogHeader>
@@ -723,6 +718,12 @@ function ForkFields({
           {(field) => <field.SwitchField label="Create a skill resource for the fork (unless its ID is taken)" />}
         </form.AppField>
       </DialogBody>
+      <DialogFooter>
+        <DialogCancel />
+        <form.AppForm>
+          <form.SubmitButton pendingLabel="Forking…">Fork</form.SubmitButton>
+        </form.AppForm>
+      </DialogFooter>
     </form>
   );
 }

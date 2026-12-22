@@ -1,6 +1,7 @@
 import * as Memory from "@agx-hub/domain/Memory";
 import * as Resource from "@agx-hub/domain/Resource";
 import type * as Client from "@agx-hub/domain/Client";
+import type * as NamedContext from "@agx-hub/domain/NamedContext";
 import * as Selection from "@agx-hub/domain/Selection";
 import { keepPreviousData, useMutation, useQuery } from "@tanstack/react-query";
 import { createFileRoute, Link } from "@tanstack/react-router";
@@ -69,12 +70,25 @@ export const Route = createFileRoute("/memory")({
 const isScope = Schema.is(Memory.Scope);
 const isType = Schema.is(Memory.Type);
 
+/** What names the clients and contexts of places. */
+interface Names {
+  readonly clients: ReadonlyArray<Client.Client>;
+  readonly contexts: ReadonlyArray<NamedContext.NamedContext>;
+}
+
+function useNames(): Names {
+  const clients = useQuery(Api.clients);
+  const contexts = useQuery(Api.contexts);
+  return { clients: clients.data ?? [], contexts: contexts.data ?? [] };
+}
+
 /** Where a memory applies, in words. */
-const placeText = (place: Memory.Place, clients: ReadonlyArray<Client.Client>): string => {
+const placeText = (place: Memory.Place, { clients, contexts }: Names): string => {
   const nameOf = (clientId: string) => clients.find((client) => client.id === clientId)?.name ?? "a client";
   return Memory.Place.match(place, {
     Global: () => "Everywhere",
     Machine: ({ clientId }) => nameOf(clientId),
+    Context: ({ contextId }) => contexts.find(({ id }) => id === contextId)?.name ?? contextId,
     Repo: ({ gitRemote }) => gitRemote,
     Project: ({ clientId, path }) => `${path} on ${nameOf(clientId)}`,
   });
@@ -293,7 +307,7 @@ function MemoryList({
   readonly onDelete: (memory: Memory.Memory) => void;
 }) {
   const memories = useQuery(Api.memories);
-  const clients = useQuery(Api.clients);
+  const names = useNames();
   const all = memories.data ?? [];
   const needle = (search.q ?? "").trim().toLowerCase();
   const scopes = search.scope ?? [];
@@ -303,13 +317,9 @@ function MemoryList({
       (scopes.length === 0 || scopes.includes(Memory.scopeOf(memory.place))) &&
       (types.length === 0 || types.includes(memory.type)) &&
       (needle === "" ||
-        [
-          memory.name,
-          memory.description,
-          memory.body,
-          memory.origin ?? "",
-          placeText(memory.place, clients.data ?? []),
-        ].some((text) => text.toLowerCase().includes(needle))),
+        [memory.name, memory.description, memory.body, memory.origin ?? "", placeText(memory.place, names)].some(
+          (text) => text.toLowerCase().includes(needle),
+        )),
   );
 
   if (memories.isPending) {
@@ -379,7 +389,7 @@ function MemoryList({
                       {typeOptions.find((option) => option.value === memory.type)?.label}
                     </Badge>
                     <Badge variant="outline" className="max-w-full font-normal">
-                      <span className="truncate">{placeText(memory.place, clients.data ?? [])}</span>
+                      <span className="truncate">{placeText(memory.place, names)}</span>
                     </Badge>
                   </div>
                   <TruncatedText text={memory.description} className="mt-1 text-sm" />
@@ -566,7 +576,7 @@ function CatalogText({
 /** A memory's versions, newest first, each of which may be made the current one again. */
 function Versions({ memoryId }: { readonly memoryId: Memory.MemoryId }) {
   const versions = useQuery(Api.memoryVersions(memoryId));
-  const clients = useQuery(Api.clients);
+  const names = useNames();
   const restore = useMutation({
     mutationFn: (version: number) => runtime.runPromise(Memories.restore(memoryId, version)),
     meta: { error: { title: "Could not restore the version" }, invalidates: [Api.keys.memories] },
@@ -588,7 +598,7 @@ function Versions({ memoryId }: { readonly memoryId: Memory.MemoryId }) {
                 {formatDate(version.createdAt)} by {sourceText(version.source)}
               </span>
               <Badge variant="outline" className="font-normal">
-                {placeText(version.place, clients.data ?? [])}
+                {placeText(version.place, names)}
               </Badge>
               {version === current ? (
                 <Badge variant="secondary" className="ml-auto">

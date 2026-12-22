@@ -24,7 +24,7 @@ The app calls the API through `HttpApiClient` on one `ManagedRuntime` (`src/api/
 - Add a component with the shadcn CLI, never by hand: `pnpm dlx shadcn@latest add <name>…` from `packages/hub-web` (`--dry-run --diff <file>` first to replace one). Components import `cn` from the `cn` package, as the registry writes them. Review the diff and fix lint findings at their cause before using it.
 - Fields: `FieldFrame` (on shadcn `Field`, `FieldLabel`, `FieldError`, `FieldDescription`) under every form field component. A slug ID is `field.SlugField`: made from the name, unique against the IDs that exist, locked until unlocked, fixed once saved.
 - Dialog, page or wizard:
-  - a dialog holds a short form or a confirmation: `DialogHeader`, `DialogBody` (the only part that scrolls), `DialogFooter`; a form inside one is `<form className="contents">` so those three stay the dialog's rows;
+  - a dialog holds a short form or a confirmation: `DialogHeader`, `DialogBody` (the only part that scrolls), `DialogFooter` (`DialogCancel`, then the main action: never in the header, beside the close button); a form inside one is `<form className="contents">` so those three stay the dialog's rows;
   - a last optional step of one button (a save's message) is a `Popover` on that button, open state in the component;
   - something with several sections, tabs or a long editor (an MCP server, instructions, a prompt) is a page with its own URL;
   - creating something that needs decisions in order (adding an MCP server) is a stepped page whose step is in the URL.

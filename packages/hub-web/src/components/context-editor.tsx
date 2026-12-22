@@ -26,7 +26,7 @@ import {
 import { InfoTip } from "#/components/info-tip.tsx";
 import { RouteDialog, useSearchDialogs } from "#/components/route-dialog.tsx";
 import { Button } from "#/components/ui/button.tsx";
-import { DialogBody, DialogHeader, DialogTitle } from "#/components/ui/dialog.tsx";
+import { DialogBody, DialogCancel, DialogFooter, DialogHeader, DialogTitle } from "#/components/ui/dialog.tsx";
 import { FieldError } from "#/components/ui/field.tsx";
 
 export const ContextDialogSearch = Schema.Struct({
@@ -155,16 +155,7 @@ export function ContextEditor({
 
   return (
     <form className="contents" noValidate onSubmit={submitHandler(form)}>
-      <DialogHeader
-        description="A named place your rules can target. A session matches the context if any clause holds (all conditions inside one clause must hold)."
-        actions={
-          <form.AppForm>
-            <form.SubmitButton pendingLabel={context === undefined ? "Creating…" : "Saving…"}>
-              {context === undefined ? "Create context" : "Save"}
-            </form.SubmitButton>
-          </form.AppForm>
-        }
-      >
+      <DialogHeader description="A named place your rules can target. A session matches the context if any clause holds (all conditions inside one clause must hold).">
         <DialogTitle>{context === undefined ? "New context" : `Edit ${context.name}`}</DialogTitle>
       </DialogHeader>
       <DialogBody>
@@ -276,6 +267,14 @@ export function ContextEditor({
           )}
         </form.AppField>
       </DialogBody>
+      <DialogFooter>
+        <DialogCancel />
+        <form.AppForm>
+          <form.SubmitButton pendingLabel={context === undefined ? "Creating…" : "Saving…"}>
+            {context === undefined ? "Create context" : "Save"}
+          </form.SubmitButton>
+        </form.AppForm>
+      </DialogFooter>
     </form>
   );
 }
