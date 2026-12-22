@@ -160,8 +160,9 @@ export function usePageCanvas(): HTMLElement | null {
 }
 
 /**
- * The sidebar's content: the organization, the pages, and the signed-in user. Laid out at full width even when
- * collapsed: the sidebar clips it to its icon column, and the text fades, so collapsing slides rather than reflows.
+ * The sidebar's content: the organization, the pages, and the signed-in user. It fills its container, which
+ * stays at full width even when collapsed: the sidebar clips it to its icon column, and the text fades, so collapsing
+ * slides rather than reflows.
  */
 function SidebarContent({
   onSignOut,
@@ -180,8 +181,9 @@ function SidebarContent({
   const nav = navFor(teamMode, (bundles.data?.length ?? 0) > 0);
   const fade = cn("transition-opacity duration-200", collapsed && "pointer-events-none opacity-0");
   return (
-    <div className="flex h-full min-h-0 w-60 flex-col">
-      <Link to="/" className="flex h-14 shrink-0 items-center gap-2 px-4" onClick={onNavigate}>
+    <div className="flex h-full min-h-0 w-full flex-col">
+      {/* Below `lg` the sheet's close button sits over the right end of this row. */}
+      <Link to="/" className="flex h-14 shrink-0 items-center gap-2 pr-12 pl-4 lg:pr-4" onClick={onNavigate}>
         <LogoMark />
         <span className={cn("flex min-w-0 items-center gap-2", fade)}>
           <span className="font-semibold tracking-tight whitespace-nowrap">agx hub</span>
@@ -333,7 +335,9 @@ export function AppShell({ children }: { readonly children: ReactNode }) {
         )}
       >
         <div className="sticky top-0 h-svh overflow-hidden">
-          <SidebarContent onSignOut={signOut} collapsed={collapsed} />
+          <div className="h-full w-60">
+            <SidebarContent onSignOut={signOut} collapsed={collapsed} />
+          </div>
         </div>
         <button
           type="button"
