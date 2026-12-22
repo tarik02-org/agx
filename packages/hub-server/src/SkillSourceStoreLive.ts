@@ -242,7 +242,7 @@ export const makeSkillSourceStore = Effect.fn("makeSkillSourceStore")(function* 
       commit,
       author,
       message,
-    }: CommitKey & { readonly author: Skill.VersionAuthor; readonly message: string }) =>
+    }: CommitKey & { readonly author: Skill.VersionAuthor; readonly message: string | null }) =>
       sql`
         INSERT INTO skill_imports (organization_id, source_id, commit_sha, resolved_ref, author_id, author_name, message)
         VALUES (${organizationId}, ${sourceId}, ${commit}, 'local', ${author.id}, ${author.name}, ${message})

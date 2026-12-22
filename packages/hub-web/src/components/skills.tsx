@@ -131,7 +131,7 @@ export const formatBytes = (bytes: number): string =>
       ? `${(bytes / 1024).toFixed(1)} KiB`
       : `${(bytes / 1024 / 1024).toFixed(1)} MiB`;
 
-/** Who made a version and why: a local save's author and message, or the ref a Git commit was imported from. */
+/** Who made a version and why: a local save's author and message (if it has one), or the ref a Git commit was imported from. */
 export function VersionNote({
   author,
   message,
@@ -145,8 +145,8 @@ export function VersionNote({
     <span className="font-mono text-xs text-muted-foreground">{resolvedRef}</span>
   ) : (
     <span className="text-sm">
-      {message}
-      {author === null ? null : <span className="ml-2 text-xs text-muted-foreground">{author.name}</span>}
+      {message === null ? null : <span className="mr-2">{message}</span>}
+      {author === null ? null : <span className="text-xs text-muted-foreground">{author.name}</span>}
     </span>
   );
 }

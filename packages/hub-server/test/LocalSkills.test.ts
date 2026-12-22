@@ -10,6 +10,7 @@ import * as Clock from "effect/Clock";
 import * as Effect from "effect/Effect";
 import * as Layer from "effect/Layer";
 import * as Option from "effect/Option";
+import * as Schema from "effect/Schema";
 import * as Queue from "effect/Queue";
 import * as SqlClient from "effect/sql/SqlClient";
 import * as TestClock from "effect/testing/TestClock";
@@ -200,6 +201,30 @@ describe("LocalSkills", () => {
         expect(textsOf(yield* sources.contents(orgId, sid("edits"), "tidy", Option.none()))).toEqual(
           textsOf(yield* sources.contents(orgId, sid("edits"), "tidy", Option.some(first.version.commit))),
         );
+      }),
+    );
+
+    it.effect("saves a version without a message", () =>
+      Effect.gen(function* () {
+        const local = yield* LocalSkills.LocalSkills;
+        const sources = yield* SkillSources.SkillSources;
+        const orgId = yield* seedOrganization("org-no-message");
+        yield* local.createSource(orgId, { id: sid("quiet"), name: "Quiet" });
+        const { skill: first } = yield* templated(orgId, author, sid("quiet"), {
+          name: "tidy",
+          description: "Tidies",
+        });
+        const request = yield* Schema.decodeEffect(Skill.SaveSkill)({
+          baseCommit: first.version.commit,
+          files: [text("SKILL.md", TestGit.skillMd("tidy", "Tidies up"))],
+        });
+        yield* local.save(orgId, author, sid("quiet"), "tidy", request);
+
+        const history = yield* sources.history(orgId, sid("quiet"), "tidy");
+        expect(history.entries.map((entry) => [entry.message, entry.author?.name])).toEqual([
+          [null, "Olivia"],
+          ["Create tidy", "Olivia"],
+        ]);
       }),
     );
 

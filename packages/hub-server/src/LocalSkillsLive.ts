@@ -187,7 +187,7 @@ export const makeLocalSkills = Effect.fn("makeLocalSkills")(function* () {
   const commitName = Effect.fn("LocalSkills.commitName")(function* (
     parent: string | null,
     author: Skill.VersionAuthor,
-    message: string,
+    message: string | null,
     entries: ReadonlyArray<Entry>,
   ) {
     const now = yield* Clock.currentTimeMillis;
@@ -199,7 +199,7 @@ export const makeLocalSkills = Effect.fn("makeLocalSkills")(function* () {
       `nonce ${nonce}`,
       ...entries.map((entry) => `skill ${entry.name} ${entry.manifestHash}`),
       "",
-      message,
+      message ?? "",
     ];
     // SHA-256 in lowercase hex is 64 hex digits, which `CommitSha` accepts.
     return yield* digest.digestHex(Digest.sha256, encoder.encode(lines.join("\n")));
@@ -213,7 +213,7 @@ export const makeLocalSkills = Effect.fn("makeLocalSkills")(function* () {
     organizationId: Session.OrganizationId,
     sourceId: Skill.SkillSourceId,
     author: Skill.VersionAuthor,
-    message: string,
+    message: string | null,
     change: (
       current: ReadonlyArray<SkillVersionStore.VersionRow>,
       head: Skill.CommitSha | null,
@@ -239,7 +239,7 @@ export const makeLocalSkills = Effect.fn("makeLocalSkills")(function* () {
     organizationId: Session.OrganizationId,
     sourceId: Skill.SkillSourceId,
     author: Skill.VersionAuthor,
-    message: string,
+    message: string | null,
     change: (
       current: ReadonlyArray<SkillVersionStore.VersionRow>,
       head: Skill.CommitSha | null,
@@ -400,7 +400,7 @@ export const makeLocalSkills = Effect.fn("makeLocalSkills")(function* () {
     }
     const files = yield* resolveDraft(skillName, request.files, known);
     const entry = yield* prepare(skillName, files, origin);
-    yield* commit(organizationId, sourceId, author, request.message, (current, head) => {
+    yield* commit(organizationId, sourceId, author, request.message ?? null, (current, head) => {
       const latest = current.find((row) => row.skill_name === skillName);
       return latest === undefined ||
         latest.manifest_hash !== base.manifest_hash ||

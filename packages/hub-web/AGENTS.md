@@ -25,6 +25,7 @@ The app calls the API through `HttpApiClient` on one `ManagedRuntime` (`src/api/
 - Fields: `FieldFrame` (on shadcn `Field`, `FieldLabel`, `FieldError`, `FieldDescription`) under every form field component. A slug ID is `field.SlugField`: made from the name, unique against the IDs that exist, locked until unlocked, fixed once saved.
 - Dialog, page or wizard:
   - a dialog holds a short form or a confirmation: `DialogHeader`, `DialogBody` (the only part that scrolls), `DialogFooter`; a form inside one is `<form className="contents">` so those three stay the dialog's rows;
+  - a last optional step of one button (a save's message) is a `Popover` on that button, open state in the component;
   - something with several sections, tabs or a long editor (an MCP server, instructions, a prompt) is a page with its own URL;
   - creating something that needs decisions in order (adding an MCP server) is a stepped page whose step is in the URL.
 - Every page has a `PageHeader` with a one-line description of what it is for, and an `EmptyState` naming the primary action.
