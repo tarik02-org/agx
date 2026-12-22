@@ -6,6 +6,17 @@ From 0.3.0 each release's entry is written from the changesets of the pull reque
 contains, under the version pull request; before it, release-please wrote them from pull
 request titles. See [Releasing](docs/development/releasing.md).
 
+## [0.4.0](https://github.com/tarik02-org/agx/compare/v0.3.1...v0.4.0) (2026-12-22)
+
+### Minor changes
+
+- agx hub keeps memories for your agents: notes scoped to a repository, a named context, a directory, a client or everywhere, shared by every harness once you turn memory on, with a Memory page, undo and a skill to tidy them. Dialogs keep their Save button in a footer, beside Cancel, instead of next to the close button. ([#118](https://github.com/tarik02-org/agx/pull/118))
+
+### Patch changes
+
+- OAuth scopes are edited as chips, offering offline_access, openid and the scopes the server advertises. ([#115](https://github.com/tarik02-org/agx/pull/115))
+- Saving a skill in agx hub opens a small popover on the Save button, and its message is optional. Entering a connection's token takes one line, and the connection menu no longer wraps its items. ([#117](https://github.com/tarik02-org/agx/pull/117))
+
 ## [0.3.1](https://github.com/tarik02-org/agx/compare/v0.3.0...v0.3.1) (2026-12-16)
 
 ### Patch changes
