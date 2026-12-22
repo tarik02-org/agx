@@ -9,7 +9,7 @@ import * as Schema from "effect/Schema";
 import * as SqlClient from "effect/sql/SqlClient";
 import type * as NamedContext from "@agx-hub/domain/NamedContext";
 import type * as Statement from "effect/sql/Statement";
-import * as Database from "./Database.ts";
+import * as Database from "../Database.ts";
 import { MemoryStore, State } from "./MemoryStore.ts";
 import type { Changed, NewBatch, Owner, Search, Write } from "./MemoryStore.ts";
 

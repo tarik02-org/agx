@@ -5,16 +5,16 @@ import * as Effect from "effect/Effect";
 import * as Layer from "effect/Layer";
 import * as Option from "effect/Option";
 import * as Order from "effect/Order";
-import { ClientStore } from "./ClientStore.ts";
-import { ContextStore } from "./ContextStore.ts";
+import { ClientStore } from "../ClientStore.ts";
+import { ContextStore } from "../ContextStore.ts";
 import { Change, Memories } from "./Memories.ts";
 import type { Applied, Batch, Patch, Reach, Ref } from "./Memories.ts";
 import * as MemoryCatalog from "./MemoryCatalog.ts";
 import * as MemoryPlaces from "./MemoryPlaces.ts";
 import { MemoryStore } from "./MemoryStore.ts";
 import type { Changed, Owner, State } from "./MemoryStore.ts";
-import * as RandomId from "./RandomId.ts";
-import * as Transactions from "./Transactions.ts";
+import * as RandomId from "../RandomId.ts";
+import * as Transactions from "../Transactions.ts";
 
 /** How many batches the web app shows. */
 const latestBatches = 50;

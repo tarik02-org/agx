@@ -25,7 +25,7 @@ import { Configuration } from "./Configuration.ts";
 import { ContextStore } from "./ContextStore.ts";
 import * as EventBus from "./EventBus.ts";
 import { McpContextStore } from "./McpContextStore.ts";
-import { MemoryStore } from "./MemoryStore.ts";
+import { MemoryStore } from "./memory/MemoryStore.ts";
 import * as MemberAccess from "./MemberAccess.ts";
 import * as Organizations from "./Organizations.ts";
 import * as RandomId from "./RandomId.ts";

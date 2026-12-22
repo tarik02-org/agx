@@ -21,7 +21,7 @@ import * as HttpApiClient from "effect/http-api/HttpApiClient";
 import * as Cleanup from "../src/Cleanup.ts";
 import { makeCleanup } from "../src/CleanupLive.ts";
 import * as Clients from "../src/Clients.ts";
-import * as MemoryCatalog from "../src/MemoryCatalog.ts";
+import * as MemoryCatalog from "../src/memory/MemoryCatalog.ts";
 import * as TestServer from "./TestServer.ts";
 
 const webAs = (userId: Session.UserId) =>

@@ -153,7 +153,7 @@ Deleting a client deletes its `machine` and `project` memories for good. Removin
 
 Memory writes do not bump the configuration revision: they are not configuration, and would make `hub_apply` batches stale.
 
-**Modules** in `hub-server`: `MemoryStore` (queries), `Memories` (batches, history, what asks), `MemoryPlaces` (which scopes a session reaches), `MemoryTools`, `MemoryCatalog` (memories and room to text), `MemoryDream` (the skill) and `MemoryHandlers` (the web app). `hub-domain` has `Memory` and the `Memory` case of `ResourceSpec`.
+**Modules** in `packages/hub-server/src/memory`: `MemoryStore` (queries), `Memories` (batches, history, what asks), `MemoryPlaces` (which scopes a session reaches), `MemoryTools`, `MemoryCatalog` (memories and room to text), `MemoryDream` (the skill) and `MemoryHandlers` (the web app). `hub-domain` has `Memory` and the `Memory` case of `ResourceSpec`.
 
 **Audit.** Memory calls that change something are logged like management calls, without arguments.
 

@@ -4,13 +4,13 @@ import * as HubApi from "@agx-hub/domain/HubApi";
 import * as Memory from "@agx-hub/domain/Memory";
 import * as Effect from "effect/Effect";
 import * as HttpApiBuilder from "effect/http-api/HttpApiBuilder";
-import * as Clients from "./Clients.ts";
-import { access } from "./ConfigurationHandlers.ts";
+import * as Clients from "../Clients.ts";
+import { access } from "../ConfigurationHandlers.ts";
 import * as Memories from "./Memories.ts";
 import * as MemoryCatalog from "./MemoryCatalog.ts";
 import type { Owner } from "./MemoryStore.ts";
-import * as ServerConfig from "./ServerConfig.ts";
-import * as Unexpected from "./Unexpected.ts";
+import * as ServerConfig from "../ServerConfig.ts";
+import * as Unexpected from "../Unexpected.ts";
 
 /** What the web app changes, the person does themselves: no client, no harness, nothing to ask. */
 const source: Memory.Source = { clientName: null, harness: null, gitRemote: null };

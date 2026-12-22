@@ -27,7 +27,7 @@ import * as EventBus from "./EventBus.ts";
 import * as HarnessAuth from "./HarnessAuth.ts";
 import * as McpContexts from "./McpContexts.ts";
 import * as McpManagement from "./McpManagement.ts";
-import * as MemoryTools from "./MemoryTools.ts";
+import * as MemoryTools from "./memory/MemoryTools.ts";
 import * as SelectionEngine from "./SelectionEngine.ts";
 import * as Unexpected from "./Unexpected.ts";
 import * as UpstreamTools from "./UpstreamTools.ts";

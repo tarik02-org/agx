@@ -173,7 +173,7 @@ const databaseModules = [
   // Better Auth's Kysely dialect over the pool.
   "packages/hub-server/src/SqlKysely.ts",
   // Repositories: the only modules that query the database.
-  "packages/hub-server/src/*StoreLive.ts",
+  "packages/hub-server/src/**/*StoreLive.ts",
   "packages/hub-server/src/TransactionsLive.ts",
   // The event bus's transport: the `bus_events` log and `LISTEN`/`NOTIFY` over the pool.
   "packages/hub-server/src/EventBusPg.ts",

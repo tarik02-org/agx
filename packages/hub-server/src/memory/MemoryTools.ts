@@ -14,11 +14,11 @@ import * as DateTime from "effect/DateTime";
 import * as Effect from "effect/Effect";
 import * as Option from "effect/Option";
 import * as Schema from "effect/Schema";
-import * as ManagementInput from "./ManagementInput.ts";
+import * as ManagementInput from "../ManagementInput.ts";
 import * as Memories from "./Memories.ts";
-import * as ManagementTool from "./ManagementTool.ts";
+import * as ManagementTool from "../ManagementTool.ts";
 import * as MemoryPlaces from "./MemoryPlaces.ts";
-import * as SelectionEngine from "./SelectionEngine.ts";
+import * as SelectionEngine from "../SelectionEngine.ts";
 
 /** Whether memory is on in a selection: its `memory` resource is selected. */
 export const isOn = (selection: Selection.Selection): boolean =>

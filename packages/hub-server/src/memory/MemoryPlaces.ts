@@ -4,7 +4,7 @@ import * as Memory from "@agx-hub/domain/Memory";
 import type * as NamedContext from "@agx-hub/domain/NamedContext";
 import * as Selection from "@agx-hub/domain/Selection";
 import * as Effect from "effect/Effect";
-import * as SelectionEngine from "./SelectionEngine.ts";
+import * as SelectionEngine from "../SelectionEngine.ts";
 
 /** Where a session is: its client, the context it works in and that context's signals. */
 export interface Session {

@@ -6,7 +6,7 @@ import type * as Memory from "@agx-hub/domain/Memory";
 import * as Context from "effect/Context";
 import * as Data from "effect/Data";
 import type * as Effect from "effect/Effect";
-import type * as Database from "./Database.ts";
+import type * as Database from "../Database.ts";
 import type * as MemoryPlaces from "./MemoryPlaces.ts";
 import type * as MemoryStore from "./MemoryStore.ts";
 
@@ -111,4 +111,4 @@ export class Memories extends Context.Service<
     /** Whether the person may keep memories there: the client or named context is theirs, or the organization's. */
     readonly usable: (owner: MemoryStore.Owner, place: Memory.Place) => Effect.Effect<boolean, Failure>;
   }
->()("@agx-hub/server/Memories") {}
+>()("@agx-hub/server/memory/Memories") {}

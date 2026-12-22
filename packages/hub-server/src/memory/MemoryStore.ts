@@ -10,7 +10,7 @@ import type * as DateTime from "effect/DateTime";
 import type * as Effect from "effect/Effect";
 import type * as Option from "effect/Option";
 import * as Schema from "effect/Schema";
-import type * as Database from "./Database.ts";
+import type * as Database from "../Database.ts";
 
 /** Whose memories: a person's in an organization. Every query is bound to one. */
 export interface Owner {
@@ -118,4 +118,4 @@ export class MemoryStore extends Context.Service<
      */
     readonly deleteBefore: (before: Date) => Effect.Effect<number, Failure>;
   }
->()("@agx-hub/server/MemoryStore") {}
+>()("@agx-hub/server/memory/MemoryStore") {}
