@@ -65,6 +65,11 @@ export const Description = Schema.Trimmed.check(
 
 export const Body = Schema.Trimmed.check(Schema.isMinLength(1), Schema.isMaxLength(8000));
 
+/**
+ * Why a memory was kept, as whoever wrote it gives it: the person's own words where they said it, else what was observed.
+ */
+export const Origin = Schema.Trimmed.check(Schema.isMinLength(1), Schema.isMaxLength(1000));
+
 /** Grows by one with every change; a change names the version it was made from. */
 export const Version = Schema.Int.check(Schema.isGreaterThanOrEqualTo(1));
 
@@ -73,6 +78,7 @@ export const Content = Schema.Struct({
   description: Description,
   type: Type,
   body: Body,
+  origin: Schema.NullOr(Origin),
 });
 export type Content = typeof Content.Type;
 

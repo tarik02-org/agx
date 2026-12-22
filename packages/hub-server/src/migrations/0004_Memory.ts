@@ -4,6 +4,7 @@ import * as SqlClient from "effect/sql/SqlClient";
 /**
  * Memories agents keep between sessions:
  *
+ * - Adds the extension `pg_trgm`, which searching memories forgives typos with.
  * - Allows the resource kind `memory`, the switch rules turn on, at most one per organization.
  * - `memory_batches`: changes made together, with their message and what made them.
  * - `memories`: each person's memories as they are now. A deleted one stays, with `deleted_at`, until the cleanup worker
@@ -13,6 +14,8 @@ import * as SqlClient from "effect/sql/SqlClient";
  */
 export default Effect.gen(function* () {
   const sql = yield* SqlClient.SqlClient;
+
+  yield* sql`CREATE EXTENSION IF NOT EXISTS pg_trgm`;
 
   yield* sql`ALTER TABLE resources DROP CONSTRAINT resources_kind_check`;
   yield* sql`

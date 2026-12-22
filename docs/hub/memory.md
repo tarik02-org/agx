@@ -31,24 +31,28 @@ A harness with a memory of its own should have that turned off, or the two store
 - `hub_memory_save` without a scope uses `repo`, else `project` when there is no remote, and fails when the context has neither. `global` and `machine` are always explicit.
 - For `project`, `path` may name an ancestor of the session's path.
 - All matching memories apply. None overrides another: results show each one's scope, most specific first (`project`, `repo`, `machine`, `global`), and the agent judges a conflict.
-- A session reaches only the scopes that match it. Listing or changing others (`scope: "all"`) takes the client's manage permission, so an agent misled in one repository cannot read what was noted about another.
+- A session reaches only the scopes that match it. Listing or changing others (`scope: "all"`) takes the client's manage permission.
+- This keeps memories of different places apart; it is no security boundary. The context is trusted as sent, so an agent may move to another repository or directory with `hub_set_context` and use its memories there, which is also how it writes them for several projects. Machine and directory memories of the person's other clients, and those of other people, stay out of its reach.
 - The remote is matched as rules match it. A fork or a renamed repository is a different one; the Memory page moves its memories.
 
 ## A memory
 
-| Field         | Content                                                |
-| ------------- | ------------------------------------------------------ |
-| `id`          | `mem_…`                                                |
-| `name`        | A slug, unique in its scope                            |
-| `description` | One line, up to 150 characters: what the catalog shows |
-| `type`        | `user`, `feedback`, `project` or `reference`           |
-| `body`        | Markdown, up to 8,000 characters, one fact             |
-| `pinned`      | Stays in the catalog; set on the Memory page only      |
-| `version`     | Grows with every change                                |
-| provenance    | Client, harness, Git remote and time of the last write |
-| usage         | `last_read_at`, `read_count`                           |
+| Field         | Content                                                                                            |
+| ------------- | -------------------------------------------------------------------------------------------------- |
+| `id`          | `mem_…`                                                                                            |
+| `name`        | A slug, unique in its scope                                                                        |
+| `description` | One line, up to 150 characters: what the catalog shows                                             |
+| `type`        | `user`, `feedback`, `project` or `reference`                                                       |
+| `body`        | Markdown, up to 8,000 characters, one fact                                                         |
+| `origin`      | Why it was kept, optional: the person's own words where they said it, else what the agent observed |
+| `pinned`      | Stays in the catalog; set on the Memory page only                                                  |
+| `version`     | Grows with every change                                                                            |
+| provenance    | Client, harness, Git remote and time of the last write                                             |
+| usage         | `last_read_at`, `read_count`                                                                       |
 
 Types, as the tools explain them: `user` is who the person is and what they prefer; `feedback` is a correction or a confirmed way of working; `project` is ongoing work, goals and constraints; `reference` points to something elsewhere. `feedback` and `project` say why, and how to apply it.
+
+The `origin` is what the agent says it is: agx hub sees no conversation and cannot check a quote. It shows on the Memory page and in `hub_memory_get`, not in the catalog. Merging keeps the origins of all merged memories unless a new one is given.
 
 Memories are stored plain, like instructions, because search needs their text. The tools tell agents never to save a secret.
 
@@ -64,7 +68,7 @@ Memories are stored plain, like instructions, because search needs their text. T
 
 - **Stale writes fail.** A change names the `version` it was made from. If one is stale, the whole batch applies nothing and the answer names the stale memories.
 - **A taken name fails** with the memory that has it, so the agent updates that one instead of adding a duplicate.
-- **Search** is PostgreSQL full-text search with the `simple` configuration, since memories may be in any language. A memory with any of the words matches, by the start of a word; the name counts more than the description, and that more than the body.
+- **Search** is PostgreSQL full-text search for English: a memory with any of the words matches, in any form (`migrating` finds `migration`) or by its beginning. The name counts more than the description, and that more than the body. After those come memories whose name or description has a similar word (`pg_trgm`), which forgives a missing, extra or wrong letter in most words of four letters or more, though not swapped letters inside a short one. Other languages match by the words as written. It knows no synonyms.
 - **When to save** is in the description of `hub_memory_save`: update rather than duplicate, use absolute dates, leave out what the repository records or only this conversation needs.
 
 ### What asks first
@@ -115,7 +119,7 @@ It also says what not to do: never delete a memory only because it is unread, si
 
 Two dreams at once are safe without a lock: the slower one's versions are stale, so its batch fails and it reads again.
 
-Importing a harness's own memory needs no tool either: ask an agent to read those files and create the memories with `hub_memory_apply`.
+Importing a harness's own memory needs no tool either: ask an agent to read those files and create the memories with `hub_memory_apply`, moving to each project with `hub_set_context` first.
 
 ## History
 

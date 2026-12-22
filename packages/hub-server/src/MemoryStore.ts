@@ -79,7 +79,7 @@ export class MemoryStore extends Context.Service<
       owner: Owner,
       places: ReadonlyArray<Memory.Place> | null,
     ) => Effect.Effect<ReadonlyArray<Memory.Memory>, Failure>;
-    /** The memories with any of the words, best match first. */
+    /** The memories with any of the words, in any English form, then those with a similar one in name or description. */
     readonly search: (search: Search) => Effect.Effect<ReadonlyArray<Memory.Memory>, Failure>;
     /** Those of the memories that exist and are not deleted. */
     readonly find: (

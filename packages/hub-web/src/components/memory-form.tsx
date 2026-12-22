@@ -34,6 +34,7 @@ const MemoryForm = formSchema(
     description: Schema.String,
     type: Schema.String,
     body: Schema.String,
+    origin: Schema.String,
     scope: Schema.String,
     clientId: Schema.String,
     gitRemote: Schema.String,
@@ -45,6 +46,7 @@ const MemoryForm = formSchema(
     [["description"], filled(value.description), "Say in a line what it is about"],
     [["body"], filled(value.body), "Write what to remember"],
     [["body"], value.body.length <= 8000, "Keep it under 8,000 characters"],
+    [["origin"], value.origin.trim().length <= 1000, "Keep it under 1,000 characters"],
     [["clientId"], !needsClient(value.scope) || value.clientId !== "", "Choose the client"],
     [["gitRemote"], value.scope !== "repo" || filled(value.gitRemote), "Enter the Git remote"],
     [["path"], value.scope !== "project" || filled(value.path), "Enter the directory"],
@@ -59,6 +61,7 @@ const valuesOf = (memory: Memory.Memory | undefined): MemoryValues => ({
   description: memory?.description ?? "",
   type: memory?.type ?? "feedback",
   body: memory?.body ?? "",
+  origin: memory?.origin ?? "",
   scope: memory === undefined ? "global" : Memory.scopeOf(memory.place),
   clientId: memory === undefined ? "" : (Memory.clientOf(memory.place) ?? ""),
   gitRemote: memory !== undefined && Memory.Place.guards.Repo(memory.place) ? memory.place.gitRemote : "",
@@ -95,6 +98,7 @@ export function MemoryEditor({
         description: value.description.trim(),
         type: isType(value.type) ? value.type : "feedback",
         body: value.body.trim(),
+        origin: filled(value.origin) ? value.origin.trim() : null,
         place: placeOf(value),
         pinned: value.pinned,
       };
@@ -188,6 +192,15 @@ export function MemoryEditor({
         </form.Subscribe>
         <form.AppField name="body">
           {(field) => <field.MarkdownField label="Memory" editorClassName="h-48" />}
+        </form.AppField>
+        <form.AppField name="origin">
+          {(field) => (
+            <field.TextareaField
+              label="Why it was saved"
+              description="Your own words where you said it, else what the agent saw; as the agent gave it."
+              rows={2}
+            />
+          )}
         </form.AppField>
         <form.AppField name="pinned">
           {(field) => (

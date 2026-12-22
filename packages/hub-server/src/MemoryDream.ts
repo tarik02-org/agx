@@ -33,7 +33,7 @@ are, apart from duplicates among them.
 
 Make these changes in one \`hub_memory_apply\`, leaving out whatever touches a \`global\` memory:
 
-- **merge** memories about the same thing into one, keeping every fact that still holds;
+- **merge** memories about the same thing into one, keeping every fact that still holds; leave \`origin\` out, and the reasons of all of them are kept;
 - settle a contradiction for the side you verified, else the newer one;
 - turn relative dates into absolute ones, counting from the memory's \`changed_at\`;
 - rewrite a description that does not tell a later session whether to read the memory;

@@ -41,6 +41,7 @@ const stateOf = (memory: Memory.Memory): State => ({
   description: memory.description,
   type: memory.type,
   body: memory.body,
+  origin: memory.origin,
   place: memory.place,
   pinned: memory.pinned,
   deleted: false,
@@ -53,7 +54,15 @@ const contentOf = (state: Memory.Content, patch: Patch): Memory.Content => ({
   description: patch.description ?? state.description,
   type: patch.type ?? state.type,
   body: patch.body ?? state.body,
+  origin: patch.origin === undefined ? state.origin : patch.origin,
 });
+
+/** Why merged memories were kept, each reason once, as far as they fit. */
+const originsOf = (memories: ReadonlyArray<Memory.Memory>): string | null => {
+  const origins = new Set(memories.flatMap(({ origin }) => (origin === null ? [] : [origin])));
+  const joined = [...origins].join("\n\n").slice(0, 1000).trim();
+  return joined === "" ? null : joined;
+};
 
 const placed = (place: Memory.Place, name: string) => `${MemoryPlaces.keyOf(place)}\n${name}`;
 
@@ -190,6 +199,7 @@ export const makeMemories = Effect.fn("makeMemories")(function* () {
             }
             const state: State = {
               ...content,
+              origin: content.origin ?? originsOf(memories),
               place: place === undefined ? kept.place : MemoryPlaces.normalize(place),
               pinned: memories.some((memory) => memory.pinned),
               deleted: false,
@@ -304,12 +314,12 @@ export const makeMemories = Effect.fn("makeMemories")(function* () {
         version: holder.version,
       });
     }
-    const { name, description, type, body, place, pinned } = wanted;
+    const { name, description, type, body, origin, place, pinned } = wanted;
     yield* commit(owner, `Restore version ${version} of ${name}`, webApp, [
       {
         id,
         version: latest.version + 1,
-        state: { name, description, type, body, place, pinned, deleted: false },
+        state: { name, description, type, body, origin, place, pinned, deleted: false },
         action: "restored",
       },
     ]);

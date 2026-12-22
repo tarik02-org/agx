@@ -26,5 +26,7 @@ const migratedDataDir = Effect.runSync(
  * time. Kept out of `src` so the server does not ship PGlite.
  */
 export const layer: Layer.Layer<SqlClient.SqlClient, SqlError.SqlError | PlatformError.PlatformError> = Layer.unwrap(
-  Effect.map(migratedDataDir, (loadDataDir) => PgliteClient.layer({ loadDataDir })),
+  Effect.map(migratedDataDir, (loadDataDir) =>
+    PgliteClient.layer({ loadDataDir, extensions: FreshDatabase.extensions }),
+  ),
 );

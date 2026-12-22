@@ -328,7 +328,7 @@ describe("agent memory", () => {
       }).pipe(Effect.scoped),
     );
 
-    it.effect("finds memories by the start of words, in any language, the name counting most", () =>
+    it.effect("finds memories by words in any form or misspelled, the name counting most", () =>
       Effect.gen(function* () {
         const { secret } = yield* remembering("mem-search");
         const client = yield* TestServer.connect(secret);
@@ -339,10 +339,46 @@ describe("agent memory", () => {
         yield* save(client, { ...memory("mova"), description: "Відповідати українською" });
 
         expect(yield* found(client, { query: "databases? data" })).toEqual(["test-database", "release"]);
+        expect(yield* found(client, { query: "databases" })).toEqual(["test-database", "release"]);
+        expect(yield* found(client, { query: "migrating" })).toEqual(["release"]);
+        expect(yield* found(client, { query: "databse" })).toEqual(["test-database"]);
+        expect(yield* found(client, { query: "lokfile" })).toEqual(["lockfile"]);
         expect(yield* found(client, { query: "yaml" })).toEqual(["lockfile"]);
         expect(yield* found(client, { query: "україн" })).toEqual(["mova"]);
         expect(yield* found(client, { query: "'); --" })).toEqual([]);
         expect(yield* found(client, { query: "nothing" })).toEqual([]);
+      }).pipe(Effect.scoped),
+    );
+
+    it.effect("keeps why a memory was saved, through changes and merges", () =>
+      Effect.gen(function* () {
+        const { secret, web } = yield* remembering("mem-origin");
+        const client = yield* TestServer.connect(secret);
+        yield* at(client, "/work/acme");
+        const a = yield* save(client, { ...memory("a"), origin: 'User: "never mock the database"' });
+        const b = yield* save(client, { ...memory("b"), origin: "Mocked tests passed on a broken migration" });
+        const c = yield* save(client, memory("c"));
+        yield* save(client, { id: a.id, version: 1, body: "Reworded." });
+        yield* client.callTool("hub_memory_apply", {
+          message: "Merge",
+          changes: [
+            {
+              op: "merge",
+              memories: [
+                { id: a.id, version: 2 },
+                { id: b.id, version: 1 },
+              ],
+              ...memory("a"),
+            },
+          ],
+        });
+        const origins = new Map((yield* web.memories.list()).map(({ id, origin }) => [id, origin]));
+        expect(origins.get(a.id)).toBe('User: "never mock the database"\n\nMocked tests passed on a broken migration');
+        expect(origins.get(c.id)).toBeNull();
+        const read = yield* client.callTool("hub_memory_get", { names: ["a"] });
+        expect(read.structuredContent).toMatchObject({
+          memories: [{ origin: expect.stringContaining("never mock the database") }],
+        });
       }).pipe(Effect.scoped),
     );
 
@@ -412,7 +448,7 @@ describe("agent memory", () => {
         const { userId, clientId, web } = yield* remembering("mem-client");
         const stranger = yield* TestServer.harness("mem-client-stranger");
         const on = (id: typeof clientId) => Memory.Place.cases.Machine.make({ clientId: id });
-        const content = { name: "x", description: "X", type: "user", body: "X" } as const;
+        const content = { name: "x", description: "X", type: "user", body: "X", origin: null } as const;
         const refused = yield* web.memories
           .create({ payload: { ...content, place: on(stranger.clientId) } })
           .pipe(Effect.flip);
@@ -432,7 +468,7 @@ describe("agent memory", () => {
           const day = Duration.toMillis(Duration.days(1));
           const { web } = yield* remembering("mem-clean");
           const place = Memory.Place.cases.Global.make({});
-          const content = { description: "X", type: "user", body: "X" } as const;
+          const content = { description: "X", type: "user", body: "X", origin: null } as const;
           const update = { ...content, place, pinned: false };
           const kept = yield* web.memories.create({ payload: { ...content, name: "kept", place } });
           const gone = yield* web.memories.create({ payload: { ...content, name: "gone", place } });

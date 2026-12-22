@@ -103,6 +103,10 @@ const columnsOf = (place: Memory.Place): PlaceColumns => {
 /** ASCII punctuation, which the text search parser would otherwise keep inside words such as `pnpm-lock.yaml`. */
 const punctuation = "-_./:@#`'\"()[]{}<>,;!?=+*&|~^%$\\";
 
+/** The shortest word a search forgives typos in, and how similar (`pg_trgm`, 0 to 1) a word must be to match. */
+const fuzzyLength = 4;
+const fuzzySimilarity = 0.5;
+
 export const makeMemoryStore = Effect.fn("makeMemoryStore")(function* () {
   const sql = yield* SqlClient.SqlClient;
 
@@ -151,13 +155,20 @@ export const makeMemoryStore = Effect.fn("makeMemoryStore")(function* () {
     }
     const query = words.map((word) => `${word}:*`).join(" | ");
     const vector = (column: "name" | "description" | "body", weight: "A" | "B" | "D") =>
-      sql`setweight(to_tsvector('simple', translate(m.${sql.literal(column)}, ${punctuation}, ${" ".repeat(punctuation.length)})), ${sql.literal(`'${weight}'`)})`;
+      sql`setweight(to_tsvector('english', translate(m.${sql.literal(column)}, ${punctuation}, ${" ".repeat(punctuation.length)})), ${sql.literal(`'${weight}'`)})`;
     const document = sql`(${vector("name", "A")} || ${vector("description", "B")} || ${vector("body", "D")})`;
+    const matches = sql`${document} @@ to_tsquery('english', ${query})`;
+    // How close the closest word of the name or description is to a searched one; short words are close to too many.
+    const similarities = words
+      .filter((word) => word.length >= fuzzyLength)
+      .map((word) => sql`word_similarity(${word}, m.name || ' ' || m.description)`);
+    const similarity = similarities.length === 0 ? sql`0` : sql`greatest(${sql.csv(similarities)})`;
     const rows = yield* sql`
       ${select}
       WHERE ${owned(owner)} AND m.deleted_at IS NULL AND ${inPlaces(places)}
-        AND ${document} @@ to_tsquery('simple', ${query})
-      ORDER BY ts_rank(${document}, to_tsquery('simple', ${query})) DESC, m.name, m.id
+        AND (${matches} OR ${similarity} >= ${fuzzySimilarity})
+      ORDER BY ${matches} DESC, ts_rank(${document}, to_tsquery('english', ${query})) DESC, ${similarity} DESC,
+               m.name, m.id
     `;
     return (yield* decodeMemories(rows)).map(toMemory);
   }, Database.failsAs("MemoryStore.search"));

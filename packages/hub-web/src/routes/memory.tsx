@@ -303,9 +303,13 @@ function MemoryList({
       (scopes.length === 0 || scopes.includes(Memory.scopeOf(memory.place))) &&
       (types.length === 0 || types.includes(memory.type)) &&
       (needle === "" ||
-        [memory.name, memory.description, memory.body, placeText(memory.place, clients.data ?? [])].some((text) =>
-          text.toLowerCase().includes(needle),
-        )),
+        [
+          memory.name,
+          memory.description,
+          memory.body,
+          memory.origin ?? "",
+          placeText(memory.place, clients.data ?? []),
+        ].some((text) => text.toLowerCase().includes(needle))),
   );
 
   if (memories.isPending) {
@@ -379,6 +383,12 @@ function MemoryList({
                     </Badge>
                   </div>
                   <TruncatedText text={memory.description} className="mt-1 text-sm" />
+                  {memory.origin === null ? null : (
+                    <TruncatedText
+                      text={`Why: ${memory.origin}`}
+                      className="mt-1 text-xs text-muted-foreground italic"
+                    />
+                  )}
                   <div className="mt-1 text-xs text-muted-foreground">
                     Changed {formatDate(memory.changedAt)} by {sourceText(memory.source)} ·{" "}
                     {memory.lastReadAt === null
@@ -600,6 +610,9 @@ function Versions({ memoryId }: { readonly memoryId: Memory.MemoryId }) {
               <span className="font-medium">{version.name}</span>: {version.description}
             </div>
             <MarkdownView markdown={version.body} />
+            {version.origin === null ? null : (
+              <p className="text-xs whitespace-pre-wrap text-muted-foreground italic">Why: {version.origin}</p>
+            )}
           </div>
         ))}
       </DialogBody>
