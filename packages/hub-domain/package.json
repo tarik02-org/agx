@@ -16,6 +16,7 @@
     "./Credential": "./src/Credential.ts",
     "./Harness": "./src/Harness.ts",
     "./HubApi": "./src/HubApi.ts",
+    "./Memory": "./src/Memory.ts",
     "./NamedContext": "./src/NamedContext.ts",
     "./OAuthConsent": "./src/OAuthConsent.ts",
     "./Organization": "./src/Organization.ts",

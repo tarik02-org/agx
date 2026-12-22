@@ -25,6 +25,7 @@ import { Configuration } from "./Configuration.ts";
 import { ContextStore } from "./ContextStore.ts";
 import * as EventBus from "./EventBus.ts";
 import { McpContextStore } from "./McpContextStore.ts";
+import { MemoryStore } from "./memory/MemoryStore.ts";
 import * as MemberAccess from "./MemberAccess.ts";
 import * as Organizations from "./Organizations.ts";
 import * as RandomId from "./RandomId.ts";
@@ -171,6 +172,7 @@ export const makeConfiguration = Effect.fn("makeConfiguration")(function* () {
   const resources = yield* ResourceStore;
   const bundles = yield* BundleStore;
   const contexts = yield* ContextStore;
+  const memories = yield* MemoryStore;
   const rules = yield* RuleStore;
   const authStore = yield* AuthStore;
   const clientStore = yield* ClientStore;
@@ -377,6 +379,25 @@ export const makeConfiguration = Effect.fn("makeConfiguration")(function* () {
     }
   });
 
+  /** An organization's memory is one switch, and nobody's own: what it turns on is private to each person anyway. */
+  const requireOneMemory = Effect.fn("Configuration.requireOneMemory")(function* (
+    organizationId: Session.OrganizationId,
+    personal: boolean,
+  ) {
+    if (personal) {
+      return yield* new Session.Forbidden({
+        message:
+          "The memory resource is the organization's: an owner or admin adds it, and each person turns it on for themselves",
+      });
+    }
+    const existing = (yield* listResources(organizationId)).find((resource) =>
+      Resource.ResourceSpec.guards.Memory(resource.spec),
+    );
+    if (existing !== undefined) {
+      return yield* new Resource.MemoryResourceExists({ resourceId: existing.id });
+    }
+  });
+
   const createResourceAs = Effect.fn("Configuration.createResourceAs")(function* (
     member: MemberAccess.Member,
     request: Resource.CreateResource,
@@ -389,6 +410,9 @@ export const makeConfiguration = Effect.fn("makeConfiguration")(function* () {
       );
     }
     yield* requireSourceVisible(member, request.spec);
+    if (Resource.ResourceSpec.guards.Memory(request.spec)) {
+      yield* requireOneMemory(member.membership.id, personal);
+    }
     return yield* createResource(member.membership.id, request, personal ? member.userId : null, member.userId);
   });
 
@@ -706,8 +730,9 @@ export const makeConfiguration = Effect.fn("makeConfiguration")(function* () {
       return yield* new NamedContext.NamedContextNotFound({ contextId });
     }
     const refs = yield* contexts.referencingRuleIds({ organizationId, contextId });
-    if (refs.length > 0) {
-      return yield* new NamedContext.NamedContextInUse({ contextId, ruleIds: refs });
+    const kept = yield* memories.countInContext(organizationId, contextId);
+    if (refs.length > 0 || kept > 0) {
+      return yield* new NamedContext.NamedContextInUse({ contextId, ruleIds: refs, memories: kept });
     }
     const deleted = yield* contexts.delete({ organizationId, contextId });
     if (!deleted) {
@@ -1171,6 +1196,7 @@ export const makeConfiguration = Effect.fn("makeConfiguration")(function* () {
     yield* rules.deleteOwnedBy({ organizationId, userId });
     yield* contexts.deleteOwnedBy({ organizationId, userId });
     yield* resources.deleteOwnedBy({ organizationId, userId });
+    yield* memories.deleteOwnedBy({ organizationId, userId });
     yield* rules.deleteEmptyIn(organizationId);
   }, transactions.run);
 
@@ -1379,6 +1405,7 @@ export const ConfigurationLive: Layer.Layer<
   | ResourceStore
   | BundleStore
   | ContextStore
+  | MemoryStore
   | RuleStore
   | AuthStore
   | ClientStore

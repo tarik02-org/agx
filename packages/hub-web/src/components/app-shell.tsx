@@ -2,6 +2,7 @@ import { useQuery, useQueryClient } from "@tanstack/react-query";
 import { Link, useNavigate, useRouterState } from "@tanstack/react-router";
 import * as Predicate from "effect/Predicate";
 import {
+  Brain,
   Building2,
   ChevronLeft,
   ChevronRight,
@@ -59,6 +60,7 @@ type NavPath =
   | "/skills"
   | "/instructions"
   | "/prompts"
+  | "/memory"
   | "/bundles"
   | "/connections"
   | "/approvals"
@@ -94,6 +96,7 @@ const navFor = (
       { to: "/skills", label: "Skills", icon: Sparkles },
       { to: "/instructions", label: "Instructions", icon: ScrollText },
       { to: "/prompts", label: "Prompts", icon: MessageSquareText },
+      { to: "/memory", label: "Memory", icon: Brain },
       ...(teamMode || hasBundles ? [{ to: "/bundles" as const, label: "Bundles", icon: Package }] : []),
     ],
   },

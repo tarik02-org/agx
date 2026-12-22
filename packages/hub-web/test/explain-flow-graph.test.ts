@@ -45,6 +45,7 @@ const makeResource = (
     Match.when("prompt", () =>
       Resource.ResourceSpec.cases.Prompt.make({ arguments: [], template: opts.content ?? name }),
     ),
+    Match.when("memory", () => Resource.ResourceSpec.cases.Memory.make({})),
     Match.when("skill", () =>
       Resource.ResourceSpec.cases.Skill.make({
         sourceId: null,

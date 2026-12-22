@@ -72,15 +72,16 @@ The context set with `hub_set_context`, and what the user granted for the sessio
 
 Every tool agx hub itself serves is named `hub_*`; its arguments and results are snake_case.
 
-| Tool                                                     | Purpose                                                                                                                                                  |
-| -------------------------------------------------------- | -------------------------------------------------------------------------------------------------------------------------------------------------------- |
-| `hub_whoami`                                             | The user, organization (the client's, with the user's role in it, or `null`), client (with its signals, tool loading and `manage`) and credential in use |
-| `hub_set_context`                                        | Tells agx hub the working directory (`path`), repository (`git_remote`) and request signals (`signals`)                                                  |
-| `hub_get_context`                                        | The current selection: each resource and why, failing servers, ones waiting for the user to connect                                                      |
-| `hub_request_access`                                     | Asks the user for a resource on request ([upstream-servers.md](upstream-servers.md#on-request))                                                          |
-| `hub_search_tools`                                       | Finds upstream tools by words, each with its `input_schema`; listed with `search` tool loading, or while something is on request                         |
-| `hub_call_tool`                                          | Calls an upstream tool by its served name                                                                                                                |
-| `hub_list_skills`, `hub_get_skill`, `hub_get_skill_file` | Skills, for harnesses without the Skills extension ([skills.md](skills.md#serving))                                                                      |
+| Tool                                                                                              | Purpose                                                                                                                                                  |
+| ------------------------------------------------------------------------------------------------- | -------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| `hub_whoami`                                                                                      | The user, organization (the client's, with the user's role in it, or `null`), client (with its signals, tool loading and `manage`) and credential in use |
+| `hub_set_context`                                                                                 | Tells agx hub the working directory (`path`), repository (`git_remote`) and request signals (`signals`)                                                  |
+| `hub_get_context`                                                                                 | The current selection: each resource and why, failing servers, ones waiting for the user to connect                                                      |
+| `hub_request_access`                                                                              | Asks the user for a resource on request ([upstream-servers.md](upstream-servers.md#on-request))                                                          |
+| `hub_search_tools`                                                                                | Finds upstream tools by words, each with its `input_schema`; listed with `search` tool loading, or while something is on request                         |
+| `hub_call_tool`                                                                                   | Calls an upstream tool by its served name                                                                                                                |
+| `hub_list_skills`, `hub_get_skill`, `hub_get_skill_file`                                          | Skills, for harnesses without the Skills extension ([skills.md](skills.md#serving))                                                                      |
+| `hub_memory_search`, `hub_memory_get`, `hub_memory_save`, `hub_memory_delete`, `hub_memory_apply` | The person's memories, where memory is on ([memory.md](memory.md#tools))                                                                                 |
 
 A client with manage permission also gets the [management tools](management.md).
 
@@ -94,7 +95,7 @@ What each skill is for is in the description of the `hub_get_skill` tool, one li
 
 Harnesses cut long server instructions without telling the model, so agx hub keeps them within `AGX_HUB_INSTRUCTIONS_BUDGET` (default 4000, counted in UTF-16 code units, as JavaScript's string length counts). Each part fits whole or is deferred, never cut. When something does not fit, agx hub keeps, in this order of priority:
 
-1. the skills line and the management text;
+1. the skills line, the [memory catalog](memory.md#catalog) and the management text;
 2. the resources on request, when they take at most a quarter of the budget;
 3. the instructions resources, by order; a later one that fits is kept even when an earlier one did not;
 4. the resources on request, when longer.

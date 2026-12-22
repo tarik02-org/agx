@@ -149,6 +149,7 @@ export function SelectionView({
     (a, b) => orderOf(a.resource) - orderOf(b.resource) || a.resource.id.localeCompare(b.resource.id),
   );
   const prompts = ofKind(selection.selected, "prompt");
+  const memory = ofKind(selection.selected, "memory");
   return (
     <div className="grid grid-cols-[minmax(0,1fr)] gap-6">
       <div className="flex flex-wrap items-center gap-2 text-sm">
@@ -249,6 +250,15 @@ export function SelectionView({
                     : undefined
                 }
               />
+            ))}
+          </Card>
+        </Section>
+      )}
+      {memory.length === 0 ? null : (
+        <Section title="Memory" count="agents read and save your memories here">
+          <Card className="gap-0 divide-y py-0">
+            {memory.map((entry) => (
+              <Row key={entry.resource.id} entry={entry} state="on" names={names} control={control} />
             ))}
           </Card>
         </Section>

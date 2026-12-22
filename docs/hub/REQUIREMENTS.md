@@ -35,7 +35,7 @@ Out of scope: running stdio MCP servers (external HTTP servers only; a stdio ser
 ## 4. Configuration
 
 - Stored in the database only. The target is a good UI and API; no file formats.
-- Resources: MCP server, skill, instructions, prompt.
+- Resources: MCP server, skill, instructions, prompt, and the memory switch.
 - Presets are bundles: named selections of resources, which may include other bundles.
 - Effect Schema is the source of truth for domain types.
 
@@ -85,3 +85,13 @@ Out of scope: running stdio MCP servers (external HTTP servers only; a stdio ser
 - One Docker image (it may be built with Nix) plus PostgreSQL; any number of replicas may share the database (token refreshes, cancellations, change notifications and cleanup work across them).
 - OpenTelemetry traces and metrics.
 - No NixOS module.
+
+## 12. Memory
+
+Details in [memory.md](memory.md).
+
+- Memories agents keep between sessions, private to a person and scoped to everything, a client, a Git remote, a named context or a path on a client.
+- Opt-in through rules, as a resource.
+- A generated catalog in the server instructions; bodies read on demand.
+- Dreaming (merging, correcting and pruning memories) by an agent with a skill agx hub serves, started by a person. agx hub calls no model.
+- Writes to global memory and deletions ask first; changes can be undone while history is kept.

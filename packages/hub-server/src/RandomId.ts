@@ -9,6 +9,8 @@ export type Prefix =
   | "cli_" // a client
   | "crd_" // an upstream credential or connection
   | "ctx_" // an MCP context
+  | "mba_" // a batch of memory changes
+  | "mem_" // a memory
   | "ofl_" // an upstream OAuth sign-in, as its `state`
   | "rul_" // a rule
   | "sec_" // a secret request

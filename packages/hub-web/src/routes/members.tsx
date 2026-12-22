@@ -20,7 +20,7 @@ import { Badge } from "#/components/ui/badge.tsx";
 import { Button, buttonVariants } from "#/components/ui/button.tsx";
 import { Card, CardContent, CardHeader, CardTitle } from "#/components/ui/card.tsx";
 import { SelectControl } from "#/components/choice.tsx";
-import { DialogBody, DialogHeader, DialogTitle } from "#/components/ui/dialog.tsx";
+import { DialogBody, DialogCancel, DialogFooter, DialogHeader, DialogTitle } from "#/components/ui/dialog.tsx";
 import { cn } from "cn";
 
 const MembersSearch = Schema.Struct({
@@ -248,17 +248,7 @@ function Invite({ myRole, onInvited }: { readonly myRole: Session.Role; readonly
   });
   return (
     <form className="contents" noValidate onSubmit={submitHandler(form)}>
-      <DialogHeader
-        description="agx hub sends no email yet: copy the invitation link from the list and send it yourself."
-        actions={
-          <form.AppForm>
-            <form.SubmitButton pendingLabel="Inviting…">
-              <Mail />
-              Invite
-            </form.SubmitButton>
-          </form.AppForm>
-        }
-      >
+      <DialogHeader description="agx hub sends no email yet: copy the invitation link from the list and send it yourself.">
         <DialogTitle>Invite someone</DialogTitle>
       </DialogHeader>
       <DialogBody>
@@ -274,6 +264,15 @@ function Invite({ myRole, onInvited }: { readonly myRole: Session.Role; readonly
           )}
         </form.AppField>
       </DialogBody>
+      <DialogFooter>
+        <DialogCancel />
+        <form.AppForm>
+          <form.SubmitButton pendingLabel="Inviting…">
+            <Mail />
+            Invite
+          </form.SubmitButton>
+        </form.AppForm>
+      </DialogFooter>
     </form>
   );
 }

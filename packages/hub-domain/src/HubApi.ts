@@ -6,6 +6,7 @@ import * as Bundle from "./Bundle.ts";
 import * as Client from "./Client.ts";
 import * as ContextSignal from "./ContextSignal.ts";
 import * as Credential from "./Credential.ts";
+import * as Memory from "./Memory.ts";
 import * as NamedContext from "./NamedContext.ts";
 import * as OAuthConsent from "./OAuthConsent.ts";
 import * as Organization from "./Organization.ts";
@@ -200,7 +201,7 @@ export const ResourcesGroup = HttpApiGroup.make("resources")
     HttpApiEndpoint.post("create", "/resources", {
       payload: Resource.CreateResource,
       success: Resource.Resource,
-      error: [...configErrors, Resource.ResourceIdTaken],
+      error: [...configErrors, Resource.ResourceIdTaken, Resource.MemoryResourceExists],
     }),
   )
   .add(
@@ -806,6 +807,81 @@ export const SkillsGroup = HttpApiGroup.make("skills")
   )
   .middleware(Session.Authentication);
 
+const memoryErrors = [
+  Organization.NoOrganization,
+  Memory.MemoryNotFound,
+  Memory.MemoryNameTaken,
+  Memory.MemoryStale,
+  Memory.MemoryInvalid,
+] as const;
+
+/** The signed-in person's memories, their history, and what a session would be told of them. */
+export const MemoriesGroup = HttpApiGroup.make("memories")
+  .add(
+    HttpApiEndpoint.get("list", "/memories", {
+      success: Schema.Array(Memory.Memory),
+      error: Organization.NoOrganization,
+    }),
+  )
+  .add(
+    HttpApiEndpoint.post("create", "/memories", {
+      payload: Memory.CreateMemory,
+      success: Memory.Memory,
+      error: [Organization.NoOrganization, Memory.MemoryNameTaken, Memory.MemoryInvalid],
+    }),
+  )
+  .add(
+    HttpApiEndpoint.put("update", "/memories/:memoryId", {
+      params: { memoryId: Memory.MemoryId },
+      payload: Memory.UpdateMemory,
+      success: Memory.Memory,
+      error: memoryErrors,
+    }),
+  )
+  .add(
+    HttpApiEndpoint.post("delete", "/memories/:memoryId/delete", {
+      params: { memoryId: Memory.MemoryId },
+      payload: Schema.Struct({ version: Memory.Version }),
+      error: memoryErrors,
+    }),
+  )
+  .add(
+    HttpApiEndpoint.get("versions", "/memories/:memoryId/versions", {
+      params: { memoryId: Memory.MemoryId },
+      success: Schema.Array(Memory.MemoryVersion),
+      error: [Organization.NoOrganization, Memory.MemoryNotFound],
+    }),
+  )
+  .add(
+    HttpApiEndpoint.post("restore", "/memories/:memoryId/restore", {
+      params: { memoryId: Memory.MemoryId },
+      payload: Schema.Struct({ version: Memory.Version }),
+      success: Memory.Memory,
+      error: memoryErrors,
+    }),
+  )
+  .add(
+    HttpApiEndpoint.post("catalog", "/memory-catalog", {
+      payload: Memory.CatalogRequest,
+      success: Memory.Catalog,
+      error: [Organization.NoOrganization, Client.ClientNotFound],
+    }),
+  )
+  .add(
+    HttpApiEndpoint.get("batches", "/memory-batches", {
+      success: Schema.Array(Memory.Batch),
+      error: Organization.NoOrganization,
+    }),
+  )
+  .add(
+    HttpApiEndpoint.post("undo", "/memory-batches/:batchId/undo", {
+      params: { batchId: Memory.BatchId },
+      success: Memory.Undone,
+      error: [Organization.NoOrganization, Memory.BatchNotFound],
+    }),
+  )
+  .middleware(Session.Authentication);
+
 export const HubApi = HttpApi.make("agx-hub")
   .add(SystemGroup)
   .add(SessionGroup)
@@ -827,4 +903,5 @@ export const HubApi = HttpApi.make("agx-hub")
   .add(ApprovalsGroup)
   .add(AuditGroup)
   .add(SkillsGroup)
+  .add(MemoriesGroup)
   .prefix("/api");

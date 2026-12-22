@@ -1,3 +1,4 @@
+import type * as Memory from "@agx-hub/domain/Memory";
 import type * as Organization from "@agx-hub/domain/Organization";
 import type * as Resource from "@agx-hub/domain/Resource";
 import type * as SecretRequest from "@agx-hub/domain/SecretRequest";
@@ -37,6 +38,8 @@ export const keys = {
   instructionHistory: (resourceId: Resource.ResourceId) => ["resources", resourceId, "history"] as const,
   bundles: ["bundles"],
   contexts: ["contexts"],
+  /** The person's memories, their history, batches and catalog. */
+  memories: ["memories"],
   rules: ["rules"],
   peopleRules: ["rules", "people"],
   /** Every selection explained; rule, resource, bundle, context and team changes refresh them. */
@@ -155,6 +158,13 @@ export const instructionHistory = (resourceId: Resource.ResourceId) =>
   options(keys.instructionHistory(resourceId), (client) => client.resources.history({ params: { resourceId } }));
 export const bundles = options(keys.bundles, (client) => client.bundles.list());
 export const contexts = options(keys.contexts, (client) => client.contexts.list());
+export const memories = options(keys.memories, (client) => client.memories.list());
+export const memoryBatches = options([...keys.memories, "batches"], (client) => client.memories.batches());
+export const memoryVersions = (memoryId: Memory.MemoryId) =>
+  options([...keys.memories, "versions", memoryId], (client) => client.memories.versions({ params: { memoryId } }));
+/** What a session on the client in this context would be told of the memories. */
+export const memoryCatalog = (request: Memory.CatalogRequest) =>
+  options([...keys.memories, "catalog", request], (client) => client.memories.catalog({ payload: request }));
 export const rules = options(keys.rules, (client) => client.rules.list());
 /** Every member's user-level rules, for owners and admins. */
 export const peopleRules = options(keys.peopleRules, (client) => client.rules.people());

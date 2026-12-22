@@ -52,7 +52,7 @@ import {
   ComboboxList,
   ComboboxTrigger,
 } from "#/components/ui/combobox.tsx";
-import { DialogBody, DialogHeader, DialogTitle } from "#/components/ui/dialog.tsx";
+import { DialogBody, DialogCancel, DialogFooter, DialogHeader, DialogTitle } from "#/components/ui/dialog.tsx";
 import { FieldError } from "#/components/ui/field.tsx";
 import { InputGroupAddon } from "#/components/ui/input-group.tsx";
 import { Skeleton } from "#/components/ui/skeleton.tsx";
@@ -172,6 +172,7 @@ const kindChoices: Readonly<
   mcp_server: { label: "MCP", search: "Search MCP servers", empty: "No MCP server matches." },
   instructions: { label: "Instructions", search: "Search instructions", empty: "No instructions match." },
   prompt: { label: "Prompts", search: "Search prompts", empty: "No prompt matches." },
+  memory: { label: "Memory", search: "Search memory", empty: "Memory is not set up yet." },
   bundle: { label: "Bundles", search: "Search bundles", empty: "No bundle matches." },
   label: { label: "Labels", search: "Search resource labels", empty: "No label matches." },
   missing: { label: "Missing", search: "Search", empty: "Gone, or not yours to see." },
@@ -291,16 +292,7 @@ function RuleEditorForm({
 
   return (
     <form className="contents" noValidate onSubmit={submitHandler(form)}>
-      <DialogHeader
-        description="Turn resources on, offer them on request, turn them off, or tighten MCP tool policies in a context."
-        actions={
-          <form.AppForm>
-            <form.SubmitButton pendingLabel={rule === undefined ? "Adding…" : "Saving…"}>
-              {rule === undefined ? "Add rule" : "Save"}
-            </form.SubmitButton>
-          </form.AppForm>
-        }
-      >
+      <DialogHeader description="Turn resources on, offer them on request, turn them off, or tighten MCP tool policies in a context.">
         <DialogTitle>{rule === undefined ? "Add a rule" : `Edit "${rule.name}"`}</DialogTitle>
       </DialogHeader>
       <DialogBody>
@@ -540,6 +532,14 @@ function RuleEditorForm({
           }}
         </form.Subscribe>
       </DialogBody>
+      <DialogFooter>
+        <DialogCancel />
+        <form.AppForm>
+          <form.SubmitButton pendingLabel={rule === undefined ? "Adding…" : "Saving…"}>
+            {rule === undefined ? "Add rule" : "Save"}
+          </form.SubmitButton>
+        </form.AppForm>
+      </DialogFooter>
     </form>
   );
 }

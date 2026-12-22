@@ -112,12 +112,20 @@ export class NamedContextIdTaken extends Schema.TaggedError<NamedContextIdTaken>
   { httpApiStatus: 409 },
 ) {}
 
+const counted = (many: number, one: string, more: string) => (many === 0 ? [] : [`${many} ${many === 1 ? one : more}`]);
+
 export class NamedContextInUse extends Schema.TaggedError<NamedContextInUse>()(
   "NamedContextInUse",
-  { contextId: Schema.String, ruleIds: Schema.Array(Schema.String) },
+  {
+    contextId: Schema.String,
+    ruleIds: Schema.Array(Schema.String),
+    /** How many memories are kept for it, whoever's they are. */
+    memories: Schema.Int,
+  },
   { httpApiStatus: 409 },
 ) {
   override get message(): string {
-    return `Context ${this.contextId} is still used by ${this.ruleIds.length} rule${this.ruleIds.length === 1 ? "" : "s"}`;
+    const users = [...counted(this.ruleIds.length, "rule", "rules"), ...counted(this.memories, "memory", "memories")];
+    return `Context ${this.contextId} is still used by ${users.join(" and ")}`;
   }
 }

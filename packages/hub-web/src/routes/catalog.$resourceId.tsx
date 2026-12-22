@@ -67,6 +67,7 @@ const listOf = (kind: EditorKind) =>
     Match.when("Instructions", () => ({ to: "/instructions" as const, label: "Instructions" })),
     Match.when("Prompt", () => ({ to: "/prompts" as const, label: "Prompts" })),
     Match.when("Skill", () => ({ to: "/skills" as const, label: "Skills" })),
+    Match.when("Memory", () => ({ to: "/memory" as const, label: "Memory" })),
     Match.exhaustive,
   );
 

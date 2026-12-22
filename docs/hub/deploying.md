@@ -18,7 +18,7 @@ docker run -d -p 4380:4380 \
   ghcr.io/tarik02-org/agx-hub:0.3.0
 ```
 
-- The server migrates the database on start and listens on `0.0.0.0:4380`.
+- The server migrates the database on start and listens on `0.0.0.0:4380`. A migration creates the extension `pg_trgm`, which comes with PostgreSQL: the database user must own the database or have `CREATE` on it, or an administrator creates the extension first.
 - Health is at `/api/health`; the image's healthcheck uses it, and it reports `AGX_HUB_VERSION`.
 - The image includes `git` for skill imports and runs as the unprivileged `node` user.
 - The OpenAPI document is at `/api/openapi.json`.

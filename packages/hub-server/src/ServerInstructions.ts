@@ -4,11 +4,12 @@
  * in UTF-16 code units (JavaScript string length, which is how clients measure them), and serves what does not fit as
  * the `instructions` skill.
  *
- * The text is laid out as: when something was deferred, a pointer to the rest, first, as it binds like the rest; the
- * skills line; the instructions resources by order; the resources on request; the management text. A section fits
- * whole or is deferred, never cut. Sections are kept in this priority, each one that still fits beside the pointer:
+ * the text is laid out as: when something was deferred, a pointer to the rest, first, as it binds like the rest; the
+ * skills line; the memory catalog; the instructions resources by order; the resources on request; the management text. A
+ * section fits whole or is deferred, never cut. Sections are kept in this priority, each one that still fits beside the
+ * pointer:
  *
- * 1. the skills line and the management text, always: they are short;
+ * 1. the skills line, the memory catalog (`MemoryCatalog` limits it) and the management text, always: they are short;
  * 2. the resources on request, when at most a quarter of the budget;
  * 3. the instructions resources, by order;
  * 4. the resources on request, when longer.
@@ -30,6 +31,8 @@ export interface Parts {
   readonly onRequest: string | undefined;
   /** A short line naming the skills served; what each is for is in the `hub_get_skill` tool's description. */
   readonly skills: string | undefined;
+  /** The memory catalog, where memory is on. */
+  readonly memory: string | undefined;
   readonly management: string | undefined;
 }
 
@@ -94,8 +97,9 @@ const optional = (name: string, text: string | undefined): ReadonlyArray<Section
 export const assemble = (parts: Parts, budget: number): Assembled => {
   const onRequest = optional("Available on request", parts.onRequest);
   const skills = optional("Skills", parts.skills);
+  const memory = optional("Memory", parts.memory);
   const management = optional("Managing agx hub", parts.management);
-  const layout = [...skills, ...parts.instructions, ...onRequest, ...management];
+  const layout = [...skills, ...memory, ...parts.instructions, ...onRequest, ...management];
 
   const whole = render(layout);
   if (whole.length <= budget) {
@@ -104,7 +108,7 @@ export const assemble = (parts: Parts, budget: number): Assembled => {
 
   const short = parts.onRequest !== undefined && parts.onRequest.length <= budget / 4;
   const ranked = [...(short ? onRequest : []), ...parts.instructions, ...(short ? [] : onRequest)];
-  const kept = new Set<Section>([...skills, ...management]);
+  const kept = new Set<Section>([...skills, ...memory, ...management]);
   const inLayout = (keep: ReadonlySet<Section>) => layout.filter((candidate) => keep.has(candidate));
   for (const candidate of ranked) {
     const keep = new Set(kept).add(candidate);

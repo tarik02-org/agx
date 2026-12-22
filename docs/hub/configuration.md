@@ -24,6 +24,7 @@ agx hub reads its configuration from the environment. For development, [`.env.ex
 | `AGX_HUB_CLEANUP_INTERVAL`                      | `1 hour`                | How often the cleanup worker runs; `0 seconds` turns it off                                                               |
 | `AGX_HUB_AUDIT_RETENTION`                       | `90 days`               | How long the audit log (Tool calls page) keeps a call                                                                     |
 | `AGX_HUB_BACKGROUND_CALL_RETENTION`             | `7 days`                | How long settled background call outcomes and their watches are kept                                                      |
+| `AGX_HUB_MEMORY_RETENTION`                      | `90 days`               | How long deleted memories and replaced versions are kept, to undo and restore from                                        |
 | `AGX_HUB_BACKGROUND_SWEEP_INTERVAL`             | `30 seconds`            | How often the background call sweeper reconciles leases, expiries and webhooks                                            |
 | `AGX_HUB_BLOB_GRACE`                            | `1 day`                 | How long a blob nothing references is kept; at least 2 hours                                                              |
 | `AGX_HUB_WEB_DIR`                               | `../web/dist/client`    | The built web app, served on every other path; relative to the working directory                                          |
@@ -59,8 +60,9 @@ Every replica runs the cleanup worker every `AGX_HUB_CLEANUP_INTERVAL`. A round 
 - the contexts of MCP OAuth grants that lapsed (revoking an API token or deleting a client deletes its contexts at once);
 - the event log past an hour;
 - audit entries older than `AGX_HUB_AUDIT_RETENTION`;
+- memories deleted, and versions of memories replaced, longer ago than `AGX_HUB_MEMORY_RETENTION`;
 - blobs no skill version references (its manifest and every file in it), once older than `AGX_HUB_BLOB_GRACE`.
 
-It also deletes, like anyone deleting them would, rules past their expiry, rules left without a target, and the rules, personal resources and clients (with their credentials) of people no longer in the organization.
+It also deletes, like anyone deleting them would, rules past their expiry, rules left without a target, and the rules, personal resources, memories and clients (with their credentials) of people no longer in the organization.
 
 Putting bytes the store already has renews their stored time, so an import between its put and its reference never loses them. When a manifest cannot be read, the round removes no blob and logs a warning, since the files it names are unknown.

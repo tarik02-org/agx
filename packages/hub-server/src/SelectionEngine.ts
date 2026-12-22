@@ -82,12 +82,18 @@ export const contextSignals = (
     ...given,
   );
 
-const kindOrder: Record<Resource.ResourceKind, number> = { mcp_server: 0, skill: 1, instructions: 2, prompt: 3 };
+const kindOrder: Record<Resource.ResourceKind, number> = {
+  mcp_server: 0,
+  skill: 1,
+  instructions: 2,
+  prompt: 3,
+  memory: 4,
+};
 const tierOrder: Record<Rule.OwnerKind, number> = { org: 0, team: 1, user: 2 };
 const actionPhase: Record<Rule.Action, number> = { add: 0, request: 1, remove: 2 };
 
 /** `/a/b/c`, `/a/b`, `/a` and `/`: a path matcher covers a directory and everything inside it. */
-const pathAndAncestors = (path: string): ReadonlyArray<string> => {
+export const pathAndAncestors = (path: string): ReadonlyArray<string> => {
   const segments = path.split("/").filter((segment) => segment.length > 0);
   const absolute = path.startsWith("/");
   const candidates: Array<string> = [];

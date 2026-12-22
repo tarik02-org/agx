@@ -50,7 +50,10 @@ export class Configuration extends Context.Service<
     readonly createResourceAs: (
       member: MemberAccess.Member,
       request: Resource.CreateResource,
-    ) => Effect.Effect<Resource.Resource, Resource.ResourceIdTaken | Session.Forbidden | Failure>;
+    ) => Effect.Effect<
+      Resource.Resource,
+      Resource.ResourceIdTaken | Resource.MemoryResourceExists | Session.Forbidden | Failure
+    >;
     readonly updateResourceAs: (
       member: MemberAccess.Member,
       resourceId: Resource.ResourceId,

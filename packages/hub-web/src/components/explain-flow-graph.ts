@@ -171,6 +171,7 @@ const resourcePreview = (
       const tpl = spec.template.trim().replaceAll(/\n{3,}/g, "\n\n");
       return tpl !== "" ? { text: tpl } : {};
     },
+    Memory: () => (desc !== "" ? { text: desc } : {}),
   });
 };
 
@@ -179,6 +180,7 @@ const kindRank: Readonly<Record<Resource.ResourceKind, number>> = {
   instructions: 1,
   skill: 2,
   prompt: 3,
+  memory: 4,
 };
 
 const kindShort: Readonly<Record<Resource.ResourceKind, string>> = {
@@ -186,6 +188,7 @@ const kindShort: Readonly<Record<Resource.ResourceKind, string>> = {
   skill: "skill",
   instructions: "instructions",
   prompt: "prompt",
+  memory: "memory",
 };
 
 const edgePriority: Readonly<Record<FlowEdgeKind, number>> = {

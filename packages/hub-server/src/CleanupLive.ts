@@ -23,6 +23,8 @@ import { ClientStoreLive } from "./ClientStoreLive.ts";
 import { deleteClient } from "./ClientsLive.ts";
 import { McpContextStore } from "./McpContextStore.ts";
 import { McpContextStoreLive } from "./McpContextStoreLive.ts";
+import { MemoryStore } from "./memory/MemoryStore.ts";
+import { MemoryStoreLive } from "./memory/MemoryStoreLive.ts";
 import * as Transactions from "./Transactions.ts";
 import { TransactionsLive } from "./TransactionsLive.ts";
 import { EventLogStore } from "./EventLogStore.ts";
@@ -38,7 +40,14 @@ import { SkillVersionStoreLive } from "./SkillVersionStoreLive.ts";
 import { UpstreamOAuthStore } from "./UpstreamOAuthStore.ts";
 import { UpstreamOAuthStoreLive } from "./UpstreamOAuthStoreLive.ts";
 import * as SkillTree from "./SkillTree.ts";
-import { Cleanup, SweepAborted, auditRetention, backgroundCallRetention, defaults } from "./Cleanup.ts";
+import {
+  Cleanup,
+  SweepAborted,
+  auditRetention,
+  backgroundCallRetention,
+  defaults,
+  memoryRetention,
+} from "./Cleanup.ts";
 import type { Options, Report } from "./Cleanup.ts";
 
 const lockKey = "agx-hub:cleanup";
@@ -65,6 +74,7 @@ export const makeCleanup = Effect.fn("makeCleanup")(function* (options: Options)
   const clientStore = yield* ClientStore;
   const contextStore = yield* McpContextStore;
   const eventLogStore = yield* EventLogStore;
+  const memoryStore = yield* MemoryStore;
   const resourceStore = yield* ResourceStore;
   const ruleStore = yield* RuleStore;
   const secretRequestStore = yield* SecretRequestStore;
@@ -126,6 +136,7 @@ export const makeCleanup = Effect.fn("makeCleanup")(function* (options: Options)
     const expiredRules = yield* ruleStore.deleteExpired(now);
     const departedRules = yield* ruleStore.deleteDeparted;
     const departedResources = yield* resourceStore.deleteDeparted;
+    const departedMemories = yield* memoryStore.deleteDeparted;
     const departedClients = yield* clientStore.departed;
     for (const client of departedClients) {
       yield* deleteClient(client.userId, client.id).pipe(Effect.provideContext(stores));
@@ -134,6 +145,7 @@ export const makeCleanup = Effect.fn("makeCleanup")(function* (options: Options)
     const contexts = yield* contextStore.deleteUnauthenticated;
     const busEvents = yield* eventLogStore.deleteBefore(yield* since(EventBus.logRetention));
     const auditEntries = yield* auditStore.deleteBefore(yield* since(options.auditRetention));
+    const memories = yield* memoryStore.deleteBefore(yield* since(options.memoryRetention));
     // A sweep that cannot run removes no blob; it must not roll back what the other steps removed.
     const swept = yield* sweepBlobs.pipe(
       Effect.map((blobs) => ({ blobs, sweepFailure: null })),
@@ -149,10 +161,11 @@ export const makeCleanup = Effect.fn("makeCleanup")(function* (options: Options)
       approvals,
       backgroundCalls,
       expiredRules,
-      departed: departedRules + departedResources + departedClients.length + emptyRules,
+      departed: departedRules + departedResources + departedMemories + departedClients.length + emptyRules,
       contexts,
       busEvents,
       auditEntries,
+      memories,
       ...swept,
     };
     return report;
@@ -190,17 +203,18 @@ const config = Config.all({
   interval: Config.Duration("AGX_HUB_CLEANUP_INTERVAL").pipe(Config.withDefault(Duration.hours(1))),
   auditRetention,
   backgroundCallRetention,
+  memoryRetention,
   blobGrace: Config.Duration("AGX_HUB_BLOB_GRACE").pipe(Config.withDefault(defaults.blobGrace)),
 });
 
 /**
  * The worker for the lifetime of the layer, configured by `AGX_HUB_CLEANUP_INTERVAL` (default 1 hour; `0 seconds`
- * turns it off), `AGX_HUB_AUDIT_RETENTION` (default 90 days), `AGX_HUB_BACKGROUND_CALL_RETENTION` (default 7 days) and
- * `AGX_HUB_BLOB_GRACE` (default 1 day, at least twice `BlobStore.touchAfter`).
+ * turns it off), `AGX_HUB_AUDIT_RETENTION` (default 90 days), `AGX_HUB_BACKGROUND_CALL_RETENTION` (default 7 days),
+ * `AGX_HUB_MEMORY_RETENTION` (default 90 days) and `AGX_HUB_BLOB_GRACE` (default 1 day, at least twice `BlobStore.touchAfter`).
  */
 export const CleanupLive = Layer.effectDiscard(
   Effect.gen(function* () {
-    const { interval, auditRetention, backgroundCallRetention, blobGrace } = yield* config;
+    const { interval, auditRetention, backgroundCallRetention, memoryRetention, blobGrace } = yield* config;
     if (Duration.isLessThan(blobGrace, Duration.times(BlobStore.touchAfter, 2))) {
       return yield* Effect.die(
         `AGX_HUB_BLOB_GRACE must be at least ${Duration.format(Duration.times(BlobStore.touchAfter, 2))}`,
@@ -209,7 +223,7 @@ export const CleanupLive = Layer.effectDiscard(
     if (Duration.isZero(interval)) {
       return yield* Effect.logInfo("The cleanup worker is off (AGX_HUB_CLEANUP_INTERVAL is zero)");
     }
-    const cleanup = yield* makeCleanup({ auditRetention, backgroundCallRetention, blobGrace });
+    const cleanup = yield* makeCleanup({ auditRetention, backgroundCallRetention, memoryRetention, blobGrace });
     yield* Effect.forkScoped(run(interval).pipe(Effect.provideService(Cleanup, cleanup)));
   }),
 ).pipe(
@@ -222,6 +236,7 @@ export const CleanupLive = Layer.effectDiscard(
       BackgroundCallStoreLive,
       ClientStoreLive,
       McpContextStoreLive,
+      MemoryStoreLive,
       EventLogStoreLive,
       ResourceStoreLive,
       RuleStoreLive,

@@ -33,7 +33,7 @@ import { Button } from "#/components/ui/button.tsx";
 import { Input } from "#/components/ui/input.tsx";
 import { Switch } from "#/components/ui/switch.tsx";
 
-export type EditorKind = "Instructions" | "Prompt" | "Skill";
+export type EditorKind = "Instructions" | "Memory" | "Prompt" | "Skill";
 
 const isSlug = Schema.is(Resource.Slug);
 const isSkillName = Schema.is(Resource.SkillName);
@@ -122,6 +122,7 @@ const valuesOf = (resource: Resource.Resource): EditorValues => {
       order: String(instructions.order),
     }),
     Prompt: (prompt): EditorValues => ({ ...base, arguments: [...prompt.arguments], template: prompt.template }),
+    Memory: (): EditorValues => base,
   });
 };
 
@@ -147,6 +148,7 @@ const specOf = (kind: EditorKind, values: EditorValues): Resource.ResourceSpec =
         template: values.template,
       }),
     ),
+    Match.when("Memory", () => Resource.ResourceSpec.cases.Memory.make({})),
     Match.exhaustive,
   );
 
@@ -154,6 +156,7 @@ const serverFields = { ResourceIdTaken: "id" } as const;
 
 const nouns: Readonly<Record<EditorKind, string>> = {
   Instructions: "the instructions",
+  Memory: "the memory switch",
   Prompt: "the prompt",
   Skill: "the skill",
 };
