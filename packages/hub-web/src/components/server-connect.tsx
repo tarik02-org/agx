@@ -138,7 +138,7 @@ export function SecretForm({
       </Button>
     );
   return kind === "bearer" ? (
-    <form className="flex max-w-2xl flex-wrap items-start gap-2 py-1" noValidate onSubmit={submitHandler(tokenForm)}>
+    <form className="flex flex-wrap items-start gap-2 py-1" noValidate onSubmit={submitHandler(tokenForm)}>
       <tokenForm.AppField name="token">
         {(field) => (
           <field.TextField
@@ -158,7 +158,7 @@ export function SecretForm({
       {cancel}
     </form>
   ) : (
-    <form className="grid max-w-2xl gap-3" noValidate onSubmit={submitHandler(headersForm)}>
+    <form className="grid gap-3" noValidate onSubmit={submitHandler(headersForm)}>
       <headersForm.AppField name="headers">{() => <HeadersField />}</headersForm.AppField>
       <div className="flex gap-2">
         <headersForm.AppForm>
