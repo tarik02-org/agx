@@ -598,7 +598,7 @@ export const routes = HttpRouter.use((router) =>
             ? Effect.undefined
             : memories.catalog(
                 { organizationId: principal.organization.id, userId: principal.user.id },
-                { clientId: principal.client.id, context: found.context },
+                { clientId: principal.client.id, context: found.context, signals: found.signals },
                 MemoryCatalog.limitFor(fullInstructions ? Number.POSITIVE_INFINITY : instructionsBudget),
               );
         const memory = yield* memoryIn(selection);

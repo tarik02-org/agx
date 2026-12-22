@@ -41,13 +41,16 @@ export const mayAsk = (tool: string): boolean => changing.has(tool);
 
 const scopeText =
   "Where it applies: repo (this Git repository, on every machine), project (this directory on this machine), " +
-  "machine (this client) or global (everywhere). ";
+  "context (a named context that matches this session, such as a group of repositories), machine (this client) or global (everywhere). ";
 
 const ScopeInput = Memory.Scope.annotate({
   description: `${scopeText}Default: repo, else project. Writing global asks the user first`,
 });
 const PathInput = Schema.String.annotate({
   description: "With scope project: a directory above this session's to keep it for instead",
+});
+const ContextInput = Schema.String.annotate({
+  description: "With scope context: the ID of the named context; hub_memory_search answers those that match here",
 });
 const IdInput = Memory.MemoryId.annotate({ description: "The memory's ID, as search and get answer it" });
 const VersionInput = Memory.Version.annotate({ description: "The version you read; a changed memory is refused" });
@@ -80,7 +83,11 @@ const optionalContent = {
   body: Schema.optionalKey(contentInput.body),
   origin: originInput,
 };
-const placeInput = { scope: Schema.optionalKey(ScopeInput), path: Schema.optionalKey(PathInput) };
+const placeInput = {
+  scope: Schema.optionalKey(ScopeInput),
+  path: Schema.optionalKey(PathInput),
+  context: Schema.optionalKey(ContextInput),
+};
 
 const SearchParameters = Schema.Struct({
   query: Schema.optionalKey(Schema.String.annotate({ description: "Words to look for; left out, lists every memory" })),
@@ -162,6 +169,7 @@ const placeJson = (place: Memory.Place) => {
   return Memory.Place.match(place, {
     Global: () => ({ scope }),
     Machine: ({ clientId }) => ({ scope, client_id: clientId }),
+    Context: ({ contextId }) => ({ scope, context: contextId }),
     Repo: ({ gitRemote }) => ({ scope, git_remote: gitRemote }),
     Project: ({ clientId, path }) => ({ scope, client_id: clientId, path }),
   });
@@ -188,6 +196,12 @@ const memoryJson = (memory: Memory.Memory): Schema.JsonObject => ({
   origin: memory.origin,
 });
 
+/** The place an agent names; `undefined` when it names none, to leave a memory where it is. */
+const movedTo = (here: MemoryPlaces.Here, wanted: MemoryPlaces.Wanted) =>
+  wanted.scope === undefined && wanted.path === undefined && wanted.context === undefined
+    ? Effect.undefined
+    : MemoryPlaces.placeFor(here, wanted);
+
 /** The session the tools serve. */
 export interface Session {
   readonly tool: ManagementTool.Context;
@@ -198,11 +212,15 @@ export interface Session {
 export const tools = ({ tool: context, memories, agent }: Session): ReadonlyArray<McpServer.Tool<never>> => {
   const { principal, organizationId, selection } = context;
   const owner = { organizationId, userId: principal.user.id };
-  const here: MemoryPlaces.Here = { clientId: principal.client.id, context: selection.context };
-  const places = MemoryPlaces.reachable(here);
-  const near: Memories.Reach = { owner, places };
+  const located = memories.locate(owner, {
+    clientId: principal.client.id,
+    context: selection.context,
+    signals: selection.signals,
+  });
+  const near = (here: MemoryPlaces.Here): Memories.Reach => ({ owner, places: MemoryPlaces.reachable(here) });
   // A client that may manage agx hub reaches the person's other memories too, when it asks for them.
-  const far: Memories.Reach = principal.client.manage ? { owner, places: null } : near;
+  const far = (here: MemoryPlaces.Here): Memories.Reach =>
+    principal.client.manage ? { owner, places: null } : near(here);
   const gitRemote = Selection.gitRemoteOf(selection.context);
   const source: Memory.Source = {
     clientName: principal.client.name,
@@ -226,7 +244,9 @@ export const tools = ({ tool: context, memories, agent }: Session): ReadonlyArra
             "scope all needs a client that may manage agx hub; the user sets that on the Clients page",
           );
         }
-        const found = (yield* memories.search(params.scope === "all" ? far : near, params.query))
+        const here = yield* located;
+        const reach = params.scope === "all" ? far(here) : near(here);
+        const found = (yield* memories.search(reach, params.query))
           .filter(
             (memory) =>
               params.scope === undefined || params.scope === "all" || Memory.scopeOf(memory.place) === params.scope,
@@ -239,6 +259,7 @@ export const tools = ({ tool: context, memories, agent }: Session): ReadonlyArra
           total: found.length,
           memories: page.map(summaryJson),
           next_offset: next < found.length ? next : null,
+          contexts: here.contexts.map(({ id, name, description }) => ({ id, name, description })),
         });
       }).pipe(ManagementTool.asToolError(names.search)),
   });
@@ -259,9 +280,10 @@ export const tools = ({ tool: context, memories, agent }: Session): ReadonlyArra
         if (wanted.length === 0 && ids.length === 0) {
           return yield* McpError.toolError(names.get, "Pass names or ids");
         }
-        const byName = wanted.length === 0 ? [] : yield* memories.read(near, { ids: [], names: wanted });
+        const here = yield* located;
+        const byName = wanted.length === 0 ? [] : yield* memories.read(near(here), { ids: [], names: wanted });
         const rest = ids.filter((id) => !byName.some((memory) => memory.id === id));
-        const byId = rest.length === 0 ? [] : yield* memories.read(far, { ids: rest, names: [] });
+        const byId = rest.length === 0 ? [] : yield* memories.read(far(here), { ids: rest, names: [] });
         return yield* ManagementTool.answer({
           memories: [...byName, ...byId].map(memoryJson),
           missing: wanted.filter((name) => !byName.some((memory) => memory.name === name)),
@@ -269,22 +291,17 @@ export const tools = ({ tool: context, memories, agent }: Session): ReadonlyArra
       }).pipe(ManagementTool.asToolError(names.get)),
   });
 
-  /** The place `scope` and `path` name; `undefined` when neither is given, to leave a memory where it is. */
-  const movedTo = (params: { readonly scope?: Memory.Scope; readonly path?: string }) =>
-    params.scope === undefined && params.path === undefined
-      ? Effect.undefined
-      : MemoryPlaces.placeFor(here, params.scope, params.path);
-
   const change = (
     tool: string,
     args: Effect.Effect<McpSchema.ToolArguments, Schema.SchemaError>,
     call: McpServer.ToolCall,
     message: string,
-    changes: Effect.Effect<ReadonlyArray<Memories.Change>, Memory.MemoryInvalid>,
+    changes: (here: MemoryPlaces.Here) => Effect.Effect<ReadonlyArray<Memories.Change>, Memory.MemoryInvalid>,
   ) =>
     context.audited(tool, (finish) =>
       Effect.gen(function* () {
-        const batch: Memories.Batch = { ...far, message, source, changes: yield* changes };
+        const here = yield* located;
+        const batch: Memories.Batch = { ...far(here), message, source, changes: yield* changes(here) };
         const what = yield* memories.asks(batch);
         if (what.length > 0) {
           const asked = yield* context.approve(tool, yield* args, call, what, finish);
@@ -310,7 +327,7 @@ export const tools = ({ tool: context, memories, agent }: Session): ReadonlyArra
     parameters: SaveParameters,
     handler: (params, call) => {
       const { id, version, name, description, type, body, origin } = params;
-      const changes = Effect.gen(function* () {
+      const changes = Effect.fnUntraced(function* (here: MemoryPlaces.Here) {
         if (id !== undefined) {
           if (version === undefined) {
             return yield* new Memory.MemoryInvalid({ message: "Pass the version you read along with id" });
@@ -319,7 +336,7 @@ export const tools = ({ tool: context, memories, agent }: Session): ReadonlyArra
             Memories.Change.Update({
               ref: { id, version },
               content: { name, description, type, body, origin },
-              place: yield* movedTo(params),
+              place: yield* movedTo(here, params),
             }),
           ];
         }
@@ -329,7 +346,7 @@ export const tools = ({ tool: context, memories, agent }: Session): ReadonlyArra
         return [
           Memories.Change.Create({
             content: { name, description, type, body, origin: origin ?? null },
-            place: yield* MemoryPlaces.placeFor(here, params.scope, params.path),
+            place: yield* MemoryPlaces.placeFor(here, params),
             pinned: false,
           }),
         ];
@@ -346,22 +363,18 @@ export const tools = ({ tool: context, memories, agent }: Session): ReadonlyArra
     annotations: { destructiveHint: true },
     parameters: DeleteParameters,
     handler: (params, call) =>
-      change(
-        names.delete,
-        argumentsOf.delete(params),
-        call,
-        "Delete a memory",
+      change(names.delete, argumentsOf.delete(params), call, "Delete a memory", () =>
         Effect.succeed([Memories.Change.Delete({ ref: { id: params.id, version: params.version } })]),
       ),
   });
 
-  const changeOf = Effect.fnUntraced(function* (input: ChangeInput) {
+  const changeOf = Effect.fnUntraced(function* (here: MemoryPlaces.Here, input: ChangeInput) {
     switch (input.op) {
       case "create": {
         const { name, description, type, body, origin = null } = input;
         return Memories.Change.Create({
           content: { name, description, type, body, origin },
-          place: yield* MemoryPlaces.placeFor(here, input.scope, input.path),
+          place: yield* MemoryPlaces.placeFor(here, input),
           pinned: false,
         });
       }
@@ -375,14 +388,14 @@ export const tools = ({ tool: context, memories, agent }: Session): ReadonlyArra
             body: input.body,
             origin: input.origin,
           },
-          place: yield* movedTo(input),
+          place: yield* movedTo(here, input),
         });
       case "merge": {
         const { name, description, type, body, origin = null } = input;
         return Memories.Change.Merge({
           refs: input.memories,
           content: { name, description, type, body, origin },
-          place: yield* movedTo(input),
+          place: yield* movedTo(here, input),
         });
       }
       case "delete":
@@ -400,7 +413,9 @@ export const tools = ({ tool: context, memories, agent }: Session): ReadonlyArra
     annotations: { destructiveHint: true },
     parameters: ApplyParameters,
     handler: (params, call) =>
-      change(names.apply, argumentsOf.apply(params), call, params.message, Effect.forEach(params.changes, changeOf)),
+      change(names.apply, argumentsOf.apply(params), call, params.message, (here) =>
+        Effect.forEach(params.changes, (input) => changeOf(here, input)),
+      ),
   });
 
   return [search, get, save, remove, apply];

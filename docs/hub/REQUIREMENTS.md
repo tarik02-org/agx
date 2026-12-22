@@ -90,7 +90,7 @@ Out of scope: running stdio MCP servers (external HTTP servers only; a stdio ser
 
 Details in [memory.md](memory.md).
 
-- Memories agents keep between sessions, private to a person and scoped to everything, a client, a Git remote or a path on a client.
+- Memories agents keep between sessions, private to a person and scoped to everything, a client, a Git remote, a named context or a path on a client.
 - Opt-in through rules, as a resource.
 - A generated catalog in the server instructions; bodies read on demand.
 - Dreaming (merging, correcting and pruning memories) by an agent with a skill agx hub serves, started by a person. agx hub calls no model.

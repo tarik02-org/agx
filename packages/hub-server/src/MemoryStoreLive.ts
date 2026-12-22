@@ -1,11 +1,13 @@
 import type * as Client from "@agx-hub/domain/Client";
 import * as Memory from "@agx-hub/domain/Memory";
+import type * as Session from "@agx-hub/domain/Session";
 import * as DateTime from "effect/DateTime";
 import * as Effect from "effect/Effect";
 import * as Layer from "effect/Layer";
 import * as Option from "effect/Option";
 import * as Schema from "effect/Schema";
 import * as SqlClient from "effect/sql/SqlClient";
+import type * as NamedContext from "@agx-hub/domain/NamedContext";
 import type * as Statement from "effect/sql/Statement";
 import * as Database from "./Database.ts";
 import { MemoryStore, State } from "./MemoryStore.ts";
@@ -86,15 +88,17 @@ const decodeIds = Schema.decodeUnknownEffect(Schema.Array(Schema.Struct({ id: Sc
 interface PlaceColumns {
   readonly scope: Memory.Scope;
   readonly clientId: Client.ClientId | null;
+  readonly contextId: NamedContext.ContextId | null;
   readonly gitRemote: string | null;
   readonly path: string | null;
 }
 
 const columnsOf = (place: Memory.Place): PlaceColumns => {
-  const none = { scope: Memory.scopeOf(place), clientId: null, gitRemote: null, path: null };
+  const none = { scope: Memory.scopeOf(place), clientId: null, contextId: null, gitRemote: null, path: null };
   return Memory.Place.match(place, {
     Global: (): PlaceColumns => none,
     Machine: ({ clientId }): PlaceColumns => ({ ...none, clientId }),
+    Context: ({ contextId }): PlaceColumns => ({ ...none, contextId }),
     Repo: ({ gitRemote }): PlaceColumns => ({ ...none, gitRemote }),
     Project: ({ clientId, path }): PlaceColumns => ({ ...none, clientId, path }),
   });
@@ -119,10 +123,11 @@ export const makeMemoryStore = Effect.fn("makeMemoryStore")(function* () {
         ? sql`false`
         : sql.or(
             places.map((place) => {
-              const { scope, clientId, gitRemote, path } = columnsOf(place);
+              const { scope, clientId, contextId, gitRemote, path } = columnsOf(place);
               return sql.and([
                 sql`m.scope = ${scope}`,
                 ...(clientId === null ? [] : [sql`m.client_id = ${clientId}`]),
+                ...(contextId === null ? [] : [sql`m.context_id = ${contextId}`]),
                 ...(gitRemote === null ? [] : [sql`m.git_remote = ${gitRemote}`]),
                 ...(path === null ? [] : [sql`m.path = ${path}`]),
               ]);
@@ -189,6 +194,18 @@ export const makeMemoryStore = Effect.fn("makeMemoryStore")(function* () {
     return row.count;
   }, Database.failsAs("MemoryStore.count"));
 
+  const countInContext = Effect.fn("MemoryStore.countInContext")(function* (
+    organizationId: Session.OrganizationId,
+    contextId: NamedContext.ContextId,
+  ) {
+    const rows = yield* sql`
+      SELECT count(*)::integer AS count FROM memories
+      WHERE organization_id = ${organizationId} AND context_id = ${contextId} AND deleted_at IS NULL
+    `;
+    const [row] = yield* decodeCount(rows);
+    return row.count;
+  }, Database.failsAs("MemoryStore.countInContext"));
+
   const touch = Effect.fn("MemoryStore.touch")(function* (
     owner: Owner,
     ids: ReadonlyArray<Memory.MemoryId>,
@@ -214,17 +231,17 @@ export const makeMemoryStore = Effect.fn("makeMemoryStore")(function* () {
 
   const write = Effect.fn("MemoryStore.write")(function* (change: Write) {
     const { state, owner } = change;
-    const { scope, clientId, gitRemote, path } = columnsOf(state.place);
+    const { scope, clientId, contextId, gitRemote, path } = columnsOf(state.place);
     const at = DateTime.toDateUtc(change.at);
     const deletedAt = state.deleted ? at : null;
     yield* sql`
-      INSERT INTO memories (id, organization_id, user_id, scope, client_id, git_remote, path, name, description, type,
+      INSERT INTO memories (id, organization_id, user_id, scope, client_id, context_id, git_remote, path, name, description, type,
                             body, pinned, version, deleted_at, changed_at, created_at)
-      VALUES (${change.id}, ${owner.organizationId}, ${owner.userId}, ${scope}, ${clientId}, ${gitRemote}, ${path},
+      VALUES (${change.id}, ${owner.organizationId}, ${owner.userId}, ${scope}, ${clientId}, ${contextId}, ${gitRemote}, ${path},
               ${state.name}, ${state.description}, ${state.type}, ${state.body}, ${state.pinned}, ${change.version},
               ${deletedAt}, ${at}, ${at})
       ON CONFLICT (id) DO UPDATE SET
-        scope = EXCLUDED.scope, client_id = EXCLUDED.client_id, git_remote = EXCLUDED.git_remote,
+        scope = EXCLUDED.scope, client_id = EXCLUDED.client_id, context_id = EXCLUDED.context_id, git_remote = EXCLUDED.git_remote,
         path = EXCLUDED.path, name = EXCLUDED.name, description = EXCLUDED.description, type = EXCLUDED.type,
         body = EXCLUDED.body, pinned = EXCLUDED.pinned, version = EXCLUDED.version,
         deleted_at = EXCLUDED.deleted_at, changed_at = EXCLUDED.changed_at
@@ -356,6 +373,7 @@ export const makeMemoryStore = Effect.fn("makeMemoryStore")(function* () {
     search,
     find,
     count,
+    countInContext,
     touch,
     insertBatch,
     write,

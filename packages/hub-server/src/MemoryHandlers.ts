@@ -1,8 +1,10 @@
 import * as Client from "@agx-hub/domain/Client";
+import * as ContextSignal from "@agx-hub/domain/ContextSignal";
 import * as HubApi from "@agx-hub/domain/HubApi";
 import * as Memory from "@agx-hub/domain/Memory";
 import * as Effect from "effect/Effect";
 import * as HttpApiBuilder from "effect/http-api/HttpApiBuilder";
+import * as Clients from "./Clients.ts";
 import { access } from "./ConfigurationHandlers.ts";
 import * as Memories from "./Memories.ts";
 import * as MemoryCatalog from "./MemoryCatalog.ts";
@@ -17,16 +19,16 @@ export const layer = HttpApiBuilder.group(HubApi.HubApi, "memories", (handlers) 
   Effect.gen(function* () {
     const { member } = yield* access;
     const memories = yield* Memories.Memories;
+    const clients = yield* Clients.Clients;
     const config = yield* ServerConfig.ServerConfig;
     const owner = Effect.map(member, ({ user, membership }): Owner => ({
       userId: user.id,
       organizationId: membership.id,
     }));
 
-    const requireOwnClient = Effect.fnUntraced(function* (whose: Owner, place: Memory.Place) {
-      const clientId = Memory.clientOf(place);
-      if (clientId !== null && !(yield* memories.ownsClient(whose, clientId))) {
-        return yield* new Memory.MemoryInvalid({ message: "Pick one of your clients" });
+    const requireUsable = Effect.fnUntraced(function* (whose: Owner, place: Memory.Place) {
+      if (!(yield* memories.usable(whose, place))) {
+        return yield* new Memory.MemoryInvalid({ message: "Pick one of your clients or contexts" });
       }
     });
 
@@ -50,7 +52,7 @@ export const layer = HttpApiBuilder.group(HubApi.HubApi, "memories", (handlers) 
         Effect.gen(function* () {
           const whose = yield* owner;
           const { place, pinned, ...content } = payload;
-          yield* requireOwnClient(whose, place);
+          yield* requireUsable(whose, place);
           return yield* change(
             whose,
             `Add ${content.name}`,
@@ -66,7 +68,7 @@ export const layer = HttpApiBuilder.group(HubApi.HubApi, "memories", (handlers) 
         Effect.gen(function* () {
           const whose = yield* owner;
           const { version, place, pinned, ...content } = payload;
-          yield* requireOwnClient(whose, place);
+          yield* requireUsable(whose, place);
           return yield* change(
             whose,
             `Change ${content.name}`,
@@ -97,10 +99,15 @@ export const layer = HttpApiBuilder.group(HubApi.HubApi, "memories", (handlers) 
       .handle("catalog", ({ payload }) =>
         Effect.gen(function* () {
           const whose = yield* owner;
-          if (!(yield* memories.ownsClient(whose, payload.clientId))) {
+          const client = (yield* clients.list(whose.userId)).find(({ id }) => id === payload.clientId);
+          if (client === undefined) {
             return yield* new Client.ClientNotFound({ clientId: payload.clientId });
           }
-          const text = yield* memories.catalog(whose, payload, MemoryCatalog.limitFor(config.instructionsBudget));
+          const text = yield* memories.catalog(
+            whose,
+            { ...payload, signals: ContextSignal.ofClient(client) },
+            MemoryCatalog.limitFor(config.instructionsBudget),
+          );
           return { text };
         }).pipe(Unexpected.orDie),
       )

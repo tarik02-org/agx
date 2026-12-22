@@ -1,4 +1,3 @@
-import type * as Client from "@agx-hub/domain/Client";
 import * as Memory from "@agx-hub/domain/Memory";
 import * as SecureRandom from "effect/crypto/SecureRandom";
 import * as DateTime from "effect/DateTime";
@@ -7,6 +6,7 @@ import * as Layer from "effect/Layer";
 import * as Option from "effect/Option";
 import * as Order from "effect/Order";
 import { ClientStore } from "./ClientStore.ts";
+import { ContextStore } from "./ContextStore.ts";
 import { Change, Memories } from "./Memories.ts";
 import type { Applied, Batch, Patch, Reach, Ref } from "./Memories.ts";
 import * as MemoryCatalog from "./MemoryCatalog.ts";
@@ -78,14 +78,39 @@ const phase = (change: Changed) => (change.version === 1 ? 0 : change.after.dele
 export const makeMemories = Effect.fn("makeMemories")(function* () {
   const store = yield* MemoryStore;
   const clients = yield* ClientStore;
+  const contexts = yield* ContextStore;
   const transactions = yield* Transactions.Transactions;
   const random = yield* SecureRandom.SecureRandom;
 
   const newId = (prefix: "mem_" | "mba_") =>
     RandomId.make(prefix).pipe(Effect.provideService(SecureRandom.SecureRandom, random));
 
-  const ownsClient = Effect.fn("Memories.ownsClient")(function* (owner: Owner, clientId: Client.ClientId) {
-    return (yield* clients.idsIn(owner)).includes(clientId);
+  /** The organization's named contexts and the person's own; an owner's sight of others' is not theirs to use. */
+  const contextsOf = (owner: Owner) =>
+    Effect.map(contexts.list(owner.organizationId), (all) =>
+      all.filter(({ ownerId }) => ownerId === null || ownerId === owner.userId),
+    );
+
+  /** Whether a place is there for the person: tells of any number of places for two queries. */
+  const usablePlaces = Effect.fnUntraced(function* (owner: Owner) {
+    const own = new Set<string>(yield* clients.idsIn(owner));
+    const named = new Set<string>((yield* contextsOf(owner)).map(({ id }) => id));
+    return (place: Memory.Place): boolean =>
+      Memory.Place.match(place, {
+        Global: () => true,
+        Machine: ({ clientId }) => own.has(clientId),
+        Context: ({ contextId }) => named.has(contextId),
+        Repo: () => true,
+        Project: ({ clientId }) => own.has(clientId),
+      });
+  });
+
+  const usable = Effect.fn("Memories.usable")(function* (owner: Owner, place: Memory.Place) {
+    return (yield* usablePlaces(owner))(place);
+  });
+
+  const locate = Effect.fn("Memories.locate")(function* (owner: Owner, session: MemoryPlaces.Session) {
+    return { ...session, contexts: MemoryPlaces.matching(yield* contextsOf(owner), session) };
   });
 
   /** The versions a batch writes, in an order in which no name is taken twice on the way, and what it asks. */
@@ -299,9 +324,8 @@ export const makeMemories = Effect.fn("makeMemories")(function* () {
     if (latest === undefined || wanted === undefined) {
       return yield* new Memory.MemoryNotFound({ memoryId: id });
     }
-    const clientId = Memory.clientOf(wanted.place);
-    if (clientId !== null && !(yield* ownsClient(owner, clientId))) {
-      return yield* new Memory.MemoryInvalid({ message: "The client this version was for is gone" });
+    if (!(yield* usable(owner, wanted.place))) {
+      return yield* new Memory.MemoryInvalid({ message: "The client or context this version was for is gone" });
     }
     const holder = (yield* store.list(owner, [wanted.place])).find(
       (memory) => memory.name === wanted.name && memory.id !== id,
@@ -338,7 +362,7 @@ export const makeMemories = Effect.fn("makeMemories")(function* () {
     if (first === undefined) {
       return yield* new Memory.BatchNotFound({ batchId });
     }
-    const own = new Set(yield* clients.idsIn(owner));
+    const isUsable = yield* usablePlaces(owner);
     const names = new Map(
       (yield* store.list(owner, null)).map((memory) => [placed(memory.place, memory.name), memory.id] as const),
     );
@@ -348,7 +372,6 @@ export const makeMemories = Effect.fn("makeMemories")(function* () {
     const skipped: Array<string> = [];
     for (const change of changes.toSorted(Order.mapInput(Order.Number, phase))) {
       const state = target(change);
-      const clientId = Option.match(state, { onNone: () => null, onSome: ({ place }) => Memory.clientOf(place) });
       const holder = Option.match(state, {
         onNone: () => undefined,
         onSome: ({ place, name, deleted }) => (deleted ? undefined : names.get(placed(place, name))),
@@ -356,7 +379,7 @@ export const makeMemories = Effect.fn("makeMemories")(function* () {
       if (
         Option.isNone(state) ||
         change.version !== change.current ||
-        (clientId !== null && !own.has(clientId)) ||
+        !isUsable(state.value.place) ||
         (holder !== undefined && holder !== change.memoryId)
       ) {
         skipped.push(change.after.name);
@@ -382,7 +405,8 @@ export const makeMemories = Effect.fn("makeMemories")(function* () {
     return { restored, skipped };
   }, transactions.run);
 
-  const catalog = Effect.fn("Memories.catalog")(function* (owner: Owner, here: MemoryPlaces.Here, limit: number) {
+  const catalog = Effect.fn("Memories.catalog")(function* (owner: Owner, session: MemoryPlaces.Session, limit: number) {
+    const here = yield* locate(owner, session);
     return MemoryCatalog.render(yield* store.list(owner, MemoryPlaces.reachable(here)), limit);
   });
 
@@ -395,10 +419,14 @@ export const makeMemories = Effect.fn("makeMemories")(function* () {
     restore,
     batches,
     undo,
+    locate,
     catalog,
-    ownsClient,
+    usable,
   });
 });
 
-export const MemoriesLive: Layer.Layer<Memories, never, MemoryStore | ClientStore | Transactions.Transactions> =
-  Layer.effect(Memories, makeMemories()).pipe(Layer.provide(SecureRandom.layerWebCrypto));
+export const MemoriesLive: Layer.Layer<
+  Memories,
+  never,
+  MemoryStore | ClientStore | ContextStore | Transactions.Transactions
+> = Layer.effect(Memories, makeMemories()).pipe(Layer.provide(SecureRandom.layerWebCrypto));

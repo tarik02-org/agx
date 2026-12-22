@@ -2,6 +2,7 @@ import * as Approval from "@agx-hub/domain/Approval";
 import * as HubApi from "@agx-hub/domain/HubApi";
 import * as Bundle from "@agx-hub/domain/Bundle";
 import * as Memory from "@agx-hub/domain/Memory";
+import * as NamedContext from "@agx-hub/domain/NamedContext";
 import * as Resource from "@agx-hub/domain/Resource";
 import * as Rule from "@agx-hub/domain/Rule";
 import type * as Session from "@agx-hub/domain/Session";
@@ -96,6 +97,14 @@ const secondClient = Effect.fn("secondClient")(function* (
 const at = (client: Harness, path: string, remote?: string) =>
   client.callTool("hub_set_context", remote === undefined ? { path } : { path, git_remote: remote });
 
+const personalContext = (id: string, clause: NamedContext.MatchClause) => ({
+  id: NamedContext.ContextId.make(id),
+  name: id,
+  description: "",
+  clauses: [clause],
+  personal: true,
+});
+
 describe("agent memory", () => {
   it.layer(TestServer.layer)((it) => {
     it.effect("is off until a rule turns it on, and off again where a rule says so", () =>
@@ -188,6 +197,66 @@ describe("agent memory", () => {
         yield* at(asOther, "/work/acme/api", "git@example.com:acme/api.git");
         expect(yield* found(asOther)).toEqual([]);
         expect(yield* otherWeb.memories.list()).toEqual([]);
+      }).pipe(Effect.scoped),
+    );
+
+    it.effect("applies wherever a named context matches, and keeps that context from being deleted", () =>
+      Effect.gen(function* () {
+        const { secret, web, membership } = yield* remembering("mem-context", { manage: false });
+        const product = personalContext("acme-product", {
+          gitRemote: ["example.com/acme/api", "example.com/acme/web"],
+        });
+        yield* web.contexts.create({ payload: product });
+        const client = yield* TestServer.connect(secret);
+        yield* at(client, "/work/api", "git@example.com:acme/api.git");
+        const inApi = yield* client.callTool("hub_memory_search", {});
+        expect(inApi.structuredContent).toMatchObject({ contexts: [{ id: "acme-product" }] });
+        const saved = yield* save(client, { ...memory("release-together"), context: "acme-product" });
+        expect(saved.scope).toBe("context");
+        yield* save(client, memory("api-only"));
+        expect(yield* found(client)).toEqual(["api-only", "release-together"]);
+
+        const inWeb = yield* at(client, "/work/web", "https://example.com/acme/web");
+        expect(yield* found(client)).toEqual(["release-together"]);
+        expect(inWeb.structuredContent).toMatchObject({
+          memory: expect.stringContaining("- [context acme-product] release-together:"),
+        });
+
+        yield* at(client, "/work/other", "https://example.com/other/app");
+        expect(yield* found(client)).toEqual([]);
+        expect(yield* callError(client, "hub_memory_save", { ...memory("x"), context: "acme-product" })).toContain(
+          "No named context",
+        );
+
+        // Another member's personal context is not to be used, even by an owner who sees it.
+        const other = yield* TestServer.harness("mem-context-other", {
+          organization: { id: membership.id, name: membership.name, role: "member" },
+        });
+        const otherWeb = yield* webAs(other.userId);
+        const theirs = personalContext("theirs", { gitRemote: ["example.com/other/app"] });
+        yield* otherWeb.contexts.create({ payload: theirs });
+        const refused = yield* web.memories
+          .create({
+            payload: {
+              name: "x",
+              description: "X",
+              type: "user",
+              body: "X",
+              origin: null,
+              place: Memory.Place.cases.Context.make({ contextId: theirs.id }),
+            },
+          })
+          .pipe(Effect.flip);
+        expect(refused._tag).toBe("MemoryInvalid");
+
+        // In use, the context stays; once its memories are deleted it may go, and with it their undo.
+        const remove = web.contexts.delete({ params: { contextId: product.id } });
+        expect(yield* Effect.flip(remove)).toEqual(
+          new NamedContext.NamedContextInUse({ contextId: "acme-product", ruleIds: [], memories: 1 }),
+        );
+        yield* web.memories.delete({ params: { memoryId: saved.id }, payload: { version: 1 } });
+        yield* remove;
+        expect((yield* web.memories.list()).map(({ name }) => name)).toEqual(["api-only"]);
       }).pipe(Effect.scoped),
     );
 

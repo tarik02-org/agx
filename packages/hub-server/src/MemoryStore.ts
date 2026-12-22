@@ -3,6 +3,7 @@
  * (`memory_batches`). Queries only: which memories a session reaches and what a change means is `Memories`.
  */
 import * as Memory from "@agx-hub/domain/Memory";
+import type * as NamedContext from "@agx-hub/domain/NamedContext";
 import type * as Session from "@agx-hub/domain/Session";
 import * as Context from "effect/Context";
 import type * as DateTime from "effect/DateTime";
@@ -87,6 +88,11 @@ export class MemoryStore extends Context.Service<
       ids: ReadonlyArray<Memory.MemoryId>,
     ) => Effect.Effect<ReadonlyArray<Memory.Memory>, Failure>;
     readonly count: (owner: Owner) => Effect.Effect<number, Failure>;
+    /** How many memories, of anyone in the organization, are kept for a named context. */
+    readonly countInContext: (
+      organizationId: Session.OrganizationId,
+      contextId: NamedContext.ContextId,
+    ) => Effect.Effect<number, Failure>;
     readonly touch: (
       owner: Owner,
       ids: ReadonlyArray<Memory.MemoryId>,

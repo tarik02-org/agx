@@ -8,7 +8,8 @@ import * as SqlClient from "effect/sql/SqlClient";
  * - Allows the resource kind `memory`, the switch rules turn on, at most one per organization.
  * - `memory_batches`: changes made together, with their message and what made them.
  * - `memories`: each person's memories as they are now. A deleted one stays, with `deleted_at`, until the cleanup worker
- *   removes it. `scope` says which of `client_id`, `git_remote` (normalized) and `path` place it.
+ *   removes it. `scope` says which of `client_id`, `context_id`, `git_remote` (normalized) and `path` place it. A named context is
+ *   not deleted while a memory uses it (`Configuration.removeContext`); deleted memories go with it.
  * - `memory_versions`: every version of a memory, the current one included, as `Memories.State` JSON, with the batch that
  *   made it. A version's batch is therefore there as long as the version is.
  */
@@ -49,6 +50,7 @@ export default Effect.gen(function* () {
       user_id text NOT NULL,
       scope text NOT NULL,
       client_id text,
+      context_id text,
       git_remote text,
       path text,
       name text NOT NULL,
@@ -68,23 +70,30 @@ export default Effect.gen(function* () {
         REFERENCES organizations (id) ON DELETE CASCADE,
       CONSTRAINT memories_user_id_fkey FOREIGN KEY (user_id) REFERENCES users (id) ON DELETE CASCADE,
       CONSTRAINT memories_client_id_fkey FOREIGN KEY (client_id) REFERENCES clients (id) ON DELETE CASCADE,
+      CONSTRAINT memories_context_fkey FOREIGN KEY (organization_id, context_id)
+        REFERENCES contexts (organization_id, id) ON DELETE CASCADE,
       CONSTRAINT memories_type_check CHECK (type IN ('user', 'feedback', 'project', 'reference')),
       CONSTRAINT memories_place_check CHECK (
-        (scope = 'global' AND num_nonnulls(client_id, git_remote, path) = 0)
-        OR (scope = 'machine' AND client_id IS NOT NULL AND num_nonnulls(git_remote, path) = 0)
-        OR (scope = 'repo' AND git_remote IS NOT NULL AND num_nonnulls(client_id, path) = 0)
-        OR (scope = 'project' AND client_id IS NOT NULL AND path IS NOT NULL AND git_remote IS NULL)
+        (scope = 'global' AND num_nonnulls(client_id, context_id, git_remote, path) = 0)
+        OR (scope = 'machine' AND client_id IS NOT NULL AND num_nonnulls(context_id, git_remote, path) = 0)
+        OR (scope = 'context' AND context_id IS NOT NULL AND num_nonnulls(client_id, git_remote, path) = 0)
+        OR (scope = 'repo' AND git_remote IS NOT NULL AND num_nonnulls(client_id, context_id, path) = 0)
+        OR (scope = 'project' AND client_id IS NOT NULL AND path IS NOT NULL
+            AND num_nonnulls(context_id, git_remote) = 0)
       )
     )
   `;
   // Hashed, as a remote and a path may be longer than an index entry can be.
   yield* sql`
     CREATE UNIQUE INDEX memories_name ON memories (
-      organization_id, user_id, scope, coalesce(client_id, ''), md5(coalesce(git_remote, '')),
+      organization_id, user_id, scope, coalesce(client_id, ''), coalesce(context_id, ''), md5(coalesce(git_remote, '')),
       md5(coalesce(path, '')), name
     ) WHERE deleted_at IS NULL
   `;
   yield* sql`CREATE INDEX memories_client ON memories (client_id) WHERE client_id IS NOT NULL`;
+  yield* sql`
+    CREATE INDEX memories_context ON memories (organization_id, context_id) WHERE context_id IS NOT NULL
+  `;
   yield* sql`CREATE INDEX memories_deleted ON memories (deleted_at) WHERE deleted_at IS NOT NULL`;
   yield* sql`
     CREATE TRIGGER memories_updated_at BEFORE UPDATE ON memories

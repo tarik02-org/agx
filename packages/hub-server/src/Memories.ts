@@ -3,7 +3,6 @@
  * whole or not at all, each kept in history so it can be undone.
  */
 import type * as Memory from "@agx-hub/domain/Memory";
-import type * as Client from "@agx-hub/domain/Client";
 import * as Context from "effect/Context";
 import * as Data from "effect/Data";
 import type * as Effect from "effect/Effect";
@@ -93,18 +92,23 @@ export class Memories extends Context.Service<
       version: number,
     ) => Effect.Effect<Memory.Memory, Refusal | Failure>;
     readonly batches: (owner: MemoryStore.Owner) => Effect.Effect<ReadonlyArray<Memory.Batch>, Failure>;
-    /** Puts back what a batch changed, except memories changed again since or whose name or client is gone. */
+    /** Puts back what a batch changed, except memories changed again since or whose name is taken or place gone. */
     readonly undo: (
       owner: MemoryStore.Owner,
       batchId: Memory.BatchId,
     ) => Effect.Effect<Memory.Undone, Memory.BatchNotFound | Failure>;
+    /** Where a session is, with the person's own and the organization's named contexts that match it. */
+    readonly locate: (
+      owner: MemoryStore.Owner,
+      session: MemoryPlaces.Session,
+    ) => Effect.Effect<MemoryPlaces.Here, Failure>;
     /** The memory section of the server instructions here, at most `limit` long (`MemoryCatalog`). */
     readonly catalog: (
       owner: MemoryStore.Owner,
-      here: MemoryPlaces.Here,
+      session: MemoryPlaces.Session,
       limit: number,
     ) => Effect.Effect<string, Failure>;
-    /** Whether the client is the person's, for places the web app names. */
-    readonly ownsClient: (owner: MemoryStore.Owner, clientId: Client.ClientId) => Effect.Effect<boolean, Failure>;
+    /** Whether the person may keep memories there: the client or named context is theirs, or the organization's. */
+    readonly usable: (owner: MemoryStore.Owner, place: Memory.Place) => Effect.Effect<boolean, Failure>;
   }
 >()("@agx-hub/server/Memories") {}

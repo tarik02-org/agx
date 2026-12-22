@@ -730,8 +730,9 @@ export const makeConfiguration = Effect.fn("makeConfiguration")(function* () {
       return yield* new NamedContext.NamedContextNotFound({ contextId });
     }
     const refs = yield* contexts.referencingRuleIds({ organizationId, contextId });
-    if (refs.length > 0) {
-      return yield* new NamedContext.NamedContextInUse({ contextId, ruleIds: refs });
+    const kept = yield* memories.countInContext(organizationId, contextId);
+    if (refs.length > 0 || kept > 0) {
+      return yield* new NamedContext.NamedContextInUse({ contextId, ruleIds: refs, memories: kept });
     }
     const deleted = yield* contexts.delete({ organizationId, contextId });
     if (!deleted) {

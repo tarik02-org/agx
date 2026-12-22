@@ -18,7 +18,7 @@
 
 **Session context**: What a session is working on: a path on its client (with its Git remote, when known), or a Git remote, and its context signals. Trusted; a launcher such as agx sends the context of the launch in `X-Agx-*` request headers, the agent changes it with `hub_set_context`, which wins. Kept per session, with the session's grants.
 
-**Named context**: A reusable named place (org-wide or personal) defined as an OR of match clauses (each clause an AND of path globs, Git remote globs, and signals). Rules can reference a named context instead of repeating paths/remotes, and optionally refine it with inline conditions.
+**Named context**: A reusable named place (org-wide or personal) defined as an OR of match clauses (each clause an AND of path globs, Git remote globs, and signals). Rules can reference a named context instead of repeating paths/remotes, and optionally refine it with inline conditions. Memories can be kept for one.
 
 **Context signal**: A token on a session's context, which rules' signal conditions match. Three sources: the harness's (`harness:<name>`, `harness-def:<definition>`), the client's (`client:<slug>` and the client's own signals: `ci`, `env:work`) and the request's (**request signals**). The keys `harness:`, `harness-def:` and `client:` are agx hub's alone: such signals on a client or a request are dropped, so no session passes for another client or harness. Distinct from resource **labels**: labels classify resources, signals describe where a session runs.
 
@@ -67,7 +67,7 @@ _Avoid_: Backend, provider
 
 **Secret request**: A one-time link for a user to paste a token or headers for their connection in agx hub, so the secret never passes through their agent. Bound to the user and server; expires.
 
-**Memory**: A short Markdown note an agent (or the person) keeps for later sessions, private to its person. Its **scope** says where it applies: `project` (a directory on a client), `repo` (a Git remote), `machine` (a client) or `global`. Served where the organization's `memory` resource is on.
+**Memory**: A short Markdown note an agent (or the person) keeps for later sessions, private to its person. Its **scope** says where it applies: `project` (a directory on a client), `repo` (a Git remote), `context` (wherever a named context matches), `machine` (a client) or `global`. Served where the organization's `memory` resource is on.
 
 **Memory catalog**: The section of the server instructions that lists the memories that apply to a session, a line each, within a limit.
 

@@ -4,6 +4,7 @@
  */
 import * as Schema from "effect/Schema";
 import * as Client from "./Client.ts";
+import * as NamedContext from "./NamedContext.ts";
 import * as Selection from "./Selection.ts";
 
 export const MemoryId = Schema.String.check(Schema.isPattern(/^mem_[A-Za-z0-9_-]+$/)).pipe(Schema.brand("MemoryId"));
@@ -13,17 +14,18 @@ export const BatchId = Schema.String.check(Schema.isPattern(/^mba_[A-Za-z0-9_-]+
 export type BatchId = typeof BatchId.Type;
 
 /** How far a memory reaches, from the narrowest: the order results and the catalog list memories in. */
-export const Scope = Schema.Literals(["project", "repo", "machine", "global"]);
+export const Scope = Schema.Literals(["project", "repo", "context", "machine", "global"]);
 export type Scope = typeof Scope.Type;
-export const scopes: ReadonlyArray<Scope> = ["project", "repo", "machine", "global"];
+export const scopes: ReadonlyArray<Scope> = ["project", "repo", "context", "machine", "global"];
 
 /**
- * Where a memory applies: everywhere, on one client, in a Git repository (its remote as `host/owner/repo`) on any
- * client, or in a directory of one client and everything below it.
+ * Where a memory applies: everywhere, on one client, wherever a named context matches, in a Git repository (its
+ * remote as `host/owner/repo`) on any client, or in a directory of one client and everything below it.
  */
 export const Place = Schema.TaggedUnion({
   Global: {},
   Machine: { clientId: Client.ClientId },
+  Context: { contextId: NamedContext.ContextId },
   Repo: { gitRemote: Selection.Context.cases.GitRemote.fields.gitRemote },
   Project: { clientId: Client.ClientId, path: Selection.Context.cases.Path.fields.path },
 });
@@ -32,6 +34,7 @@ export type Place = typeof Place.Type;
 const scopeNames: Readonly<Record<Place["_tag"], Scope>> = {
   Global: "global",
   Machine: "machine",
+  Context: "context",
   Repo: "repo",
   Project: "project",
 };
@@ -43,6 +46,7 @@ export const clientOf = (place: Place): Client.ClientId | null =>
   Place.match(place, {
     Global: () => null,
     Machine: ({ clientId }) => clientId,
+    Context: () => null,
     Repo: () => null,
     Project: ({ clientId }) => clientId,
   });

@@ -37,7 +37,8 @@ Make these changes in one \`hub_memory_apply\`, leaving out whatever touches a \
 - settle a contradiction for the side you verified, else the newer one;
 - turn relative dates into absolute ones, counting from the memory's \`changed_at\`;
 - rewrite a description that does not tell a later session whether to read the memory;
-- narrow a scope that is wider than the fact: what holds in one repository is \`repo\`.
+- narrow a scope that is wider than the fact: what holds in one repository is \`repo\`;
+- merge what several repositories repeat into scope \`context\`, when one of the \`contexts\` the search answered covers them.
 
 If the batch is refused because a memory changed, read that one again and send the batch anew.
 
@@ -46,7 +47,9 @@ If the batch is refused because a memory changed, read that one again and send t
 Put what needs the user's word in a second \`hub_memory_apply\`; agx hub asks them:
 
 - **delete** what is wrong, finished or recorded in the repository by now;
-- changes to \`global\` memories, and moving to \`global\` what holds in several repositories.
+- changes to \`global\` memories, and moving to \`global\` what holds everywhere.
+
+When several repositories repeat a fact and no context covers them, suggest one to the user rather than \`global\`.
 
 Never delete a memory only because nobody read it: its line in the catalog may have been enough. Add no fact that no
 memory or file supports.

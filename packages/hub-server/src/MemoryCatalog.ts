@@ -30,7 +30,7 @@ const moreRoom = 40;
 
 /** The scopes sharing room, narrowest first, with each one's part of it. */
 const shares: ReadonlyArray<{ readonly scopes: ReadonlyArray<Memory.Scope>; readonly part: number }> = [
-  { scopes: ["project", "repo"], part: 0.5 },
+  { scopes: ["project", "repo", "context"], part: 0.5 },
   { scopes: ["machine"], part: 0.25 },
   { scopes: ["global"], part: 0.25 },
 ];
@@ -49,7 +49,10 @@ export const order: Order.Order<Entry> = Order.combineAll([
   Order.mapInput(Order.String, (entry: Entry) => entry.name),
 ]);
 
-const lineOf = (entry: Entry): string => `- [${Memory.scopeOf(entry.place)}] ${entry.name}: ${entry.description}`;
+const placeOf = ({ place }: Entry): string =>
+  Memory.Place.guards.Context(place) ? `context ${place.contextId}` : Memory.scopeOf(place);
+
+const lineOf = (entry: Entry): string => `- [${placeOf(entry)}] ${entry.name}: ${entry.description}`;
 
 export const render = (entries: ReadonlyArray<Entry>, most: number): string => {
   if (entries.length === 0) {
