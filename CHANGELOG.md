@@ -6,6 +6,12 @@ From 0.3.0 each release's entry is written from the changesets of the pull reque
 contains, under the version pull request; before it, release-please wrote them from pull
 request titles. See [Releasing](docs/development/releasing.md).
 
+## [0.4.1](https://github.com/tarik02-org/agx/compare/v0.4.0...v0.4.1) (2026-12-23)
+
+### Patch changes
+
+- The agx hub menu on narrow screens fills its panel instead of stopping short of the right edge. ([#119](https://github.com/tarik02-org/agx/pull/119))
+
 ## [0.4.0](https://github.com/tarik02-org/agx/compare/v0.3.1...v0.4.0) (2026-12-22)
 
 ### Minor changes
